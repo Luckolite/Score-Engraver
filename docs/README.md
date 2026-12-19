@@ -119,7 +119,10 @@ and `Svg.render(scene, font)`.
   not shift those notes again.
 * Accidentals resolves written changes across voices in musical time.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
-  reserves shared columns and draws cancellations and compact changes.
+  reserves shared columns and draws cancellations and compact changes. At a
+  system break, a small warning clef precedes the barline. The upcoming key
+  and meter follow it. Cancellation naturals appear once. MuseScore style
+  settings and individual courtesy switches can suppress these warnings.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Layout fits the rhythmic grid to each verse using the space already
   available between attacks. A centered syllable can extend below the staff

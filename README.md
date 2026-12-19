@@ -112,7 +112,9 @@ The MuseScore geometry check excluded 26 files with different staff-row counts a
 Of the 156 compared, 146 also matched page turns. Horizontal spacing is measured separately.
 
 Across the 23 comparable reference_renderer pages, 4,759 noteheads matched by staff, height and size class.
-On one piano page reference_renderer added two systems and a slur fragment.
+On the remaining piano page, reference_renderer split one system into three and added a slur fragment.
+All 198 noteheads on that page matched by staff, height and size class after regrouping the
+split passage. The page still fails the strict layout comparison.
 [Comparison method and limits](docs/README.md#verification)
 
 These checks use private scores. They do not establish visual parity with MuseScore or reference_renderer.

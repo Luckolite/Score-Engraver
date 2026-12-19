@@ -7,11 +7,14 @@ import static org.scoreengraver.Form.Rule;
 /** Barline positions are shared by all staves, including the gaps in piano systems. */
 final class Barlines {
     private static final double LIGHT = .16, HEAVY = .5;
+    static final double DOUBLE_SPACE = .55;
     private final Form form;
+    private final boolean doubleEnd;
     private final int first;
     private final double[] positions;
 
-    Barlines(Form form, int first, int end, double start) {
+    Barlines(Form form, int first, int end, double start, boolean doubleEnd) {
+        this.doubleEnd = doubleEnd;
         this.form = form;
         this.first = first;
         positions = new double[end - first + 1];
@@ -27,7 +30,7 @@ final class Barlines {
         return switch (form.at(boundary)) {
             case SINGLE, NONE -> 0;
             case HEAVY -> .35;
-            case DOUBLE -> .55;
+            case DOUBLE -> DOUBLE_SPACE;
             case BACKWARD -> 1.9;
             default -> 1;
         };
@@ -44,6 +47,7 @@ final class Barlines {
             if (Double.isNaN(x)) continue; // Inside a multi-measure rest.
             boolean forward = i + 1 < positions.length && form.forwards().contains(first + i);
             Rule rule = i == 0 ? Rule.NONE : form.at(first + i);
+            if (doubleEnd && i == positions.length - 1) rule = Rule.DOUBLE;
             for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1)) {
                 double top = tops[staff], bottom = bottoms[staff];
                 double start = joins.contains(staff - 1) && visible.get(staff - 1) ? bottoms[staff - 1] : top;

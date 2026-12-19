@@ -24,6 +24,10 @@ final class MuseScore {
         Element styles = style == null ? score : style;
         var diagramDefaults = DiagramReader.Defaults.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
+        var courtesy = new Courtesy(true, true, true);
+        for (Element s : children(styles, "Style"))
+            courtesy = new Courtesy(number(s, "genCourtesyClef", 1) != 0, number(s, "genCourtesyKeysig", 1) != 0,
+                    number(s, "genCourtesyTimesig", 1) != 0);
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         var sources = children(score, "Staff");
         int division = number(score, "Division", 480);
@@ -44,6 +48,7 @@ final class MuseScore {
         for (Element staff : sources) {
             var state = new Staff(moves, staves.size(), diagramDefaults);
             state.division = division;
+            state.track.defaults = courtesy;
             state.concert = concert;
             if (!concert) state.changes = changes.get(staff);
             if (staves.size() < definitions.size()) {
@@ -166,8 +171,11 @@ final class MuseScore {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
                         cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
                     }
-                    case "TimeSig" -> track.meter(cursor, new Meter(number(item, "sigN", track.openingMeter().beats()),
-                            number(item, "sigD", track.openingMeter().unit())));
+                    case "TimeSig" -> {
+                        track.meter(cursor, new Meter(number(item, "sigN", track.openingMeter().beats()),
+                                number(item, "sigD", track.openingMeter().unit())));
+                        track.showMeter(cursor, number(item, "showCourtesySig", 1) != 0);
+                    }
                     case "location" -> {
                         if (has(item, "fractions")) cursor = cursor.plus(fraction(text(item, "fractions")));
                     }
@@ -257,10 +265,12 @@ final class MuseScore {
                         directions.add(new Direction(cursor, Mark.OCTAVE_END, "stop", false));
                 }
                 case "Clef" -> {
+                    track.showClef(cursor, number(item, "showCourtesyClef", 1) != 0);
                     String sign = interval(cursor).chromatic() != 0 ? text(item, "transposingClefType") : "";
                     track.clef(cursor, clef(sign.isEmpty() ? text(item, "concertClefType") : sign));
                 }
                 case "KeySig" -> {
+                    track.showKey(cursor, number(item, "showCourtesySig", 1) != 0);
                     int key = number(item, "concertKey", number(item, "accidental", 0));
                     // Equal written and concert signatures omit actualKey, even for a transposing part.
                     track.key(cursor, interval(cursor).chromatic() == 0 ? key : number(item, "actualKey", key));

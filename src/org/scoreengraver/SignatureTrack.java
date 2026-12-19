@@ -10,6 +10,8 @@ final class SignatureTrack {
         Clef clef;
         Integer fifths;
         Meter meter;
+        boolean showClef = true, showKey = true, showMeter = true;
+
 
         Signature apply(Signature old) {
             return new Signature(clef == null ? old.clef() : clef,
@@ -20,6 +22,9 @@ final class SignatureTrack {
     private final TreeMap<Time, Change> pending = new TreeMap<>();
     private Signature current = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
 
+    Courtesy defaults = Courtesy.ALL;
+    private Courtesy carried = Courtesy.ALL;
+
     private Change change(Time time) {
         if (time.compareTo(Time.ZERO) < 0) throw new IllegalArgumentException("Signature before measure");
         return pending.computeIfAbsent(time, key -> new Change());
@@ -28,6 +33,10 @@ final class SignatureTrack {
     void clef(Time time, Clef value) { change(time).clef = value; }
     void key(Time time, int value) { change(time).fifths = value; }
     void meter(Time time, Meter value) { change(time).meter = value; }
+
+    void showClef(Time time, boolean show) { change(time).showClef = show; }
+    void showKey(Time time, boolean show) { change(time).showKey = show; }
+    void showMeter(Time time, boolean show) { change(time).showMeter = show; }
 
     Meter openingMeter() {
         Change first = pending.get(Time.ZERO);
@@ -43,10 +52,23 @@ final class SignatureTrack {
             Time stop = event.onset().plus(event.duration());
             if (stop.compareTo(end) > 0) end = stop;
         }
+        Courtesy opening = carried;
+        carried = Courtesy.ALL;
         for (var entry : pending.entrySet()) {
-            Signature next = entry.getValue().apply(current);
+            boolean first = entry.getKey().equals(Time.ZERO);
+            boolean closing = !first && entry.getKey().compareTo(end) >= 0;
+            Change change = entry.getValue();
+            if (first || closing) {
+                Courtesy prior = first ? opening : carried;
+                Courtesy flags = new Courtesy(change.clef == null ? prior.clef() : change.showClef,
+                        change.fifths == null ? prior.key() : change.showKey,
+                        change.meter == null ? prior.meter() : change.showMeter);
+                if (first) opening = flags;
+                else carried = flags;
+            }
+            Signature next = change.apply(current);
             // A clef at the closing barline belongs to the next measure.
-            if (!next.equals(current) && (entry.getKey().equals(Time.ZERO) || entry.getKey().compareTo(end) < 0))
+            if (!next.equals(current) && !closing)
                 result.put(entry.getKey(), next);
             current = next;
         }
@@ -54,6 +76,8 @@ final class SignatureTrack {
         boolean tab = result.firstEntry().getValue().clef().glyph() == 0xe06d;
         boolean percussion = result.firstEntry().getValue().clef().percussion();
         int count = tab ? (lines == 0 ? 6 : lines) : percussion && lines != 0 ? lines : 5;
-        return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch);
+        return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch,
+                new Courtesy(defaults.clef() && opening.clef(), defaults.key() && opening.key(),
+                        defaults.meter() && opening.meter()));
     }
 }

@@ -158,9 +158,18 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public enum Break { AUTO, SYSTEM, PAGE }
 
+    /** Which changes may be announced on the preceding system. */
+    public record Courtesy(boolean clef, boolean key, boolean meter) {
+        static final Courtesy ALL = new Courtesy(true, true, true);
+    }
+
     public record Bar(NavigableMap<Time, Signature> signatures, Break before,
                       int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
-                      double stretch) {
+                      double stretch, Courtesy courtesy) {
+        public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
+                   List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines, double stretch) {
+            this(signatures, before, tabLines, events, directions, tuplets, lines, stretch, Courtesy.ALL);
+        }
         public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
                    List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines) {
             this(signatures, before, tabLines, events, directions, tuplets, lines, 1);

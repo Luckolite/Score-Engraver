@@ -306,20 +306,23 @@ public final class Layout {
                 false, bar.height(), bar.tab());
     }
 
-    private record SystemPlan(int end, double left, double header, double scale, double right, boolean compact) {}
+    private record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
+                              Signatures.Trailer trailer) {}
 
     /** Minimize uneven density across a passage, respecting all written breaks. */
     private SystemPlan[] planSystems(List<Grid> grids, double width) {
         int count = grids.size();
         var plans = new SystemPlan[count];
         var costs = new double[count + 1];
+        var trailers = new Signatures.Trailer[count + 1];
+        for (int end = 1; end <= count; end++) trailers[end] = Signatures.Trailer.at(score, end);
         for (int first = count - 1; first >= 0; first--) {
             if (rests.interior(first)) continue;
             double header = 0;
             for (var staff : score.staves())
                 header = Math.max(header, Signatures.opening(staff, first, true).width());
             double left = paper.left() + score.names().indent(first, width - paper.left() - paper.right());
-            double available = width - left - paper.right() - header;
+            double capacity = width - left - paper.right() - header;
             double fixed = 0, rhythmic = 0, reserve = 0;
             boolean underlay = false;
             boolean isolated = true;
@@ -333,9 +336,12 @@ public final class Layout {
                 reserve += next.width.reserve;
                 underlay |= next.words != null;
                 isolated &= next.offsets.size() == 1 && rests.count(i) == 0;
-                if (fixed >= available) break;
+                if (fixed >= capacity) break;
                 int end = i + 1;
                 if (rests.interior(end)) continue;
+                var trailer = trailers[end];
+                double available = capacity - trailer.before() - trailer.after();
+                if (fixed >= available) continue;
                 double scale = (available - fixed) / rhythmic;
                 // Keep an authored final line under the same rules as earlier lines.
                 boolean written = end < count ? grids.get(end).before != Break.AUTO
@@ -343,7 +349,7 @@ public final class Layout {
                 boolean compact = written && !underlay && scale < .83 && fixed + reserve <= available
                         && rhythmic > reserve;
                 if (i > first && !compact && scale < (written ? .68 : .83)) {
-                    if (scale < .68 && fixed + reserve > available) break;
+                    if (scale < .68 && fixed + reserve > capacity) break;
                     continue;
                 }
                 double spare = (available - fixed - rhythmic) / available;
@@ -363,8 +369,19 @@ public final class Layout {
                 if (cost <= costs[first]) {
                     costs[first] = cost;
                     double right = left + header + fixed + rhythmic * scale;
+                    // A warning clef can use excess whitespace after the last onset.
+                    // Preserve the minimum tail, including space for flags and dots.
+                    if (scale > 1 && trailer.before() > 0 && !underlay && !next.offsets.isEmpty()
+                            && rests.count(i) == 0 && !rests.interior(i)) {
+                        Space last = next.offsets.lastEntry().getValue();
+                        double tail = next.width.rhythmic - last.rhythmic;
+                        double minimum = next.width.reserve - last.reserve;
+                        double full = scale + trailer.before() / rhythmic;
+                        if (tail >= rhythmic || tail * full - minimum >= trailer.before()) scale = full;
+                        else scale = (available - fixed - minimum) / (rhythmic - tail);
+                    }
                     if (compact) scale = (available - fixed - reserve) / (rhythmic - reserve);
-                    plans[first] = new SystemPlan(end, left, header, scale, right, compact);
+                    plans[first] = new SystemPlan(end, left, header, scale, right, compact, trailer);
                 }
             }
             if (plans[first] == null) throw new IllegalArgumentException("Measure too wide for page");
@@ -423,7 +440,9 @@ public final class Layout {
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
             int leading = visible.nextSetBit(0);
             double[] tops = new double[count], bottoms = new double[count];
-            var barlines = new Barlines(score.form(), first, end, left + header);
+            var barlines = new Barlines(score.form(), first, end, left + header, plan.trailer.doubleRule());
+            double ruleEnd = right + plan.trailer.before();
+            double staffEnd = ruleEnd + plan.trailer.after();
             double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
                 double top = visible.get(staff) || staff < leading ? y : tops[visible.previousSetBit(staff)];
@@ -433,9 +452,10 @@ public final class Layout {
                 int lines = start.lines();
                 for (int i = 0; i < lines; i++) {
                     double line = top + start.ruleInset() + i * (start.tab() ? 1.5 : 1);
-                    ink.add(new Line(left, line, right, line, .11));
+                    ink.add(new Line(left, line, staffEnd, line, .11));
                 }
                 Signatures.opening(bars, first, true).draw(ink, left, top);
+                plan.trailer.draw(ink, bars, end, right, top);
                 int inkStart = ink.size();
                 Expressions marks = expressions.get(staff);
                 var tuplets = new TupletLayout();
@@ -452,6 +472,8 @@ public final class Layout {
                         inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
                     double origin = x;
                     double span = grid.width.at(scale);
+                    if (i + 1 == end && plan.trailer.before() > 0)
+                        span = right - x - Barlines.closing(score.form(), end);
                     int restCount = rests.count(i);
                     if (restCount > 0) {
                         rests.draw(ink, anchors, bars, staff, i, origin, top, span);
@@ -461,7 +483,7 @@ public final class Layout {
                         measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks, tuplets);
                     }
                     x += span + Barlines.closing(score.form(), i + 1);
-                    if (staff == leading) barlines.set(i + 1, x);
+                    if (staff == leading) barlines.set(i + 1, i + 1 == end ? ruleEnd : x);
                 }
                 if (!visible.get(staff)) {
                     // Keep the timing grid and event identities of silent bars.

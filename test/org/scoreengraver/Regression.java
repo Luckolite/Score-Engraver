@@ -469,6 +469,7 @@ public final class Regression {
         styledDirections();
         expressions();
         signatures();
+        courtesySignatures();
         slurClearance();
         chordSymbols();
         octavesAndTuplets();
@@ -670,6 +671,44 @@ public final class Regression {
         check(scene.ink().stream().filter(Scene.TupletMark.class::isInstance).count() == 3, "tuplet labels");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()
                 && o.label().equals("8va") && !o.below()), "octave line");
+    }
+
+    private static void courtesySignatures() throws Exception {
+        String rest = "<Rest><durationType>measure</durationType></Rest>";
+        String source = "<museScore><Score><Style>%s</Style><Staff id='1'>"
+                + "<Measure><voice><KeySig><concertKey>1</concertKey></KeySig>" + rest
+                + "<Clef><concertClefType>F</concertClefType>%s</Clef></voice>"
+                + "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"
+                + "<Measure><voice><KeySig><concertKey>0</concertKey>%s</KeySig>"
+                + "<TimeSig><sigN>3</sigN><sigD>4</sigD>%s</TimeSig>" + rest
+                + "</voice></Measure></Staff></Score></museScore>";
+        String hide = "<showCourtesySig>0</showCourtesySig>";
+        for (int mode = 0; mode < 3; mode++) {
+            String xml = switch (mode) {
+                case 0 -> source.formatted("", "", "", "");
+                case 1 -> source.formatted("<genCourtesyClef>0</genCourtesyClef><genCourtesyKeysig>0</genCourtesyKeysig>"
+                        + "<genCourtesyTimesig>0</genCourtesyTimesig>", "", "", "");
+                default -> source.formatted("", "<showCourtesyClef>0</showCourtesyClef>", hide, hide);
+            };
+            Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+            var scene = Layout.engrave(score, 90);
+            var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+            var clefs = glyphs.stream().filter(g -> g.code() == 0xe062).toList();
+            var threes = glyphs.stream().filter(g -> g.code() == 0xe083).toList();
+            var naturals = glyphs.stream().filter(g -> g.code() == 0xe261).toList();
+            int expected = mode == 0 ? 2 : 1;
+            check(clefs.size() == expected && threes.size() == expected && naturals.size() == 1,
+                    "courtesy visibility and single key cancellation " + mode);
+            var natural = naturals.get(0);
+            check(clefs.get(0).x() < natural.x() && natural.x() < threes.get(0).x(), "signature order");
+            if (mode == 0) {
+                var rules = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(l -> l.x() == l.endX() && l.x() > clefs.get(0).x() && l.x() < natural.x()).toList();
+                check(rules.size() == 2 && threes.get(0).x() < 86, "double barline before courtesy key and meter");
+            }
+            check((natural.x() > 60) == (mode == 0) && (clefs.get(0).scale() < 1) == (mode == 0),
+                    "warning before the break or full header after it");
+        }
     }
 
     private static void signatures() throws Exception {
