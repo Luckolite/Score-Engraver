@@ -893,6 +893,7 @@ public final class Regression {
         signatures();
         meterForms();
         compositeMeter();
+        meterPresentation();
         meterBreaks();
         boundarySignatures();
         courtesySignatures();
@@ -1325,6 +1326,28 @@ public final class Regression {
         double split = (scene.anchors().get(3).headX() + scene.anchors().get(4).headX()) / 2;
         check(beams.size() == 3 && beams.stream().noneMatch(b -> b.x() < split && b.endX() > split),
                 "composite beat group boundary");
+    }
+
+    private static void meterPresentation() throws Exception {
+        String source = "<measure><attributes><time %s><beats>%s</beats><beat-type>%d</beat-type>"
+                + "</time></attributes><note><rest measure='yes'/><duration>%d</duration><type>whole</type>"
+                + "</note></measure>";
+        var score = parse(source.formatted("symbol='single-number'", "3", 4, 3)
+                + source.formatted("symbol='note'", "3", 4, 3)
+                + source.formatted("symbol='dotted-note'", "6", 8, 3)
+                + source.formatted("separator='diagonal'", "3", 4, 3));
+        var bars = score.staves().get(0);
+        check(bars.stream().allMatch(bar -> bar.opening().meter().duration().equals(new Time(3, 1))),
+                "meter presentation does not change rhythm");
+        var glyphs = Layout.engrave(score, 240).ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).map(Scene.Glyph::code)
+                .filter(c -> c >= 0xe080 && c <= 0xe08f || c >= 0xeca0 && c <= 0xecb7).toList();
+        check(glyphs.equals(java.util.List.of(0xe083, 0xe083, 0xeca6, 0xe082, 0xeca6, 0xecb7, 0xe083, 0xe084)),
+                "single number, downstem note, dotted note and diagonal fraction");
+        var nativeTime = Xml.parse(new ByteArrayInputStream(
+                "<TimeSig><sigN>3</sigN><sigD>4</sigD><textN>3</textN></TimeSig>".getBytes(StandardCharsets.UTF_8)));
+        check(MeterReader.nativeScore(nativeTime, new Meter(4, 4)).equals(bars.get(0).opening().meter()),
+                "MuseScore single-number signature");
     }
 
     private static void signatures() throws Exception {

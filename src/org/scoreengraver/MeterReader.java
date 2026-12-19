@@ -11,6 +11,13 @@ final class MeterReader {
     private MeterReader() {}
 
     static Meter musicXml(Element time, Meter prior) {
+        MeterSeparator separator = switch (time.getAttribute("separator")) {
+            case "horizontal" -> MeterSeparator.HORIZONTAL;
+            case "diagonal" -> MeterSeparator.DIAGONAL;
+            case "vertical" -> MeterSeparator.VERTICAL;
+            case "adjacent" -> MeterSeparator.ADJACENT;
+            default -> MeterSeparator.NONE;
+        };
         var numerators = children(time, "beats");
         var denominators = children(time, "beat-type");
         if (numerators.size() > 1 && numerators.size() == denominators.size()) {
@@ -25,7 +32,7 @@ final class MeterReader {
             var pulses = new ArrayList<Integer>();
             for (MeterPart part : parts)
                 pulses.addAll(part.pulses(unit));
-            return new Meter(pulses.stream().reduce(0, Math::addExact), unit, MeterSymbol.NUMERIC, pulses, parts);
+            return new Meter(pulses.stream().reduce(0, Math::addExact), unit, MeterSymbol.NUMERIC, pulses, parts, separator);
         }
         String numerator = text(time, "beats");
         int unit = number(time, "beat-type", prior.unit());
@@ -33,15 +40,24 @@ final class MeterReader {
         if (numerator.contains("+")) {
             List<Integer> groups = groups(numerator);
             int beats = groups.stream().reduce(0, Math::addExact);
-            return new Meter(beats, unit, MeterSymbol.NUMERIC, groups);
+            MeterSymbol form = symbol(beats, unit, time.getAttribute("symbol"));
+            if (form == MeterSymbol.DOTTED_NOTE && groups.stream().anyMatch(n -> n % 3 != 0))
+                form = MeterSymbol.NUMERIC;
+            return new Meter(beats, unit, form, groups, List.of(), separator);
         }
-        return simple(Integer.parseInt(numerator), unit, time.getAttribute("symbol"));
+        int beats = Integer.parseInt(numerator);
+        return new Meter(beats, unit, symbol(beats, unit, time.getAttribute("symbol")),
+                List.of(), List.of(), separator);
     }
 
     static Meter nativeScore(Element time, Meter prior) {
         int beats = number(time, "sigN", prior.beats());
         int unit = number(time, "sigD", prior.unit());
         String numerator = text(time, "textN"), denominator = text(time, "textD");
+        // MuseScore saves a single-number signature as a custom numerator
+        // without a denominator. Keep the stored meter for rhythmic layout.
+        if (numerator.equals(Integer.toString(beats)) && denominator.isEmpty())
+            return new Meter(beats, unit, MeterSymbol.SINGLE_NUMBER, List.of());
         // Native labels are free text. Only use a grouping if it describes the actual bar.
         if (numerator.contains("+") && (denominator.isEmpty() || denominator.equals(Integer.toString(unit)))) {
             try {
@@ -75,11 +91,19 @@ final class MeterReader {
     }
 
     private static Meter simple(int beats, int unit, String name) {
-        MeterSymbol symbol = switch (name) {
+        return new Meter(beats, unit, symbol(beats, unit, name), List.of());
+    }
+
+    private static MeterSymbol symbol(int beats, int unit, String name) {
+        return switch (name) {
             case "common", "1" -> beats == 4 && unit == 4 ? MeterSymbol.COMMON : MeterSymbol.NUMERIC;
             case "cut", "2" -> beats == 2 && unit == 2 ? MeterSymbol.CUT : MeterSymbol.NUMERIC;
+            case "single-number" -> MeterSymbol.SINGLE_NUMBER;
+            case "note" -> Meter.noteUnit(unit) ? MeterSymbol.NOTE : MeterSymbol.NUMERIC;
+            case "dotted-note" -> beats % 3 == 0 && unit >= 2 && unit % 2 == 0 && Meter.noteUnit(unit / 2)
+                    ? MeterSymbol.DOTTED_NOTE : MeterSymbol.NUMERIC;
             default -> MeterSymbol.NUMERIC;
         };
-        return new Meter(beats, unit, symbol, List.of());
     }
+
 }

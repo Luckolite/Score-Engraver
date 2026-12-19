@@ -271,7 +271,13 @@ and `Svg.render(scene, font)`.
   2/4 + 3/8 and 3/8 + 2/4. reference_renderer 2.26 preserved both fractions and its
   automatic beams matched the example. MuseScore 4.7.5 imported only the
   final fraction of each signature. Arbitrary native replacement text
-  remains unsupported.
+  remains unsupported. MusicXML single-number, note and dotted-note
+  symbols and all five fraction separators are shown in the
+  [meter display example](../examples/meter-display.musicxml). These
+  presentation settings leave the metrical fraction and event timing intact.
+  Native MuseScore single-number signatures are also recognized. In the
+  display example, MuseScore 4.7.5 and reference_converter 2.26 preserved the first
+  single number but did not preserve the note symbols or separators.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
   Within a system the new clef precedes an ordinary barline. The key and

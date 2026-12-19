@@ -203,9 +203,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public enum MeterSymbol { NUMERIC, COMMON, CUT }
+    public enum MeterSymbol { NUMERIC, COMMON, CUT, SINGLE_NUMBER, NOTE, DOTTED_NOTE }
+    public enum MeterSeparator { NONE, HORIZONTAL, DIAGONAL, VERTICAL, ADJACENT }
 
-    public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts) {
+    public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts, MeterSeparator separator) {
+        public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts) {
+            this(beats, unit, symbol, groups, parts, MeterSeparator.NONE);
+        }
         public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups) {
             this(beats, unit, symbol, groups, List.of());
         }
@@ -215,10 +219,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         public Meter {
             if (beats < 1 || unit < 1) throw new IllegalArgumentException("Invalid meter");
+            java.util.Objects.requireNonNull(separator);
             if (symbol == null || symbol == MeterSymbol.COMMON && (beats != 4 || unit != 4)
                     || symbol == MeterSymbol.CUT && (beats != 2 || unit != 2))
                 throw new IllegalArgumentException("Meter symbol disagrees with its fraction");
+            if (symbol == MeterSymbol.NOTE && !noteUnit(unit)
+                    || symbol == MeterSymbol.DOTTED_NOTE && (beats % 3 != 0 || unit % 2 != 0 || !noteUnit(unit / 2)))
+                throw new IllegalArgumentException("Invalid note-based meter");
             groups = List.copyOf(groups);
+            if (symbol == MeterSymbol.DOTTED_NOTE && groups.stream().anyMatch(n -> n % 3 != 0))
+                throw new IllegalArgumentException("Invalid dotted beat grouping");
             parts = List.copyOf(parts);
             if (!parts.isEmpty()) {
                 if (symbol != MeterSymbol.NUMERIC || parts.size() < 2)
@@ -230,10 +240,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                 }
                 if (!groups.equals(combined)) throw new IllegalArgumentException("Composite meter groups disagree");
             }
-            if (!groups.isEmpty() && (symbol != MeterSymbol.NUMERIC
+            if (!groups.isEmpty() && (symbol == MeterSymbol.COMMON || symbol == MeterSymbol.CUT
                     || groups.stream().anyMatch(n -> n < 1)
                     || groups.stream().mapToLong(Integer::longValue).sum() != beats))
                 throw new IllegalArgumentException("Invalid beat grouping");
+        }
+        static boolean noteUnit(int unit) {
+            return unit > 0 && unit <= 1024 && Integer.bitCount(unit) == 1;
         }
         Time duration() { return new Time(4L * beats, unit); }
     }
