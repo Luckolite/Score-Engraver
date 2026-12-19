@@ -11,31 +11,42 @@ import static org.scoreengraver.Xml.*;
 
 /** Resolve native chord and note spanners while the staff cursor is available. */
 final class NativeSpanners {
-    private record Point(int bar, Time time, int grace) {
+    private record Point(int voice, int bar, Time time, int grace) {
         Point relative(Element link) throws SAXException {
             for (var location : children(link, "location")) {
                 String fraction = text(location, "fractions");
                 Time at = fraction.isEmpty() ? time : time.plus(MuseScore.fraction(fraction));
                 // MuseScore numbers grace notes from zero. A missing index means the principal note.
-                return new Point(bar + number(location, "measures", 0), at, number(location, "grace", -1) + 1);
+                return new Point(voice + number(location, "voices", 0), bar + number(location, "measures", 0),
+                        at, number(location, "grace", -1) + 1);
             }
             return null;
         }
     }
 
     private record Open(int id, Point start, Point end) {}
-    private final Map<String, List<Open>> voices = new HashMap<>();
+    private record Link(Point start, Point end) {}
+    private final Map<Link, Integer> crossVoice = new HashMap<>();
+    private final Map<Integer, List<Open>> voices = new HashMap<>();
     private int sequence;
     Map<Element, List<Endpoint>> legacySlurs = Map.of();
 
-    private int begin(String voice, Point start, Point end) {
+    // Each voice is stored separately. Either end of a cross-voice slur
+    // can arrive first, so use its directed pair of musical locations.
+    private int link(Point start, Point end) {
+        return crossVoice.computeIfAbsent(new Link(start, end), key -> ++sequence);
+    }
+
+    private int begin(Point start, Point end) {
+        if (end != null && start.voice != end.voice) return link(start, end);
         var slur = new Open(++sequence, start, end);
-        voices.computeIfAbsent(voice, key -> new ArrayList<>()).add(slur);
+        voices.computeIfAbsent(start.voice, key -> new ArrayList<>()).add(slur);
         return slur.id;
     }
 
-    private int finish(String voice, Point end, Point start) {
-        var open = voices.get(voice);
+    private int finish(Point end, Point start) {
+        if (start != null && start.voice != end.voice) return link(start, end);
+        var open = voices.get(end.voice);
         if (open == null || open.isEmpty()) return ++sequence;
         // Prefer reciprocal links, then a single matching location. Older
         // exports without locations retain the usual innermost-first order.
@@ -99,13 +110,13 @@ final class NativeSpanners {
                 direction = MuseScore.direction(text(detail, "up"));
             }
             boolean slur = type == CurveKind.SLUR;
-            Point here = slur ? new Point(bar, time, grace) : null;
+            Point here = slur ? new Point(Integer.parseInt(voice), bar, time, grace) : null;
             for (var prev : children(span, "prev")) {
-                int id = slur ? finish(voice, here, here.relative(prev)) : 1;
+                int id = slur ? finish(here, here.relative(prev)) : 1;
                 result.add(new Endpoint(type, false, id, 0));
             }
             for (var next : children(span, "next")) {
-                int id = slur ? begin(voice, here, here.relative(next)) : 1;
+                int id = slur ? begin(here, here.relative(next)) : 1;
                 result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke));
             }
         }

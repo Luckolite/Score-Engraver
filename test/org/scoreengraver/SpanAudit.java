@@ -41,9 +41,8 @@ public final class SpanAudit {
                 var system = systems.get(row);
                 for (int i = system.first(); i < system.end(); i++) {
                     Bar bar = staff.get(i);
-                    for (int index = 0; index < bar.events().size(); index++) {
+                    for (int index : Curves.endpointOrder(bar.events())) {
                         Event event = bar.events().get(index);
-                        if (event.style().endpoints().isEmpty()) continue;
                         // One printed arc can carry both an explicit slur and a technical label.
                         Map<Start, Boolean> arrivals = new HashMap<>();
                         for (Endpoint end : event.style().endpoints()) {
@@ -53,7 +52,8 @@ public final class SpanAudit {
                                 case BEND -> Kind.BEND;
                                 case GLISSANDO, SLIDE -> Kind.SLIDE;
                             };
-                            var key = new Key(kind, event.voice(), end.kind() + "/" + end.number(),
+                            String voice = end.kind() == CurveKind.SLUR ? "" : event.voice();
+                            var key = new Key(kind, voice, end.kind() + "/" + end.number(),
                                     kind == Kind.TIE ? event.step() : null);
                             var start = record(open, expected, key, end.start(), row, i, index, input);
                             if (kind == Kind.SLUR && start != null) {

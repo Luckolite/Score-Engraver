@@ -31,6 +31,36 @@ final class Curves {
     private final ArrayDeque<Span> pending;
     private final List<Continuation> active = new ArrayList<>();
 
+    // Staff voices may be serialized in blocks. Reorder only references to
+    // the marked events so anchors and playback retain their source indices.
+    static List<Integer> endpointOrder(List<Event> events) {
+        var indices = new ArrayList<Integer>();
+        boolean mixed = false;
+        for (int i = 0; i < events.size(); i++) {
+            Event event = events.get(i);
+            if (event.style().endpoints().isEmpty()) continue;
+            if (!indices.isEmpty() && !events.get(indices.get(0)).voice().equals(event.voice())) mixed = true;
+            indices.add(i);
+        }
+        if (mixed) indices.sort(Comparator.comparing(i -> new Layout.Column(events.get(i))));
+        return indices;
+    }
+
+    private Start takeStart(ArrayDeque<Start> open, Event stop) {
+        // Some MusicXML writers reuse a number in simultaneous voices.
+        if (open.size() > 1) {
+            for (var iterator = open.iterator(); iterator.hasNext();) {
+                Start candidate = iterator.next();
+                var point = candidate.point;
+                if (bars.get(point.bar).events().get(point.event).voice().equals(stop.voice())) {
+                    iterator.remove();
+                    return candidate;
+                }
+            }
+        }
+        return open.pop();
+    }
+
     Curves(List<Bar> bars) {
         this.bars = bars;
         Map<Key, ArrayDeque<Start>> open = new HashMap<>();
@@ -38,12 +68,15 @@ final class Curves {
         Map<Pair, Span> techniques = new HashMap<>();
         for (int bar = 0; bar < bars.size(); bar++) {
             List<Event> events = bars.get(bar).events();
+            var indices = endpointOrder(events);
+            if (indices.isEmpty()) continue;
             var voices = new VoicePlan(bars.get(bar));
-            for (int i = 0; i < events.size(); i++) {
+            for (int i : indices) {
                 Event event = events.get(i);
                 for (Endpoint end : event.style().endpoints()) {
                     Integer pitch = end.kind() == CurveKind.TIE ? event.step() : null;
-                    Key key = new Key(event.voice(), end.kind(), end.number(), pitch);
+                    String voice = end.kind() == CurveKind.SLUR ? "" : event.voice();
+                    Key key = new Key(voice, end.kind(), end.number(), pitch);
                     var starts = open.computeIfAbsent(key, k -> new ArrayDeque<>());
                     Point point = new Point(bar, i);
                     if (end.start()) {
@@ -54,7 +87,7 @@ final class Curves {
                             direction = voices.direction(event, 0);
                         starts.push(new Start(point, direction, end));
                     } else if (!starts.isEmpty()) {
-                        Start start = starts.pop();
+                        Start start = takeStart(starts, event);
                         var span = new Span(start.point, point, start.mark, start.direction);
                         if (end.kind() == CurveKind.BEND) {
                             var source = bars.get(start.point.bar).events().get(start.point.event);
