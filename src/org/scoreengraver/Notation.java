@@ -47,6 +47,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (measure.tab() && note.step() != null)
                     ink.add(new TabNumber(origin, y, note.style().fret().number()));
                 else head(note, chord, h, origin, y);
+                if (note.style().bend() != null)
+                    BendLayout.place(ink, note, measure.tab(), origin + h.offset(), y, top);
             }
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());

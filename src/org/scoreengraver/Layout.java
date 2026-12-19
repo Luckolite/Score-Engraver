@@ -179,6 +179,8 @@ public final class Layout {
                     Event note = measure.events().get(head.index());
                     if (!note.visible()) continue;
                     if (note.style().roll() != null) rolled.add(column);
+                    if (note.style().bend() != null)
+                        trailing.merge(column, chord.after() + BendLayout.reserve(note, measure.tab()), Math::max);
                     for (Endpoint endpoint : note.style().endpoints()) {
                         if (!endpoint.kind().connectsHeads()) continue;
                         if (!endpoint.start()) {
@@ -576,7 +578,7 @@ public final class Layout {
                 }
                 int lines = start.lines();
                 for (int i = 0; i < lines; i++) {
-                    double line = top + start.ruleInset() + i * (start.tab() ? 1.5 : 1);
+                    double line = top + start.ruleInset() + i * start.ruleSpacing();
                     ink.add(new Line(left, line, staffEnd, line, .11));
                 }
                 Signatures.opening(bars, first, true).draw(ink, left, top);
@@ -618,9 +620,9 @@ public final class Layout {
                     continue;
                 }
                 tuplets.draw(ink, inkStart, top, start.height(), left + header, right);
-                var line = new Curves.SystemLine(left + header, right, top,
+                var line = new Curves.SystemLine(left + header, right, top, start.height(), start.ruleSpacing(),
                         anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())));
-                curves.get(staff).draw(line, first, end, ink);
+                curves.get(staff).draw(line, first, end, ink, marks);
                 // A stop exactly at a system break belongs to the preceding line.
                 if (end < bars.size()) {
                     for (Direction d : bars.get(end).directions())

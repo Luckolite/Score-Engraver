@@ -181,6 +181,17 @@ and `Svg.render(scene, font)`.
   the staves using the beam slope and minimum stem lengths. Each hand's
   contour contributes to the slope. Opposing contours give a level beam.
   [Piano example](../examples/cross-staff.musicxml)
+* Curves pairs numbered MusicXML hammer-ons and pull-offs by voice and
+  draws a single labelled arc when a slur joins the same two notes.
+  A continuation clears the actual string count and repeats no label.
+  Open strings and plucking fingers attach to their note.
+* Bend reads positive MusicXML bend amounts in semitones and MuseScore
+  `Bend` points in hundredths of a whole tone. BendLayout leaves room beside
+  the fret for the arrow, hold or release and prints the amount in whole
+  tones. Consecutive equal points share one level. This covers the printed
+  shape only. Native `GuitarBend` spanners, vibrato and exact point timing
+  are outside this reader.
+  [String technique example](../examples/strings.musicxml)
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
   VoiceMarks puts accidentals from simultaneous voices into common columns,
   prints matching signs once and aligns automatic dots beyond the rightmost

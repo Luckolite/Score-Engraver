@@ -14,7 +14,7 @@ import static org.scoreengraver.Score.*;
 public final class SpanAudit {
     private enum Kind { SLUR, TIE, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL }
     private record Key(Kind kind, String voice, String number, Integer pitch) {}
-    private record Start(int system, int bar) {}
+    private record Start(int system, int bar, int event) {}
 
     private final Map<Kind, Integer> totals = new EnumMap<>(Kind.class);
     private int dangling;
@@ -41,16 +41,26 @@ public final class SpanAudit {
                 var system = systems.get(row);
                 for (int i = system.first(); i < system.end(); i++) {
                     Bar bar = staff.get(i);
-                    for (Event event : bar.events()) {
+                    for (int index = 0; index < bar.events().size(); index++) {
+                        Event event = bar.events().get(index);
+                        if (event.style().endpoints().isEmpty()) continue;
+                        // One printed arc can carry both an explicit slur and a technical label.
+                        Map<Start, Boolean> arrivals = new HashMap<>();
                         for (Endpoint end : event.style().endpoints()) {
                             Kind kind = switch (end.kind()) {
-                                case SLUR -> Kind.SLUR;
+                                case SLUR, HAMMER_ON, PULL_OFF -> Kind.SLUR;
                                 case TIE -> Kind.TIE;
                                 case GLISSANDO, SLIDE -> Kind.SLIDE;
                             };
                             var key = new Key(kind, event.voice(), end.kind() + "/" + end.number(),
                                     kind == Kind.TIE ? event.step() : null);
-                            record(open, expected, key, end.start(), row, i, input);
+                            var start = record(open, expected, key, end.start(), row, i, index, input);
+                            if (kind == Kind.SLUR && start != null) {
+                                Boolean previous = arrivals.put(start, end.kind().legato());
+                                if (previous != null && previous != end.kind().legato())
+                                    for (int j = start.system; j <= row; j++)
+                                        expected.get(j).merge(Kind.SLUR, -1, Integer::sum);
+                            }
                         }
                     }
                     for (Direction d : bar.directions()) {
@@ -122,13 +132,21 @@ public final class SpanAudit {
 
     private static void record(Map<Key, ArrayDeque<Start>> open, List<EnumMap<Kind, Integer>> expected,
                                Key key, boolean start, int row, int bar, int input) {
+        record(open, expected, key, start, row, bar, -1, input);
+    }
+
+    private static Start record(Map<Key, ArrayDeque<Start>> open, List<EnumMap<Kind, Integer>> expected,
+                                Key key, boolean start, int row, int bar, int event, int input) {
         var stack = open.computeIfAbsent(key, k -> new ArrayDeque<>());
-        if (start) stack.push(new Start(row, bar));
-        else {
-            if (stack.isEmpty() || stack.peek().system > row)
-                throw new AssertionError("Input " + input + " unmatched " + key + " at measure " + (bar + 1));
-            for (int i = stack.pop().system; i <= row; i++)
-                expected.get(i).merge(key.kind, 1, Integer::sum);
+        if (start) {
+            stack.push(new Start(row, bar, event));
+            return null;
         }
+        if (stack.isEmpty() || stack.peek().system > row)
+            throw new AssertionError("Input " + input + " unmatched " + key + " at measure " + (bar + 1));
+        Start first = stack.pop();
+        for (int i = first.system; i <= row; i++)
+            expected.get(i).merge(key.kind, 1, Integer::sum);
+        return first;
     }
 }

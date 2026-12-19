@@ -37,7 +37,8 @@ final class SlurFit {
             cost = Double.POSITIVE_INFINITY;
             return;
         }
-        double outside = sign * (line.top() + 2) + 2.8;
+        double halfHeight = line.height() / 2;
+        double outside = sign * (line.top() + halfHeight) + (halfHeight + .8);
         start = from == null ? outside : attachment(line, from, grace ? .63 : .83);
         end = to == null ? outside : attachment(line, to, .83);
         left = right = natural;
@@ -60,6 +61,11 @@ final class SlurFit {
                     double t = i / 8.0;
                     clear(inner.xAt(t), sign * inner.yAt(t) + .55);
                 }
+            } else if (op instanceof TabNumber tab) {
+                clear(tab.x(), sign * tab.y() + .83);
+            } else if (op instanceof BendStroke bend) {
+                clear(bend.x(), sign * bend.y() + .35);
+                clear(bend.endX(), sign * bend.endY() + (sign < 0 && !bend.label().isEmpty() ? 2 : .35));
             } else if (op instanceof Glyph g) {
                 glyph(g);
             } else if (op instanceof TupletMark t) {
@@ -87,13 +93,13 @@ final class SlurFit {
             if (start > end) end += shift;
             else start += shift;
         }
-        clearStaffRule(line.top());
+        clearStaffRule(line);
         cost += 2 * (start + end - original) + left + right - 2 * natural;
     }
 
     // A near-horizontal crest disappears against a staff line. Lift only the
     // shoulders so attachments and all previously established clearances hold.
-    private void clearStaffRule(double top) {
+    private void clearStaffRule(SystemLine line) {
         Curve arch = new Curve(CurveKind.SLUR, x, start, endX, end, left, right, .19);
         double peak = Math.max(start, end), t = 0;
         for (int i = 1; i < 24; i++) {
@@ -104,9 +110,9 @@ final class SlurFit {
             }
         }
         if (t < .2 || t > .8) return;
-        double rule = Math.rint(sign * peak - top);
-        double distance = peak - sign * (top + rule);
-        if (rule < 0 || rule > 4 || Math.abs(distance) >= .2) return;
+        double rule = line.nearestRule(sign * peak - line.top());
+        double distance = peak - sign * (line.top() + rule);
+        if (rule < 0 || rule > line.height() || Math.abs(distance) >= .2) return;
         double lift = Math.min(limit - Math.max(left, right), (.26 - distance) / (3 * t * (1 - t)));
         left += lift;
         right += lift;
@@ -124,7 +130,7 @@ final class SlurFit {
         height += gap;
         // Avoid losing a tapered end on a staff rule.
         double relative = sign * height - line.top();
-        if (relative > -.12 && relative < 4.12 && Math.abs(relative - Math.rint(relative)) < .14)
+        if (relative > -.12 && relative < line.height() + .12 && Math.abs(relative - line.nearestRule(relative)) < .14)
             height += .17;
         return height;
     }

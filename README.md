@@ -40,6 +40,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <summary>🎸 &nbsp; Guitar tabs, chord symbols &amp; lyrics</summary>
 
 - **Tablature** — Show fret numbers on the strings specified in the score.
+- **[String techniques](examples/strings.musicxml)** — Draw MusicXML hammer-ons and pull-offs, open strings, bends, pre-bends and releases. Read native MuseScore bend points.
 - **Chord symbols** — Place chord names, extensions and inversions above the music.
 - **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, fret numbers, fingerings and barres.
 - **Lyrics** — Center mixed bold, italic and regular text on notes, stack verses and carry hyphens and sustained syllables across page turns.

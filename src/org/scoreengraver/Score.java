@@ -97,7 +97,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { SIGN, JUMP, BREATH, FINGERING, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
+    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number) {
@@ -254,11 +254,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public Signature closing() { return signatures.lastEntry().getValue(); }
         double ruleInset() { return tab() ? 0 : (5 - lines) * .5; }
         public boolean tab() { return tabLines > 0; }
-        public double height() { return tab() ? (tabLines - 1) * 1.5 : 4; }
+        double ruleSpacing() { return tab() ? 1.5 : 1; }
+        public double height() { return tab() ? (tabLines - 1) * ruleSpacing() : 4; }
     }
 
     public enum CurveKind {
-        SLUR, TIE, SLIDE, GLISSANDO;
+        SLUR, TIE, SLIDE, GLISSANDO, HAMMER_ON, PULL_OFF;
+        boolean legato() { return this == HAMMER_ON || this == PULL_OFF; }
         boolean connectsHeads() { return this == SLIDE || this == GLISSANDO; }
     }
     public enum SlideLine { SOLID, WAVY, DASHED, DOTTED }
@@ -266,7 +268,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         static final SlideStyle PLAIN = new SlideStyle(SlideLine.SOLID, "");
         boolean wavy() { return line == SlideLine.WAVY; }
     }
-    public record Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide) {
+    public record Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide,
+                           String technique) {
+        public Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide) {
+            this(kind, start, number, direction, slide, "");
+        }
         public Endpoint(CurveKind kind, boolean start, int number, int direction) {
             this(kind, start, number, direction, SlideStyle.PLAIN);
         }
@@ -340,7 +346,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
-                        Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement, Tremolo tremolo) {
+                        Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
+                        Tremolo tremolo, Bend bend) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement, Tremolo tremolo) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, tremolo, null);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                      Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement) {
             this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, null);
@@ -383,7 +394,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         private Event withStrokes(BeamLink bridge, int side, Tremolo tremolo) {
             Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
-                    bridge, style.head, style.unpitched, style.placement, tremolo);
+                    bridge, style.head, style.unpitched, style.placement, tremolo, style.bend);
             return new Event(onset, duration, voice, step, alter, accidental, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }

@@ -13,10 +13,18 @@ import static org.scoreengraver.Scene.*;
 final class Curves {
     private record Key(String voice, CurveKind kind, int number, Integer pitch) {}
     private record Point(int bar, int event) {}
-    private record Start(Point point, int direction, SlideStyle slide) {}
-    private record Span(Point from, Point to, CurveKind kind, int direction, SlideStyle slide) {}
+    private record Start(Point point, int direction, Endpoint mark) {}
+    private record Span(Point from, Point to, Endpoint mark, int direction) {}
+    private record Pair(Point from, Point to) {}
     private record Continuation(Span span, int direction, double height) {}
-    record SystemLine(double left, double right, double top, List<Anchor> notes, List<Ink> obstacles) {}
+    record SystemLine(double left, double right, double top, double height, double spacing,
+                      List<Anchor> notes, List<Ink> obstacles) {
+        SystemLine(double left, double right, double top, List<Anchor> notes, List<Ink> obstacles) {
+            this(left, right, top, 4, 1, notes, obstacles);
+        }
+
+        double nearestRule(double relative) { return Math.rint(relative / spacing) * spacing; }
+    }
 
     private final List<Bar> bars;
     private final ArrayDeque<Span> pending;
@@ -26,6 +34,7 @@ final class Curves {
         this.bars = bars;
         Map<Key, ArrayDeque<Start>> open = new HashMap<>();
         List<Span> spans = new ArrayList<>();
+        Map<Pair, Span> techniques = new HashMap<>();
         for (int bar = 0; bar < bars.size(); bar++) {
             List<Event> events = bars.get(bar).events();
             var voices = new VoicePlan(bars.get(bar));
@@ -39,15 +48,32 @@ final class Curves {
                     if (end.start()) {
                         // Opposing voices curve outwards to leave the other voice clear.
                         int direction = end.direction();
+                        if (direction == 0 && end.kind().legato() && bars.get(bar).tab()) direction = 1;
                         if (direction == 0 && voices.active())
                             direction = voices.direction(event, 0);
-                        starts.push(new Start(point, direction, end.slide()));
+                        starts.push(new Start(point, direction, end));
                     } else if (!starts.isEmpty()) {
                         Start start = starts.pop();
-                        spans.add(new Span(start.point, point, end.kind(), start.direction, start.slide));
+                        var span = new Span(start.point, point, start.mark, start.direction);
+                        spans.add(span);
+                        if (end.kind().legato()) techniques.put(new Pair(start.point, point), span);
                     }
                 }
             }
+        }
+        // MusicXML sometimes supplies both a playing technique and a slur over the same heads.
+        if (!techniques.isEmpty()) {
+            spans.removeIf(span -> {
+                if (span.mark.kind() != CurveKind.SLUR) return false;
+                Pair pair = new Pair(span.from, span.to);
+                Span technique = techniques.get(pair);
+                if (technique == null) return false;
+                if (technique.mark.direction() == 0 && span.mark.direction() != 0)
+                    techniques.put(pair, new Span(span.from, span.to, technique.mark, span.direction));
+                return true;
+            });
+            spans.replaceAll(span -> span.mark.kind().legato()
+                    ? techniques.get(new Pair(span.from, span.to)) : span);
         }
         spans.sort(Comparator.comparingInt(span -> span.from.bar));
         pending = new ArrayDeque<>(spans);
@@ -55,7 +81,7 @@ final class Curves {
 
     boolean continues() { return !active.isEmpty(); }
 
-    void draw(SystemLine line, int first, int end, List<Ink> ink) {
+    void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks) {
         if (active.isEmpty() && (pending.isEmpty() || pending.peek().from.bar >= end)) return;
         Map<Point, Anchor> notes = new HashMap<>();
         for (Anchor a : line.notes) notes.put(new Point(a.bar(), a.index()), a);
@@ -69,12 +95,12 @@ final class Curves {
             Span span = item.span;
             Anchor from = span.from.bar < first ? null : notes.get(span.from);
             Anchor to = span.to.bar >= end ? null : notes.get(span.to);
-            if (span.kind.connectsHeads()) {
+            if (span.mark.kind().connectsHeads()) {
                 Slide slide = slide(line, from, to, item);
                 if (slide != null) ink.add(slide);
                 continue;
             }
-            Curve curve = span.kind == CurveKind.TIE
+            Curve curve = span.mark.kind() == CurveKind.TIE
                     ? TieFit.fit(line, bars.get(first), from, to, item.height, item.direction, span.direction == 0)
                     : SlurFit.fit(line, from, to, item.direction,
                             span.direction == 0 && from != null && to != null,
@@ -82,6 +108,11 @@ final class Curves {
             if (curve != null) {
                 ink.add(curve);
                 line.obstacles.add(curve);
+                if (from != null && span.mark.kind().legato()) {
+                    var event = bars.get(from.bar()).events().get(from.index());
+                    var label = new Direction(event.onset(), Mark.LEGATO, span.mark.technique(), curve.leftLift() > 0);
+                    marks.add(label, curve.xAt(.5));
+                }
             }
         }
         active.removeIf(item -> item.span.to.bar < end);
@@ -114,7 +145,7 @@ final class Curves {
             else startY = endY - delta;
         }
         double slope = (endY - startY) / (right - x);
-        SlideStyle style = item.span.slide;
+        SlideStyle style = item.span.mark.slide();
         if (from == null && !style.label().isEmpty()) style = new SlideStyle(style.line(), "");
         return new Slide(x + leftInset, startY + slope * leftInset, right - rightInset, endY - slope * rightInset, style);
     }

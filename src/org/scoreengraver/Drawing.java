@@ -58,6 +58,7 @@ abstract class Drawing {
             } else if (op instanceof MultiRest r) multiRest(r);
             else if (op instanceof Arpeggio a) arpeggio(a);
             else if (op instanceof Slide s) slide(s);
+            else if (op instanceof BendStroke b) BendLayout.draw(this, b);
             else if (op instanceof Line l) segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness());
             else if (op instanceof Curve c) {
                 double dx = c.arm();
@@ -258,6 +259,7 @@ abstract class Drawing {
         }
         Type type = switch (label.mark()) {
             case DYNAMIC -> new Type(2, true, true);
+            case LEGATO -> new Type(1.5, true, false);
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
             case HARMONY -> new Type(Face.SANS, 2.15, false, false);

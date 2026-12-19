@@ -59,7 +59,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             Fret fret = note.style().fret();
             if (fret == null || fret.string() > bar.tabLines())
                 throw new IllegalArgumentException("Missing or out-of-range TAB string");
-            return (fret.string() - 1) * 1.5;
+            return (fret.string() - 1) * bar.ruleSpacing();
         }
         if (note.step() == null) return note.value() == 1 ? 1 : 2;
         return 4 - .5 * (note.step() - bar.at(note.onset()).clef().bottomStep());

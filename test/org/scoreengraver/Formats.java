@@ -501,6 +501,7 @@ final class Formats {
             BreathTest.run(file);
             NavigationTest.run(file);
             StemTest.run(file);
+            GuitarTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

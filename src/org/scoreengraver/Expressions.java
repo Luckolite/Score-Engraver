@@ -70,6 +70,10 @@ final class Expressions {
                 var ornament = Articulations.ornament(g.code());
                 double width = ornament == null ? 1.4 : ornament.width();
                 ranges.add(new Range(g.x(), g.x() + width * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
+            } else if (op instanceof BendStroke b) {
+                double half = Math.max(.3, .75 * TextMetrics.ems(b.label()));
+                ranges.add(new Range(Math.min(b.x(), b.endX() - half), b.endX() + half,
+                        Math.min(b.y(), b.endY()) - (b.label().isEmpty() ? .1 : 1.65), Math.max(b.y(), b.endY()) + .1));
             } else if (op instanceof Slide s) {
                 double pad = s.clearance();
                 double label = s.labelSize() > 0 ? s.labelSize() + .45 : 0;
@@ -97,7 +101,7 @@ final class Expressions {
             Mark mark = item.direction.mark();
             if (mark == BREATH)
                 Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
-            else if (mark == FINGERING || mark == BOW || Fermata.isHold(mark))
+            else if (mark == LEGATO || mark == OPEN_STRING || mark == FINGERING || mark == BOW || Fermata.isHold(mark))
                 technique(ink, ranges, item, top, height);
         }
         // Octave lines hug the notes. Chord names and other text sit outside them.
@@ -127,7 +131,7 @@ final class Expressions {
                     else above = sign;
                 }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case BREATH, FINGERING, BOW, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
+                case BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));
                 }
@@ -216,7 +220,14 @@ final class Expressions {
 
     private static void technique(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {
         Direction d = item.direction;
-        boolean finger = d.mark() == FINGERING;
+        if (d.mark() == OPEN_STRING) {
+            double edge = edge(ranges, item.x - .55, item.x + .55, d.below(), top, height);
+            double y = d.below() ? edge + 1.22 : edge - .42;
+            ink.add(new Glyph(0xe614, item.x - .4, y, 1));
+            ranges.add(new Range(item.x - .4, item.x + .4, y - .8, y));
+            return;
+        }
+        boolean finger = d.mark() == FINGERING || d.mark() == LEGATO;
         Fermata hold = Fermata.isHold(d.mark()) ? Fermata.shape(d.value()) : null;
         boolean up = d.value().equals("up-bow");
         double width = finger ? d.value().length() * .92 : hold != null ? hold.width : up ? 1 : 1.25;
@@ -224,7 +235,7 @@ final class Expressions {
         double size = finger ? 1.48 : hold != null ? hold.height : up ? 2 : 1.28;
         double limit = edge(ranges, x, x + width, d.below(), top, height);
         double y = d.below() ? limit + .42 : limit - .42 - size;
-        if (finger) ink.add(new Label(FINGERING, d.value(), x, y + 1.25));
+        if (finger) ink.add(new Label(d.mark(), d.value(), x, y + 1.25));
         else if (hold != null) ink.add(hold.glyph(x, y, d.below()));
         else ink.add(new Glyph(up ? 0xe612 : 0xe610, x, y + size, 1));
         ranges.add(new Range(x, x + width, y, y + size));

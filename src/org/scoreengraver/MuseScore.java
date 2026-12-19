@@ -414,7 +414,7 @@ final class MuseScore {
         Notehead head = hit != null && (name.isEmpty() || name.equals("auto")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(),
-                roll, null, head, hit != null, placement, tremolo);
+                roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note));
     }
 
     private static void endpoints(Element parent, List<Endpoint> result) {

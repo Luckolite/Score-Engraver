@@ -216,6 +216,46 @@ public final class MusicXml {
         return voices;
     }
 
+    private static boolean endpoint(Element item, List<Endpoint> endpoints) {
+        CurveKind kind = switch (item.getTagName()) {
+            case "slur" -> CurveKind.SLUR;
+            case "tied" -> CurveKind.TIE;
+            case "slide" -> CurveKind.SLIDE;
+            case "glissando" -> CurveKind.GLISSANDO;
+            case "hammer-on" -> CurveKind.HAMMER_ON;
+            case "pull-off" -> CurveKind.PULL_OFF;
+            default -> null;
+        };
+        if (kind == null) return false;
+        boolean start = item.getAttribute("type").equals("start");
+        if (!start && !item.getAttribute("type").equals("stop")) return true;
+        if ("no".equals(item.getAttribute("print-object"))) return true;
+        String number = item.getAttribute("number");
+        int direction = switch (item.getAttribute("placement")) {
+            case "above" -> 1;
+            case "below" -> -1;
+            default -> 0;
+        };
+        SlideStyle slide = SlideStyle.PLAIN;
+        String technique = "";
+        if (start && kind.connectsHeads()) {
+            SlideLine line = switch (item.getAttribute("line-type")) {
+                case "wavy" -> SlideLine.WAVY;
+                case "dashed" -> SlideLine.DASHED;
+                case "dotted" -> SlideLine.DOTTED;
+                case "solid" -> SlideLine.SOLID;
+                default -> kind == CurveKind.GLISSANDO ? SlideLine.WAVY : SlideLine.SOLID;
+            };
+            slide = new SlideStyle(line, item.getTextContent().strip());
+        } else if (start && kind.legato()) {
+            technique = item.getTextContent().strip();
+            if (technique.isEmpty()) technique = kind == CurveKind.HAMMER_ON ? "H" : "P";
+        }
+        endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
+                direction, slide, technique));
+        return true;
+    }
+
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
                               boolean explicitBeams, int part) {
         Integer step = null;
@@ -262,6 +302,7 @@ public final class MusicXml {
         Tremolo tremolo = null;
         List<String> marks = new ArrayList<>();
         Fret fret = null;
+        Bend bend = null;
         List<Endpoint> endpoints = new ArrayList<>();
         boolean slash = children(e, "grace").stream().anyMatch(g -> "yes".equals(g.getAttribute("slash")));
         for (Element notation : children(e, "notations"))
@@ -278,57 +319,32 @@ public final class MusicXml {
                     roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0, shape);
                     continue;
                 }
-                CurveKind kind = switch (group.getTagName()) {
-                    case "slur" -> CurveKind.SLUR;
-                    case "tied" -> CurveKind.TIE;
-                    case "slide" -> CurveKind.SLIDE;
-                    case "glissando" -> CurveKind.GLISSANDO;
-                    default -> null;
-                };
-                if (kind != null) {
-                    String type = group.getAttribute("type");
-                    if (!type.equals("start") && !type.equals("stop")) continue;
-                    String number = group.getAttribute("number");
-                    int direction = switch (group.getAttribute("placement")) {
-                        case "above" -> 1;
-                        case "below" -> -1;
-                        default -> 0;
-                    };
-                    SlideStyle slide = SlideStyle.PLAIN;
-                    if (kind.connectsHeads() && type.equals("start")) {
-                        SlideLine line = switch (group.getAttribute("line-type")) {
-                            case "wavy" -> SlideLine.WAVY;
-                            case "dashed" -> SlideLine.DASHED;
-                            case "dotted" -> SlideLine.DOTTED;
-                            case "solid" -> SlideLine.SOLID;
-                            default -> kind == CurveKind.GLISSANDO ? SlideLine.WAVY : SlideLine.SOLID;
-                        };
-                        slide = new SlideStyle(line, group.getTextContent().strip());
-                    }
-                    endpoints.add(new Endpoint(kind, type.equals("start"),
-                            number.isEmpty() ? 1 : Integer.parseInt(number), direction, slide));
-                } else {
-                    if (group.getTagName().equals("technical") && has(group, "string") && has(group, "fret"))
+                if (endpoint(group, endpoints)) continue;
+                if (group.getTagName().equals("technical")) {
+                    if (has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
-                    for (Element mark : children(group, null)) {
-                        if ("no".equals(mark.getAttribute("print-object"))) continue;
-                        if (mark.getTagName().equals("tremolo")) {
-                            tremolo = Tremolo.musicXml(mark);
-                            continue;
-                        }
-                        String side = mark.getAttribute("placement");
-                        String name = mark.getTagName();
-                        if (name.equals("breath-mark") || name.equals("caesura")) continue;
-                        if (name.equals("detached-legato")) {
-                            marks.add(Articulations.placed("staccato", side));
-                            name = "tenuto";
-                        } else if (name.equals("turn") && "yes".equals(mark.getAttribute("slash"))) {
-                            name = "slashed-turn";
-                        } else if (name.equals("inverted-mordent") && "yes".equals(mark.getAttribute("long"))) {
-                            name = "long-inverted-mordent";
-                        }
-                        marks.add(Articulations.placed(name, side));
+                    if (has(group, "bend")) bend = Bend.musicXml(group);
+                    for (var technique : children(group, null)) endpoint(technique, endpoints);
+                    continue;
+                }
+                for (Element mark : children(group, null)) {
+                    if ("no".equals(mark.getAttribute("print-object"))) continue;
+                    if (mark.getTagName().equals("tremolo")) {
+                        tremolo = Tremolo.musicXml(mark);
+                        continue;
                     }
+                    String side = mark.getAttribute("placement");
+                    String name = mark.getTagName();
+                    if (name.equals("breath-mark") || name.equals("caesura")) continue;
+                    if (name.equals("detached-legato")) {
+                        marks.add(Articulations.placed("staccato", side));
+                        name = "tenuto";
+                    } else if (name.equals("turn") && "yes".equals(mark.getAttribute("slash"))) {
+                        name = "slashed-turn";
+                    } else if (name.equals("inverted-mordent") && "yes".equals(mark.getAttribute("long"))) {
+                        name = "long-inverted-mordent";
+                    }
+                    marks.add(Articulations.placed(name, side));
                 }
             }
         List<String> beams = children(e, "beam").stream().map(Node::getTextContent).toList();
@@ -337,6 +353,6 @@ public final class MusicXml {
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll, null,
-                        Notehead.musicXml(text(e, "notehead")), unpitched, placement, tremolo));
+                        Notehead.musicXml(text(e, "notehead")), unpitched, placement, tremolo, bend));
     }
 }

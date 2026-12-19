@@ -105,7 +105,8 @@ final class Directions {
                     if ("no".equals(mark.getAttribute("print-object"))) continue;
                     String placement = mark.getAttribute("placement");
                     switch (mark.getTagName()) {
-                        case "fingering" -> add(result, time, FINGERING, mark.getTextContent(), placement);
+                        case "open-string" -> add(result, time, OPEN_STRING, "open", placement);
+                        case "fingering", "pluck" -> add(result, time, FINGERING, mark.getTextContent(), placement);
                         case "up-bow", "down-bow" -> add(result, time, BOW, mark.getTagName(), placement);
                     }
                 }
@@ -130,7 +131,9 @@ final class Directions {
                 } else if (subtype.startsWith("fermata") || item.getTagName().equals("Fermata")) {
                     Direction hold = Fermata.nativeMark(item, subtype, placement, time);
                     if (!result.contains(hold)) result.add(hold);
-                } else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
+                } else if (subtype.equals("brassMuteOpen") || subtype.equals("stringsOpenString"))
+                    add(result, time, OPEN_STRING, "open", placement);
+                else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
                     add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
             }
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
