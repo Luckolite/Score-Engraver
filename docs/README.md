@@ -672,7 +672,11 @@ events, and numbered tablature with explicit strings and frets. For MuseScore
 slurs can overlap and continue across systems. The importer honors explicit
 `up` and `down` directions, skips unmatched endpoints and fits the curve
 to the current layout. It does not reproduce manual control-point offsets.
-Overlapping native spans, some markings and legacy variants still need work.
+NativeSpanners matches modern slur endpoints within a voice using the saved
+measure offset, fractional time and grace note index. This lets two slurs
+cross, start together or share a destination. When location data is absent,
+the most recent open slur ends first. Slurs between voices, other overlapping
+native spans and some legacy markings still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 For an independent reference_renderer reference, convert a trusted MusicXML file locally

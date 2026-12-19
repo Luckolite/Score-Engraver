@@ -52,7 +52,7 @@ final class MuseScore {
             var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal);
             state.division = division;
             if (root.getAttribute("version").startsWith("2."))
-                state.legacySlurs = LegacySlurs.read(staff);
+                state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
             state.concert = concert;
             state.changes = changes.get(staff);
@@ -134,7 +134,7 @@ final class MuseScore {
             this.staff = staff;
         }
 
-        Map<Element, List<Endpoint>> legacySlurs = Map.of();
+        final NativeSpanners spanners = new NativeSpanners();
         Instrument initialInstrument = Instrument.DEFAULT;
         InstrumentTrack changes;
         boolean recording, concert;
@@ -262,10 +262,11 @@ final class MuseScore {
                                 Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 var sign = hit == null ? Accidental.nativeNote(note) : Accidental.NONE;
+                                var endpoints = spanners.read(first ? item : null, note, voice, barIndex, cursor, graceIndex);
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
-                                        style(item, note, first, hit, placement, dots, tremolo, legacySlurs)));
+                                        style(item, note, first, hit, placement, dots, tremolo, endpoints)));
                                 first = false;
                             }
                         }
@@ -385,7 +386,7 @@ final class MuseScore {
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
                                Placement placement, int dotCount, Tremolo tremolo,
-                               Map<Element, List<Endpoint>> legacySlurs) throws SAXException {
+                               List<Endpoint> endpoints) throws SAXException {
         Offset position = offset(note);
         List<Offset> dots = dotCount == 0 ? List.of()
                 : children(note, "NoteDot").stream().limit(dotCount).map(MuseScore::offset).toList();
@@ -408,12 +409,6 @@ final class MuseScore {
             case "begin32" -> BeamMode.BREAK_TERTIARY;
             default -> BeamMode.AUTO;
         };
-        List<Endpoint> endpoints = new ArrayList<>();
-        if (first) {
-            endpoints(chord, endpoints);
-            if (!legacySlurs.isEmpty()) endpoints.addAll(legacySlurs.getOrDefault(chord, List.of()));
-        }
-        endpoints(note, endpoints);
         Roll roll = null;
         for (Element arpeggio : children(chord, "Arpeggio")) {
             if (visible(arpeggio)) {
@@ -438,55 +433,12 @@ final class MuseScore {
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note));
     }
 
-    private static void endpoints(Element parent, List<Endpoint> result) {
-        if (parent.getTagName().equals("Note")) {
-            for (Element tie : children(parent, "Tie"))
-                result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0, SlideStyle.PLAIN,
-                        "", null, StrokePattern.nativeLine(tie)));
-            for (Element stop : children(parent, "endSpanner"))
-                result.add(new Endpoint(CurveKind.TIE, false, legacyId(stop), 0));
-        }
-        for (Element span : children(parent, "Spanner")) {
-            String name = span.getAttribute("type");
-            if (name.equals("GuitarBend")) {
-                GuitarBend.read(parent, span, result);
-                continue;
-            }
-            CurveKind type = switch (name) {
-                case "Slur" -> CurveKind.SLUR;
-                case "Tie" -> CurveKind.TIE;
-                case "Glissando" -> CurveKind.SLIDE;
-                default -> null;
-            };
-            if (type == null) continue;
-            int direction = 0;
-            SlideStyle slide = SlideStyle.PLAIN;
-            StrokePattern stroke = StrokePattern.SOLID;
-            for (Element detail : children(span, name)) {
-                if (type == CurveKind.SLIDE) {
-                    String label = has(detail, "text") ? text(detail, "text") : "gliss.";
-                    SlideLine line = text(detail, "subtype").equals("1") ? SlideLine.WAVY : SlideLine.SOLID;
-                    slide = new SlideStyle(line, label);
-                }
-                if (type != CurveKind.SLIDE) stroke = StrokePattern.nativeLine(detail);
-                direction = direction(text(detail, "up"));
-            }
-            if (has(span, "prev")) result.add(new Endpoint(type, false, 1, 0));
-            if (has(span, "next")) result.add(new Endpoint(type, true, 1, direction, slide, "", null, stroke));
-        }
-    }
-
     static int direction(String value) {
         return switch (value) {
             case "up" -> 1;
             case "down" -> -1;
             default -> 0;
         };
-    }
-
-    private static int legacyId(Element item) {
-        String id = item.getAttribute("id");
-        return id.isEmpty() ? 1 : Integer.parseInt(id);
     }
 
     private static boolean visible(Element item) {

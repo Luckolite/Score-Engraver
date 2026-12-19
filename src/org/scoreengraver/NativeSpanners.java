@@ -1,0 +1,118 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.w3c.dom.Element;
+import org.xml.sax.SAXException;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.Xml.*;
+
+/** Resolve native chord and note spanners while the staff cursor is available. */
+final class NativeSpanners {
+    private record Point(int bar, Time time, int grace) {
+        Point relative(Element link) throws SAXException {
+            for (var location : children(link, "location")) {
+                String fraction = text(location, "fractions");
+                Time at = fraction.isEmpty() ? time : time.plus(MuseScore.fraction(fraction));
+                // MuseScore numbers grace notes from zero. A missing index means the principal note.
+                return new Point(bar + number(location, "measures", 0), at, number(location, "grace", -1) + 1);
+            }
+            return null;
+        }
+    }
+
+    private record Open(int id, Point start, Point end) {}
+    private final Map<String, List<Open>> voices = new HashMap<>();
+    private int sequence;
+    Map<Element, List<Endpoint>> legacySlurs = Map.of();
+
+    private int begin(String voice, Point start, Point end) {
+        var slur = new Open(++sequence, start, end);
+        voices.computeIfAbsent(voice, key -> new ArrayList<>()).add(slur);
+        return slur.id;
+    }
+
+    private int finish(String voice, Point end, Point start) {
+        var open = voices.get(voice);
+        if (open == null || open.isEmpty()) return ++sequence;
+        // Prefer reciprocal links, then a single matching location. Older
+        // exports without locations retain the usual innermost-first order.
+        int best = -1, matches = -1;
+        for (int i = open.size() - 1; i >= 0; i--) {
+            var candidate = open.get(i);
+            // A new start may precede an incoming stop on the same chord.
+            if (candidate.start.equals(end)) continue;
+            int score = (candidate.start.equals(start) ? 1 : 0) + (end.equals(candidate.end) ? 1 : 0);
+            if (score > matches) {
+                best = i;
+                matches = score;
+                if (matches == 2) break;
+            }
+        }
+        return best < 0 ? ++sequence : open.remove(best).id;
+    }
+
+    List<Endpoint> read(Element chord, Element note, String voice, int bar, Time time, int grace) throws SAXException {
+        var result = new ArrayList<Endpoint>();
+        if (chord != null) {
+            endpoints(chord, result, voice, bar, time, grace);
+            if (!legacySlurs.isEmpty()) result.addAll(legacySlurs.getOrDefault(chord, List.of()));
+        }
+        endpoints(note, result, voice, bar, time, grace);
+        return result;
+    }
+
+    private void endpoints(Element parent, List<Endpoint> result, String voice, int bar, Time time, int grace)
+            throws SAXException {
+        if (parent.getTagName().equals("Note")) {
+            for (Element tie : children(parent, "Tie"))
+                result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0, SlideStyle.PLAIN,
+                        "", null, StrokePattern.nativeLine(tie)));
+            for (Element stop : children(parent, "endSpanner"))
+                result.add(new Endpoint(CurveKind.TIE, false, legacyId(stop), 0));
+        }
+        for (Element span : children(parent, "Spanner")) {
+            String name = span.getAttribute("type");
+            if (name.equals("GuitarBend")) {
+                GuitarBend.read(parent, span, result);
+                continue;
+            }
+            CurveKind type = switch (name) {
+                case "Slur" -> CurveKind.SLUR;
+                case "Tie" -> CurveKind.TIE;
+                case "Glissando" -> CurveKind.SLIDE;
+                default -> null;
+            };
+            if (type == null) continue;
+            int direction = 0;
+            SlideStyle slide = SlideStyle.PLAIN;
+            StrokePattern stroke = StrokePattern.SOLID;
+            for (Element detail : children(span, name)) {
+                if (type == CurveKind.SLIDE) {
+                    String label = has(detail, "text") ? text(detail, "text") : "gliss.";
+                    SlideLine line = text(detail, "subtype").equals("1") ? SlideLine.WAVY : SlideLine.SOLID;
+                    slide = new SlideStyle(line, label);
+                }
+                if (type != CurveKind.SLIDE) stroke = StrokePattern.nativeLine(detail);
+                direction = MuseScore.direction(text(detail, "up"));
+            }
+            boolean slur = type == CurveKind.SLUR;
+            Point here = slur ? new Point(bar, time, grace) : null;
+            for (var prev : children(span, "prev")) {
+                int id = slur ? finish(voice, here, here.relative(prev)) : 1;
+                result.add(new Endpoint(type, false, id, 0));
+            }
+            for (var next : children(span, "next")) {
+                int id = slur ? begin(voice, here, here.relative(next)) : 1;
+                result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke));
+            }
+        }
+    }
+
+    private static int legacyId(Element item) {
+        String id = item.getAttribute("id");
+        return id.isEmpty() ? 1 : Integer.parseInt(id);
+    }
+}

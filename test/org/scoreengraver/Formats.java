@@ -556,6 +556,7 @@ final class Formats {
             require(written == ScoreFiles.read(file).staves().get(0).get(0).events().get(0).step() + 7);
             legacy(file);
             legacySlurs(file);
+            NativeSpannersTest.run(file);
             CurveStrokeTest.run(file);
             tablature(file);
             Files.writeString(file, NATIVE.replace("</Measure>", "<LayoutBreak><subtype>page</subtype>"
