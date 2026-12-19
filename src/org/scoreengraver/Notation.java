@@ -17,6 +17,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     void draw(Bar measure, List<Chord> chords, double center, ToDoubleFunction<Event> position) {
+        int first = ink.size();
+        List<Articulations> pending = new ArrayList<>();
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
         for (Chord chord : chords) {
             Event e = chord.event();
@@ -68,7 +70,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             for (double y = baseY + 5 - measure.ruleInset(); y <= low; y++)
                 ink.add(new Line(left, y, right, y, .16));
             int direction = chord.direction();
-            if (marks != null) marks(marks, x, high, low, direction);
+            if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
             if (e.value() == 1) continue;
             Offset stemOffset = placement.stem();
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
@@ -77,6 +79,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             else cross.add(bar, staff, top, stem);
         }
         groups.values().forEach(group -> flush(ink, group, top));
+        for (var marks : pending) marks.draw(ink, first, chords, top);
         tuplets.collect(measure, chords, position);
     }
 
@@ -105,26 +108,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             Offset offset = note.style().placement().dot(i);
             ink.add(new Glyph(0xe1e7, origin + h.dotX(chord, i) + offset.x(),
                     y + (h.dotY() - h.y()) + offset.y(), size));
-        }
-    }
-
-    private void marks(Iterable<String> marks, double x, double high, double low, int sign) {
-        double y = sign == 1 ? Math.max(top + 4, low) + 1 : Math.min(top, high) - 1;
-        for (String mark : marks) {
-            int glyph = switch (mark) {
-                case "accent" -> 0xe4a0;
-                case "staccato" -> 0xe4a2;
-                case "tenuto" -> 0xe4a4;
-                case "strong-accent" -> 0xe4ac;
-                case "inverted-mordent" -> 0xe56c;
-                default -> 0;
-            };
-            if (glyph == 0) continue;
-            boolean ornament = glyph >= 0xe500;
-            ink.add(new Glyph(glyph + (sign == 1 && !ornament ? 1 : 0),
-                    x - (ornament ? 1 : glyph == 0xe4a2 ? .2 : .62),
-                    ornament ? Math.min(high, top) - 1.8 : y, 1));
-            y += sign;
         }
     }
 

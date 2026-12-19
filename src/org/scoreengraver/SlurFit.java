@@ -135,7 +135,7 @@ final class SlurFit {
     }
 
     private void glyph(Glyph g) {
-        if (g.x() > endX || g.x() + 2.5 < x) return;
+        if (g.x() > endX || g.x() + 4 < x) return;
         int code = g.code();
         double y = sign * g.y();
         if (Notehead.radius(code) > 0) {
@@ -149,8 +149,9 @@ final class SlurFit {
             clear(g.x() + .45 * g.scale(), y + 1.65 * g.scale());
         } else if (code >= 0xe4a0 && code <= 0xe4bf) {
             clear(g.x() + (code == 0xe4a2 || code == 0xe4a3 ? .2 : .6), y + .65);
-        } else if (code == 0xe56c) {
-            clear(g.x() + 1, y + 1);
+        } else if (code >= 0xe567 && code <= 0xe56e) {
+            double width = Articulations.ornament(code).width();
+            for (int i = 1; i <= 3; i++) clear(g.x() + width * i / 4, y + g.reach(sign) + .2);
         }
     }
 

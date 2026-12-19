@@ -87,8 +87,24 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record Glyph(int code, double x, double y, double scale) implements Ink {
         boolean flag() { return code >= 0xe240 && code <= 0xe24f; }
 
-        // Flags hang towards the head. Extra strokes extend beyond the stem tip.
+        boolean rest() { return code >= 0xe4e3 && code <= 0xe4ec; }
+
         double reach(int side) {
+            var ornament = Articulations.ornament(code);
+            if (ornament != null) return (side < 0 ? ornament.ascent() : ornament.descent()) * scale;
+            if (rest()) {
+                double extent = switch (code) {
+                    case 0xe4e5 -> 1.5;
+                    case 0xe4e6 -> side > 0 ? 1.01 : .70;
+                    case 0xe4e7 -> side > 0 ? 2 : .72;
+                    case 0xe4e8 -> side > 0 ? 2 : 1.71;
+                    case 0xe4e9 -> side > 0 ? 3.02 : 1.72;
+                    case 0xe4ea -> side > 0 ? 3 : 2.76;
+                    default -> .8;
+                };
+                return extent * scale;
+            }
+            // Flags hang towards the head. Extra strokes extend beyond the stem tip.
             if (!flag()) return .8 * scale;
             int inward = (code & 1) == 0 ? 1 : -1;
             int level = (code - 0xe240) / 2;

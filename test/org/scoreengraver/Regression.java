@@ -370,6 +370,49 @@ public final class Regression {
                 && Svg.render(scene, new byte[0]).contains("class='Arpeggio'"), "spanning symbols in SVG");
     }
 
+    private static void chordMarks() throws Exception {
+        String[] xml = {"turn", "inverted-turn", "turn slash='yes'", "vertical-turn",
+                "inverted-vertical-turn", "inverted-mordent", "mordent", "inverted-mordent long='yes'"};
+        String[] nativeNames = {"Turn", "TurnInverted", "TurnSlash", "TurnUp", "TurnUpS",
+                "ShortTrill", "Mordent", "Tremblement"};
+        var measure = new StringBuilder("<measure>");
+        var nativeBar = new StringBuilder("<museScore><Score><Staff><Measure><voice>");
+        for (int i = 0; i < xml.length; i++) {
+            measure.append("<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration>"
+                    + "<type>quarter</type><notations><ornaments><" + xml[i] + "/></ornaments></notations></note>");
+            nativeBar.append("<Chord><durationType>quarter</durationType><Ornament><subtype>ornament"
+                    + nativeNames[i] + "</subtype></Ornament><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>");
+        }
+        nativeBar.append("</voice></Measure></Staff></Score></museScore>");
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(
+                nativeBar.toString().getBytes(StandardCharsets.UTF_8))), null);
+        for (var score : List.of(nativeScore, parse(measure + "</measure>"))) {
+            var scene = Layout.engrave(score, 140);
+            var symbols = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .filter(g -> g.code() >= 0xe567 && g.code() <= 0xe56e).toList();
+            check(symbols.size() == xml.length, "all turn and mordent variants");
+            for (int i = 0; i < xml.length; i++) {
+                var g = symbols.get(i);
+                check(g.code() == 0xe567 + i && g.y() < scene.anchors().get(i).top(), "ornament type and side");
+            }
+        }
+        var voices = Layout.engrave(parse("""
+                <measure><note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration>
+                  <voice>1</voice><type>quarter</type><stem>up</stem><notations><articulations>
+                  <tenuto/><staccatissimo placement="below"/><accent print-object="no"/>
+                  </articulations></notations></note><backup><duration>1</duration></backup>
+                  <note><rest/><duration>1</duration><voice>2</voice><type>quarter</type></note></measure>
+                """), 80);
+        var marks = voices.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() >= 0xe4a0 && g.code() < 0xe4c0).toList();
+        check(marks.size() == 2 && marks.get(0).code() == 0xe4a4 && marks.get(1).code() == 0xe4a7,
+                "voice side, explicit override and hidden mark");
+        var stem = voices.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .filter(l -> l.thickness() == .12 && l.x() == l.endX()).findFirst().orElseThrow();
+        check(marks.get(0).y() < Math.min(stem.y(), stem.endY()) - .4
+                && marks.get(1).y() > voices.anchors().get(1).y() + 1.5, "clear upper stem and lower rest");
+    }
+
     private static void technique() throws Exception {
         String note = "<note><pitch><step>C</step><octave>5</octave></pitch>"
                 + "<duration>1</duration><type>eighth</type>";
@@ -638,6 +681,7 @@ public final class Regression {
         tieClearance();
         verticalSpace();
         technique();
+        chordMarks();
         gestures();
         rollsAndSlides();
         verticalSpacing();

@@ -166,6 +166,12 @@ and `Svg.render(scene, font)`.
   In 4/4, an attack sustained across beat three can complete a group of
   eighth notes on either side. Notation collects articulations across the
   visible notes of a chord and prints shared marks once.
+* Articulations fits marks after the measure’s voices have drawn their
+  stems and beams. Simultaneous voices place articulations on the stem
+  side unless the score specifies a side. Supported ornaments include
+  turns, inverted and slashed turns, vertical turns in both orientations,
+  mordents and short and long inverted mordents. Their widths and heights
+  also inform slur clearance and text placement.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans. TieFit keeps
   ties near their pitch, trims tips beside dots and accidentals, and moves

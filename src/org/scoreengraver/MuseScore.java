@@ -444,14 +444,25 @@ final class MuseScore {
         List<String> result = new ArrayList<>();
         for (Element item : children(chord, null)) {
             if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;
+            if (!visible(item)) continue;
             String type = text(item, "subtype").replace("Above", "").replace("Below", "");
-            switch (type) {
-                case "articAccent" -> result.add("accent");
-                case "articMarcato" -> result.add("strong-accent");
-                case "articTenuto" -> result.add("tenuto");
-                case "articStaccato" -> result.add("staccato");
-                case "prall", "ornamentShortTrill" -> result.add("inverted-mordent");
-            }
+            String mark = switch (type) {
+                case "articAccent" -> "accent";
+                case "articMarcato" -> "strong-accent";
+                case "articTenuto" -> "tenuto";
+                case "articStaccato" -> "staccato";
+                case "articStaccatissimo" -> "staccatissimo";
+                case "prall", "ornamentShortTrill" -> "inverted-mordent";
+                case "ornamentMordent", "mordent" -> "mordent";
+                case "ornamentTurn", "turn" -> "turn";
+                case "ornamentTurnInverted", "reverseturn" -> "inverted-turn";
+                case "ornamentTurnSlash" -> "slashed-turn";
+                case "ornamentTurnUp" -> "vertical-turn";
+                case "ornamentTurnUpS", "ornamentTurnUpInverted" -> "inverted-vertical-turn";
+                case "ornamentTremblement" -> "long-inverted-mordent";
+                default -> null;
+            };
+            if (mark != null) result.add(Articulations.placed(mark, text(item, "direction")));
         }
         return result;
     }

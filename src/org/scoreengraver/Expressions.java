@@ -61,7 +61,9 @@ final class Expressions {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
-                ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
+                var ornament = Articulations.ornament(g.code());
+                double width = ornament == null ? 1.4 : ornament.width();
+                ranges.add(new Range(g.x(), g.x() + width * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
             } else if (op instanceof Slide s) {
                 double pad = s.clearance();
                 double label = s.labelSize() > 0 ? s.labelSize() + .45 : 0;

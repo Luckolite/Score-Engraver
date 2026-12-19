@@ -285,10 +285,18 @@ public final class MusicXml {
                     if (group.getTagName().equals("technical") && has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
                     for (Element mark : children(group, null)) {
-                        if (mark.getTagName().equals("detached-legato")) {
-                            marks.add("staccato");
-                            marks.add("tenuto");
-                        } else marks.add(mark.getTagName());
+                        if ("no".equals(mark.getAttribute("print-object"))) continue;
+                        String side = mark.getAttribute("placement");
+                        String name = mark.getTagName();
+                        if (name.equals("detached-legato")) {
+                            marks.add(Articulations.placed("staccato", side));
+                            name = "tenuto";
+                        } else if (name.equals("turn") && "yes".equals(mark.getAttribute("slash"))) {
+                            name = "slashed-turn";
+                        } else if (name.equals("inverted-mordent") && "yes".equals(mark.getAttribute("long"))) {
+                            name = "long-inverted-mordent";
+                        }
+                        marks.add(Articulations.placed(name, side));
                     }
                 }
             }

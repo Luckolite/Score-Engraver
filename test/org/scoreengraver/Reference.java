@@ -54,7 +54,7 @@ public final class Reference {
             if (code == 0xe610 || code == 0xe612) return "Articulation";
             if (code == 0xe1e7) return "NoteDot";
             if (code == 0xe650 || code == 0xe655) return "PedalSegment";
-            if (code == 0xe56c || code == 0xe566) return "Ornament";
+            if (code >= 0xe566 && code <= 0xe56e) return "Ornament";
         }
         return "";
     }
