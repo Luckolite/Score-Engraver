@@ -28,9 +28,11 @@ final class Directions {
                             add(result, time, DYNAMIC, value, placement);
                         }
                     }
+                    case "segno", "coda" -> result.add(Navigation.musicXml(item, time, placement.equals("below"), false));
                     case "words" -> {
                         TextStyle style = TextMetrics.musicXmlStyle(item, 1.8);
-                        Mark mark = style.italic() && placement.equals("below") ? EXPRESSION : WORDS;
+                        Mark mark = Navigation.jumpWords(direction) ? JUMP
+                                : style.italic() && placement.equals("below") ? EXPRESSION : WORDS;
                         var words = new StyledText.Builder();
                         words.append(item.getTextContent(), style);
                         while (i + 1 < items.size() && inlineWords(items.get(i), items.get(i + 1))) {
@@ -117,6 +119,7 @@ final class Directions {
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
         switch (item.getTagName()) {
+            case "Marker", "Jump" -> Navigation.nativeItem(item, below(JUMP, placement), result);
             case "Breath" -> result.add(new Direction(time, BREATH, text(item, "symbol"),
                     placement.equals("below") || placement.equals("down")));
             case "Fingering" -> add(result, time, FINGERING, richText(item), placement);
@@ -140,7 +143,10 @@ final class Directions {
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
                 TextStyle base = TextStyle.standard(mark);
-                addWords(result, time, mark, NativeText.read(item, base), placement, base);
+                StyledText words = NativeText.read(item, base);
+                if (Navigation.hasSign(words.value())) mark = SIGN;
+                else if (Navigation.instruction(time, words.value())) mark = JUMP;
+                addWords(result, time, mark, words, placement, base);
             }
             case "Tempo" -> {
                 // Older scores often hide playback-only tempo ramps with white ink.

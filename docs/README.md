@@ -127,6 +127,12 @@ and `Svg.render(scene, font)`.
   endings. Barlines draws paired rules, repeat dots and ending fragments across
   systems and page turns. These symbols describe the printed score. Playback
   anchors follow written order without expanding repeats.
+* Navigation draws segno and coda signs from MusicXML directions and
+  barlines, MuseScore markers and embedded staff symbols. It aligns return
+  instructions such as D.S. al Coda and D.C. al Fine to the end of the bar.
+  Mixed text and symbols share a baseline and reserve space together.
+  MusicXML sound attributes alone add no printed instructions. Playback
+  anchors stay in written order.
 * InstrumentTrack indexes MuseScore instrument changes by measure and beat.
   Changes apply to every voice and staff in the part, even when the label
   is hidden or appears after affected notes in the XML. Written mode uses

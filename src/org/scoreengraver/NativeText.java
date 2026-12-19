@@ -33,7 +33,7 @@ final class NativeText {
                     case "unicodeNoteQuarterUp", "metNoteQuarterUp" -> beat("quarter");
                     case "metNote8thUp" -> beat("eighth");
                     case "metAugmentationDot" -> ".";
-                    default -> "";
+                    default -> Navigation.symbol(n.getTextContent());
                 }, style);
             } else if (n.getNodeName().equals("br")) words.append("\n", style);
             else if (n instanceof Element child) {

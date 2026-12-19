@@ -44,7 +44,8 @@ final class Expressions {
 
     void add(Direction direction, double x) {
         if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
-        if (Fermata.isHold(direction.mark()) || direction.mark() == BREATH) {
+        if (Fermata.isHold(direction.mark()) || direction.mark() == BREATH
+                || direction.mark() == SIGN || direction.mark() == JUMP) {
             for (Located old : items)
                 if (old.x == x && old.direction.mark() == direction.mark() && old.direction.below() == direction.below()
                         && old.direction.value().equals(direction.value())) return;
@@ -125,6 +126,7 @@ final class Expressions {
                     if (d.below()) below = sign;
                     else above = sign;
                 }
+                case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
                 case BREATH, FINGERING, BOW, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));

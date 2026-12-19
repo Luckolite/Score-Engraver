@@ -62,7 +62,8 @@ final class RestGroups {
             Bar bar = staff.get(i);
             if (bar.tab() || !bar.tuplets().isEmpty() || bar.signatures().size() != 1) return false;
             for (Direction d : bar.directions())
-                if (!d.time().equals(Time.ZERO) || d.eventIndex() >= 0 || Fermata.isHold(d.mark())) return false;
+                if (!d.time().equals(Time.ZERO) || d.eventIndex() >= 0 || Fermata.isHold(d.mark())
+                        || d.mark() == Mark.JUMP) return false;
             if (automatic && bar.events().isEmpty()) return false;
             for (Event e : bar.events()) {
                 if (e.step() != null || !e.style().lyrics().isEmpty() || !e.style().endpoints().isEmpty()

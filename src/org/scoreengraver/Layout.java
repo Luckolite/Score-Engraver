@@ -142,7 +142,7 @@ public final class Layout {
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
         Map<Column, Double> pauses = null;
-        double prefix = 0, stretch = 1;
+        double prefix = 0, stretch = 1, jumpWidth = 0;
         Break before = Break.AUTO;
         Time duration = Time.ZERO;
         for (var staff : score.staves()) {
@@ -157,6 +157,7 @@ public final class Layout {
             }
             // Chord boxes share the same centered spacing constraints as syllables.
             for (Direction d : measure.directions()) {
+                if (d.mark() == Mark.JUMP) jumpWidth = Math.max(jumpWidth, Navigation.width(d) + .6);
                 if (d.mark() == Mark.BREATH) {
                     if (pauses == null) pauses = new TreeMap<>();
                     // The widest simultaneous mark reserves space once across the ensemble.
@@ -270,6 +271,8 @@ public final class Layout {
         int count = rests.count(bar);
         if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
         double padding = words == null ? 0 : words.fit(.68, 0, null, null).extra;
+        // A short final bar must still hold its closing instruction.
+        padding = Math.max(padding, jumpWidth - width.fixed - width.reserve);
         return new Grid(offsets, plans, changes, pauseInsets, prefix, new Space(width.fixed + padding, width.rhythmic, width.reserve),
                 duration, before, words);
     }
@@ -482,7 +485,11 @@ public final class Layout {
         lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
             double at = origin + grid.position(d.time(), scale, span);
-            if (d.mark() == Mark.BREATH) {
+            if (d.mark() == Mark.JUMP && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration) >= 0)) {
+                at = barlines.center(i + 1);
+            } else if (d.mark() == Mark.SIGN && d.time().equals(Time.ZERO)) {
+                at = barlines.center(i);
+            } else if (d.mark() == Mark.BREATH) {
                 at = origin + grid.breath(Column.afterPause(bar, d), scale, span);
             } else if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
                 at = barlines.center(d.mark() == Mark.LEFT_FERMATA ? i : i + 1);

@@ -11,6 +11,10 @@ public record StyledText(String value, List<Run> runs) {
             if (text.isEmpty() || !(style.size() > 0 && Double.isFinite(style.size())))
                 throw new IllegalArgumentException("Empty text or invalid size");
         }
+
+        double width() {
+            return TextMetrics.ems(text) * style.size() * (style.bold() ? 1.1 : 1);
+        }
     }
 
     public StyledText(String value) { this(value, List.of()); }
@@ -34,8 +38,7 @@ public record StyledText(String value, List<Run> runs) {
     double width(double fallback) {
         if (runs.isEmpty()) return TextMetrics.ems(value) * fallback;
         double width = 0;
-        for (Run run : runs)
-            width += TextMetrics.ems(run.text) * run.style.size() * (run.style.bold() ? 1.1 : 1);
+        for (Run run : runs) width += run.width();
         return width;
     }
 

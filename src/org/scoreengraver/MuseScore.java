@@ -143,6 +143,12 @@ final class MuseScore {
             for (Element layer : children(measure, "voice"))
                 voice(layer, Integer.toString(++voice), measure.getAttribute("len"), events);
             if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
+            else {
+                // Markers and jumps may be siblings of the voice layers.
+                for (Element item : children(measure, null))
+                    if (item.getTagName().equals("Marker") || item.getTagName().equals("Jump"))
+                        Directions.nativeItem(item, Time.ZERO, directions);
+            }
             String length = measure.getAttribute("len");
             measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
             double stretch = decimal(measure, "userStretch", decimal(measure, "stretch", 1));
@@ -260,7 +266,7 @@ final class MuseScore {
         private void annotation(Element item, Time cursor) throws SAXException {
             switch (item.getTagName()) {
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
-                case "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                case "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions);
                 case "Ottava" -> {
                     ottavas.add(item.getAttribute("id"));

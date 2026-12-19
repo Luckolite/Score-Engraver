@@ -68,10 +68,16 @@ public final class MusicXml {
                                 case "middle" -> Mark.FERMATA;
                                 default -> Mark.RIGHT_FERMATA;
                             };
-                            for (Element item : children(e, "fermata")) {
+                            for (Element item : children(e, null)) {
                                 if ("no".equals(item.getAttribute("print-object"))) continue;
-                                Direction hold = Fermata.musicXml(item, cursor, mark);
-                                group.get(hold.below() ? group.size() - 1 : 0).directions.add(hold);
+                                switch (item.getTagName()) {
+                                    case "segno", "coda" -> group.get(0).directions.add(
+                                            Navigation.musicXml(item, cursor, false, mark == Mark.RIGHT_FERMATA));
+                                    case "fermata" -> {
+                                        Direction hold = Fermata.musicXml(item, cursor, mark);
+                                        group.get(hold.below() ? group.size() - 1 : 0).directions.add(hold);
+                                    }
+                                }
                             }
                         }
                         case "harmony" -> Harmony.musicXml(e, cursor, divisions,
