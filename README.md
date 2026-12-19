@@ -22,6 +22,8 @@ with distributed copies. No fonts or third-party scores are included here.
 * ScoreFiles dispatches plain and compressed MusicXML and MuseScore files.
   MusicXml and MuseScore share one score model with rational quarter-note time.
 * Accidentals resolves written changes across voices in musical time.
+* SignatureTrack merges timed clef, key and meter changes across voices. Signatures
+  reserves shared columns and draws cancellations and compact changes.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Layout shares horizontal positions across staves and respects requested system starts.
 * Notation draws staff-relative symbols and groups beams by voice.
@@ -47,7 +49,7 @@ This checks musical data independently of layout, voice numbering and note order
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments,
-dynamics, staff text, tempo paths, rehearsal marks and hairpin segments.
+dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets and octave labels.
 Matching counts do not establish placement or appearance.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
@@ -66,8 +68,16 @@ events, and numbered tablature with explicit strings and frets.
 Transposition, overlapping native spans, some markings and legacy variants still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
-Remaining work includes changes within measures, voice collision handling,
-additional spanners, lyrics, rich text, tuplet engraving,
+For an independent reference_renderer reference, convert a trusted MusicXML file locally
+with reference_converter, then run
+`python tools/reference_adapter.py build/input.ly build/tagged --reference_renderer PATH`.
+Use its SVG as the second geometry argument. The script expects the score layout
+from reference_converter 2.26 and adds staff identifiers to distinguish ledger notes.
+Use trusted files only. reference_renderer can execute Scheme code. These optional tools
+are external to the Java library.
+
+Remaining work includes voice collision handling, transposition, additional
+spanners, lyrics, chord symbols, rich text, nested and cross-bar tuplets,
 percussion, advanced tablature, page breaking, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

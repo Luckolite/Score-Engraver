@@ -9,7 +9,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin {}
+    public sealed interface Ink permits Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, TupletMark {}
+    public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket) implements Ink {}
+    public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
     public record Label(Score.Mark mark, String value, double x, double y) implements Ink {}
     public record Hairpin(double x, double endX, double y, double leftGap, double rightGap) implements Ink {}
     public record TabNumber(double x, double y, int fret) implements Ink {}

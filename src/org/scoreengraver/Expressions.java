@@ -17,6 +17,8 @@ final class Expressions {
         boolean intersects(double start, double end) { return start < right && end > left; }
     }
 
+    private record Shift(double x, String label, boolean below) {}
+    private Shift octave;
     private final Map<String, Pin> open = new HashMap<>();
     private final List<Located> items = new ArrayList<>();
 
@@ -33,6 +35,8 @@ final class Expressions {
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
                 ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - .8, g.y() + .8));
+            } else if (op instanceof TupletMark t) {
+                ranges.add(new Range(t.left(), t.right(), t.y() - .9, t.y() + .9));
             } else if (op instanceof TabNumber t) {
                 ranges.add(new Range(t.x() - .8, t.x() + .8, t.y() - .75, t.y() + .75));
             } else if (op instanceof Beam b) {
@@ -40,11 +44,17 @@ final class Expressions {
                         Math.min(b.y(), b.endY()) - .5, Math.max(b.y(), b.endY()) + .5));
             }
         }
+        if (octave != null) octave = new Shift(left, octave.label, octave.below);
         items.sort(Comparator.comparingDouble(Located::x));
         open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true));
         for (Located item : items) {
             Direction d = item.direction;
             switch (d.mark()) {
+                case OCTAVE -> octave = new Shift(item.x - .5, d.value(), d.below());
+                case OCTAVE_END -> {
+                    if (octave != null) ottava(ink, ranges, item.x, true, top, height);
+                    octave = null;
+                }
                 case CRESCENDO, DIMINUENDO ->
                         open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false));
                 case STOP -> {
@@ -64,6 +74,7 @@ final class Expressions {
             }
         }
         for (Pin pin : open.values()) wedge(ink, ranges, pin, right, true, top, height);
+        if (octave != null) ottava(ink, ranges, right, false, top, height);
         items.clear();
         double min = top - 2, max = top + height + 2;
         for (Range r : ranges) {
@@ -88,6 +99,14 @@ final class Expressions {
             edge = below ? Math.max(edge, range.bottom) : Math.min(edge, range.top);
         }
         return edge;
+    }
+
+    private void ottava(List<Ink> ink, List<Range> ranges, double end, boolean stop, double top, double height) {
+        if (end - octave.x < .25) return;
+        double edge = edge(ranges, octave.x, end, octave.below, top, height);
+        double y = edge + (octave.below ? 2.25 : -1.5);
+        ink.add(new Ottava(octave.label, octave.x, end, y, octave.below, stop));
+        ranges.add(new Range(octave.x, end, y - 1.7, y + 1.2));
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,

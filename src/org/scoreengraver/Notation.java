@@ -10,12 +10,13 @@ import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top) {
     private record BeamLane(String voice, Time graceOnset) {}
-    private record Stem(double x, double high, double low, int direction, double size, Event note) {
+    private record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
         double axis(int sign) { return x + sign * .53 * size; }
     }
 
     void draw(Bar measure, List<Chord> chords, ToDoubleFunction<Event> position) {
+        int inkStart = ink.size();
         Map<BeamLane, List<Stem>> groups = new LinkedHashMap<>();
         for (Chord chord : chords) {
             Event e = chord.event();
@@ -45,7 +46,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         ink.add(new Line(x, base, x, base + 1.75, .12));
                         continue;
                     }
-                    Stem rhythm = new Stem(x + .53, base, base, -1, 1, e);
+                    Stem rhythm = new Stem(x + .53, base, base, -1, 1, e, Tuplets.division(measure, e));
                     append(group, rhythm, measure);
                 }
                 continue;
@@ -57,9 +58,10 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             int direction = chord.direction();
             marks(e, x, high, low, direction);
             if (e.value() == 1) continue;
-            append(group, new Stem(x, high, low, direction, size, e), measure);
+            append(group, new Stem(x, high, low, direction, size, e, Tuplets.division(measure, e)), measure);
         }
         groups.values().forEach(this::flush);
+        Tuplets.draw(measure, chords, position, ink, inkStart, top);
     }
 
     private void append(List<Stem> group, Stem stem, Bar measure) {
@@ -125,8 +127,27 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         if (!a.beams().isEmpty() || !b.beams().isEmpty())
             return !a.beams().isEmpty() && !b.beams().isEmpty();
         if (!a.onset().plus(a.duration()).equals(b.onset())) return false;
-        int pulse = bar.beats() > 3 && bar.beats() % 3 == 0 && bar.unit() >= 8 ? 3 : 1;
-        return beat(a.onset(), bar.unit(), pulse) == beat(b.onset(), bar.unit(), pulse);
+        Meter meter = bar.at(a.onset()).meter();
+        if (!meter.equals(bar.at(b.onset()).meter())) return false;
+        if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.value() == 8
+                && b.onset().denominator() == 1 && b.onset().numerator() % 2 == 1
+                && regularEighths(bar, b)) return true;
+        int pulse = meter.beats() > 3 && meter.beats() % 3 == 0 && meter.unit() >= 8 ? 3 : 1;
+        return beat(a.onset(), meter.unit(), pulse) == beat(b.onset(), meter.unit(), pulse);
+    }
+
+    // Four plain eighths may share a beam within either half of a common-time bar.
+    private static boolean regularEighths(Bar bar, Event middle) {
+        Time start = middle.onset().plus(new Time(-1, 1));
+        Time half = new Time(1, 2);
+        int found = 0;
+        for (Event e : bar.events()) {
+            if (!e.voice().equals(middle.voice()) || e.step() == null || e.grace() || e.value() != 8
+                    || e.style().mode() != BeamMode.AUTO || !e.beams().isEmpty() || !e.duration().equals(half)) continue;
+            for (int i = 0; i < 4; i++)
+                if (e.onset().equals(start.plus(new Time(i, 2)))) found |= 1 << i;
+        }
+        return found == 15;
     }
 
     private static long beat(Time time, int unit, int pulse) {
@@ -158,6 +179,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
 
     private static String segment(List<Stem> group, int index, int level) {
         Stem current = group.get(index);
+        if (level > 0 && index + 1 < group.size() && group.get(index + 1).division
+                && index > 0 && levels(group.get(index - 1)) > level) return "end";
         if (terminalBreak(group, index, level)) return "backward hook";
         if (terminalBreak(group, index + 1, level)) return "end";
         if (current.note.beams().size() > level) return current.note.beams().get(level);

@@ -76,7 +76,7 @@ final class Formats {
                 """);
         var bars = ScoreFiles.read(file).staves().get(0);
         require(bars.get(0).events().get(0).duration().equals(new Time(4, 1)));
-        require(bars.get(1).bottomStep() == 37);
+        require(bars.get(1).opening().clef().bottomStep() == 37);
         Event e = bars.get(1).events().get(0);
         require(e.voice().equals("2") && e.onset().equals(new Time(1, 2)));
     }

@@ -21,6 +21,10 @@ final class StaffShift {
             return new Beam(b.x(), b.y() + dy, b.endX(), b.endY() + dy, b.thickness());
         if (op instanceof TabNumber t) return new TabNumber(t.x(), t.y() + dy, t.fret());
         if (op instanceof Label l) return new Label(l.mark(), l.value(), l.x(), l.y() + dy);
+        if (op instanceof TupletMark t)
+            return new TupletMark(t.actual(), t.left(), t.right(), t.y() + dy, t.above(), t.bracket());
+        if (op instanceof Ottava o)
+            return new Ottava(o.label(), o.x(), o.endX(), o.y() + dy, o.below(), o.end());
         if (op instanceof Hairpin h) return new Hairpin(h.x(), h.endX(), h.y() + dy, h.leftGap(), h.rightGap());
         throw new IllegalStateException("Unexpected staff primitive " + op.getClass());
     }

@@ -19,6 +19,8 @@ public final class Regression {
     public static void main(String[] files) throws Exception {
         Formats.run();
         expressions();
+        signatures();
+        octavesAndTuplets();
         String pitch = "<pitch><step>C</step><octave>4</octave></pitch>";
         String note = "<note>" + pitch + "<duration>1</duration><type>16th</type></note>";
         String attributes = "<attributes><divisions>4</divisions></attributes>";
@@ -72,6 +74,56 @@ public final class Regression {
             verify(ScoreFiles.read(Path.of(file)));
         }
         System.out.println("Passed");
+    }
+
+    private static void octavesAndTuplets() throws Exception {
+        String eighth = "<note><pitch><step>C</step><octave>6</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type><time-modification><actual-notes>3</actual-notes>"
+                + "<normal-notes>2</normal-notes></time-modification>";
+        String triplet = eighth + "<notations><tuplet type='start' bracket='yes'/></notations></note>"
+                + eighth + "</note>" + eighth + "<notations><tuplet type='stop'/></notations></note>";
+        String shift = "<direction><direction-type><octave-shift type='down' size='8'/></direction-type></direction>";
+        Score score = parse("<measure><attributes><divisions>3</divisions></attributes>" + shift + triplet
+                + "</measure><measure>" + triplet + shift.replace("down", "stop") + triplet + "</measure>");
+        var bars = score.staves().get(0);
+        check(bars.get(0).events().get(0).step() == 35 && bars.get(1).events().get(3).step() == 42,
+                "octave shift and restore");
+        check(bars.get(1).tuplets().size() == 2 && bars.get(1).tuplets().get(0).end().equals(new Time(1, 1)),
+                "written triplet span");
+        var scene = Layout.engrave(score, 100);
+        check(scene.ink().stream().filter(Scene.TupletMark.class::isInstance).count() == 3, "tuplet labels");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()
+                && o.label().equals("8va") && !o.below()), "octave line");
+    }
+
+    private static void signatures() throws Exception {
+        String note = "<note><pitch><step>F</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note>";
+        String clef = "<clef><sign>F</sign><line>4</line></clef>";
+        String change = "<attributes>" + clef + "<key><fifths>1</fifths></key></attributes>";
+        String reset = "<attributes><time><beats>3</beats><beat-type>4</beat-type></time>"
+                + "<key><fifths>0</fifths></key></attributes>";
+        Score score = parse("<measure>" + note + change + note + note + "</measure>"
+                + "<measure>" + reset + note + "</measure>");
+        var bars = score.staves().get(0);
+        var events = bars.get(0).events();
+        check(events.get(0).accidental().isEmpty() && events.get(1).accidental().equals("natural")
+                && events.get(2).accidental().isEmpty(), "key defaults at exact change time");
+        check(bars.get(1).opening().meter().beats() == 3 && bars.get(1).events().get(0).accidental().isEmpty(),
+                "carry clef and reset key");
+        var scene = Layout.engrave(score, 90);
+        var notes = scene.anchors();
+        check(notes.get(0).y() - notes.get(1).y() == 6 && notes.get(1).y() == notes.get(3).y(),
+                "clef only affects following notes");
+        var symbols = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+        check(symbols.stream().anyMatch(g -> g.code() == 0xe062 && g.x() > notes.get(0).x()
+                && g.x() < notes.get(1).x()), "inline bass clef");
+        check(symbols.stream().filter(g -> g.code() == 0xe261).count() == 2, "natural and key cancellation");
+        check(symbols.stream().anyMatch(g -> g.code() == 0xe083 && g.x() > notes.get(2).x()
+                && g.x() < notes.get(3).x()), "changed meter before note");
+        var closing = parse("<measure>" + note + change + "</measure><measure>" + note + "</measure>");
+        check(closing.staves().get(0).get(0).closing().clef().bottomStep() == 30
+                && closing.staves().get(0).get(1).opening().clef().bottomStep() == 18, "closing clef");
     }
 
     private static void expressions() throws Exception {

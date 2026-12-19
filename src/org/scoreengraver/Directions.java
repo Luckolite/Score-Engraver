@@ -26,7 +26,9 @@ final class Directions {
                             add(result, time, DYNAMIC, value, placement);
                         }
                     }
-                    case "words" -> add(result, time, WORDS, item.getTextContent(), placement);
+                    case "words" -> add(result, time,
+                            "italic".equals(item.getAttribute("font-style")) ? EXPRESSION : WORDS,
+                            item.getTextContent(), placement);
                     case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
                     case "metronome" -> {
                         String bpm = text(item, "per-minute");
@@ -34,6 +36,17 @@ final class Directions {
                         String beat = beat(text(item, "beat-unit"));
                         if (has(item, "beat-unit-dot")) beat += ".";
                         add(result, time, TEMPO, beat + " = " + bpm, placement);
+                    }
+                    case "octave-shift" -> {
+                        String typeName = item.getAttribute("type");
+                        if (typeName.equals("stop")) add(result, time, OCTAVE_END, "stop", placement);
+                        if (typeName.equals("up") || typeName.equals("down")) {
+                            boolean lower = typeName.equals("up");
+                            String size = item.getAttribute("size");
+                            if (size.isEmpty()) size = "8";
+                            String suffix = size.equals("8") ? lower ? "vb" : "va" : lower ? "mb" : "ma";
+                            result.add(new Direction(time, OCTAVE, size + suffix, lower));
+                        }
                     }
                     case "wedge" -> {
                         Mark mark = switch (item.getAttribute("type")) {
@@ -55,10 +68,20 @@ final class Directions {
         if (placement.isBlank()) placement = text(item, "direction");
         switch (item.getTagName()) {
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
-            case "StaffText", "Expression" -> add(result, time, WORDS, richText(item), placement);
+            case "Expression" -> add(result, time, EXPRESSION, richText(item), placement);
+            case "StaffText" -> add(result, time, WORDS, richText(item), placement);
             case "Tempo" -> add(result, time, TEMPO, richText(item), placement);
             case "RehearsalMark" -> add(result, time, REHEARSAL, richText(item), placement);
             case "Spanner" -> {
+                if ("Ottava".equals(item.getAttribute("type"))) {
+                    if (has(item, "prev")) add(result, time, OCTAVE_END, "stop", placement);
+                    for (Element ottava : children(item, "Ottava")) {
+                        String label = text(ottava, "subtype");
+                        if (label.matches("(8v|15m|22m)[ab]"))
+                            result.add(new Direction(time, OCTAVE, label, label.endsWith("b")));
+                    }
+                    return;
+                }
                 if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) return;
                 if (has(item, "prev")) add(result, time, STOP, "1", placement);
                 for (Element pin : children(item, "HairPin")) {

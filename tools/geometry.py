@@ -1,4 +1,4 @@
-"""Compare a single SVG page against MuseScore's flattened SVG export."""
+"""Compare a single SVG page against MuseScore or tagged reference_renderer SVG."""
 import argparse
 import re
 import statistics
@@ -13,6 +13,7 @@ class Head:
     x: float
     y: float
     size: float
+    staff: int = 0
 
 
 def numbers(value):
@@ -31,11 +32,32 @@ def reference_head(item):
     return Head(tx + a * (min(xs) + max(xs)) / 2, ty + a * (min(ys) + max(ys)) / 2, a)
 
 
+def reference_renderer(item, lines, heads):
+    """Read translations from the SVG groups annotated by reference_adapter.py."""
+    if item.get("class") == "StaffSymbol":
+        for group in item:
+            line = group.find("{*}line")
+            if line is None:
+                continue
+            x, y = numbers(group.attrib["transform"])
+            lines.append([x + float(line.get("x1")), y, x + float(line.get("x2")), y])
+    elif item.get("class") == "NoteHead":
+        for group in item:
+            path = group.find("{*}path")
+            if path is None:
+                continue
+            x, y = numbers(group.attrib["transform"])
+            scale = numbers(path.attrib["transform"])[0] / .004
+            heads.append(Head(x + .65 * scale, y, scale, int(item.get("data-staff", "0"))))
+
+
 def extract(path, reference):
     lines, heads = [], []
     for item in ET.parse(path).iter():
         if reference:
-            if item.get("class") == "StaffLines":
+            if item.get("class") in ("StaffSymbol", "NoteHead"):
+                reference_renderer(item, lines, heads)
+            elif item.get("class") == "StaffLines":
                 lines.append(numbers(item.attrib["points"]))
             elif item.get("class") == "Note":
                 heads.append(reference_head(item))
@@ -54,12 +76,16 @@ def extract(path, reference):
         space = (lines[i + 4][1] - top) / 4
         staves.append((left, top, right, space))
     rows = [[] for _ in staves]
+    staff_count = max(h.staff for h in heads)
+    if staff_count and len(rows) % staff_count:
+        raise ValueError("Tagged comparison requires the same staff roster in each system")
     for head in heads:
         # Ledger notes can be closer to a neighbouring staff. Prefer the grid
         # the head actually sits on when the two staff centres are nearly equidistant.
         positions = [(head.y - top) / space for _, top, _, space in staves]
-        nearest = min(abs(y - 2) for y in positions)
-        candidates = [j for j, y in enumerate(positions) if abs(y - 2) <= nearest + .75]
+        eligible = range(head.staff - 1, len(rows), staff_count) if head.staff else range(len(rows))
+        nearest = min(abs(positions[j] - 2) for j in eligible)
+        candidates = [j for j in eligible if abs(positions[j] - 2) <= nearest + .75]
         row = min(candidates, key=lambda j: (abs(positions[j] * 2 - round(positions[j] * 2)),
                                               abs(positions[j] - 2)))
         left, top, right, space = staves[row]

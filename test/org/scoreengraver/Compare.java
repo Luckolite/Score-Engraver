@@ -32,9 +32,7 @@ public final class Compare {
             if (a.size() != b.size()) throw new AssertionError("Measure count");
             for (int j = 0; j < a.size(); j++) {
                 Bar x = a.get(j), y = b.get(j);
-                if (x.bottomStep() != y.bottomStep() || x.clefGlyph() != y.clefGlyph()
-                        || x.clefLine() != y.clefLine() || x.fifths() != y.fifths()
-                        || x.tabLines() != y.tabLines() || x.beats() != y.beats() || x.unit() != y.unit())
+                if (!x.signatures().equals(y.signatures()) || x.tabLines() != y.tabLines())
                     throw new AssertionError("Signature mismatch at staff " + i + ", measure " + j);
             }
         }

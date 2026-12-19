@@ -13,10 +13,13 @@ public final class Reference {
         if (ink instanceof Label label) return switch (label.mark()) {
             case TEMPO -> "Tempo";
             case DYNAMIC -> "Dynamic";
+            case EXPRESSION -> "Expression";
             case WORDS -> "StaffText";
             case REHEARSAL -> "RehearsalMark";
             default -> throw new AssertionError("Unexpected label");
         };
+        if (ink instanceof TupletMark) return "Tuplet";
+        if (ink instanceof Ottava) return "OttavaSegment";
         if (ink instanceof Hairpin) return "HairpinSegment";
         if (ink instanceof Beam) return "Beam";
         if (ink instanceof Line l && l.x() != l.endX() && l.y() != l.endY()) return "StemSlash";
@@ -40,6 +43,8 @@ public final class Reference {
                 var nodes = Xml.parse(input).getElementsByTagName("*");
                 for (int j = 0; j < nodes.getLength(); j++) {
                     var tag = nodes.item(j).getAttributes().getNamedItem("class");
+                    if (tag != null && tag.getNodeValue().equals("OttavaSegment")
+                            && !nodes.item(j).getNodeName().equals("path")) continue;
                     if (tag != null) reference.merge(tag.getNodeValue(), 1, Integer::sum);
                 }
             }
@@ -55,7 +60,7 @@ public final class Reference {
         int errors = 0;
         for (String key : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "HairpinSegment", "RehearsalMark"}) {
+                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment"}) {
             int count = actual.getOrDefault(key, 0), target = reference.getOrDefault(key, 0);
             if (count != target) {
                 System.err.printf("%s %d, reference %d%n", key, count, target);

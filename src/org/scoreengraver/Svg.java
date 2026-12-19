@@ -19,6 +19,33 @@ public final class Svg {
                         .append(g.code()).append(";</text>");
             } else if (op instanceof Label l) {
                 label(out, l);
+            } else if (op instanceof TupletMark t) {
+                double center = (t.left() + t.right()) / 2;
+                if (t.bracket()) {
+                    double gap = Integer.toString(t.actual()).length() * .65 + .25;
+                    for (int side : new int[]{-1, 1}) {
+                        double start = side < 0 ? t.left() : t.right();
+                        out.append("<path stroke='black' stroke-width='.12' fill='none' d='M")
+                                .append(start).append(' ').append(t.y() + (t.above() ? .65 : -.65))
+                                .append('V').append(t.y()).append('H').append(center + side * gap).append("'/>");
+                    }
+                }
+                out.append("<text text-anchor='middle' style='font:italic bold 1.85px serif' x='")
+                        .append(center).append("' y='").append(t.y() + .58).append("'>")
+                        .append(t.actual()).append("</text>");
+            } else if (op instanceof Ottava o) {
+                double line = o.x();
+                if (!o.label().isEmpty()) {
+                    label(out, new Label(Score.Mark.OCTAVE, o.label(), line, o.y() + .85));
+                    line += o.label().length() * .95;
+                }
+                if (line < o.endX()) {
+                    out.append("<path stroke='black' stroke-width='.12' stroke-dasharray='.85 .45' d='M")
+                            .append(line).append(' ').append(o.y()).append('H').append(o.endX()).append("'/>");
+                    if (o.end()) out.append("<path stroke='black' stroke-width='.12' d='M")
+                            .append(o.endX()).append(' ').append(o.y()).append('v').append(o.below() ? -1 : 1)
+                            .append("'/>");
+                }
             } else if (op instanceof Hairpin h) {
                 out.append("<path fill='none' stroke='black' stroke-width='.13' d='");
                 for (int side : new int[]{1, -1})

@@ -1,6 +1,9 @@
 package org.scoreengraver;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 
 /** Sounding time and written duration are independent, particularly for tuplets. */
 public record Score(List<List<Bar>> staves) {
@@ -39,17 +42,62 @@ public record Score(List<List<Bar>> staves) {
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { DYNAMIC, WORDS, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP }
+    public enum Mark { DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
     public record Direction(Time time, Mark mark, String value, boolean below) {}
 
-    public record Bar(int bottomStep, int clefGlyph, int clefLine, int fifths, int beats,
-                      int unit, boolean newSystem, int tabLines, List<Event> events, List<Direction> directions) {
+    public record Clef(int bottomStep, int glyph, int line) {
+        static Clef of(String sign, int line, int octave) {
+            int reference = switch (sign) {
+                case "G" -> 32;
+                case "F" -> 24;
+                case "C" -> 28;
+                case "TAB" -> 0;
+                default -> throw new IllegalArgumentException("Unsupported clef " + sign);
+            };
+            int glyph = switch (sign) {
+                case "G" -> octave == 1 ? 0xe053 : octave == -1 ? 0xe052 : 0xe050;
+                case "F" -> octave == 1 ? 0xe065 : octave == -1 ? 0xe064 : 0xe062;
+                case "TAB" -> 0xe06d;
+                default -> 0xe05c;
+            };
+            return new Clef(reference - 2 * (line - 1) + 7 * octave, glyph, line);
+        }
+    }
+
+    public record Meter(int beats, int unit) {
+        public Meter {
+            if (beats < 1 || unit < 1) throw new IllegalArgumentException("Invalid meter");
+        }
+        Time duration() { return new Time(4L * beats, unit); }
+    }
+
+    public record Signature(Clef clef, int fifths, Meter meter) {
+        public Signature {
+            if (fifths < -7 || fifths > 7) throw new IllegalArgumentException("Unsupported key signature");
+        }
+    }
+
+    public record Tuplet(Time start, Time end, String voice, int actual, int normal, boolean bracket) {
+        boolean contains(Event event) {
+            return voice.equals(event.voice()) && start.compareTo(event.onset()) <= 0
+                    && event.onset().compareTo(end) < 0 && !event.grace();
+        }
+    }
+
+    public record Bar(NavigableMap<Time, Signature> signatures, boolean newSystem,
+                      int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets) {
         public Bar {
             if (tabLines != 0 && (tabLines < 2 || tabLines > 12))
                 throw new IllegalArgumentException("Invalid tablature string count");
+            if (!signatures.containsKey(Time.ZERO)) throw new IllegalArgumentException("No initial signature");
+            signatures = Collections.unmodifiableNavigableMap(new TreeMap<>(signatures));
             directions = List.copyOf(directions);
-            events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, fifths);
+            tuplets = List.copyOf(tuplets);
+            events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, signatures);
         }
+        public Signature at(Time time) { return signatures.floorEntry(time).getValue(); }
+        public Signature opening() { return signatures.firstEntry().getValue(); }
+        public Signature closing() { return signatures.lastEntry().getValue(); }
         public boolean tab() { return tabLines > 0; }
         public double height() { return tab() ? (tabLines - 1) * 1.5 : 4; }
     }
@@ -72,6 +120,11 @@ public record Score(List<List<Bar>> staves) {
     public record Event(Time onset, Time duration, String voice, Integer step, int alter,
                         String accidental, int value, int dots, int stem, boolean grace,
                         int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
+        Event spelled(int writtenStep, String sign) {
+            return new Event(onset, duration, voice, writtenStep, alter, sign, value, dots, stem,
+                    grace, graceIndex, visible, beams, marks, style);
+        }
+
         public Event {
             beams = List.copyOf(beams);
             marks = List.copyOf(marks);

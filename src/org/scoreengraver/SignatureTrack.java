@@ -1,0 +1,57 @@
+package org.scoreengraver;
+
+import java.util.List;
+import java.util.TreeMap;
+import static org.scoreengraver.Score.*;
+
+/** Merge independently encoded staff attributes in time order, including after voice rewinds. */
+final class SignatureTrack {
+    private static final class Change {
+        Clef clef;
+        Integer fifths;
+        Meter meter;
+
+        Signature apply(Signature old) {
+            return new Signature(clef == null ? old.clef() : clef,
+                    fifths == null ? old.fifths() : fifths, meter == null ? old.meter() : meter);
+        }
+    }
+
+    private final TreeMap<Time, Change> pending = new TreeMap<>();
+    private Signature current = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
+
+    private Change change(Time time) {
+        if (time.compareTo(Time.ZERO) < 0) throw new IllegalArgumentException("Signature before measure");
+        return pending.computeIfAbsent(time, key -> new Change());
+    }
+
+    void clef(Time time, Clef value) { change(time).clef = value; }
+    void key(Time time, int value) { change(time).fifths = value; }
+    void meter(Time time, Meter value) { change(time).meter = value; }
+
+    Meter openingMeter() {
+        Change first = pending.get(Time.ZERO);
+        return first == null || first.meter == null ? current.meter() : first.meter;
+    }
+
+    Bar finish(boolean newSystem, int strings, List<Event> events, List<Direction> directions,
+               List<Tuplet> tuplets) {
+        TreeMap<Time, Signature> result = new TreeMap<>();
+        result.put(Time.ZERO, current);
+        Time end = Time.ZERO;
+        for (Event event : events) {
+            Time stop = event.onset().plus(event.duration());
+            if (stop.compareTo(end) > 0) end = stop;
+        }
+        for (var entry : pending.entrySet()) {
+            Signature next = entry.getValue().apply(current);
+            // A clef at the closing barline belongs to the next measure.
+            if (!next.equals(current) && (entry.getKey().equals(Time.ZERO) || entry.getKey().compareTo(end) < 0))
+                result.put(entry.getKey(), next);
+            current = next;
+        }
+        pending.clear();
+        boolean tab = result.firstEntry().getValue().clef().glyph() == 0xe06d;
+        return new Bar(result, newSystem, tab ? strings : 0, events, directions, tuplets);
+    }
+}

@@ -35,7 +35,7 @@ record Chord(Event event, List<Head> heads, int direction, double size, double h
             return (fret.string() - 1) * 1.5;
         }
         if (note.step() == null) return note.value() == 1 ? 1 : 2;
-        return 4 - .5 * (note.step() - bar.bottomStep());
+        return 4 - .5 * (note.step() - bar.at(note.onset()).clef().bottomStep());
     }
 
     private static Chord place(Bar bar, List<Integer> indices) {

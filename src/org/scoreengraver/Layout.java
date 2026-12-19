@@ -40,7 +40,8 @@ public final class Layout {
         double at(double scale) { return fixed + rhythmic * scale; }
     }
 
-    private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords, Space width, Time duration, boolean lineBreak) {
+    private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
+                        Map<Time, Space> changes, double prefix, Space width, Time duration, boolean lineBreak) {
         double position(Time time, double scale) {
             var column = new Column(time, 0);
             var before = offsets.floorEntry(column);
@@ -61,11 +62,19 @@ public final class Layout {
         var columns = new TreeMap<Column, Double>();
         var trailing = new TreeMap<Column, Double>();
         List<List<Chord>> plans = new ArrayList<>();
+        var widths = new TreeMap<Time, Double>();
+        double prefix = 0;
         boolean lineBreak = false;
         Time duration = Time.ZERO;
         for (var staff : score.staves()) {
             Bar measure = staff.get(bar);
             lineBreak |= measure.newSystem();
+            prefix = Math.max(prefix, Signatures.opening(staff, bar, false).width());
+            for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
+                Time time = change.getKey();
+                widths.merge(time, inline(measure, time).width(), Math::max);
+                columns.putIfAbsent(new Column(time, 0), 0.0);
+            }
             var chords = Chord.plan(measure);
             plans.add(chords);
             for (Chord chord : chords) {
@@ -77,6 +86,7 @@ public final class Layout {
             }
         }
         NavigableMap<Column, Space> offsets = new TreeMap<>();
+        Map<Time, Space> changes = new TreeMap<>();
         double fixed = 1.6, rhythmic = 0;
         Column last = null;
         for (var entry : columns.entrySet()) {
@@ -86,12 +96,22 @@ public final class Layout {
                 if (last.grace > 0) fixed += 2.05;
                 else rhythmic += 1.35 + 1.65 * Math.sqrt(span);
             }
+            Double change = widths.remove(current.onset);
+            if (change != null) {
+                changes.put(current.onset, new Space(fixed - .65, rhythmic));
+                fixed += change;
+            }
             fixed += entry.getValue();
             offsets.put(current, new Space(fixed, rhythmic));
-            fixed += trailing.get(current);
+            fixed += trailing.getOrDefault(current, 0.0);
             last = current;
         }
-        return new Grid(offsets, plans, new Space(fixed + 1, rhythmic + 1.25), duration, lineBreak);
+        return new Grid(offsets, plans, changes, prefix, new Space(fixed + 1, rhythmic + 1.25), duration, lineBreak);
+    }
+
+    private static Signatures inline(Bar bar, Time time) {
+        return new Signatures(bar.signatures().lowerEntry(time).getValue(), bar.at(time),
+                false, bar.height(), bar.tab());
     }
 
     private Scene systems(double width) {
@@ -106,15 +126,16 @@ public final class Layout {
             int end = first;
             double header = 0;
             for (var staff : score.staves()) {
-                Bar b = staff.get(first);
-                header = Math.max(header, 5 + Math.abs(b.fifths()) * 1.1 + (first == 0 ? 3 : 0));
+                header = Math.max(header, Signatures.opening(staff, first, true).width());
             }
             double available = width - 2 * MARGIN - header;
             double fixed = 0, rhythmic = 0;
             while (end < grids.size()) {
                 Grid next = grids.get(end);
-                if (end > first && (next.lineBreak || fixed + next.width.fixed + (rhythmic + next.width.rhythmic) / 1.20 > available)) break;
-                fixed += next.width.fixed;
+                double required = next.width.fixed + (end == first ? 0 : next.prefix);
+                if (end > first && (next.lineBreak || fixed + required
+                        + (rhythmic + next.width.rhythmic) / 1.20 > available)) break;
+                fixed += required;
                 rhythmic += next.width.rhythmic;
                 end++;
             }
@@ -135,13 +156,19 @@ public final class Layout {
                     double line = top + i * start.height() / (lines - 1);
                     ink.add(new Line(MARGIN, line, right, line, .11));
                 }
-                signature(start, top, first == 0);
+                Signatures.opening(bars, first, true).draw(ink, MARGIN, top);
                 int inkStart = ink.size();
                 Expressions marks = expressions.get(staff);
                 int anchorStart = anchors.size();
                 double x = MARGIN + header;
                 for (int i = first; i < end; i++) {
                     Grid grid = grids.get(i);
+                    if (i != first && grid.prefix > 0) {
+                        Signatures.opening(bars, i, false).draw(ink, x, top);
+                        x += grid.prefix;
+                    }
+                    for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet())
+                        inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
                     double origin = x;
                     new Notation(ink, anchors, staff, i, top).draw(bars.get(i), grid.chords.get(staff),
                             event -> origin + grid.offsets.get(new Column(event)).at(scale));
@@ -172,34 +199,4 @@ public final class Layout {
         return new Scene(width, Math.max(y - 6, previousBottom + MARGIN), ink, anchors);
     }
 
-    private void signature(Bar bar, double y, boolean meter) {
-        if (bar.tab()) {
-            double middle = y + bar.height() / 2;
-            ink.add(new Glyph(bar.clefGlyph(), MARGIN + .8, middle, 1));
-            if (meter) {
-                meter(bar.beats(), MARGIN + 5, middle - 1);
-                meter(bar.unit(), MARGIN + 5, middle + 1);
-            }
-            return;
-        }
-        ink.add(new Glyph(bar.clefGlyph(), MARGIN + .8, y + 5 - bar.clefLine(), 1));
-        double x = MARGIN + 4.5;
-        boolean sharp = bar.fifths() > 0;
-        int[] steps = sharp ? new int[]{8,5,9,6,3,7,4} : new int[]{4,7,3,6,2,5,1};
-        int shift = switch (bar.clefGlyph()) { case 0xe062 -> -2; case 0xe05c -> 2 * bar.clefLine() - 7; default -> 0; };
-        for (int i = 0; i < Math.abs(bar.fifths()); i++) {
-            ink.add(new Glyph(sharp ? 0xe262 : 0xe260, x, y + 4 - (steps[i] + shift) * .5, 1));
-            x += 1.1;
-        }
-        if (meter) {
-            meter(bar.beats(), x + .6, y + 1);
-            meter(bar.unit(), x + .6, y + 3);
-        }
-    }
-
-    private void meter(int number, double x, double y) {
-        String digits = Integer.toString(number);
-        for (int i = 0; i < digits.length(); i++)
-            ink.add(new Glyph(0xe080 + digits.charAt(i) - '0', x + 1.65 * (i - (digits.length() - 1) * .5), y, 1));
-    }
 }

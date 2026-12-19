@@ -41,7 +41,7 @@ public final class MusicXml {
                             int count = number(e, "staves", group.size());
                             if (count < 1 || count > 128) throw new SAXException("Invalid staff count");
                             while (group.size() < count) group.add(new Staff());
-                            for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1);
+                            for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1, cursor);
                         }
                         case "backup", "forward" -> {
                             int sign = e.getTagName().equals("backup") ? -1 : 1;
@@ -59,7 +59,10 @@ public final class MusicXml {
                                 cursor = cursor.plus(duration);
                                 graceIndex = grace ? graceIndex + 1 : 0;
                             }
-                            group.get(number(e, "staff", 1) - 1).events.add(note(e, onset, duration, graceIndex, explicitBeams));
+                            Staff staff = group.get(number(e, "staff", 1) - 1);
+                            Event event = note(e, onset, duration, graceIndex, explicitBeams);
+                            staff.events.add(event);
+                            staff.tuplets.accept(e, event);
                         }
                     }
                 }
@@ -71,40 +74,53 @@ public final class MusicXml {
     }
 
     private static final class Staff {
-        int strings = 6;
-        int bottom = 30, glyph = 0xe050, line = 2, fifths, beats = 4, unit = 4;
+        int strings = 6, octaveShift;
+        final Tuplets tuplets = new Tuplets();
+        final SignatureTrack track = new SignatureTrack();
         final List<Bar> bars = new ArrayList<>();
         final List<Direction> directions = new ArrayList<>();
         final List<Event> events = new ArrayList<>();
 
-        void attributes(Element attributes, int index) {
+        void attributes(Element attributes, int index, Time time) {
             for (Element item : children(attributes, null)) {
                 String staff = item.getAttribute("number");
                 if (!staff.isEmpty() && Integer.parseInt(staff) != index) continue;
                 switch (item.getTagName()) {
                     case "staff-details" -> strings = number(item, "staff-lines", strings);
-                    case "key" -> fifths = number(item, "fifths", 0);
-                    case "time" -> {
-                        beats = number(item, "beats", beats);
-                        unit = number(item, "beat-type", unit);
-                    }
+                    case "key" -> track.key(time, number(item, "fifths", 0));
+                    case "time" -> track.meter(time, new Meter(number(item, "beats", track.openingMeter().beats()),
+                            number(item, "beat-type", track.openingMeter().unit())));
                     case "clef" -> {
-                        line = number(item, "line", 2);
-                        int reference = switch (text(item, "sign")) {
-                            case "TAB" -> { glyph = 0xe06d; yield 0; }
-                            case "F" -> { glyph = 0xe062; yield 24; }
-                            case "C" -> { glyph = 0xe05c; yield 28; }
-                            case "G" -> { glyph = 0xe050; yield 32; }
-                            default -> throw new IllegalArgumentException("Unsupported clef");
+                        String sign = text(item, "sign");
+                        int defaultLine = switch (sign) {
+                            case "F" -> 4;
+                            case "C" -> 3;
+                            case "TAB" -> 5;
+                            default -> 2;
                         };
-                        bottom = reference - 2 * (line - 1) + 7 * number(item, "clef-octave-change", 0);
+                        track.clef(time, Clef.of(sign, number(item, "line", defaultLine),
+                                number(item, "clef-octave-change", 0)));
                     }
                 }
             }
         }
 
         void finish(boolean newSystem) {
-            bars.add(new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events, directions));
+            // MusicXML pitch includes ottava playback. MSCX already stores the written octave.
+            var shifts = new java.util.TreeMap<Time, Integer>();
+            shifts.put(Time.ZERO, octaveShift);
+            for (Direction d : directions) {
+                if (d.mark() == Mark.OCTAVE_END) shifts.put(d.time(), 0);
+                if (d.mark() == Mark.OCTAVE) {
+                    int octaves = switch (d.value().charAt(0)) { case '1' -> 2; case '2' -> 3; default -> 1; };
+                    shifts.put(d.time(), d.below() ? octaves : -octaves);
+                }
+            }
+            octaveShift = shifts.lastEntry().getValue();
+            if (shifts.size() > 1 || octaveShift != 0)
+                events.replaceAll(e -> e.step() == null ? e
+                        : e.spelled(e.step() + 7 * shifts.floorEntry(e.onset()).getValue(), e.accidental()));
+            bars.add(track.finish(newSystem, strings, events, directions, tuplets.finish()));
             directions.clear();
             events.clear();
         }

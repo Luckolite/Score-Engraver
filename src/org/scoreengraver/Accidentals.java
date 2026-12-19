@@ -5,17 +5,18 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import static org.scoreengraver.Score.Event;
+import java.util.NavigableMap;
+import static org.scoreengraver.Score.*;
 
 /** Key signature defaults apply to every octave. Local changes apply only to a written step. */
 final class Accidentals {
     private Accidentals() {}
 
-    static List<Event> resolve(List<Event> events, int fifths) {
-        if (fifths < -7 || fifths > 7) throw new IllegalArgumentException("Key signature outside seven fifths");
+    static List<Event> resolve(List<Event> events, NavigableMap<Time, Signature> signatures) {
+        int fifths = Integer.MIN_VALUE;
         int[] defaults = new int[7];
-        for (int i = 0; i < Math.abs(fifths); i++)
-            defaults[Math.floorMod(fifths > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = Integer.signum(fifths);
+        var timeline = signatures.entrySet().iterator();
+        var next = timeline.next();
         Event[] ordered = events.toArray(Event[]::new);
         Integer[] indices = new Integer[ordered.length];
         for (int i = 0; i < indices.length; i++) indices[i] = i;
@@ -25,6 +26,17 @@ final class Accidentals {
         for (int index : indices) {
             Event e = ordered[index];
             if (e.step() == null || !e.visible()) continue;
+            while (next != null && next.getKey().compareTo(e.onset()) <= 0) {
+                int key = next.getValue().fifths();
+                if (key != fifths) {
+                    fifths = key;
+                    changes.clear();
+                    Arrays.fill(defaults, 0);
+                    for (int i = 0; i < Math.abs(key); i++)
+                        defaults[Math.floorMod(key > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = Integer.signum(key);
+                }
+                next = timeline.hasNext() ? timeline.next() : null;
+            }
             int previous = changes.getOrDefault(e.step(), defaults[Math.floorMod(e.step(), 7)]);
             changes.put(e.step(), e.alter());
             if (previous == e.alter() || !e.accidental().isEmpty()) continue;
@@ -36,8 +48,7 @@ final class Accidentals {
                 case 2 -> "double-sharp";
                 default -> throw new IllegalArgumentException("Unsupported alteration " + e.alter());
             };
-            ordered[index] = new Event(e.onset(), e.duration(), e.voice(), e.step(), e.alter(), sign,
-                    e.value(), e.dots(), e.stem(), e.grace(), e.graceIndex(), e.visible(), e.beams(), e.marks(), e.style());
+            ordered[index] = e.spelled(e.step(), sign);
         }
         return List.of(ordered);
     }

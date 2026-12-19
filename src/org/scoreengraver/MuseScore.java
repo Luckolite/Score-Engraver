@@ -25,7 +25,7 @@ final class MuseScore {
                 for (var type : children(definitions.get(staves.size()), "StaffType"))
                     if ("tablature".equals(type.getAttribute("group"))) {
                         state.strings = number(type, "lines", 6);
-                        state.clef("TAB");
+                        state.track.clef(Time.ZERO, clef("TAB"));
                     }
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, "Measure")) bars.add(state.bar(measure));
@@ -35,9 +35,10 @@ final class MuseScore {
     }
 
     private static final class Staff {
-        int bottom = 30, glyph = 0xe050, line = 2, fifths, beats = 4, unit = 4;
+        final SignatureTrack track = new SignatureTrack();
         int strings = 6, division;
         Time measureStart = Time.ZERO;
+        final List<Tuplet> tuplets = new ArrayList<>();
         final List<Direction> directions = new ArrayList<>();
         boolean newSystem;
 
@@ -48,8 +49,9 @@ final class MuseScore {
                 voice(layer, Integer.toString(++voice), measure.getAttribute("len"), events);
             if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
             String length = measure.getAttribute("len");
-            measureStart = measureStart.plus(length.isEmpty() ? new Time(4L * beats, unit) : fraction(length));
-            Bar bar = new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events, directions);
+            measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
+            Bar bar = track.finish(newSystem, strings, events, directions, tuplets);
+            tuplets.clear();
             directions.clear();
             newSystem = children(measure, "LayoutBreak").stream()
                     .anyMatch(b -> !text(b, "subtype").equals("nobreak"));
@@ -60,6 +62,7 @@ final class MuseScore {
             Time cursor = Time.ZERO;
             int graceIndex = 0;
             var ratios = new ArrayDeque<Time>();
+            var starts = new ArrayDeque<Tuplets.Start>();
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
                     case "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
@@ -68,20 +71,22 @@ final class MuseScore {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
                         cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
                     }
-                    case "Clef" -> clef(text(item, "concertClefType"));
-                    case "KeySig" -> fifths = number(item, "concertKey", number(item, "accidental", 0));
-                    case "TimeSig" -> {
-                        beats = number(item, "sigN", beats);
-                        unit = number(item, "sigD", unit);
-                    }
+                    case "Clef" -> track.clef(cursor, clef(text(item, "concertClefType")));
+                    case "KeySig" -> track.key(cursor, number(item, "concertKey", number(item, "accidental", 0)));
+                    case "TimeSig" -> track.meter(cursor, new Meter(number(item, "sigN", track.openingMeter().beats()),
+                            number(item, "sigD", track.openingMeter().unit())));
                     case "location" -> {
                         if (has(item, "fractions")) cursor = cursor.plus(fraction(text(item, "fractions")));
                     }
-                    case "Tuplet" -> ratios.push(new Time(number(item, "normalNotes", 2),
-                            number(item, "actualNotes", 3)));
+                    case "Tuplet" -> {
+                        int normal = number(item, "normalNotes", 2), actual = number(item, "actualNotes", 3);
+                        ratios.push(new Time(normal, actual));
+                        starts.push(new Tuplets.Start(cursor, id, actual, normal, "1".equals(text(item, "bracketType"))));
+                    }
                     case "endTuplet" -> {
                         if (ratios.isEmpty()) throw new SAXException("Unmatched tuplet end");
                         ratios.pop();
+                        tuplets.add(starts.pop().end(cursor));
                     }
                     case "Chord", "Rest" -> {
                         String voice = has(item, "track")
@@ -96,7 +101,7 @@ final class MuseScore {
                         if (dots < 0 || dots > 4) throw new SAXException("Invalid dots");
                         Time duration = new Time(4 * ((2L << dots) - 1), (long) value << dots);
                         if (type.equals("measure"))
-                            duration = length.isEmpty() ? new Time(4L * beats, unit) : fraction(length);
+                            duration = length.isEmpty() ? track.openingMeter().duration() : fraction(length);
                         for (Element encoded : children(item, "duration")) {
                             if (encoded.hasAttribute("z") && encoded.hasAttribute("n"))
                                 duration = fraction(encoded.getAttribute("z") + "/" + encoded.getAttribute("n"));
@@ -132,21 +137,17 @@ final class MuseScore {
             if (!ratios.isEmpty()) throw new SAXException("Unclosed tuplet");
         }
 
-        void clef(String type) throws SAXException {
-            switch (type) {
-                case "TAB", "TAB4" -> { glyph = 0xe06d; line = 5; bottom = -8; }
-                case "G8va" -> { glyph = 0xe053; line = 2; bottom = 37; }
-                case "G8vb" -> { glyph = 0xe052; line = 2; bottom = 23; }
-                case "G" -> { glyph = 0xe050; line = 2; bottom = 30; }
-                case "F" -> { glyph = 0xe062; line = 4; bottom = 18; }
-                case "C1", "C2", "C3", "C4", "C5" -> {
-                    glyph = 0xe05c;
-                    line = type.charAt(1) - '0';
-                    bottom = 28 - 2 * (line - 1);
-                }
-                default -> throw new SAXException("Unsupported clef " + type);
-            }
-        }
+    }
+
+    private static Clef clef(String type) throws SAXException {
+        return switch (type) {
+            case "TAB", "TAB4" -> Clef.of("TAB", 5, 0);
+            case "G", "G8va", "G8vb", "F", "F8va", "F8vb" ->
+                    Clef.of(type.substring(0, 1), type.startsWith("G") ? 2 : 4,
+                            type.endsWith("va") ? 1 : type.endsWith("vb") ? -1 : 0);
+            case "C1", "C2", "C3", "C4", "C5" -> Clef.of("C", type.charAt(1) - '0', 0);
+            default -> throw new SAXException("Unsupported clef " + type);
+        };
     }
 
     private static Time fraction(String value) throws SAXException {
