@@ -35,12 +35,33 @@ public final class Pagination {
             return Math.max(0, (top == null ? spacing.upper() : top) - above);
         }
 
+        double preferredInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
+            // A saved frame height is a preference for auto-sized text. Apply
+            // it after choosing turns so it cannot displace a complete system.
+            var frames = hints.framesAt(first);
+            if (frames.isEmpty()) return upperInset(spacing, hints);
+            double requested = spacing.upper();
+            for (var frame : frames) requested += frame.topGap() + frame.height();
+            // A stale auto-size cache must not turn into a large empty header.
+            double limit = spacing.upper() + spacing.fill();
+            return Math.max(upperInset(spacing, hints), Math.min(limit, requested - above));
+        }
+
         double lowerInset(Paper.VerticalSpacing spacing) {
             return Math.max(0, spacing.lower() - below);
         }
 
-        double requestedGap(SystemBox previous, Paper.VerticalSpacing spacing, SystemLayout hints) {
+        Double distance(Paper.VerticalSpacing spacing, SystemLayout hints) {
             Double distance = hints.at(first).distance();
+            var frames = hints.framesAt(first);
+            if (distance != null || frames.isEmpty()) return distance;
+            double height = spacing.lower() + spacing.upper();
+            for (var frame : frames) height += frame.height();
+            return height;
+        }
+
+        double requestedGap(SystemBox previous, Paper.VerticalSpacing spacing, SystemLayout hints) {
+            Double distance = distance(spacing, hints);
             double rules = distance == null ? spacing.systemGap() : distance;
             return Math.max(minimumGap, rules - previous.below - above);
         }
@@ -91,7 +112,7 @@ public final class Pagination {
             budget += padding;
             gaps[i] = padding + next.minimumGap;
             minimum += gaps[i];
-            Double distance = hints.at(next.first).distance();
+            Double distance = next.distance(spacing, hints);
             if (distance != null) requested += Math.max(0, distance - gaps[i]);
         }
         // Written distances are preferred minima. Relax only the excess over
@@ -99,7 +120,7 @@ public final class Pagination {
         if (requested > 0) {
             double fraction = Math.min(1, Math.max(0, (budget - minimum) / requested));
             for (int i = 0; i < gaps.length; i++) {
-                Double distance = hints.at(rows.get(i + 1).first).distance();
+                Double distance = rows.get(i + 1).distance(spacing, hints);
                 if (distance != null) gaps[i] += fraction * Math.max(0, distance - gaps[i]);
             }
         }
@@ -110,9 +131,20 @@ public final class Pagination {
             case BALANCED -> lastPage ? Math.max(spacing.systemGap(), priorGap) : Double.POSITIVE_INFINITY;
             case RAGGED_LAST -> lastPage ? spacing.systemGap() : Double.POSITIVE_INFINITY;
         };
-        double common = ruleDistance(budget, limit, gaps.clone());
-        for (int i = 0; i < gaps.length; i++)
-            gaps[i] = Math.max(gaps[i], common) - rows.get(i).below - rows.get(i + 1).above;
+        // In source mode a section heading has its own frame and borders.
+        // Distribute surplus height only among ordinary system gaps.
+        boolean framed = fill == Fill.SOURCE && !hints.frames().isEmpty();
+        double[] floors = new double[gaps.length];
+        int count = 0;
+        for (int i = 0; i < gaps.length; i++) {
+            if (framed && !hints.framesAt(rows.get(i + 1).first).isEmpty()) budget -= gaps[i];
+            else floors[count++] = gaps[i];
+        }
+        double common = count == 0 ? 0 : ruleDistance(budget, limit, floors, count);
+        for (int i = 0; i < gaps.length; i++) {
+            if (!framed || hints.framesAt(rows.get(i + 1).first).isEmpty()) gaps[i] = Math.max(gaps[i], common);
+            gaps[i] = gaps[i] - rows.get(i).below - rows.get(i + 1).above;
+        }
         return new SystemGaps(gaps, common);
     }
 
@@ -136,9 +168,9 @@ public final class Pagination {
         return limit;
     }
 
-    private static double ruleDistance(double budget, double limit, double[] floors) {
-        java.util.Arrays.sort(floors);
-        for (int count = floors.length; count > 1; count--) {
+    private static double ruleDistance(double budget, double limit, double[] floors, int count) {
+        java.util.Arrays.sort(floors, 0, count);
+        for (; count > 1; count--) {
             if (floors[count - 1] <= budget / count) return Math.min(limit, budget / count);
             budget -= floors[count - 1];
         }
@@ -238,7 +270,7 @@ public final class Pagination {
             double minimum = rows.stream().skip(1).mapToDouble(SystemBox::minimumGap).sum();
             double spare = capacity - music;
             var spacing = sheet.spacing();
-            double upper = rows.get(0).upperInset(spacing, hints);
+            double upper = rows.get(0).preferredInset(spacing, hints);
             double lower = rows.get(rows.size() - 1).lowerInset(spacing);
             // Use the page borders to protect a requested rule-to-rule gap.
             // If even that cannot fit, preserve ink clearance and written turns.

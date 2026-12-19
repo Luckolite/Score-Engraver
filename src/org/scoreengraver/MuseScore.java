@@ -31,6 +31,7 @@ final class MuseScore {
                     number(s, "genCourtesyTimesig", 1) != 0);
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         var sources = children(score, "Staff");
+        var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
         int division = number(score, "Division", 480);
         var changes = new IdentityHashMap<Element, InstrumentTrack>();
         // A change can follow the affected notes in file order (another voice or staff).
@@ -74,7 +75,16 @@ final class MuseScore {
                 if (state.initialInstrument.drums() != null) state.track.clef(Time.ZERO, clef("PERC"));
             }
             List<Bar> bars = new ArrayList<>();
-            for (Element measure : children(staff, "Measure")) {
+            for (Element measure : children(staff, null)) {
+                String tag = measure.getTagName();
+                if (tag.equals("VBox") || tag.equals("TBox")) {
+                    if (staff == sources.get(0) && !text(measure, "visible").equals("0")) {
+                        frames.computeIfAbsent(bars.size(), k -> new ArrayList<>()).add(Credits.nativeFrame(measure, styles));
+                        if (!bars.isEmpty() && state.before == Break.AUTO) state.before = Break.SYSTEM;
+                    }
+                    continue;
+                }
+                if (!tag.equals("Measure")) continue;
                 // MuseScore inserts a display measure after the first real bar of a rest run.
                 if (has(measure, "multiMeasureRest")) {
                     form.rest(bars.size() - 1, number(measure, "multiMeasureRest", 0));
@@ -87,13 +97,14 @@ final class MuseScore {
             staves.add(bars);
         }
         moves.apply(staves);
+        var layout = new SystemLayout(Map.of(), Map.of(), frames);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
-                form.nativeForm(staves, styles), Credits.nativeScore(score, styles),
+                form.nativeForm(staves, styles), Credits.nativeScore(score, layout.framesAt(0)),
                 Numbering.nativeScore(score, styles),
                 PartNames.nativeScore(score, styles, staves.size(), changes), StaffVisibility.nativeStyle(styles),
                 spacing(styles, "measureSpacing", 1, 2, Score.DEFAULT_SPACING_RATIO),
-                spacing(styles, "lastSystemFillLimit", 0, 1, Score.DEFAULT_LAST_SYSTEM_FILL));
+                spacing(styles, "lastSystemFillLimit", 0, 1, Score.DEFAULT_LAST_SYSTEM_FILL), layout);
     }
 
     private static double spacing(Element styles, String name, double min, double max, double fallback) {

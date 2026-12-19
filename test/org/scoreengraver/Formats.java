@@ -506,6 +506,7 @@ final class Formats {
             AccidentalTest.run(file);
             systemLayout(file);
             credits(file);
+            FrameTest.run(file);
             staffChanges(file);
             runningText(file);
             instrumentChanges(file);

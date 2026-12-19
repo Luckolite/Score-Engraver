@@ -673,7 +673,11 @@ public final class Layout {
                     double beforeEnding = edge;
                     edge = barlines.endings(ink, edge);
                     if (edge < beforeEnding) skyline.include(0, width, edge, top);
-                    if (first == 0) edge = heading.above(ink, edge);
+                    var frames = score.systemLayout().framesAt(first);
+                    if (!frames.isEmpty()) {
+                        edge = Heading.frames(ink, frames, edge, paper, width, first == 0 ? score.credits() : List.of());
+                        skyline.include(0, width, edge, top);
+                    } else if (first == 0) edge = heading.above(ink, edge);
                     if (previous != null) {
                         double extra = previous.separation(skyline) - (edge - previousBottom);
                         // Adjacent envelopes can interlock wherever their ink clears.
@@ -716,8 +720,11 @@ public final class Layout {
             score.names().draw(ink, first, left, left - paper.left(), tops, bottoms, visible);
             StaffGroups.draw(score.groups(), ink, left, tops, bottoms, visible);
             ink.add(new Line(left, tops[leading], left, bottoms[visible.length() - 1], .16));
-            if (end == grids.size() && !(paged && score.numbering().running().suppliesRights()))
-                previousBottom = heading.below(ink, previousBottom);
+            if (end == grids.size()) {
+                previousBottom = Heading.trailing(ink, score.systemLayout().framesAt(end), previousBottom, paper, width);
+                if (!(paged && score.numbering().running().suppliesRights()))
+                    previousBottom = heading.below(ink, previousBottom);
+            }
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), visible.cardinality(),
                     tops[leading] - inkTop, previousBottom - bottoms[visible.length() - 1]));

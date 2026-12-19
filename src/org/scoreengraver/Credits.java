@@ -58,9 +58,13 @@ public final class Credits {
         if (!lines.contains(entry)) lines.add(entry);
     }
 
+    private List<Entry> lines() {
+        return entries.values().stream().flatMap(List::stream).toList();
+    }
+
     private List<Entry> finish(Credits fallback) {
         fallback.entries.forEach(entries::putIfAbsent);
-        return entries.values().stream().flatMap(List::stream).toList();
+        return lines();
     }
 
     static List<Entry> musicXml(Element root) {
@@ -94,31 +98,37 @@ public final class Credits {
         return printed.finish(fallback);
     }
 
-    static List<Entry> nativeScore(Element score, Element styles) {
+    static SystemLayout.Frame nativeFrame(Element item, Element styles) {
         var printed = new Credits();
-        for (Element staff : children(score, "Staff")) {
-            for (Element item : children(staff, null)) {
-                if (item.getTagName().equals("Measure")) break;
-                if (!item.getTagName().equals("VBox")) continue;
-                for (Element label : children(item, "Text")) {
-                    if (text(label, "visible").equals("0")) continue;
-                    Role role = role(text(label, "style"));
-                    if (role == null) continue;
-                    String key = role == Role.SUBTITLE ? "subTitle" : role.name().toLowerCase(Locale.ROOT);
-                    double size = points(role);
-                    int flags = 0;
-                    for (Element style : children(styles, "Style")) {
-                        size = TextMetrics.points(text(style, key + "FontSize"), size);
-                        flags = number(style, key + "FontStyle", flags);
-                    }
-                    flags = number(label, "fontStyle", flags);
-                    size = TextMetrics.points(text(label, "size"), size);
-                    var base = new TextStyle((flags & 1) != 0, (flags & 2) != 0, size);
-                    for (Element run : children(label, "text"))
-                        printed.add(role, NativeText.credit(run, base), size);
-                }
+        for (Element label : children(item, "Text")) {
+            if (text(label, "visible").equals("0")) continue;
+            Role role = role(text(label, "style"));
+            if (role == null) role = Role.SUBTITLE;
+            String key = role == Role.SUBTITLE ? "subTitle" : role.name().toLowerCase(Locale.ROOT);
+            double size = points(role);
+            int flags = 0;
+            for (Element style : children(styles, "Style")) {
+                size = TextMetrics.points(text(style, key + "FontSize"), size);
+                flags = number(style, key + "FontStyle", flags);
             }
+            flags = number(label, "fontStyle", flags);
+            size = TextMetrics.points(text(label, "size"), size);
+            var base = new TextStyle((flags & 1) != 0, (flags & 2) != 0, size);
+            for (Element run : children(label, "text"))
+                printed.add(role, NativeText.credit(run, base), size);
         }
+        double height = Math.max(0, decimal(item, "height", 0));
+        boolean autoSize = !printed.entries.isEmpty() && number(item, "boxAutoSize", 1) != 0;
+        var margins = new Paper.Margins(decimal(item, "leftMargin", 0), decimal(item, "rightMargin", 0),
+                decimal(item, "topMargin", 0), decimal(item, "bottomMargin", 0));
+        return new SystemLayout.Frame(height, Math.max(0, decimal(item, "topGap", 0)),
+                Math.max(0, decimal(item, "bottomGap", 2)), autoSize, margins, printed.lines());
+    }
+
+    static List<Entry> nativeScore(Element score, List<SystemLayout.Frame> opening) {
+        var printed = new Credits();
+        for (var frame : opening)
+            for (var entry : frame.entries()) printed.add(entry.role(), entry.content(), entry.points());
         var fallback = new Credits();
         String movement = "";
         for (Element meta : children(score, "metaTag")) {

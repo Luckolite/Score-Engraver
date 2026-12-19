@@ -11,25 +11,69 @@ final class Heading {
     private final List<Credits.Entry> credits;
 
     Heading(List<Credits.Entry> credits, Paper paper, double width) {
+        this(credits, paper, width, new Paper.Margins(0, 0, 0, 0));
+    }
+
+    private Heading(List<Credits.Entry> credits, Paper paper, double width, Paper.Margins margins) {
         this.credits = credits;
-        left = paper.left();
-        right = width - paper.right();
+        left = paper.left() + margins.left() / paper.spaceMm();
+        right = width - paper.right() - margins.right() / paper.spaceMm();
+        if (left >= right) throw new IllegalArgumentException("Frame margins exceed printable width");
         unitsPerPoint = 25.4 / (72 * paper.spaceMm());
     }
 
     double above(List<Ink> ink, double edge) {
-        double bottom = edge - 2;
+        return above(ink, edge, 0, 2, false);
+    }
+
+    private double above(List<Ink> ink, double edge, double minimum, double gap, boolean section) {
+        double bottom = edge - gap;
         // Work upwards from the music. The two attribution columns share their top.
         var lyrics = lines(Role.LYRICIST);
         var music = lines(Role.COMPOSER, Role.ARRANGER);
         double y = bottom - Math.max(height(lyrics), height(music));
         draw(ink, lyrics, left, y, Align.LEFT);
         draw(ink, music, right, y, Align.RIGHT);
-        var titles = lines(Role.TITLE, Role.SUBTITLE);
+        var titles = section ? lines(Role.TITLE, Role.SUBTITLE, Role.RIGHTS) : lines(Role.TITLE, Role.SUBTITLE);
         if (y < bottom && !titles.isEmpty()) y -= .55;
-        y -= height(titles);
+        y = Math.min(y - height(titles), bottom - minimum);
         draw(ink, titles, (left + right) / 2, y, Align.CENTER);
         return y == bottom ? edge : y;
+    }
+
+    // Stack from the following system upwards so adjacent frames retain file order.
+    static double frames(List<Ink> ink, List<SystemLayout.Frame> frames, double edge,
+                         Paper paper, double width, List<Credits.Entry> opening) {
+        for (int i = frames.size() - 1; i >= 0; i--) {
+            var frame = frames.get(i);
+            var entries = frame.entries();
+            if (i == 0 && !opening.isEmpty()) {
+                if (frames.size() == 1) entries = opening;
+                else {
+                    var first = new ArrayList<>(entries);
+                    for (var entry : opening)
+                        if (frames.stream().noneMatch(f -> f.entries().contains(entry))) first.add(entry);
+                    entries = first;
+                }
+            }
+            var margins = frame.marginsMm();
+            var block = new Heading(entries, paper, width, margins);
+            double top = margins.top() / paper.spaceMm(), bottom = margins.bottom() / paper.spaceMm();
+            double minimum = frame.autoSize() ? 0 : Math.max(0, frame.height() - top - bottom);
+            edge = block.above(ink, edge - bottom, minimum, frame.bottomGap(), opening.isEmpty())
+                    - top - frame.topGap();
+        }
+        return edge;
+    }
+
+    static double trailing(List<Ink> ink, List<SystemLayout.Frame> frames, double edge,
+                           Paper paper, double width) {
+        if (frames.isEmpty()) return edge;
+        int start = ink.size();
+        double height = -frames(ink, frames, 0, paper, width, List.of());
+        double bottom = edge + 2 + height;
+        StaffShift.move(ink.subList(start, ink.size()), new ArrayList<>(), bottom);
+        return bottom;
     }
 
     double below(List<Ink> ink, double edge) {

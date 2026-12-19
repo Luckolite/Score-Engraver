@@ -58,6 +58,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <summary>📄 &nbsp; Page layout &amp; export</summary>
 
 **Choose a scrolling score or print pages.** Both layouts keep event coordinates for highlighting the music.
+[MuseScore text frames](examples/sections.mscx) keep section headings with the following music and closing text after the last system.
 
 | Format | What you can do |
 | --- | --- |
@@ -118,7 +119,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore staff placement | 0.976 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
+| MuseScore staff placement | 0.966 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 | reference_renderer 2.26 symbols | 93/99 scores matched | Total counts of six symbol types across 400 reference pages |
 | reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |

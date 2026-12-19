@@ -322,8 +322,16 @@ and `Svg.render(scene, font)`.
   points to staff spaces for the selected paper, wraps at whitespace and
   scales an oversized word as a unit. Titles default to regular weight.
   Font families still depend on the output device. Rights text follows
-  the final system. PartNames
-  handles full instrument names and abbreviations. Numbering keeps printed
+  the final system.
+* [MuseScore frames](../examples/sections.mscx) on the first staff use
+  `VBox` and `TBox` positions in the measure sequence. A frame between
+  measures starts a system and stays with its opening notes across page
+  turns. Closing frames stay with the last system. Stacked frames keep
+  their order. Frame margins use millimetres and gaps use staff spaces.
+  Fixed frames reserve at least their requested height. Auto-sized frames
+  fit the text and use the saved height as a spacing preference. Inline
+  images and independent frame-only pages remain unsupported.
+* PartNames handles full instrument names and abbreviations. Numbering keeps printed
   measure labels independent of zero-based event indices.
 * Layout reads current and legacy MuseScore measure stretch. It also reads
   `measureSpacing` from embedded and packaged styles. Doubling a duration
