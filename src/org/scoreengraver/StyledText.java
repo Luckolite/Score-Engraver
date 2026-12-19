@@ -99,6 +99,24 @@ public record StyledText(String value, List<Run> runs) {
         return rows;
     }
 
+    /** Find the narrowest setting that keeps the same number of lines. */
+    List<StyledText> balancedWrap(double width, double fallback) {
+        var best = wrap(width, fallback);
+        if (best.size() < 2) return best;
+        double low = 0, high = width;
+        for (int i = 0; i < 10 && high - low > .05; i++) {
+            double mid = (low + high) / 2;
+            var rows = wrap(mid, fallback);
+            if (rows.size() > best.size()) {
+                low = mid;
+            } else {
+                high = mid;
+                best = rows;
+            }
+        }
+        return best;
+    }
+
     private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("\\S+");
 
     List<StyledText> lines() {

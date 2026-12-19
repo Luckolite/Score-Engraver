@@ -505,6 +505,7 @@ final class Formats {
             MetronomeTest.run(file);
             AccidentalTest.run(file);
             EnclosureTest.run(file);
+            DirectionWrapTest.run();
             UnderlayTest.run(file);
             systemLayout(file);
             credits(file);

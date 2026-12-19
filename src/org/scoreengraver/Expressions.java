@@ -170,6 +170,13 @@ final class Expressions {
                     };
                     double size = d.content().height(d.style().size());
                     double width = framed ? frame.width() : width(d, lines);
+                    double available = right - Math.max(left - 1, item.x - .5);
+                    var rows = framed || lines.size() != 1 ? List.<StyledText>of()
+                            : wrapDirection(d, width, available, size);
+                    if (!rows.isEmpty()) {
+                        lines = rows;
+                        width = width(d, lines);
+                    }
                     double x = Math.max(left - 1, Math.min(item.x - .5, right - width));
                     if ((d.mark() == EXPRESSION || d.mark() == WORDS) && dynamic != null
                             && dynamic.right + .9 + width <= right) x = dynamic.right + .9;
@@ -199,9 +206,13 @@ final class Expressions {
                     double span = (lines.size() - 1) * leading;
                     double y = d.below() ? edge + Math.max(2.05, Math.max(.8 * size, beatHeight) + .4)
                             : edge - Math.max(1, .25 * size + .35) - span;
-                    for (int i = 0; i < lines.size(); i++)
-                        if (!lines.get(i).value().isBlank())
-                            ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style()));
+                    if (!rows.isEmpty()) {
+                        ink.add(new Label(d.mark(), d.content(), x, y, d.style(), lines, leading));
+                    } else {
+                        for (int i = 0; i < lines.size(); i++)
+                            if (!lines.get(i).value().isBlank())
+                                ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style()));
+                    }
                     double ascent = switch (d.mark()) {
                         case TEMPO -> 2.75;
                         default -> Math.max(1.65, .8 * size);
@@ -261,6 +272,19 @@ final class Expressions {
         ranges.add(new Range(x, x + width, y, y + size));
     }
 
+    private static List<StyledText> wrapDirection(Direction d, double width, double available, double size) {
+        if (width <= available + 2 * size || (d.mark() != WORDS && d.mark() != SYSTEM_TEXT && d.mark() != EXPRESSION))
+            return List.of();
+        // Near the last barline allow a modest shift instead of a column of single words.
+        double target = Math.max(available, Math.max(6 * size, width / 2));
+        var rows = d.content().balancedWrap(target, textSize(d));
+        return rows.size() > 1 ? rows : List.of();
+    }
+
+    private static double textSize(Direction d) {
+        return d.style().size() * (d.style().bold() ? 1.1 : 1);
+    }
+
     private static double width(Direction d, List<StyledText> lines) {
         double width = 0;
         for (StyledText line : lines) width = Math.max(width, width(d, line));
@@ -273,7 +297,7 @@ final class Expressions {
         return switch (d.mark()) {
             case HARMONY -> 1.25 * length;
             case TEMPO -> 1.1 * length;
-            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * length;
+            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> line.width(textSize(d));
             default -> .86 * length;
         };
     }

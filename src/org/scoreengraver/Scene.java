@@ -95,7 +95,17 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public ExtensionLine { changes = List.copyOf(changes); }
     }
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
-    public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style) implements Ink {
+    /** Soft wrapping keeps the source text intact for selection and accessibility. */
+    public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
+                        List<StyledText> rows, double leading) implements Ink {
+        public Label {
+            rows = List.copyOf(rows);
+            if (!rows.isEmpty() && !(leading > 0 && Double.isFinite(leading)))
+                throw new IllegalArgumentException("Wrapped text needs positive line spacing");
+        }
+        public Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style) {
+            this(mark, content, x, y, style, List.of(), 0);
+        }
         public Label(Score.Mark mark, String value, double x, double y, Score.TextStyle style) {
             this(mark, new StyledText(value), x, y, style);
         }

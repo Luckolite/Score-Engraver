@@ -267,13 +267,25 @@ abstract class Drawing {
             TextFrame.measure(label.content(), label.style()).draw(this, label);
             return;
         }
-        if (!label.content().runs().isEmpty()) {
-            styled(label.content(), label.x(), label.y(), Align.LEFT);
+        if (!label.rows().isEmpty()) {
+            double y = label.y();
+            for (var row : label.rows()) {
+                labelLine(label, row, y);
+                y += label.leading();
+            }
             return;
         }
-        String value = label.value();
+        labelLine(label, label.content(), label.y());
+    }
+
+    private void labelLine(Label label, StyledText content, double y) {
+        if (!content.runs().isEmpty()) {
+            styled(content, label.x(), y, Align.LEFT);
+            return;
+        }
+        String value = content.value();
         var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
-        double x = label.x(), y = label.y();
+        double x = label.x();
         if (glyph != null) {
             music(glyph.code, x, y, 4);
             return;

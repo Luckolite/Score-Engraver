@@ -447,8 +447,11 @@ and `Svg.render(scene, font)`.
   shares MuseScore inline formatting with lyrics. Adjacent MusicXML words
   with boundary whitespace or explicit whitespace preservation are treated
   as one phrase unless the next word has its own position. SVG and PDF
-  retain bold, italic and size changes. Expressions preserves line breaks in spoken instructions
-  and other staff text, reserves space for each block and splits hairpins
+  retain bold, italic and size changes. Expressions preserves explicit line breaks.
+  Long, unframed single-line directions near the right edge wrap at word boundaries
+  to keep the first line close to its beat. A wrapped Scene.Label retains its
+  original content and stores the display rows and line spacing separately.
+  Expressions reserves space for the entire block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
   and leaves the narrow end open at a break.
 * Enclosure reads the MusicXML shape on rehearsal marks and ordinary words.
