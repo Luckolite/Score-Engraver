@@ -58,7 +58,7 @@ public final class Reference {
             if (code == 0xe22a) return "TremoloSingleChord";
             if (code >= 0xe240 && code <= 0xe24f) return "Hook";
             if (Notehead.radius(code) > 0) return "Note";
-            if (code >= 0xe4e3 && code <= 0xe4ea) return "Rest";
+            if (code >= 0xe4e3 && code <= 0xe4ed) return "Rest";
             if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
             if (code >= 0xe4ce && code <= 0xe4d5) return "Breath";
             if (code >= 0xe4c0 && code <= 0xe4cd || code == 0xe4d6) return "Fermata";

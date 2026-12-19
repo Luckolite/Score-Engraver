@@ -107,10 +107,14 @@ final class VoicePlan {
             case 4 -> 2 - 2 * side;
             default -> 2 - side;
         };
+        double clearance = event.value() == 4 ? 2.25 : 1.5;
+        if (event.value() >= 16) {
+            var glyph = new Scene.Glyph(0xe4e3 + Integer.numberOfTrailingZeros(event.value()), 0, 0, rest.size());
+            clearance = Math.max(clearance, glyph.reach(side) + .75);
+        }
         for (Chord other : chords) {
             if (other.event().step() == null || !other.event().visible() || other.event().grace()) continue;
             if (!event.onset().equals(other.event().onset()) && event.value() != 1) continue;
-            double clearance = event.value() == 4 ? 2.25 : 1.5;
             if (side > 0) y = Math.min(y, Math.floor(other.high() - clearance));
             else y = Math.max(y, Math.ceil(other.low() + clearance));
         }

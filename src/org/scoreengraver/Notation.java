@@ -93,7 +93,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         if (note.step() == null) {
             if (value <= 2 && (y < top || y > top + 4))
                 ink.add(new Line(x - .92, y, x + .92, y, .16));
-            ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - .55 * size, y, size));
+            ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - (.55 + Chord.restBearing(note)) * size, y, size));
         } else {
             Notehead shape = note.style().head();
             if (!h.shared()) ink.add(new Glyph(shape.glyph(value), x - shape.printedRadius(value) * size,
@@ -150,16 +150,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double outward = sign * (top + 2 - stem.edge(sign));
         int flags = levels(stem);
         double length;
+        // Free flags already extend outwards from the glyph origin. Only stacked beams
+        // need additional stem length for every level on the notehead side.
         if (beamed || stem.note.grace() || stem.note.style().fret() != null) {
             length = 3.4 - Math.min(1.05, Math.max(0, outward) * .55);
             if (beamed) return Math.max(length, 2.35 + .75 * (flags - 1)) * stem.size;
-            if (flags > 0) length = Math.max(length, 3.4 + .75 * Math.max(0, flags - 2));
+            if (flags > 0) length = Math.max(length, 3.4);
         } else {
             // Free stems shorten by a quarter space per step around the middle line.
             // Ledger notes pointing inward must reach at least that line.
             double minimum = flags > 0 ? 3.25 : 2.5;
             length = Math.max(-outward, Math.min(3.5, Math.max(minimum, 3 - .5 * outward)));
-            length += .75 * Math.max(0, flags - 2);
         }
         // Keep the base attached to the note. The flag follows the adjusted tip.
         return Math.max(.5 * stem.size, length * stem.size + stem.note.style().placement().stemExtension());

@@ -11,7 +11,7 @@ final class Durations {
 
     private static final java.util.Map<Time, Written> WRITTEN = new java.util.HashMap<>();
     static {
-        for (int value = 1; value <= 128; value *= 2)
+        for (int value = 1; value <= 1024; value *= 2)
             for (int dots = 0; dots <= 4; dots++)
                 WRITTEN.put(length(value, dots), new Written(value, dots));
     }
@@ -30,6 +30,9 @@ final class Durations {
             case "32nd" -> 32;
             case "64th" -> 64;
             case "128th" -> 128;
+            case "256th" -> 256;
+            case "512th" -> 512;
+            case "1024th" -> 1024;
             default -> throw new IllegalArgumentException("Unsupported note type");
         };
     }

@@ -143,7 +143,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
 
         boolean flag() { return code >= 0xe240 && code <= 0xe24f; }
 
-        boolean rest() { return code >= 0xe4e3 && code <= 0xe4ec; }
+        boolean rest() { return code >= 0xe4e3 && code <= 0xe4ed; }
 
         double reach(int side) {
             if (noteAccidental) return scale * switch (code) {
@@ -166,6 +166,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                     case 0xe4e8 -> side > 0 ? 2 : 1.71;
                     case 0xe4e9 -> side > 0 ? 3.02 : 1.72;
                     case 0xe4ea -> side > 0 ? 3 : 2.76;
+                    case 0xe4eb -> side > 0 ? 4 : 2.79;
+                    case 0xe4ec -> side > 0 ? 4 : 3.78;
+                    case 0xe4ed -> side > 0 ? 3.98 : 4.79;
                     default -> .8;
                 };
                 return extent * scale;

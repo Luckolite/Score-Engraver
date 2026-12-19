@@ -309,6 +309,10 @@ and `Svg.render(scene, font)`.
   MusicXML already supplies written
   notes, keys and printed directions, so its playback transposition does
   not shift those notes again.
+* Durations reads written note and rest values from whole through 1024th.
+  [Short values](../examples/short-values.musicxml) shows both flag directions
+  beside their matching rests. Additional flag strokes extend away from the head.
+  Beamed stems make room for the stacked beams toward the head.
 * MeterReader preserves common and cut time in MusicXML and MuseScore files.
   A single additive numerator such as `3+2` over 8 controls the printed
   grouping and automatic beams. Written beams take precedence. MuseScore

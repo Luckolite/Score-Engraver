@@ -57,16 +57,28 @@ final class StemTest {
         near(lines.get(1).y() - lines.get(1).endY(), -3);
         near(lines.get(2).endY(), range.anchors().get(2).top() + 2);
 
-        for (var type : List.of("eighth", "16th", "32nd", "64th")) {
+        int value = 8;
+        for (var type : List.of("eighth", "16th", "32nd", "64th", "128th", "256th", "512th", "1024th")) {
             String flagged = CHORD.replace("quarter", type).formatted("up", .5, "left");
             var single = render(file, SCORE.formatted(flagged));
             var stem = stems(single).get(0);
             var flag = single.ink().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast)
                     .filter(g -> g.code() >= 0xe240 && g.code() < 0xe250).findFirst().orElseThrow();
             near(flag.y(), stem.endY());
-            double extra = switch (type) { case "32nd" -> .75; case "64th" -> 1.5; default -> 0; };
-            near(stem.y() - stem.endY(), 4 + extra);
+            near(stem.y() - stem.endY(), 4);
+            near(flag.code(), 0xe240 + 2 * (Integer.numberOfTrailingZeros(value) - 3));
+            var inferred = Durations.infer(Durations.length(value, 1));
+            if (inferred.value() != value || inferred.dots() != 1) throw new AssertionError(type);
+            value *= 2;
         }
+
+        var shortValues = Layout.engrave(ScoreFiles.read(Path.of("examples/short-values.musicxml")), 120);
+        var rests = shortValues.ink().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(Glyph::rest).toList();
+        if (rests.size() != 7) throw new AssertionError("Missing short rests");
+        for (int i = 0; i < rests.size(); i++) near(rests.get(i).code(), 0xe4e7 + i);
+        near(rests.get(6).reach(-1), 4.79);
+        near(rests.get(6).reach(1), 3.98);
 
         String dotted = """
                 <Chord><dots>1</dots><durationType>eighth</durationType><StemDirection>up</StemDirection>

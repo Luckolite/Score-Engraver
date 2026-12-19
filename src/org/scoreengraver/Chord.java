@@ -20,14 +20,27 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         return note.style().head() == Notehead.NORMAL ? STEM_OFFSET : STANDARD_RADIUS - STEM_WIDTH / 2;
     }
 
+    // Extra half-width beyond the standard rest column, in staff spaces.
+    static double restBearing(Event e) {
+        return switch (e.value()) {
+            case 32 -> .176;
+            case 64 -> .296;
+            case 128 -> .42;
+            case 256 -> .532;
+            case 512 -> .658;
+            case 1024 -> .786;
+            default -> 0;
+        };
+    }
+
     static double extraRadius(Event e) {
-        return e.step() == null ? 0 : Math.max(0, e.style().head().printedRadius(e.value()) - STANDARD_RADIUS);
+        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().printedRadius(e.value()) - STANDARD_RADIUS);
     }
 
     // A standard dotted attack already reserves the dot column. Only wider
     // heads (for example whole notes) need extra rhythmic space.
     static double dotReserve(Event e) {
-        return e.step() == null ? 0 : Math.max(0, e.style().head().printedRadius(e.value())
+        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().printedRadius(e.value())
                 - Notehead.NORMAL.printedRadius(4));
     }
 
@@ -160,6 +173,11 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                     after = Math.max(after, size * (dotReserve(note) + .55 * (dot + 1)) + placement.dot(dot).x());
             }
             heads.add(new Head(i, offset, y, sign, 0, dotY, false));
+        }
+        if (first.step() == null && first.visible()) {
+            double bearing = restBearing(first) * size;
+            after = Math.max(after, bearing);
+            left -= bearing;
         }
         double before = -left + lanes.width() * size;
         return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after, 0);
