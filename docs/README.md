@@ -791,9 +791,14 @@ An explicit intermediate point joins adjacent curves and inherits the
 preceding line style when unspecified. Plain continuation tags retain the
 logical slur without adding a point.
 
-MusicXML deprecated division-based Bézier offsets and mapping an explicitly
-positioned continuation point to both sides of a newly chosen system
-break remain to be addressed.
+Deprecated division-based Bézier offsets are converted to quarter-note
+distances and interpolated on the printed rhythmic grid, including
+across measures. Explicit `bezier-x` values take precedence. A
+continuation on the opening downbeat of a new system supplies its incoming
+control to the previous system's closing curve and its outgoing control
+to the next system's opening curve. The two fragments retain their staff
+coordinates without adding a tiny arc at the first note.
+[System continuation example](../examples/xml-continued.musicxml).
 NativeSpanners matches modern slur endpoints using the saved voice and
 measure offsets, fractional time and grace note index. This lets two slurs
 cross, start together or share a destination. When location data is absent,

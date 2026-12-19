@@ -28,6 +28,7 @@ final class Curves {
 
     private final Map<Point, GuitarBend.Link> bends = new HashMap<>();
     private final List<Bar> bars;
+    private final List<List<Bar>> ensemble;
     private final ArrayDeque<Span> pending;
     private final List<Continuation> active = new ArrayList<>();
 
@@ -61,8 +62,9 @@ final class Curves {
         return open.pop();
     }
 
-    Curves(List<Bar> bars, java.util.Set<Endpoint> routed) {
+    Curves(List<Bar> bars, List<List<Bar>> ensemble, java.util.Set<Endpoint> routed) {
         this.bars = bars;
+        this.ensemble = ensemble;
         Map<Key, ArrayDeque<Start>> open = new HashMap<>();
         List<Span> spans = new ArrayList<>();
         Map<Pair, Span> techniques = new HashMap<>();
@@ -156,6 +158,10 @@ final class Curves {
             Span span = item.span;
             Anchor from = span.from.bar < first ? null : notes.get(span.from);
             Anchor to = span.to.bar >= end ? null : notes.get(span.to);
+            boolean opening = from != null && first > 0 && span.from.bar == first
+                    && waypoint(span.mark, span.from);
+            boolean closing = to == null && span.to.bar == end && waypoint(span.stop, span.to);
+            if (from == null && to != null && span.to.bar == first && waypoint(span.stop, span.to)) continue;
             if (span.mark.kind() == CurveKind.BEND) {
                 var bend = bends.get(span.to);
                 var stroke = bend.fragment(line, from, to, bars.get(first).tab(), span.direction);
@@ -176,14 +182,17 @@ final class Curves {
             }
             Curve curve = span.mark.kind() == CurveKind.TIE
                     ? TieFit.fit(line, bars.get(first), from, to, item.height, item.direction, span.direction == 0)
-                    : SlurFit.fit(line, from, to, item.direction,
-                            span.direction == 0 && from != null && to != null,
+                    : SlurFit.fit(line, opening ? null : from, to, item.direction,
+                            span.direction == 0 && from != null && to != null && !opening,
                             from != null && bars.get(from.bar()).events().get(from.index()).grace());
             if (curve != null) {
                 curve = span.mark.slurPlacement().apply(curve.withStroke(span.mark.stroke()), item.fragment, 1);
                 if (span.mark.slurPlacement().musicXml().specified() || span.stop.slurPlacement().musicXml().specified())
-                    curve = SlurPlacement.applyMusicXml(curve, span.mark.slurPlacement(), tip(from),
-                            span.stop.slurPlacement(), tip(to));
+                    curve = SlurPlacement.applyMusicXml(curve, span.mark.slurPlacement(),
+                            opening ? boundaryTip(line, span.from, first, curve.x(), curve.y())
+                                    : tip(from, span.mark.slurPlacement(), line, first, end), span.stop.slurPlacement(),
+                            closing ? boundaryTip(line, span.to, end - 1, curve.endX(), curve.endY())
+                                    : tip(to, span.stop.slurPlacement(), line, first, end));
                 ink.add(curve);
                 line.obstacles.add(curve);
                 if (from != null && span.mark.kind().legato()) {
@@ -198,10 +207,24 @@ final class Curves {
                 : new Continuation(item.span, item.direction, item.height, item.fragment + 1));
     }
 
-    private SlurPlacement.Tip tip(Anchor anchor) {
+    private boolean waypoint(Endpoint mark, Point point) {
+        return mark.slurPlacement().musicXml().waypoint()
+                && bars.get(point.bar).events().get(point.event).onset().equals(Time.ZERO);
+    }
+
+    private SlurPlacement.Tip boundaryTip(SystemLine line, Point source, int staffBar, double x, double y) {
+        Event event = bars.get(source.bar).events().get(source.event);
+        var anchor = new Anchor(0, staffBar, source.event, x, y, line.top, x, 0);
+        return new SlurPlacement.Tip(anchor, event, bars.get(staffBar), null, true);
+    }
+
+    private SlurPlacement.Tip tip(Anchor anchor, SlurPlacement placement, SystemLine line, int first, int end) {
         if (anchor == null) return null;
         Bar bar = bars.get(anchor.bar());
-        return new SlurPlacement.Tip(anchor, bar.events().get(anchor.index()), bar);
+        Event event = bar.events().get(anchor.index());
+        Double delta = SlurTimeGrid.delta(anchor, event, placement.musicXml().controlTime(), line.notes,
+                ensemble, staff -> bars, first, end, line.left, line.right);
+        return new SlurPlacement.Tip(anchor, event, bar, delta);
     }
 
     private Slide slide(SystemLine line, Anchor from, Anchor to, Continuation item) {

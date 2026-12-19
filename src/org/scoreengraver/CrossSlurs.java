@@ -23,7 +23,14 @@ final class CrossSlurs {
         }
     }
     private record Span(Tip from, Tip to) {
-        boolean intersects(int first, int end) { return from.bar < end && to.bar >= first; }
+        boolean intersects(int first, int end) {
+            return from.bar < end && to.bar >= first
+                    && !(from.bar < first && to.bar == first && waypoint(to));
+        }
+    }
+
+    private static boolean waypoint(Tip tip) {
+        return tip.mark.slurPlacement().musicXml().waypoint() && tip.event.onset().equals(Time.ZERO);
     }
 
     private final Set<Endpoint> routed = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -65,7 +72,7 @@ final class CrossSlurs {
                 }
             }
         }
-        local = staves.stream().map(bars -> new Curves(bars, routed)).toList();
+        local = staves.stream().map(bars -> new Curves(bars, staves, routed)).toList();
     }
 
     private void pair(List<Tip> starts, Tip to) {
@@ -109,10 +116,21 @@ final class CrossSlurs {
         }
     }
 
-    private static SlurPlacement.Tip xmlTip(Score score, Anchor anchor) {
+    private static SlurPlacement.Tip xmlTip(Score score, Anchor anchor, SlurPlacement placement,
+                                             List<Anchor> notes, int first, int end, double left, double right) {
         if (anchor == null) return null;
         Bar bar = score.staves().get(anchor.staff()).get(anchor.bar());
-        return new SlurPlacement.Tip(anchor, bar.events().get(anchor.index()), bar);
+        Event event = bar.events().get(anchor.index());
+        Double delta = SlurTimeGrid.delta(anchor, event, placement.musicXml().controlTime(), notes,
+                score.staves(), score.staves()::get, first, end, left, right);
+        return new SlurPlacement.Tip(anchor, event, bar, delta);
+    }
+
+    private static SlurPlacement.Tip boundaryTip(Score score, Tip source, int staff, int measure,
+                                                  double x, double y, double top, double factor) {
+        Bar bar = score.staves().get(staff).get(measure);
+        var anchor = new Anchor(staff, measure, source.index, x, y, top, x, 0, factor);
+        return new SlurPlacement.Tip(anchor, source.event, bar, null, true);
     }
 
     void draw(Score score, int first, int end, double left, double right, double[] tops,
@@ -120,6 +138,8 @@ final class CrossSlurs {
         for (var span : spans) {
             if (!span.intersects(first, end)) continue;
             Anchor a = span.from.find(notes), b = span.to.find(notes);
+            boolean opening = a != null && first > 0 && span.from.bar == first && waypoint(span.from);
+            boolean closing = b == null && span.to.bar == end && waypoint(span.to);
             int staff = a == null && b != null ? span.to.staff : span.from.staff;
             Bar bar = score.staves().get(staff).get(first);
             // A flute part above the piano, for example, cannot constrain its slurs.
@@ -141,15 +161,19 @@ final class CrossSlurs {
                 if (a != null) directions.put(span, a.stem() > 0 ? -1 : 1);
                 direction = directions.getOrDefault(span, 1);
             }
-            Curve curve = SlurFit.fit(line, a, b, direction,
-                    span.from.mark.direction() == 0 && a != null && b != null, a != null && span.from.event.grace());
+            Curve curve = SlurFit.fit(line, opening ? null : a, b, direction,
+                    span.from.mark.direction() == 0 && a != null && b != null && !opening, a != null && span.from.event.grace());
             int fragment = fragments.getOrDefault(span, 0);
             if (curve != null) {
                 double sourceScale = score.systemLayout().staffSize(span.from.staff, first);
                 curve = span.from.mark.slurPlacement().apply(curve.withStroke(span.from.mark.stroke()), fragment, sourceScale);
                 if (span.from.mark.slurPlacement().musicXml().specified() || span.to.mark.slurPlacement().musicXml().specified())
-                    curve = SlurPlacement.applyMusicXml(curve, span.from.mark.slurPlacement(), xmlTip(score, a),
-                            span.to.mark.slurPlacement(), xmlTip(score, b));
+                    curve = SlurPlacement.applyMusicXml(curve, span.from.mark.slurPlacement(),
+                            opening ? boundaryTip(score, span.from, staff, first, curve.x(), curve.y(), tops[staff], factor)
+                                    : xmlTip(score, a, span.from.mark.slurPlacement(), notes, first, end, left, right),
+                            span.to.mark.slurPlacement(),
+                            closing ? boundaryTip(score, span.to, staff, end - 1, curve.endX(), curve.endY(), tops[staff], factor)
+                                    : xmlTip(score, b, span.to.mark.slurPlacement(), notes, first, end, left, right));
                 ink.add(curve);
             }
             if (!span.from.mark.slurPlacement().segments().isEmpty()) {

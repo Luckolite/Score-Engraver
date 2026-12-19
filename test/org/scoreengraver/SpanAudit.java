@@ -64,6 +64,9 @@ public final class SpanAudit {
                                     kind == Kind.TIE ? event.step() : null);
                             var start = record(open, expected, key, end.start(), row, i, index, input);
                             if (kind == Kind.SLUR && start != null) {
+                                if (start.system < row && i == system.first() && event.onset().equals(Time.ZERO)
+                                        && end.slurPlacement().musicXml().waypoint())
+                                    expected.get(row).merge(Kind.SLUR, -1, Integer::sum);
                                 Boolean previous = arrivals.put(start, end.kind().legato());
                                 if (previous != null && previous != end.kind().legato())
                                     for (int j = start.system; j <= row; j++)

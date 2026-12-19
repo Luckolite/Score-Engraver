@@ -316,6 +316,55 @@ public final class Regression {
                 .map(Scene.Curve.class::cast).findFirst().orElseThrow();
         check(Math.abs(tie.leftY() - tie.y() - .8) < 1e-7 && Math.abs(tie.rightY() - tie.endY() - .9) < 1e-7,
                 "MusicXML tie controls remain independently editable");
+        String timedStart = "<notations><slur type='start' orientation='over' bezier-offset='4' bezier-y='30'/></notations>";
+        String timedStop = "<notations><slur type='stop' bezier-offset='-4' bezier-y='30'/></notations>";
+        String timedXml = "<measure><attributes><divisions>4</divisions></attributes>"
+                + (note.formatted("E", timedStart) + note.formatted("F", "") + note.formatted("G", "")
+                + note.formatted("A", timedStop)).replace("<duration>1</duration>", "<duration>4</duration>") + "</measure>";
+        var timed = Layout.engrave(parse(timedXml).withLastSystemFillLimit(0), 110);
+        var timingCurve = timed.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                .findFirst().orElseThrow();
+        var points = timed.anchors();
+        check(Math.abs(timingCurve.arm() - (points.get(1).x() - points.get(0).x())) < 1e-7
+                && Math.abs(timingCurve.rightArm() - (points.get(3).x() - points.get(2).x())) < 1e-7,
+                "division-based handles follow printed rhythmic spacing");
+        var precedence = Layout.engrave(parse(timedXml.replace("bezier-offset='4'", "bezier-offset='4' bezier-x='18'"))
+                .withLastSystemFillLimit(0), 110);
+        var explicit = precedence.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(Math.abs(explicit.arm() - 1.8) < 1e-7, "explicit tenths take precedence over deprecated time offsets");
+
+        String through = "<notations><slur type='start' placement='above' bezier-x='55' bezier-y='45'/></notations>";
+        String boundary = "<notations><slur type='continue' default-y='18' bezier-x='-50' bezier-y='25'"
+                + " bezier-x2='50' bezier-y2='25'/></notations>";
+        String finalMark = "<notations><slur type='stop' bezier-x='-50' bezier-y='45'/></notations>";
+        String across = "<measure>" + note.formatted("E", through) + note.formatted("F", "")
+                + note.formatted("G", "") + note.formatted("A", "") + "</measure><measure><print new-system='yes'/>"
+                + note.formatted("E", boundary) + note.formatted("F", "") + note.formatted("G", "")
+                + note.formatted("A", finalMark) + "</measure>";
+        var broken = Layout.engrave(parse(across).withLastSystemFillLimit(0), 110);
+        var fragments = broken.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(fragments.size() == 2 && Math.abs(fragments.get(0).rightY() - fragments.get(0).endY() + 2.5) < 1e-7
+                && Math.abs(fragments.get(1).leftY() - fragments.get(1).y() + 2.5) < 1e-7,
+                "system-boundary continue supplies incoming and outgoing handles without a short duplicate");
+        check(SlurAudit.clear(broken), "explicit system continuation clears noteheads and stems");
+
+        String cross = across.replace("<measure>", "<measure><attributes><staves>2</staves>"
+                        + "<clef number='2'><sign>F</sign><line>4</line></clef></attributes>")
+                .replace(note.formatted("E", through), note.formatted("E", through)
+                        .replace("<octave>4</octave>", "<octave>3</octave>")
+                        .replace("<notations>", "<staff>2</staff><notations>"))
+                .replace(note.formatted("A", finalMark), note.formatted("A", finalMark)
+                        .replace("<octave>4</octave>", "<octave>3</octave>")
+                        .replace("<notations>", "<staff>2</staff><notations>")
+                        .replace("bezier-x='-50' bezier-y='45'", "default-y='10' bezier-x='-30' bezier-y='120'"))
+                .replace("<type>quarter</type>", "<type>quarter</type><stem>down</stem>");
+        var crossScore = parse(cross).withLastSystemFillLimit(0);
+        var crossBroken = Layout.pages(crossScore, crossScore.paper()).get(0).scene();
+        var crossFragments = crossBroken.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+        check(crossFragments.size() == 2 && SlurAudit.clear(crossBroken),
+                "continuation across unequal staff positions and a system break");
     }
 
     private static void manualPlacement() throws Exception {

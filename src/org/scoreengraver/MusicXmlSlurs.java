@@ -37,7 +37,7 @@ final class MusicXmlSlurs {
         return starts.pop();
     }
 
-    void read(Element mark, String voice, int part, List<Endpoint> result) {
+    void read(Element mark, String voice, int part, int divisions, List<Endpoint> result) {
         if ("no".equals(mark.getAttribute("print-object"))) return;
         String type = mark.getAttribute("type");
         String raw = mark.getAttribute("number");
@@ -50,8 +50,8 @@ final class MusicXmlSlurs {
                 if (direction == 0) direction = previous.direction;
                 if (!mark.hasAttribute("line-type")) stroke = previous.stroke;
             }
-            var incoming = SlurPlacement.musicXml(mark, true, false, direction);
-            var outgoing = SlurPlacement.musicXml(mark, true, true, direction);
+            var incoming = SlurPlacement.musicXml(mark, true, false, direction, divisions);
+            var outgoing = SlurPlacement.musicXml(mark, true, true, direction, divisions);
             // A plain continuation does not create a new control point.
             if (geometry(mark)) {
                 result.add(endpoint(false, number, direction, stroke, part, incoming));
@@ -60,16 +60,16 @@ final class MusicXmlSlurs {
             active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke));
         } else if (type.equals("start")) {
             active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke));
-            result.add(endpoint(true, number, direction, stroke, part, SlurPlacement.musicXml(mark)));
+            result.add(endpoint(true, number, direction, stroke, part, SlurPlacement.musicXml(mark, divisions)));
         } else if (type.equals("stop")) {
             take(number, voice);
-            result.add(endpoint(false, number, direction, stroke, part, SlurPlacement.musicXml(mark)));
+            result.add(endpoint(false, number, direction, stroke, part, SlurPlacement.musicXml(mark, divisions)));
         }
     }
 
     private static boolean geometry(Element mark) {
         for (String attribute : List.of("default-x", "default-y", "relative-x", "relative-y",
-                "bezier-x", "bezier-y", "bezier-x2", "bezier-y2", "line-type", "placement", "orientation"))
+                "bezier-x", "bezier-y", "bezier-x2", "bezier-y2", "bezier-offset", "bezier-offset2", "line-type", "placement", "orientation"))
             if (mark.hasAttribute(attribute)) return true;
         return false;
     }

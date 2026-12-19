@@ -43,18 +43,29 @@ public final class SlurAudit {
     // Count starts plus each active slur at a system boundary independently of curve fitting.
     private static int expectedSegments(Score score, Layout.Prepared layout) {
         int expected = 0;
+        var bridges = new CrossSlurs(score);
+        for (var system : layout.boxes()) expected += bridges.fragments(system.first(), system.end());
         for (var staff : score.staves()) {
             int open = 0;
+            var starts = new java.util.HashMap<Integer, java.util.ArrayDeque<Integer>>();
             for (var system : layout.boxes()) {
                 expected += open;
-                for (var bar : staff.subList(system.first(), system.end()))
-                    for (var event : bar.events())
+                for (int i = system.first(); i < system.end(); i++)
+                    for (var event : staff.get(i).events())
                         for (var endpoint : event.style().endpoints()) {
-                            if (endpoint.kind() != Score.CurveKind.SLUR) continue;
+                            if (endpoint.kind() != Score.CurveKind.SLUR || bridges.contains(endpoint)) continue;
                             if (endpoint.start()) {
                                 open++;
                                 expected++;
-                            } else open--;
+                                starts.computeIfAbsent(endpoint.number(), k -> new java.util.ArrayDeque<>()).push(i);
+                            } else {
+                                var pending = starts.get(endpoint.number());
+                                if (pending == null || pending.isEmpty()) throw new AssertionError("Unmatched slur stop");
+                                int startBar = pending.pop();
+                                if (startBar < system.first() && i == system.first() && event.onset().equals(Score.Time.ZERO)
+                                        && endpoint.slurPlacement().musicXml().waypoint()) expected--;
+                                open--;
+                            }
                         }
                 if (open < 0) throw new AssertionError("Slur ends before start");
             }

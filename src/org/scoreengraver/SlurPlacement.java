@@ -16,17 +16,19 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
     }
 
     /** Nullable coordinates preserve the distinction between omitted values and zero. */
-    public record MusicXmlPoint(Double x, Double y, double dx, double dy, Double controlX, Double controlY,
+    public record MusicXmlPoint(Double x, Double y, double dx, double dy, Double controlX, Double controlY, Double controlTime,
                                 boolean waypoint, int direction) {
-        static final MusicXmlPoint NONE = new MusicXmlPoint(null, null, 0, 0, null, null, false, 0);
+        static final MusicXmlPoint NONE = new MusicXmlPoint(null, null, 0, 0, null, null, null, false, 0);
 
         boolean specified() { return !equals(NONE); }
 
         double positionX(Tip tip, double fallback) {
             if (tip == null) return fallback;
             double origin = fallback;
-            if (x != null) origin = tip.left() + x * tip.size();
-            else if (waypoint) origin = tip.anchor.headX();
+            if (!tip.boundary) {
+                if (x != null) origin = tip.left() + x * tip.size();
+                else if (waypoint) origin = tip.anchor.headX();
+            }
             return origin + dx * tip.size();
         }
 
@@ -34,12 +36,16 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
             if (tip == null) return fallback;
             double origin = fallback;
             if (y != null) origin = tip.top() - y * tip.size();
-            else if (waypoint) origin = waypointY(this, tip);
+            else if (waypoint && !tip.boundary) origin = waypointY(this, tip);
             return origin - dy * tip.size();
         }
     }
 
-    record Tip(Scene.Anchor anchor, Score.Event event, Score.Bar bar) {
+    record Tip(Scene.Anchor anchor, Score.Event event, Score.Bar bar, Double timedControlDelta, boolean boundary) {
+        Tip(Scene.Anchor anchor, Score.Event event, Score.Bar bar, Double timedControlDelta) {
+            this(anchor, event, bar, timedControlDelta, false);
+        }
+
         double size() { return anchor.staffScale(); }
         double left() {
             double radius = bar.tab() ? .8 : event.style().head().printedRadius(event.value());
@@ -55,16 +61,21 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         java.util.Objects.requireNonNull(musicXml);
     }
 
-    static SlurPlacement musicXml(Element mark) {
-        return musicXml(mark, false, false, 0);
+    static SlurPlacement musicXml(Element mark, int divisions) {
+        return musicXml(mark, false, false, 0, divisions);
     }
 
-    static SlurPlacement musicXml(Element mark, boolean continuation, boolean outgoing, int direction) {
+    static SlurPlacement musicXml(Element mark, boolean continuation, boolean outgoing, int direction, int divisions) {
         Double x = tenths(mark, "default-x"), y = tenths(mark, "default-y");
         Double dx = tenths(mark, "relative-x"), dy = tenths(mark, "relative-y");
         String suffix = continuation && outgoing ? "2" : "";
         Double controlX = tenths(mark, "bezier-x" + suffix), controlY = tenths(mark, "bezier-y" + suffix);
-        var point = new MusicXmlPoint(x, y, dx == null ? 0 : dx, dy == null ? 0 : dy, controlX, controlY,
+        String encodedOffset = mark.getAttribute("bezier-offset" + suffix);
+        Double controlTime = controlX != null || encodedOffset.isBlank() || divisions <= 0 ? null
+                : Double.parseDouble(encodedOffset) / divisions;
+        if (controlTime != null && !Double.isFinite(controlTime))
+            throw new IllegalArgumentException("Invalid slur time offset");
+        var point = new MusicXmlPoint(x, y, dx == null ? 0 : dx, dy == null ? 0 : dy, controlX, controlY, controlTime,
                 continuation, continuation ? direction : 0);
         return point.specified() ? new SlurPlacement(Map.of(), point) : NONE;
     }
@@ -139,6 +150,12 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         return new Arms(a, b);
     }
 
+    private static double controlArm(MusicXmlPoint point, Tip tip, double fallback, int direction) {
+        if (point.controlX != null) return direction * point.controlX * tip.size();
+        if (tip != null && tip.timedControlDelta != null) return direction * tip.timedControlDelta;
+        return fallback;
+    }
+
     private static double waypointY(MusicXmlPoint point, Tip tip) {
         int direction = point.direction == 0 ? -tip.anchor.stem() : point.direction;
         return tip.anchor.y() - .83 * direction * tip.size();
@@ -159,8 +176,8 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         double span = endX - x, rise = endY - y;
         double autoLeft = curve.arm() * span / (curve.endX() - curve.x());
         double autoRight = curve.rightArm() * span / (curve.endX() - curve.x());
-        var handles = arms(span, a.controlX == null ? autoLeft : a.controlX * startScale,
-                b.controlX == null ? autoRight : -b.controlX * endScale);
+        var handles = arms(span, controlArm(a, from, autoLeft, 1),
+                controlArm(b, to, autoRight, -1));
         double leftY = a.controlY == null ? y + rise * autoLeft / span + curve.leftLift() : y - a.controlY * startScale;
         double rightY = b.controlY == null ? endY - rise * autoRight / span + curve.rightLift() : endY - b.controlY * endScale;
         return new Curve(curve.kind(), x, y, endX, endY, leftY - y - rise * handles.left / span,
