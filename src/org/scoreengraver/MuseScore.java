@@ -17,6 +17,7 @@ final class MuseScore {
         if (scores.isEmpty()) throw new SAXException("Missing Score");
         List<List<Bar>> staves = new ArrayList<>();
         Element score = scores.get(0);
+        FormReader form = new FormReader();
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         for (Element staff : children(score, "Staff")) {
             var state = new Staff();
@@ -28,11 +29,15 @@ final class MuseScore {
                         state.track.clef(Time.ZERO, clef("TAB"));
                     }
             List<Bar> bars = new ArrayList<>();
-            for (Element measure : children(staff, "Measure")) bars.add(state.bar(measure));
+            for (Element measure : children(staff, "Measure")) {
+                form.nativeMeasure(measure, bars.size());
+                bars.add(state.bar(measure));
+            }
             staves.add(bars);
         }
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
-                StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style));
+                StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style),
+                form.finish(staves.isEmpty() ? 0 : staves.get(0).size()));
     }
 
     private static final class Staff {

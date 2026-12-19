@@ -52,6 +52,8 @@ public final class Compare {
             Score candidate = ScoreFiles.read(Path.of(paths[i]));
             compareSignatures(reference, candidate);
             if (!reference.groups().equals(candidate.groups())) throw new AssertionError("Staff groups");
+            if (!reference.form().equals(candidate.form()))
+                throw new AssertionError("Barlines, repeats or endings differ");
             var actual = sounds(candidate);
             if (!actual.equals(expected)) {
                 expected.forEach((key, count) -> actual.merge(key, -count, Integer::sum));

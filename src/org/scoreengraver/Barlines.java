@@ -1,0 +1,99 @@
+package org.scoreengraver;
+
+import java.util.List;
+import static org.scoreengraver.Scene.*;
+import static org.scoreengraver.Form.Rule;
+
+/** Barline positions are shared by all staves, including the gaps in piano systems. */
+final class Barlines {
+    private static final double LIGHT = .16, HEAVY = .5;
+    private final Form form;
+    private final int first;
+    private final double[] positions;
+
+    Barlines(Form form, int first, int end, double start) {
+        this.form = form;
+        this.first = first;
+        positions = new double[end - first + 1];
+        positions[0] = start;
+    }
+
+    static double opening(Form form, int bar) {
+        return form.forwards().contains(bar) ? 1.9 : 0;
+    }
+
+    static double closing(Form form, int boundary) {
+        return switch (form.at(boundary)) {
+            case SINGLE, NONE -> 0;
+            case HEAVY -> .35;
+            case DOUBLE -> .55;
+            case BACKWARD -> 1.9;
+            default -> 1;
+        };
+    }
+
+    void set(int boundary, double x) {
+        positions[boundary - first] = x;
+    }
+
+    void draw(List<Ink> ink, double[] tops, double[] bottoms, java.util.Set<Integer> joins) {
+        for (int i = 0; i < positions.length; i++) {
+            double x = positions[i];
+            boolean forward = i + 1 < positions.length && form.forwards().contains(first + i);
+            Rule rule = i == 0 ? Rule.NONE : form.at(first + i);
+            for (int staff = 0; staff < tops.length; staff++) {
+                double top = tops[staff], bottom = bottoms[staff];
+                double start = joins.contains(staff - 1) ? bottoms[staff - 1] : top;
+                double center = (top + bottom) / 2;
+                if (forward) {
+                    boolean shared = rule == Rule.BACKWARD || rule == Rule.FINAL;
+                    double axis = shared ? x - .25 : x + .25;
+                    if (!shared) stroke(ink, axis, start, bottom, HEAVY);
+                    stroke(ink, axis + .7, start, bottom, LIGHT);
+                    dots(ink, axis + 1.35, center);
+                    if (!shared) continue;
+                }
+                switch (rule) {
+                    case SINGLE -> stroke(ink, x, start, bottom, LIGHT);
+                    case HEAVY -> stroke(ink, x - .25, start, bottom, HEAVY);
+                    case BACKWARD, FINAL, DOUBLE, REVERSE, HEAVY_DOUBLE -> {
+                        double left = rule == Rule.REVERSE || rule == Rule.HEAVY_DOUBLE ? HEAVY : LIGHT;
+                        double right = rule == Rule.DOUBLE || rule == Rule.REVERSE ? LIGHT : HEAVY;
+                        stroke(ink, x - right / 2, start, bottom, right);
+                        stroke(ink, x - right - .37 - left / 2, start, bottom, left);
+                        if (rule == Rule.BACKWARD) dots(ink, x - 1.6, center);
+                    }
+                    case NONE -> { }
+                }
+            }
+        }
+    }
+
+    private static void dots(List<Ink> ink, double x, double center) {
+        ink.add(new Glyph(0xe044, x - .2, center - .5, 1));
+        ink.add(new Glyph(0xe044, x - .2, center + .5, 1));
+    }
+
+    private static void stroke(List<Ink> ink, double x, double top, double bottom, double width) {
+        ink.add(new Line(x, top, x, bottom, width));
+    }
+
+    double endings(List<Ink> ink, double upperEdge) {
+        int end = first + positions.length - 1;
+        double y = upperEdge - 3.4;
+        boolean drawn = false;
+        for (var span : form.endings()) {
+            if (span.first() >= end || span.end() <= first) continue;
+            double left = positions[Math.max(first, span.first()) - first] + .12;
+            double right = positions[Math.min(end, span.end()) - first] - .24;
+            ink.add(new Line(left, y, right, y, .13));
+            if (span.first() >= first) {
+                stroke(ink, left, y, y + 2, .13);
+                ink.add(new Label(Score.Mark.ENDING, span.label(), left + .55, y + 1.87));
+            }
+            if (span.closed() && span.end() <= end) stroke(ink, right, y, y + 2, .13);
+            drawn = true;
+        }
+        return drawn ? y - .1 : upperEdge;
+    }
+}

@@ -7,11 +7,13 @@ import java.util.TreeMap;
 import java.util.Set;
 
 /** Sounding time and written duration are independent, particularly for tuplets. */
-public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper) {
+public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form) {
     public enum Join { BRACE, BRACKET, LINE }
     public record Group(int first, int last, Join join) {}
 
-    public Score(List<List<Bar>> staves) { this(staves, List.of(), Set.of(), Paper.A4); }
+    public Score(List<List<Bar>> staves) {
+        this(staves, List.of(), Set.of(), Paper.A4, Form.plain(staves.isEmpty() ? 0 : staves.get(0).size()));
+    }
 
     public Score {
         joinedBarlines = Set.copyOf(joinedBarlines);
@@ -55,7 +57,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { HARMONY, DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
+    public enum Mark { ENDING, HARMONY, DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
     public record Direction(Time time, Mark mark, String value, boolean below) {}
 
     public record Clef(int bottomStep, int glyph, int line) {

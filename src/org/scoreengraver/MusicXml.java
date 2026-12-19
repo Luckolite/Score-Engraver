@@ -24,6 +24,7 @@ public final class MusicXml {
                 .flatMap(e -> children(e, "supports").stream())
                 .anyMatch(s -> "beam".equals(s.getAttribute("element")) && "yes".equals(s.getAttribute("type")));
         StaffGroups groups = new StaffGroups();
+        FormReader form = new FormReader();
         List<List<Bar>> result = new ArrayList<>();
         for (Element part : children(root, "part")) {
             List<Staff> group = new ArrayList<>();
@@ -74,10 +75,12 @@ public final class MusicXml {
                 }
                 for (Staff staff : group) staff.finish(before);
             }
+            form.musicXml(part);
             groups.part(part, result.size(), group.size());
             for (Staff staff : group) result.add(staff.bars);
         }
-        return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root));
+        return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root),
+                form.finish(result.isEmpty() ? 0 : result.get(0).size()));
     }
 
     private static final class Staff {

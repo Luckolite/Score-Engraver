@@ -18,6 +18,7 @@ public final class Regression {
 
     public static void main(String[] files) throws Exception {
         Formats.run();
+        repeatBoundaries();
         expressions();
         signatures();
         slurClearance();
@@ -204,6 +205,36 @@ public final class Regression {
         check(svg.contains("A &amp; B &lt; C") && !svg.contains("hidden"), "visible escaped words");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
                 && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
+    }
+
+    private static void repeatBoundaries() throws Exception {
+        String rest = "<note><rest measure='yes'/><duration>4</duration></note>";
+        String forward = "<barline location='left'><repeat direction='forward'/></barline>";
+        String backward = "<barline><repeat direction='backward'/></barline>";
+        var score = parse("<measure>" + rest + backward + "</measure><measure>" + forward + rest
+                + "<barline><bar-style>light-light</bar-style></barline></measure><measure>" + rest + "</measure>");
+        check(score.form().at(1) == Form.Rule.BACKWARD && score.form().forwards().contains(1),
+                "combined repeat");
+        check(score.form().at(2) == Form.Rule.DOUBLE && score.form().at(3) == Form.Rule.FINAL,
+                "double and automatic final");
+        var scene = Layout.engrave(score, 100);
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044).count() == 4,
+                "both pairs of repeat dots");
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .5).count() == 2,
+                "shared heavy rule and final");
+        var split = parse("<measure><barline location='left'><ending type='start' number='1,2'>"
+                + "1 &amp; 2</ending></barline>" + rest + "</measure><measure><print new-page='yes'/>"
+                + rest + "<barline><ending type='stop' number='1,2'/></barline></measure>");
+        var pages = Layout.pages(split, Paper.A4);
+        check(pages.size() == 2 && split.form().endings().get(0).end() == 2, "ending over page turn");
+        for (var page : pages) {
+            var ink = page.scene().ink();
+            check(ink.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .13).count() == 2,
+                    "one hook on each fragment");
+            check(ink.stream().filter(op -> op instanceof Scene.Label l && l.mark() == Mark.ENDING).count()
+                    == (page.first() == 0 ? 1 : 0), "single ending label");
+        }
+        check(Svg.render(pages.get(0).scene(), new byte[0]).contains("1 &amp; 2"), "escaped ending");
     }
 
     static int verifyPages(Score score) {

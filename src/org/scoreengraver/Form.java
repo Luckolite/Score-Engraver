@@ -1,0 +1,25 @@
+package org.scoreengraver;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Boundary indices count completed measures. Ending spans are half-open. */
+public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings) {
+    public enum Rule { SINGLE, DOUBLE, FINAL, REVERSE, HEAVY, HEAVY_DOUBLE, BACKWARD, NONE }
+    public record Ending(int first, int end, String label, boolean closed) {}
+
+    public Form {
+        rules = Map.copyOf(rules);
+        forwards = Set.copyOf(forwards);
+        endings = List.copyOf(endings);
+    }
+
+    static Form plain(int count) {
+        return new Form(Map.of(count, Rule.FINAL), Set.of(), List.of());
+    }
+
+    public Rule at(int boundary) {
+        return rules.getOrDefault(boundary, Rule.SINGLE);
+    }
+}

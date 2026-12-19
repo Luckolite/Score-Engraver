@@ -158,7 +158,8 @@ public final class Layout {
             for (int i = first; i < count; i++) {
                 Grid next = grids.get(i);
                 if (i != first && next.before != Break.AUTO) break;
-                fixed += next.width.fixed + (i == first ? 0 : next.prefix);
+                fixed += next.width.fixed + (i == first ? 0 : next.prefix)
+                        + Barlines.opening(score.form(), i) + Barlines.closing(score.form(), i + 1);
                 rhythmic += next.width.rhythmic;
                 if (fixed >= available) break;
                 int end = i + 1;
@@ -201,6 +202,7 @@ public final class Layout {
             int end = plan.end;
             double header = plan.header, scale = plan.scale, right = plan.right;
             double[] tops = new double[count], bottoms = new double[count];
+            var barlines = new Barlines(score.form(), first, end, paper.left() + header);
             double systemTop = y;
             double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
@@ -217,10 +219,10 @@ public final class Layout {
                 int inkStart = ink.size();
                 Expressions marks = expressions.get(staff);
                 int anchorStart = anchors.size();
-                List<Double> barlines = new ArrayList<>();
                 double x = paper.left() + header;
                 for (int i = first; i < end; i++) {
                     Grid grid = grids.get(i);
+                    x += Barlines.opening(score.form(), i);
                     if (i != first && grid.prefix > 0) {
                         Signatures.opening(bars, i, false).draw(ink, x, top);
                         x += grid.prefix;
@@ -233,14 +235,15 @@ public final class Layout {
                             event -> origin + grid.offsets.get(new Column(event)).at(scale));
                     for (Direction d : bars.get(i).directions())
                         marks.add(d, origin + grid.position(d.time(), scale));
-                    x += grid.width.at(scale);
-                    ink.add(new Line(x, top, x, top + start.height(), .16));
-                    if (score.joinedBarlines().contains(staff - 1)) barlines.add(x);
+                    x += grid.width.at(scale) + Barlines.closing(score.form(), i + 1);
+                    if (staff == 0) barlines.set(i + 1, x);
                 }
                 var line = new Curves.SystemLine(paper.left() + header, right, top,
                         anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())));
                 curves.get(staff).draw(line, first, end, ink);
                 var extent = marks.finish(ink, inkStart, paper.left() + header, right, top, start.height());
+                if (staff == 0)
+                    extent = new Expressions.Extent(barlines.endings(ink, extent.top()), extent.bottom());
                 double gap = staff == 0 ? 4 : 2;
                 // Round to half spaces to preserve the staff grid after moving the row.
                 double shift = Math.max(0, Math.ceil(2 * (previousBottom + gap - extent.top())) / 2);
@@ -248,8 +251,6 @@ public final class Layout {
                     StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(anchorStart, anchors.size()), shift);
                     top += shift;
                 }
-                for (double at : barlines)
-                    ink.add(new Line(at, bottoms[staff - 1], at, top, .16));
                 if (staff == 0) {
                     systemTop = top;
                     inkTop = extent.top() + shift;
@@ -260,6 +261,7 @@ public final class Layout {
                 previousBottom = extent.bottom() + shift;
                 y = top + staffDistance;
             }
+            barlines.draw(ink, tops, bottoms, score.joinedBarlines());
             StaffGroups.draw(score.groups(), ink, paper.left(), tops, bottoms);
             ink.add(new Line(paper.left(), systemTop, paper.left(), bottomLine, .16));
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,

@@ -1,0 +1,95 @@
+package org.scoreengraver;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import org.w3c.dom.Element;
+import static org.scoreengraver.Form.*;
+import static org.scoreengraver.Xml.*;
+
+/** Merge redundant per-part markings into score-wide boundaries. */
+final class FormReader {
+    private final Map<Integer, Rule> rules = new HashMap<>();
+    private final Set<Integer> forwards = new HashSet<>();
+    private final Map<Integer, Ending> endings = new TreeMap<>();
+    private record Start(int bar, String label) {}
+
+    Form finish(int count) {
+        rules.putIfAbsent(count, Rule.FINAL);
+        return new Form(rules, forwards, endings.values().stream().toList());
+    }
+
+    void musicXml(Element part) {
+        int bar = 0;
+        Map<String, Start> open = new HashMap<>();
+        for (Element measure : children(part, "measure")) {
+            for (Element line : children(measure, "barline")) {
+                String side = line.getAttribute("location");
+                if (side.equals("middle")) continue;
+                int at = side.equals("left") ? bar : bar + 1;
+                style(at, text(line, "bar-style"));
+                for (Element repeat : children(line, "repeat")) {
+                    if ("forward".equals(repeat.getAttribute("direction"))) forwards.add(at);
+                    if ("backward".equals(repeat.getAttribute("direction"))) rules.put(at, Rule.BACKWARD);
+                }
+                for (Element mark : children(line, "ending")) {
+                    String number = mark.getAttribute("number");
+                    String type = mark.getAttribute("type");
+                    if ("start".equals(type)) {
+                        String label = mark.getTextContent().strip();
+                        open.put(number, new Start(at, label.isEmpty() ? number : label));
+                    } else {
+                        Start start = open.remove(number);
+                        if (start != null && at > start.bar)
+                            ending(start.bar, at, start.label, type.equals("stop"));
+                    }
+                }
+            }
+            bar++;
+        }
+    }
+
+    void nativeMeasure(Element measure, int bar) {
+        if (has(measure, "startRepeat")) forwards.add(bar);
+        if (has(measure, "endRepeat")) rules.put(bar + 1, Rule.BACKWARD);
+        nativeLayer(measure, bar);
+        for (Element layer : children(measure, "voice")) nativeLayer(layer, bar);
+    }
+
+    private void nativeLayer(Element layer, int bar) {
+        for (Element line : children(layer, "BarLine")) style(bar + 1, text(line, "subtype"));
+        for (Element span : children(layer, "Spanner")) {
+            if (!"Volta".equals(span.getAttribute("type"))) continue;
+            for (Element volta : children(span, "Volta")) {
+                String label = text(volta, "beginText");
+                if (label.isEmpty()) label = text(volta, "endings");
+                int length = 1;
+                for (Element next : children(span, "next"))
+                    for (Element location : children(next, "location"))
+                        length = Math.max(1, number(location, "measures", 1));
+                ending(bar, bar + length, label, number(volta, "endHookType", 0) != 0);
+            }
+        }
+    }
+
+    private void ending(int bar, int end, String label, boolean closed) {
+        if (label.matches("[0-9, ]+")) label += ".";
+        endings.putIfAbsent(bar, new Ending(bar, end, label, closed));
+    }
+
+    private void style(int at, String style) {
+        Rule rule = switch (style) {
+            case "light-light", "double" -> Rule.DOUBLE;
+            case "light-heavy", "end" -> Rule.FINAL;
+            case "heavy-light", "reverse-end" -> Rule.REVERSE;
+            case "heavy" -> Rule.HEAVY;
+            case "heavy-heavy", "double-heavy" -> Rule.HEAVY_DOUBLE;
+            case "none" -> Rule.NONE;
+            case "regular", "normal" -> Rule.SINGLE;
+            default -> null;
+        };
+        if (rule != null) rules.putIfAbsent(at, rule);
+    }
+}

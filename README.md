@@ -30,6 +30,10 @@ with distributed copies. No fonts or third-party scores are included here.
 
 * ScoreFiles dispatches plain and compressed MusicXML and MuseScore files.
   MusicXml and MuseScore share one score model with rational quarter-note time.
+* FormReader merges repeated staff markings into shared barlines and alternate
+  endings. Barlines draws paired rules, repeat dots and ending fragments across
+  systems and page turns. These symbols describe the printed score. Playback
+  anchors follow written order without expanding repeats.
 * Accidentals resolves written changes across voices in musical time.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
@@ -58,7 +62,8 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
 to compare staff signatures, written pitches, onset times, durations and grace order.
-This also checks chord names, chord offsets and staff grouping independently of
+This also checks barlines, repeats, endings, chord names, chord offsets and
+staff grouping independently of
 layout, voice numbering and note order.
 
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
