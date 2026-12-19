@@ -15,12 +15,30 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
     public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket) implements Ink {}
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
-    public record Label(Score.Mark mark, String value, double x, double y) implements Ink {}
+    public record Label(Score.Mark mark, String value, double x, double y, Score.TextStyle style) implements Ink {
+        public Label(Score.Mark mark, String value, double x, double y) {
+            this(mark, value, x, y, Score.TextStyle.standard(mark));
+        }
+    }
     public record Hairpin(double x, double endX, double y, double leftGap, double rightGap) implements Ink {}
     public record TabNumber(double x, double y, int fret) implements Ink {}
     public record Line(double x, double y, double endX, double endY, double thickness) implements Ink {}
-    public record Glyph(int code, double x, double y, double scale) implements Ink {}
-    public record Beam(double x, double y, double endX, double endY, double thickness) implements Ink {}
+    public record Glyph(int code, double x, double y, double scale) implements Ink {
+        boolean flag() { return code >= 0xe240 && code <= 0xe24f; }
+
+        // Flags hang towards the head. Extra strokes extend beyond the stem tip.
+        double reach(int side) {
+            if (!flag()) return .8 * scale;
+            int inward = (code & 1) == 0 ? 1 : -1;
+            int level = (code - 0xe240) / 2;
+            double outside = level == 7 ? 4.85 : .08 + .78 * Math.max(0, level - 1);
+            return (side == inward ? 3.26 : outside) * scale;
+        }
+    }
+    public record Beam(double x, double y, double endX, double endY, double thickness) implements Ink {
+        double top() { return Math.min(y, endY) + Math.min(0, thickness); }
+        double bottom() { return Math.max(y, endY) + Math.max(0, thickness); }
+    }
     /** Cubic centreline with independent shoulder heights and a tapered outline. */
     public record Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                         double leftLift, double rightLift, double thickness) implements Ink {

@@ -111,9 +111,11 @@ public final class Svg {
             case HARMONY -> "2.15px sans-serif";
             case REHEARSAL -> "bold 2.1px sans-serif";
             case TEMPO -> "bold 1.85px serif";
+            case WORDS, EXPRESSION -> (label.style().italic() ? "italic " : "")
+                    + (label.style().bold() ? "bold " : "") + label.style().size() + "px serif";
             default -> "italic 1.8px serif";
         };
-        out.append("<text x='").append(label.x()).append("' y='").append(label.y())
+        out.append("<text xml:space='preserve' x='").append(label.x()).append("' y='").append(label.y())
                 .append("' style='font:").append(font).append("'>");
         if (code != 0) out.append("&#").append(code).append(';');
         else {

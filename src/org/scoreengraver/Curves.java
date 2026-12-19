@@ -82,7 +82,11 @@ final class Curves {
         if (right <= x) return null;
         double y = line.top + item.height - item.direction * .32;
         double endY = to == null ? y : to.y() - item.direction * .32;
-        double lift = -item.direction * Math.min(1.2, .36 + Math.sqrt(right - x) * .36);
-        return new Curve(CurveKind.TIE, x, y, right, endY, lift, lift, .155);
+        // A continuation may have less than a staff space between the key
+        // signature and its note. Limit the tangent angle and taper short ties.
+        double width = right - x;
+        double lift = -item.direction * Math.min(.32 * width, Math.min(1.2, .36 + Math.sqrt(width) * .36));
+        double thickness = Math.min(.155, .08 + width * .035);
+        return new Curve(CurveKind.TIE, x, y, right, endY, lift, lift, thickness);
     }
 }

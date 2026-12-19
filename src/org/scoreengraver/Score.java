@@ -61,7 +61,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public enum Mark { ENDING, HARMONY, DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
-    public record Direction(Time time, Mark mark, String value, boolean below) {}
+    /** Uniform staff text style, with type size expressed in staff spaces. */
+    public record TextStyle(boolean bold, boolean italic, double size) {
+        static TextStyle standard(Mark mark) { return new TextStyle(false, mark == Mark.EXPRESSION, 1.8); }
+    }
+
+    public record Direction(Time time, Mark mark, String value, boolean below, TextStyle style) {
+        public Direction(Time time, Mark mark, String value, boolean below) {
+            this(time, mark, value, below, TextStyle.standard(mark));
+        }
+    }
 
     public record Clef(int bottomStep, int glyph, int line) {
         static Clef of(String sign, int line, int octave) {

@@ -91,8 +91,9 @@ and `Svg.render(scene, font)`.
 * Layout shares horizontal positions across staves and balances system widths.
 * Pagination balances whole systems between explicit page breaks, preserving
   slur continuations, brackets and playback coordinates.
-* Notation draws staff-relative symbols and groups beams by voice.
-* Directions imports timed expressions. Expressions places labels and splits hairpins
+* Notation shortens outward stems and reserves room for flags and inner beams.
+* Directions imports timed expressions and uniform bold, italic and size settings
+  for staff text. Expressions places labels and splits hairpins
   across systems. StaffShift moves notation and anchors together for vertical clearance.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
 * Svg serializes a scene without depending on the input format.

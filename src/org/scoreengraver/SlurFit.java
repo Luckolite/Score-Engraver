@@ -117,6 +117,9 @@ final class SlurFit {
             double radius = (code == 0xe0a2 ? .85 : .59) * g.scale();
             for (int i = -1; i <= 1; i++)
                 clear(g.x() + radius * (1 + .7 * i), y + (i == 0 ? .8 : .64) * g.scale());
+        } else if (g.flag()) {
+            for (int i = 0; i < 3; i++)
+                clear(g.x() + (.1 + .5 * i) * g.scale(), y + g.reach(sign) + .25);
         } else if (code >= 0xe260 && code <= 0xe264) {
             clear(g.x() + .45 * g.scale(), y + 1.65 * g.scale());
         } else if (code >= 0xe4a0 && code <= 0xe4bf) {

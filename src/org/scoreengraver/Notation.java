@@ -146,6 +146,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         return index == 0 ? "forward hook" : "backward hook";
     }
 
+    /** Outward stems shorten towards the staff edge. Keep room for flags and inner beams. */
+    private double stemLength(Stem stem, boolean beamed) {
+        int sign = stem.direction;
+        double outward = sign * (top + 2 - stem.edge(sign));
+        double length = 3.4 - Math.min(1.05, Math.max(0, outward) * .55);
+        int flags = levels(stem);
+        if (beamed) length = Math.max(length, 2.35 + .75 * (flags - 1));
+        else if (flags > 0) length = Math.max(length, 3.4 + .75 * Math.max(0, flags - 2));
+        return length * stem.size;
+    }
+
     private void flush(List<Stem> group) {
         if (group.isEmpty()) return;
         Stem first = group.get(0), last = group.get(group.size() - 1);
@@ -155,7 +166,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 (last.edge(sign) - first.edge(sign)) * .5 / (last.x - first.x)));
         double baseline = sign * Double.POSITIVE_INFINITY;
         for (Stem s : group) {
-            double ideal = s.edge(sign) - sign * 3.4 * s.size - slope * (s.axis(sign) - start);
+            double ideal = s.edge(sign) - sign * stemLength(s, group.size() > 1) - slope * (s.axis(sign) - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
         for (int i = 0; i < group.size(); i++) {

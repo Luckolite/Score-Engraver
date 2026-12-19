@@ -87,8 +87,8 @@ final class Tuplets {
                     high = Math.min(l.y(), l.endY());
                     low = Math.max(l.y(), l.endY());
                 } else if (op instanceof Beam b && b.endX() > left && b.x() < right) {
-                    high = Math.min(b.y(), b.endY());
-                    low = Math.max(b.y(), b.endY());
+                    high = b.top();
+                    low = b.bottom();
                 } else if (op instanceof TupletMark t && t.left() < right && t.right() > left) {
                     high = t.y() - .85;
                     low = t.y() + .85;

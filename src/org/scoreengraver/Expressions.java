@@ -34,7 +34,7 @@ final class Expressions {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
-                ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - .8, g.y() + .8));
+                ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
             } else if (op instanceof Curve c) {
                 for (int j = 0; j < 8; j++) {
                     double a = j / 8.0, b = (j + 1) / 8.0;
@@ -47,7 +47,7 @@ final class Expressions {
                 ranges.add(new Range(t.x() - .8, t.x() + .8, t.y() - .75, t.y() + .75));
             } else if (op instanceof Beam b) {
                 ranges.add(new Range(Math.min(b.x(), b.endX()), Math.max(b.x(), b.endX()),
-                        Math.min(b.y(), b.endY()) - .5, Math.max(b.y(), b.endY()) + .5));
+                        b.top(), b.bottom()));
             }
         }
         if (octave != null) octave = new Shift(left, "", octave.below);
@@ -94,8 +94,8 @@ final class Expressions {
                     if (d.mark() == HARMONY)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
                     double y = d.below() ? edge + 2.05 : edge - 1;
-                    ink.add(new Label(d.mark(), d.value(), x, y));
-                    double ascent = d.mark() == TEMPO ? 2.75 : 1.65;
+                    ink.add(new Label(d.mark(), d.value(), x, y, d.style()));
+                    double ascent = d.mark() == TEMPO ? 2.75 : Math.max(1.65, .8 * d.style().size());
                     ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + .65));
                 }
             }
@@ -118,6 +118,7 @@ final class Expressions {
             case HARMONY -> 1.25 * d.value().length();
             case DYNAMIC -> 1.5 * d.value().length();
             case TEMPO -> 1.1 * d.value().length();
+            case WORDS, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * d.value().length();
             default -> .86 * d.value().length();
         };
     }

@@ -26,9 +26,13 @@ final class Directions {
                             add(result, time, DYNAMIC, value, placement);
                         }
                     }
-                    case "words" -> add(result, time,
-                            "italic".equals(item.getAttribute("font-style")) ? EXPRESSION : WORDS,
-                            item.getTextContent(), placement);
+                    case "words" -> {
+                        boolean italic = "italic".equals(item.getAttribute("font-style"));
+                        boolean bold = "bold".equals(item.getAttribute("font-weight"));
+                        Mark mark = italic && placement.equals("below") ? EXPRESSION : WORDS;
+                        add(result, time, mark, item.getTextContent(), placement,
+                                new TextStyle(bold, italic, size(item.getAttribute("font-size"))));
+                    }
                     case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
                     case "metronome" -> {
                         String bpm = text(item, "per-minute");
@@ -68,8 +72,14 @@ final class Directions {
         if (placement.isBlank()) placement = text(item, "direction");
         switch (item.getTagName()) {
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
-            case "Expression" -> add(result, time, EXPRESSION, richText(item), placement);
-            case "StaffText" -> add(result, time, WORDS, richText(item), placement);
+            case "Expression", "StaffText" -> {
+                Mark mark = item.getTagName().equals("Expression") ? EXPRESSION : WORDS;
+                var font = (Element) item.getElementsByTagName("font").item(0);
+                boolean bold = item.getElementsByTagName("b").getLength() > 0;
+                boolean italic = mark == EXPRESSION || item.getElementsByTagName("i").getLength() > 0;
+                add(result, time, mark, richText(item), placement,
+                        new TextStyle(bold, italic, font == null ? 1.8 : size(font.getAttribute("size"))));
+            }
             case "Tempo" -> add(result, time, TEMPO, richText(item), placement);
             case "RehearsalMark" -> add(result, time, REHEARSAL, richText(item), placement);
             case "Spanner" -> {
@@ -124,6 +134,22 @@ final class Directions {
     }
 
     private static void add(List<Direction> result, Time time, Mark mark, String text, String placement) {
+        add(result, time, mark, text, placement, TextStyle.standard(mark));
+    }
+
+    private static double size(String points) {
+        if (!points.isBlank()) {
+            try {
+                double value = Double.parseDouble(points);
+                if (value > 0 && Double.isFinite(value)) return Math.min(8, value / 5);
+            } catch (NumberFormatException ignored) {
+                // Relative font names inherit the default staff text size.
+            }
+        }
+        return 1.8;
+    }
+
+    private static void add(List<Direction> result, Time time, Mark mark, String text, String placement, TextStyle style) {
         boolean below = switch (placement) {
             case "above", "up" -> false;
             case "below", "down" -> true;
@@ -131,6 +157,6 @@ final class Directions {
         };
         String value = text.strip();
         if (value.isEmpty() && (mark == CRESCENDO || mark == DIMINUENDO || mark == STOP)) value = "1";
-        if (!value.isEmpty()) result.add(new Direction(time, mark, value, below));
+        if (!value.isEmpty()) result.add(new Direction(time, mark, value, below, style));
     }
 }

@@ -16,6 +16,34 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void verticalSpace() throws Exception {
+        var beam = new Scene.Beam(1, 5, 8, 4.5, -.5);
+        check(beam.top() == 4 && beam.bottom() == 5, "beam extends towards heads");
+        var up = new Scene.Glyph(0xe240, 0, 0, 1);
+        var down = new Scene.Glyph(0xe241, 0, 0, 1);
+        check(up.reach(1) > 3 && up.reach(-1) < .1 && up.reach(1) == down.reach(-1), "flag direction");
+        String measure = """
+                <measure><print new-system="yes"/>
+                  <direction placement="above"><direction-type>
+                    <words font-size="10" font-weight="bold">Am</words>
+                    <words font-style="italic">in tempo</words>
+                  </direction-type></direction>
+                  <note><pitch><step>A</step><octave>5</octave></pitch>
+                    <duration>1</duration><type>quarter</type><stem>up</stem></note>
+                </measure>
+                """;
+        var page = Layout.pages(parse(measure.repeat(2)), 100, 60).get(0);
+        var scene = page.scene();
+        check(page.end() == 2 && scene.ink().stream().anyMatch(op -> op instanceof Scene.Line l
+                && l.x() == l.endX() && l.y() - l.endY() > 2 && l.y() - l.endY() < 3),
+                "short outward stem");
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Label l && l.mark() == Mark.WORDS)
+                .count() == 4, "italic staff directions");
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("font:bold 2.0px serif") && svg.contains("font:italic 1.8px serif"),
+                "staff text formatting survives pagination");
+    }
+
     private static void voices() throws Exception {
         String pitch = "<pitch><step>B</step><octave>4</octave></pitch>";
         String upper = "<note>" + pitch + "<duration>1</duration><voice>1</voice><type>quarter</type></note>";
@@ -39,11 +67,18 @@ public final class Regression {
                 + tied.formatted(end) + "</measure>");
         check(Layout.engrave(chain, 100).ink().stream().filter(Scene.Curve.class::isInstance).count() == 2,
                 "end prior tie before opening next");
+        var split = parse("<measure>" + tied.formatted(begin) + "</measure><measure><print new-system='yes'/>"
+                + tied.formatted(end) + "</measure>");
+        var ties = Layout.engrave(split, 80).ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+        check(ties.size() == 2 && ties.stream().allMatch(c -> Math.abs(c.leftLift()) <= .32 * (c.endX() - c.x())),
+                "gentle short tie continuations");
     }
 
     public static void main(String[] files) throws Exception {
         Formats.run();
         voices();
+        verticalSpace();
         repeatBoundaries();
         lyricPlacement();
         expressions();

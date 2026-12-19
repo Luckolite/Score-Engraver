@@ -24,7 +24,7 @@ final class StaffShift {
         if (op instanceof Beam b)
             return new Beam(b.x(), b.y() + dy, b.endX(), b.endY() + dy, b.thickness());
         if (op instanceof TabNumber t) return new TabNumber(t.x(), t.y() + dy, t.fret());
-        if (op instanceof Label l) return new Label(l.mark(), l.value(), l.x(), l.y() + dy);
+        if (op instanceof Label l) return new Label(l.mark(), l.value(), l.x(), l.y() + dy, l.style());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x(), c.y() + dy, c.endX(), c.endY() + dy,
                     c.leftLift(), c.rightLift(), c.thickness());

@@ -346,7 +346,7 @@ public final class Layout {
                         // Adjacent envelopes can interlock wherever their ink clears.
                         // Keep at least seven spaces between the outermost staff rules.
                         double padding = previousBottom - previousRule + top - edge;
-                        minimumGap = Math.max(7 - padding, 2.5 - extra);
+                        minimumGap = Math.max(7 - padding, 1.5 - extra);
                     }
                 }
                 double needed = staff == 0 ? previousBottom + 4 - edge : 2 - previous.separation(skyline);
