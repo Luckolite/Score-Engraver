@@ -616,6 +616,13 @@ public final class Regression {
             check(((Scene.Line) lines.get(0)).y() == 7 && ((Scene.Line) lines.get(2)).y() == 41,
                     "reserve both page borders and equalize rule spacing");
         }
+        var roomy = new Paper(100, 88, 4, 4, 5, 5, 1.75, null, sheet.spacing());
+        var turns = Pagination.fit(scene, rows, roomy, numbering);
+        check(turns.stream().map(page -> page.end() - page.first()).toList().equals(List.of(5, 4, 3)),
+                "avoid leaving a sparse final page after two full pages");
+        var last = turns.get(2).scene().ink();
+        check(((Scene.Line) last.get(1)).y() - ((Scene.Line) last.get(0)).y() == 22,
+                "limit automatic spread to one extra allowance per gap");
         // Three systems fit only by losing every bit of the requested page borders.
         var shortSheet = new Paper(100, 48, 4, 4, 5, 5, 1.75, null, new Paper.VerticalSpacing(3, 3, 4, 32, 6, 2.5));
         var spread = Pagination.fit(scene, rows.subList(0, 6), shortSheet, numbering);
@@ -1063,6 +1070,9 @@ public final class Regression {
         String bar = "<Measure><voice><TimeSig><sigN>%d</sigN><sigD>4</sigD></TimeSig>%s</voice></Measure>";
         String common = bar.formatted(4, chord.repeat(4));
         String triple = bar.formatted(3, chord.repeat(3));
+        String shortNote = chord.replace("quarter", "16th");
+        String dense = bar.formatted(4, shortNote.repeat(16)).repeat(2);
+        String middle = bar.formatted(3, shortNote.repeat(12)).repeat(2);
         String stable = common.repeat(3) + triple.repeat(2);
         String excursion = common.repeat(2) + triple + common.repeat(2);
         String forced = excursion.replaceFirst("</Measure>",
@@ -1076,6 +1086,12 @@ public final class Regression {
             var lines = Layout.prepare(MuseScore.read(root, null), paper).boxes();
             check(lines.get(0).end() == example.firstBreak, "meter transition and line width " + example.width);
         }
+        String input = "<museScore><Score><Staff id='1'>" + dense + middle + dense + "</Staff></Score></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)));
+        var score = MuseScore.read(root, null);
+        var layout = Layout.prepare(score, new Paper(64, 160, 4, 4, 6, 6, 1.75));
+        check(layout.boxes().stream().map(Pagination.SystemBox::end).toList().equals(List.of(1, 2, 4, 5, 6)),
+                "keep short meter passage together without squeezing longer bars");
     }
 
     private static void meterForms() throws Exception {

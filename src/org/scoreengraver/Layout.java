@@ -403,11 +403,14 @@ public final class Layout {
             double fixed = 0, rhythmic = 0, reserve = 0;
             boolean underlay = false;
             boolean isolated = true;
-            int paddedBars = 0;
+            boolean changedMeter = false;
+            int paddedBars = 0, columns = 0;
             costs[first] = Double.POSITIVE_INFINITY;
             for (int i = first; i < count; i++) {
                 Grid next = grids.get(i);
                 if (i != first && next.before != Break.AUTO) break;
+                changedMeter |= next.prefix.time() > 0;
+                columns += next.offsets.size();
                 fixed += next.width.fixed + (i == first ? 0 : next.prefix.width())
                         + Barlines.opening(score.form(), i) + Barlines.closing(score.form(), i + 1);
                 rhythmic += next.width.rhythmic;
@@ -429,8 +432,14 @@ public final class Layout {
                 // Automatic lines retain some of that flexibility for visual separation.
                 double flexible = rhythmic - reserve;
                 double room = available - fixed - reserve;
+                // Avoid crowding runs of short notes. A complete meter passage
+                // can use more of the flexible space to keep its bars together.
+                boolean completeMeter = changedMeter && trailer.time() > 0 && trailers[i].time() == 0;
+                double fraction = rhythmic < columns * QUARTER_SPACE ? .30 : .20;
+                double breathingRoom = completeMeter ? Math.max(.10 * flexible, .075 * reserve)
+                        : Math.max(fraction * flexible, .15 * reserve);
                 boolean compact = !underlay && scale < .83 && flexible > 0
-                        && room >= (written ? 0 : Math.max(flexible / 5, reserve * .15));
+                        && room >= (written ? 0 : breathingRoom);
                 if (i > first && !compact && scale < (written ? .68 : .83)) {
                     if (scale < .68 && fixed + reserve > capacity) break;
                     continue;

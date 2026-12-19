@@ -113,11 +113,11 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 709 pages |
 | MuseScore across the library | 180/184 files matched | Total counts of checked symbols across 744 reference pages |
 | MuseScore accidentals | 184/184 scores matched | 2,432 note accidental paths across the library, excluding key signatures |
-| MuseScore page layout | 156/184 files matched | Page count and checked symbol counts on every page |
+| MuseScore page layout | 157/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
-| MuseScore noteheads | 133,362/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore staff placement | 0.957 staff spaces mean absolute difference | 6,120 staff rows across 147 aligned scores |
+| MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
+| MuseScore staff placement | 0.976 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 | reference_renderer 2.26 symbols | 93/99 scores matched | Total counts of six symbol types across 400 reference pages |
 | reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |
@@ -134,11 +134,11 @@ In the fourth, two notes in a chord specify the same fermata. MuseScore
 exports two identical paths at the same position. Score Engraver draws
 one sign. The comparison counts both reference paths.
 
-Of the 158 files with comparable staff rows, 157 matched every notehead and 147 also matched
-page turns. One piano score has the same six pages and 27 systems, with different measures on some lines.
-Its 1,651 noteheads matched in staff order by written height and size class, with 119
-on different rows. The median horizontal difference for matched heads in that score
-was 2.33% of the staff width.
+All 158 files with comparable staff rows matched every notehead by row,
+written height and size class. Page turns also matched in 148 files.
+In a six-page piano score with changing meters, all 27 systems and page
+turns matched. The median horizontal difference across its 1,651 noteheads
+was 1.39% of the staff width.
 
 The row comparison excludes two files with tablature and 24 where MuseScore added systems
 between written breaks. Across those 24 files, all 12,328 noteheads matched in staff order

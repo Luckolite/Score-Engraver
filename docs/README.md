@@ -320,9 +320,11 @@ and `Svg.render(scene, font)`.
   multiplies its nominal gap by this ratio, from uniform spacing (1) to
   proportional spacing (2). The default is 1.5. In tight written
   systems, it reserves space for short notes before distributing the remaining
-  width. When choosing automatic breaks, it also keeps at least a fifth
-  of the flexible space and a margin of 15% above the minimum rhythmic
-  width. A run of whole-measure rests can contract while keeping each bar
+  width. On compact automatic lines it usually keeps 20% of the flexible
+  space and a margin of 15% above the minimum rhythmic width. If the average
+  column is narrower than a quarter note, the flexible share rises to 30%.
+  A complete passage between meter changes can use more of that space while
+  keeping the minimum widths for noteheads and signs. A run of whole-measure rests can contract while keeping each bar
   separately numbered and playable. On the final system, instrument names,
   signatures and music count toward MuseScore’s `lastSystemFillLimit`
   (default 0.3 of the printable width). Shorter lines keep a natural
@@ -338,7 +340,11 @@ and `Svg.render(scene, font)`.
   shortfall across visible staves and system gaps, checking ink clearance
   again without changing the paper size or music scale. If staff clearance
   limits prevent some of that adjustment, one final pass distributes the
-  residual over the system gaps on the affected pages.
+  residual over the system gaps on the affected pages. Automatic turns
+  favor fuller early pages and discourage a final group that would leave
+  over half a page blank. On automatically paginated multi-page scores
+  without native staff spacing, each gap receives at most one extra fill
+  allowance in source mode. Written distances and clearance still apply.
 * MuseScore page layout reads `staffDistance` and `akkoladeDistance` for
   ordinary and braced pairs. Vertical spread bounds these preferences with
   `minStaffSpread`, `maxStaffSpread` and `maxAkkoladeDistance`. Ink clearance

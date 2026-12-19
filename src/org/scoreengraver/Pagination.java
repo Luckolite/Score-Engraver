@@ -80,7 +80,8 @@ public final class Pagination {
     // Equalize rule-to-rule distances. A tall mark can force a larger gap,
     // so reserve those gaps first and divide the rest among unconstrained pairs.
     private static SystemGaps ruleDistances(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
-                                          SystemLayout hints, Fill fill, boolean lastPage, double priorGap) {
+                                          SystemLayout hints, Fill fill, boolean lastPage, double priorGap,
+                                          boolean automaticBook) {
         double[] gaps = new double[rows.size() - 1];
         if (gaps.length == 0) return new SystemGaps(gaps, priorGap);
         double minimum = 0, requested = 0;
@@ -103,7 +104,7 @@ public final class Pagination {
             }
         }
         double limit = switch (fill) {
-            case SOURCE -> spreadLimit(rows, spacing);
+            case SOURCE -> spreadLimit(rows, spacing, automaticBook);
             case JUSTIFY -> Double.POSITIVE_INFINITY;
             case RAGGED -> spacing.systemGap();
             case BALANCED -> lastPage ? Math.max(spacing.systemGap(), priorGap) : Double.POSITIVE_INFINITY;
@@ -115,10 +116,14 @@ public final class Pagination {
         return new SystemGaps(gaps, common);
     }
 
-    private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing) {
+    private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing, boolean automaticBook) {
         // On a sparse page, limit expansion by the number of staff rows.
         // A title block contributes one additional share on the first page.
         double limit = spacing.maxGap();
+        // On freely paginated scores, an extra staff inside each system
+        // should not buy another share of whitespace between systems.
+        if (automaticBook && spacing.fill() > 0 && spacing.staves() == null)
+            return Math.min(limit, spacing.systemGap() + spacing.fill());
         if (spacing.fill() > 0) {
             int staves = rows.stream().mapToInt(SystemBox::visibleStaves).sum();
             int shares = rows.size();
@@ -168,8 +173,11 @@ public final class Pagination {
                     used += box.height();
                     if (j > i) {
                         minimum += box.minimumGap;
-                        preferred += automatic ? box.requestedGap(systems.get(j - 1), spacing, hints)
-                                : Math.max(PREFERRED_GAP, box.minimumGap);
+                        // Tall marks may interlock, but prefer some space between
+                        // ink envelopes when choosing where to turn the page.
+                        double gap = automatic ? box.requestedGap(systems.get(j - 1), spacing, hints)
+                                : box.minimumGap;
+                        preferred += Math.max(PREFERRED_GAP, gap);
                     }
                     if (used + minimum > capacity) break;
                     // Reserve the outer rule margins when choosing free turns. Written
@@ -191,6 +199,12 @@ public final class Pagination {
                         penalty += compression * compression * weight;
                     }
                     if (i == j && i > 0 && !box.pageBreak) penalty += .25;
+                    if (automatic) {
+                        // Leave more room toward the end without stranding a
+                        // small group on a mostly empty final page.
+                        if (j < n - 1) penalty += .5 * spare * spare * (n - 1 - j) / n;
+                        else if (i > 0 && i != j) penalty += Math.max(0, spare - .5);
+                    }
                     double cost = 1 + penalty + best[other][j + 1];
                     if (Double.isFinite(cost) && cost <= best[side][i]) {
                         best[side][i] = cost;
@@ -235,7 +249,8 @@ public final class Pagination {
             }
             double inset = upper + lower;
             double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum) / inset));
-            var gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints, fill, end == n, priorGap);
+            var gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints, fill, end == n,
+                    priorGap, automatic && total > 1);
             priorGap = gaps.common();
             double y = sheet.top() + upper * fraction;
             var ink = new ArrayList<Scene.Ink>();
