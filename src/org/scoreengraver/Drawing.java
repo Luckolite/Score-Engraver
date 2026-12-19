@@ -223,7 +223,7 @@ abstract class Drawing {
             case HARMONY -> new Type(Face.SANS, 2.15, false, false);
             case REHEARSAL -> new Type(2.3, true, false);
             case TEMPO -> new Type(1.85, true, false);
-            case WORDS, SYSTEM_TEXT, EXPRESSION ->
+            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };

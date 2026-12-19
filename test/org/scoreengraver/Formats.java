@@ -204,6 +204,43 @@ final class Formats {
         require(ScoreFiles.read(file).staves().get(0).get(0).directions().get(0).diagram().equals(across));
     }
 
+    private static void instrumentChanges(Path file) throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String clarinet = """
+                <InstrumentChange><Instrument><transposeChromatic>-2</transposeChromatic>
+                  <transposeDiatonic>-1</transposeDiatonic></Instrument><visible>0</visible><text>Clarinet</text>
+                </InstrumentChange>
+                """;
+        String first = "<Measure><voice>" + note.repeat(4) + "</voice></Measure>";
+        String change = first.replace("</Measure>", "<voice><location><fractions>1/2</fractions></location>"
+                + clarinet + "</voice></Measure>");
+        String second = "<Measure><voice><KeySig><concertKey>0</concertKey><actualKey>2</actualKey></KeySig>"
+                + note.replace("</Note>", "<tpc2>16</tpc2></Note>") + "</voice></Measure>";
+        String reset = "<Measure><voice><KeySig><concertKey>0</concertKey></KeySig><InstrumentChange>"
+                + "<Instrument/><text>To flute</text></InstrumentChange>" + note + "</voice></Measure>";
+        String xml = "<museScore version='4.0'><Score><Part><Staff/><Staff/><Instrument/></Part>"
+                + "<Staff>" + first + second + reset + "</Staff><Staff>" + change + second + first
+                + "</Staff></Score></museScore>";
+        Files.writeString(file, xml);
+        var written = ScoreFiles.read(file);
+        for (var staff : written.staves()) {
+            require(staff.get(0).events().stream().map(Score.Event::step).toList().equals(java.util.List.of(28, 28, 29, 29)));
+            require(staff.get(0).directions().isEmpty());
+            require(staff.get(1).opening().fifths() == 2 && staff.get(1).events().get(0).step() == 29);
+            require(staff.get(2).events().get(0).step() == 28);
+        }
+        var labels = Layout.engrave(written, 110).ink().stream().filter(Scene.Label.class::isInstance)
+                .map(Scene.Label.class::cast).filter(l -> l.mark() == Score.Mark.INSTRUMENT_CHANGE).toList();
+        require(labels.size() == 1 && labels.get(0).value().equals("To flute"));
+        Files.writeString(file, xml.replace("<Score>", "<Score><Style><concertPitch>1</concertPitch></Style>"));
+        for (var staff : ScoreFiles.read(file).staves()) {
+            require(staff.get(0).events().stream().allMatch(e -> e.step() == 28));
+            require(staff.get(1).opening().fifths() == 0 && staff.get(1).events().get(0).step() == 28);
+        }
+        Files.writeString(file, xml.replace("<actualKey>2</actualKey>", ""));
+        require(ScoreFiles.read(file).staves().get(0).get(1).opening().fifths() == 0);
+    }
+
     private static void percussion(Path file) throws Exception {
         String nativeKit = """
                 <museScore version="4.00"><Score><Part><Staff><StaffType group="percussion">
@@ -309,6 +346,7 @@ final class Formats {
             credits(file);
             staffChanges(file);
             runningText(file);
+            instrumentChanges(file);
             percussion(file);
             diagrams(file);
             nestedRhythm(file);

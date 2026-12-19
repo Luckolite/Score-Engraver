@@ -115,6 +115,10 @@ final class Directions {
                     add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
             }
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
+            case "InstrumentChange" -> {
+                TextStyle base = TextStyle.standard(INSTRUMENT_CHANGE);
+                addWords(result, time, INSTRUMENT_CHANGE, NativeText.read(item, base), placement, base);
+            }
             case "Expression", "StaffText", "SystemText" -> {
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")

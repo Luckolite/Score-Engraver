@@ -106,6 +106,13 @@ and `Svg.render(scene, font)`.
   endings. Barlines draws paired rules, repeat dots and ending fragments across
   systems and page turns. These symbols describe the printed score. Playback
   anchors follow written order without expanding repeats.
+* InstrumentTrack indexes MuseScore instrument changes by measure and beat.
+  Changes apply to every voice and staff in the part, even when the label
+  is hidden or appears after affected notes in the XML. Written mode uses
+  the instrument interval and the saved written spelling, clef and key.
+  Concert mode keeps sounding pitches. MusicXML already supplies written
+  notes, keys and printed directions, so its playback transposition does
+  not shift those notes again.
 * Accidentals resolves written changes across voices in musical time.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
@@ -293,9 +300,10 @@ note order. The tool estimates notehead centres from path bounds, assigns
 ledger notes to nearby staff grids and flags close notehead pairs. These heuristics
 can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
 
-MuseScore import covers basic concert-pitch scores, including legacy direct measure
+MuseScore import covers written and concert pitches, including legacy direct measure
 events, and numbered tablature with explicit strings and frets.
-Transposition, overlapping native spans, some markings and legacy variants still need work.
+Pitched instrument changes do not yet replace staff names or switch drum
+maps. Overlapping native spans, some markings and legacy variants still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 For an independent reference_renderer reference, convert a trusted MusicXML file locally
@@ -321,7 +329,7 @@ Automatic system breaks can change page counts. One legacy piano score
 without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
-Remaining work includes complex voice crossings, instrument changes, additional
+Remaining work includes complex voice crossings, percussion changes, additional
 spanners, automatic drum selection for missing maps, advanced tablature and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

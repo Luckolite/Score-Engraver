@@ -27,6 +27,7 @@ public final class Reference {
             case EXPRESSION -> "Expression";
             case WORDS -> "StaffText";
             case SYSTEM_TEXT -> "SystemText";
+            case INSTRUMENT_CHANGE -> "InstrumentChange";
             case ENDING -> "EndingLabel";
             case REHEARSAL -> "RehearsalMark";
             default -> throw new AssertionError("Unexpected label");
@@ -223,7 +224,7 @@ public final class Reference {
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "SystemText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
+                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = lily ? switch (key) {
                 case "Note" -> "NoteHead";

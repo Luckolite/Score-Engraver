@@ -1,7 +1,10 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import org.scoreengraver.InstrumentTrack.Interval;
 import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
 import static org.scoreengraver.Score.*;
@@ -22,9 +25,26 @@ final class MuseScore {
         var diagramDefaults = DiagramReader.Defaults.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
-        for (Element staff : children(score, "Staff")) {
+        var sources = children(score, "Staff");
+        int division = number(score, "Division", 480);
+        var changes = new IdentityHashMap<Element, InstrumentTrack>();
+        // A change can follow the affected notes in file order (another voice or staff).
+        // Only scan staves containing changes, using the regular rhythmic cursor.
+        if (!concert) for (int i = 0; i < sources.size(); i++) {
+            Element source = sources.get(i);
+            if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
+            Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
+            var scan = new Staff(moves, i, diagramDefaults);
+            scan.division = division;
+            scan.recording = true;
+            scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
+            for (Element measure : children(source, "Measure"))
+                if (!has(measure, "multiMeasureRest")) scan.bar(measure);
+        }
+        for (Element staff : sources) {
             var state = new Staff(moves, staves.size(), diagramDefaults);
-            state.division = number(score, "Division", 480);
+            state.division = division;
+            state.changes = changes.get(staff);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
                 String initial = text(definition, "defaultClef");
@@ -46,8 +66,8 @@ final class MuseScore {
                     state.drums = new DrumMap(instrument, state.staffLines == 0 ? 5 : state.staffLines);
                     state.track.clef(Time.ZERO, clef("PERC"));
                 } else if (!concert) {
-                    state.written = new Transposition(number(instrument, "transposeChromatic", 0),
-                            number(instrument, "transposeDiatonic", 0));
+                    state.written = Interval.read(instrument);
+                    state.changes = changes.get(part);
                 }
             }
             List<Bar> bars = new ArrayList<>();
@@ -94,7 +114,14 @@ final class MuseScore {
             this.staff = staff;
         }
 
-        Transposition written = new Transposition(0, 0);
+        Interval written = Interval.UNISON;
+        InstrumentTrack changes;
+        boolean recording;
+
+        Interval interval(Time time) {
+            return changes == null ? written : changes.at(barIndex, time, written);
+        }
+
         final SignatureTrack track = new SignatureTrack();
         int staffLines, division;
         DrumMap drums;
@@ -127,31 +154,16 @@ final class MuseScore {
         void voice(Element layer, String id, String length, List<Event> events) throws SAXException {
             Time cursor = Time.ZERO;
             int graceIndex = 0;
-            var beams = LegacyBeams.read(layer);
+            Map<Element, List<String>> beams = recording ? Map.of() : LegacyBeams.read(layer);
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
-                    case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
-                    case "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
-                            Directions.nativeItem(item, cursor, directions);
-                    case "Ottava" -> {
-                        ottavas.add(item.getAttribute("id"));
-                        Directions.nativeItem(item, cursor, directions);
-                    }
-                    case "endSpanner" -> {
-                        if (ottavas.remove(item.getAttribute("id")))
-                            directions.add(new Direction(cursor, Mark.OCTAVE_END, "stop", false));
+                    case "InstrumentChange" -> {
+                        if (recording) changes.change(barIndex, cursor, item);
+                        else Directions.nativeItem(item, cursor, directions);
                     }
                     case "tick" -> {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
                         cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
-                    }
-                    case "Clef" -> {
-                        String sign = written.chromatic != 0 ? text(item, "transposingClefType") : "";
-                        track.clef(cursor, clef(sign.isEmpty() ? text(item, "concertClefType") : sign));
-                    }
-                    case "KeySig" -> {
-                        int key = number(item, "concertKey", number(item, "accidental", 0));
-                        track.key(cursor, written.chromatic == 0 ? key : number(item, "actualKey", written.key(key)));
                     }
                     case "TimeSig" -> track.meter(cursor, new Meter(number(item, "sigN", track.openingMeter().beats()),
                             number(item, "sigD", track.openingMeter().unit())));
@@ -161,15 +173,6 @@ final class MuseScore {
                     case "Tuplet" -> tuplets.begin(item, cursor, id);
                     case "endTuplet" -> tuplets.end(cursor, id);
                     case "Chord", "Rest" -> {
-                        int firstEvent = events.size();
-                        if (visible(item)) {
-                            int start = directions.size();
-                            for (Element mark : children(item, "Articulation"))
-                                Directions.nativeItem(mark, cursor, directions);
-                            Directions.attach(directions, start, events.size());
-                        }
-                        String voice = has(item, "track")
-                                ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         boolean grace = children(item, null).stream().map(Element::getTagName)
                                 .anyMatch(n -> n.startsWith("grace") || n.equals("acciaccatura")
                                         || n.equals("appoggiatura"));
@@ -188,6 +191,19 @@ final class MuseScore {
                         }
                         if (grace) duration = Time.ZERO;
                         duration = tuplets.scale(duration, id);
+                        if (recording) {
+                            cursor = cursor.plus(duration);
+                            continue;
+                        }
+                        int firstEvent = events.size();
+                        if (visible(item)) {
+                            int start = directions.size();
+                            for (Element mark : children(item, "Articulation"))
+                                Directions.nativeItem(mark, cursor, directions);
+                            Directions.attach(directions, start, events.size());
+                        }
+                        String voice = has(item, "track")
+                                ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         int direction = switch (text(item, "StemDirection")) {
                             case "up" -> 1;
                             case "down" -> -1;
@@ -207,7 +223,7 @@ final class MuseScore {
                                     Directions.attach(directions, start, events.size());
                                 }
                                 DrumMap.Hit hit = drums == null ? null : drums.lookup(number(note, "pitch", -1));
-                                Pitch p = hit == null ? pitch(note, written) : new Pitch(hit.step(), 0);
+                                Pitch p = hit == null ? pitch(note, interval(cursor)) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,
@@ -219,6 +235,34 @@ final class MuseScore {
                         if (move != 0) moves.add(barIndex, staff, move, firstEvent, events.size());
                         cursor = cursor.plus(duration);
                     }
+                    default -> {
+                        if (!recording) annotation(item, cursor);
+                    }
+                }
+            }
+        }
+
+        private void annotation(Element item, Time cursor) throws SAXException {
+            switch (item.getTagName()) {
+                case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
+                case "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                        Directions.nativeItem(item, cursor, directions);
+                case "Ottava" -> {
+                    ottavas.add(item.getAttribute("id"));
+                    Directions.nativeItem(item, cursor, directions);
+                }
+                case "endSpanner" -> {
+                    if (ottavas.remove(item.getAttribute("id")))
+                        directions.add(new Direction(cursor, Mark.OCTAVE_END, "stop", false));
+                }
+                case "Clef" -> {
+                    String sign = interval(cursor).chromatic() != 0 ? text(item, "transposingClefType") : "";
+                    track.clef(cursor, clef(sign.isEmpty() ? text(item, "concertClefType") : sign));
+                }
+                case "KeySig" -> {
+                    int key = number(item, "concertKey", number(item, "accidental", 0));
+                    // Equal written and concert signatures omit actualKey, even for a transposing part.
+                    track.key(cursor, interval(cursor).chromatic() == 0 ? key : number(item, "actualKey", key));
                 }
             }
         }
@@ -248,22 +292,12 @@ final class MuseScore {
     private static final int[] DEFAULT_TPC = {14, 21, 16, 11, 18, 13, 20, 15, 10, 17, 12, 19};
 
     /** Native pitches are sounding MIDI. Written spelling uses the inverse instrument interval. */
-    private record Transposition(int chromatic, int diatonic) {
-        int fifths() { return 12 * diatonic - 7 * chromatic; }
-
-        int key(int concert) {
-            int result = concert + fifths();
-            if (result > 7 || result < -7) result = Math.floorMod(result + 6, 12) - 6;
-            return result;
-        }
-    }
-
-    private static Pitch pitch(Element note, Transposition written) throws SAXException {
+    private static Pitch pitch(Element note, Interval written) throws SAXException {
         int midi = number(note, "pitch", -1);
         if (midi < 0 || midi > 127) throw new SAXException("Invalid MIDI pitch");
         int tpc = number(note, "tpc", DEFAULT_TPC[midi % 12]);
-        if (written.chromatic != 0) {
-            midi -= written.chromatic;
+        if (written.chromatic() != 0) {
+            midi -= written.chromatic();
             tpc = number(note, "tpc2", tpc + written.fifths());
         }
         int degree = Harmony.degree(tpc);

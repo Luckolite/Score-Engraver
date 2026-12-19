@@ -109,7 +109,7 @@ final class Expressions {
                         continue;
                     }
                     List<StyledText> lines = switch (d.mark()) {
-                        case WORDS, SYSTEM_TEXT, EXPRESSION -> d.content().lines();
+                        case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
                         default -> List.of(d.content());
                     };
                     double size = d.content().height(d.style().size());
@@ -190,7 +190,7 @@ final class Expressions {
             case HARMONY -> 1.25 * length;
             case DYNAMIC -> 1.5 * length;
             case TEMPO -> 1.1 * length;
-            case WORDS, SYSTEM_TEXT, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * length;
+            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * length;
             default -> .86 * length;
         };
     }
