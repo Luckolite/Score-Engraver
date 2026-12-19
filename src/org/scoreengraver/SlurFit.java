@@ -8,6 +8,7 @@ import org.scoreengraver.Curves.SystemLine;
 final class SlurFit {
     private final int sign;
     private final double x, endX, natural, limit, armRatio, thickness;
+    private boolean fixedTips;
     private double start, end, left, right, cost;
 
     static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic, boolean grace) {
@@ -87,8 +88,9 @@ final class SlurFit {
         double bestStart = start, bestEnd = end, bestLeft = left, bestRight = right;
         double best = left + right;
         if (best / 2 > 1.15 * armRatio * span) {
-            for (double leftShift = 0; leftShift <= 1; leftShift += .25) {
-                for (double rightShift = 0; rightShift <= 1; rightShift += .25) {
+            fixedTips = true;
+            for (double leftShift = 0; leftShift <= .75; leftShift += .25) {
+                for (double rightShift = 0; rightShift <= .75; rightShift += .25) {
                     if (leftShift == 0 && rightShift == 0) continue;
                     double aTip = avoidRule(line, originalStart + leftShift);
                     double bTip = avoidRule(line, originalEnd + rightShift);
@@ -97,7 +99,7 @@ final class SlurFit {
                     shape(line);
                     if (start != aTip || end != bTip) continue;
                     clearStaffRule(line, true);
-                    double score = left + right + .325 * (leftShift + rightShift);
+                    double score = left + right + .65 * (start + end - originalStart - originalEnd);
                     if (score < best) {
                         best = score;
                         bestStart = start;
@@ -107,6 +109,7 @@ final class SlurFit {
                     }
                 }
             }
+            fixedTips = false;
             start = bestStart;
             end = bestEnd;
             left = bestLeft;
@@ -278,7 +281,10 @@ final class SlurFit {
         if (shortfall <= 0) return;
 
         // Minimise handle motion. Near an endpoint a small tip adjustment avoids a steep arch.
-        double weight = .055;
+        // Fixed-tip trials spend all available motion on the two handles.
+        // At the endpoints neither handle has leverage. Let residual motion
+        // invalidate an infeasible trial, including one at the lift limit.
+        double weight = fixedTips && t > 0 && t < 1 ? 0 : .055;
         double l = 1 - fraction, r = fraction;
         double factor = shortfall / (a * a + b * b + weight * (l * l + r * r));
         double dl = Math.min(factor * a, limit - left);
@@ -287,7 +293,9 @@ final class SlurFit {
         right += dr;
         // Distribute any remaining clearance to the tips. Both movements
         // are outward, preserving previously established clearances.
-        double shift = Math.max(0, shortfall - a * dl - b * dr) / (l * l + r * r);
+        double residual = shortfall - a * dl - b * dr;
+        if (residual <= 1e-9) return;
+        double shift = residual / (l * l + r * r);
         start += shift * l;
         end += shift * r;
     }

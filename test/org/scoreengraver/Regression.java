@@ -1268,6 +1268,16 @@ public final class Regression {
             check(Math.abs(beamed.leftLift() + beamed.rightLift()) < 2 * beamed.arm(),
                     "beam clearance replaces excess lift from interior stems");
 
+            // A single off-centre stem needs more lift on the near shoulder.
+            var a = new Scene.Anchor(0, 0, 0, 1, 2, 0, 1, -side);
+            var b = new Scene.Anchor(0, 0, 2, 9, 2, 0, 9, -side);
+            var obstacle = new Scene.Line(3, 2, 3, 2 - side * 3, .12, true);
+            var passage = new Curves.SystemLine(0, 10, 0, List.of(a, b), List.of(obstacle));
+            var fitted = SlurFit.fit(passage, a, b, side, false, false);
+            check((obstacle.endY() - fitted.yAtX(3)) * side >= .37, "slur retains stem clearance");
+            check(Math.abs(fitted.leftLift() + fitted.rightLift()) < 2 * fitted.arm(),
+                    "fixed-tip retry softens both shoulders");
+
             var firstHead = new Scene.Anchor(0, 0, 0, 1, 2 - side * .5, 0, 1, -side);
             var lastHead = new Scene.Anchor(0, 0, 1, 6.24, 2, 0, 6.24, -side);
             var staff = new Curves.SystemLine(0, 8, 0, List.of(firstHead, lastHead), List.of());
