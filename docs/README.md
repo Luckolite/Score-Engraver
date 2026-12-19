@@ -650,7 +650,11 @@ ledger notes to nearby staff grids and flags close notehead pairs. These heurist
 can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
 
 MuseScore import covers written and concert pitches, including legacy direct measure
-events, and numbered tablature with explicit strings and frets.
+events, and numbered tablature with explicit strings and frets. For MuseScore
+2 files, LegacySlurs pairs chord references by ID on each staff. Same-voice
+slurs can overlap and continue across systems. The importer honors explicit
+`up` and `down` directions, skips unmatched endpoints and fits the curve
+to the current layout. It does not reproduce manual control-point offsets.
 Overlapping native spans, some markings and legacy variants still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 

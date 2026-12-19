@@ -555,6 +555,7 @@ final class Formats {
             Files.writeString(file, guitar.replace("<Score>", "<Score><Style><concertPitch>1</concertPitch></Style>"));
             require(written == ScoreFiles.read(file).staves().get(0).get(0).events().get(0).step() + 7);
             legacy(file);
+            legacySlurs(file);
             tablature(file);
             Files.writeString(file, NATIVE.replace("</Measure>", "<LayoutBreak><subtype>page</subtype>"
                     + "</LayoutBreak></Measure><Measure><voice><Rest><durationType>whole</durationType>"
@@ -602,6 +603,39 @@ final class Formats {
         } finally {
             Files.deleteIfExists(file);
         }
+    }
+
+    private static void legacySlurs(Path file) throws Exception {
+        String xml = """
+                <museScore version="2.06"><Score><Staff>
+                  <Measure>
+                    <Slur id="7"><up>up</up></Slur>
+                    <Chord><durationType>half</durationType><Slur type="start" id="7"/>
+                      <Note><pitch>60</pitch><tpc>14</tpc></Note><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                    <Slur id="8"><up>down</up></Slur>
+                    <Chord><durationType>half</durationType><Slur type="start" id="8"/>
+                      <Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>
+                  </Measure>
+                  <Measure>
+                    <Chord><durationType>half</durationType><Slur type="stop" id="7"/>
+                      <Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                    <Chord><durationType>half</durationType><Slur type="stop" id="8"/><Slur type="start" id="9"/>
+                      <Note><pitch>65</pitch><tpc>13</tpc></Note></Chord>
+                  </Measure>
+                </Staff></Score></museScore>
+                """;
+        Files.writeString(file, xml);
+        var score = ScoreFiles.read(file);
+        var bars = score.staves().get(0);
+        require(bars.get(0).events().get(1).style().endpoints().isEmpty());
+        require(bars.get(1).events().get(1).style().endpoints().size() == 1);
+        var curves = Layout.engrave(score, 110).ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).sorted(java.util.Comparator.comparingDouble(Scene.Curve::x)).toList();
+        require(curves.size() == 2 && curves.get(0).endX() < curves.get(1).endX());
+        require(curves.get(0).leftLift() < 0 && curves.get(1).leftLift() > 0);
+        Files.writeString(file, xml.replaceFirst("</Measure>", "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"));
+        var split = Layout.engrave(ScoreFiles.read(file), 110);
+        require(split.ink().stream().filter(Scene.Curve.class::isInstance).count() == 4);
     }
 
     private static void legacy(Path file) throws Exception {

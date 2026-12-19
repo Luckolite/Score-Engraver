@@ -11,7 +11,7 @@ import org.xml.sax.SAXException;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
 
-/** Measure/voice representation used in MSCX 3 and 4. */
+/** Native measure and voice import, including legacy direct measure events. */
 final class MuseScore {
     private MuseScore() {}
 
@@ -51,6 +51,8 @@ final class MuseScore {
         for (Element staff : sources) {
             var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal);
             state.division = division;
+            if (root.getAttribute("version").startsWith("2."))
+                state.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
             state.concert = concert;
             state.changes = changes.get(staff);
@@ -132,6 +134,7 @@ final class MuseScore {
             this.staff = staff;
         }
 
+        Map<Element, List<Endpoint>> legacySlurs = Map.of();
         Instrument initialInstrument = Instrument.DEFAULT;
         InstrumentTrack changes;
         boolean recording, concert;
@@ -236,11 +239,7 @@ final class MuseScore {
                         }
                         String voice = has(item, "track")
                                 ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
-                        int direction = switch (text(item, "StemDirection")) {
-                            case "up" -> 1;
-                            case "down" -> -1;
-                            default -> 0;
-                        };
+                        int direction = direction(text(item, "StemDirection"));
                         if (item.getTagName().equals("Rest")) {
                             events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,
                                     direction, false, 0, visible(item), List.of(), List.of(), Style.DEFAULT));
@@ -265,7 +264,8 @@ final class MuseScore {
                                 var sign = hit == null ? Accidental.nativeNote(note) : Accidental.NONE;
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         sign, value, dots, direction, grace, graceIndex,
-                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement, dots, tremolo)));
+                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
+                                        style(item, note, first, hit, placement, dots, tremolo, legacySlurs)));
                                 first = false;
                             }
                         }
@@ -384,7 +384,8 @@ final class MuseScore {
     }
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
-                               Placement placement, int dotCount, Tremolo tremolo) throws SAXException {
+                               Placement placement, int dotCount, Tremolo tremolo,
+                               Map<Element, List<Endpoint>> legacySlurs) throws SAXException {
         Offset position = offset(note);
         List<Offset> dots = dotCount == 0 ? List.of()
                 : children(note, "NoteDot").stream().limit(dotCount).map(MuseScore::offset).toList();
@@ -408,7 +409,10 @@ final class MuseScore {
             default -> BeamMode.AUTO;
         };
         List<Endpoint> endpoints = new ArrayList<>();
-        if (first) endpoints(chord, endpoints);
+        if (first) {
+            endpoints(chord, endpoints);
+            if (!legacySlurs.isEmpty()) endpoints.addAll(legacySlurs.getOrDefault(chord, List.of()));
+        }
         endpoints(note, endpoints);
         Roll roll = null;
         for (Element arpeggio : children(chord, "Arpeggio")) {
@@ -462,15 +466,19 @@ final class MuseScore {
                     SlideLine line = text(detail, "subtype").equals("1") ? SlideLine.WAVY : SlideLine.SOLID;
                     slide = new SlideStyle(line, label);
                 }
-                direction = switch (text(detail, "up")) {
-                    case "up" -> 1;
-                    case "down" -> -1;
-                    default -> 0;
-                };
+                direction = direction(text(detail, "up"));
             }
             if (has(span, "prev")) result.add(new Endpoint(type, false, 1, 0));
             if (has(span, "next")) result.add(new Endpoint(type, true, 1, direction, slide));
         }
+    }
+
+    static int direction(String value) {
+        return switch (value) {
+            case "up" -> 1;
+            case "down" -> -1;
+            default -> 0;
+        };
     }
 
     private static int legacyId(Element item) {
