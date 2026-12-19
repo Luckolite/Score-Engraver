@@ -21,6 +21,7 @@ final class PdfDrawing extends Drawing {
     record Symbol(String name, String bounds, String path, double advance) {}
 
     private final Font music;
+    final PdfText textLayer = new PdfText();
     private final Map<Integer, Symbol> forms = new LinkedHashMap<>();
     private final Map<Type, Font> fonts = new LinkedHashMap<>();
     private StringBuilder out;
@@ -148,7 +149,7 @@ final class PdfDrawing extends Drawing {
             value = value.substring(1);
         }
         if (value.isEmpty()) return;
-        drawText(new TextLayout(value, font(type), CONTEXT), x, y, align, type.size() / EM, halo);
+        drawText(value, new TextLayout(value, font(type), CONTEXT), x, y, align, type.size() / EM, halo);
     }
 
     private Font font(Type type) {
@@ -166,11 +167,13 @@ final class PdfDrawing extends Drawing {
             value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
             start = end;
         }
-        drawText(new TextLayout(value.getIterator(), CONTEXT), x, y, align, 1.0 / EM, false);
+        drawText(content.value(), new TextLayout(value.getIterator(), CONTEXT), x, y, align, 1.0 / EM, false);
     }
 
-    private void drawText(TextLayout layout, double x, double y, Align align, double scale, boolean halo) {
-        var transform = AffineTransform.getTranslateInstance(x - offset(align, layout.getAdvance() * scale), y);
+    private void drawText(String value, TextLayout layout, double x, double y, Align align, double scale, boolean halo) {
+        double left = x - offset(align, layout.getAdvance() * scale);
+        textLayer.append(out, value, layout, left, y, scale);
+        var transform = AffineTransform.getTranslateInstance(left, y);
         transform.scale(scale, scale);
         Shape shape = layout.getOutline(transform);
         if (halo) {

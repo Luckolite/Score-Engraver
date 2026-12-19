@@ -51,7 +51,7 @@ public final class Pdf {
             forms.append('/').append(form.name()).append(' ').append(id).append(" 0 R ");
             stream(id, "/Type /XObject /Subtype /Form /Resources <<>> /BBox [" + form.bounds() + "] ", form.path());
         }
-        object(resources, "<< /XObject << " + forms + ">> >>");
+        object(resources, "<< /XObject << " + forms + ">> " + fonts(drawing.textLayer) + ">>");
         object(tree, "<< /Type /Pages /Count " + pages.size() + " /Kids [" + kids + "] >>");
         int start = bytes.size();
         int size = offsets.size() + 1;
@@ -59,6 +59,26 @@ public final class Pdf {
         for (int offset : offsets) write(String.format(Locale.ROOT, "%010d 00000 n \n", offset));
         write("trailer\n<< /Size " + size + " /Root " + catalog + " 0 R >>\nstartxref\n" + start + "\n%%EOF\n");
         return bytes.toByteArray();
+    }
+
+    private String fonts(PdfText layer) throws IOException {
+        if (layer.fontCount() == 0) return "";
+        var procedures = new java.util.HashMap<Integer, Integer>();
+        var fonts = new StringBuilder("/Font << ");
+        for (int i = 0; i < layer.fontCount(); i++) {
+            for (int j = 0; j < layer.count(i); j++) {
+                int width = layer.width(i, j);
+                if (procedures.containsKey(width)) continue;
+                int procedure = reserve();
+                procedures.put(width, procedure);
+                stream(procedure, "", PdfText.glyph(width));
+            }
+            int id = reserve(), map = reserve();
+            stream(map, "", layer.mapping(i));
+            object(id, layer.dictionary(i, procedures, map));
+            fonts.append("/T").append(i).append(' ').append(id).append(" 0 R ");
+        }
+        return fonts.append(">> ").toString();
     }
 
     private int reserve() {

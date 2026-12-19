@@ -54,7 +54,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 | --- | --- |
 | **Continuous SVG** | View a whole score in a browser or a scrolling reader. |
 | **[Paged SVG](#optional-paged-svg-preview)** | Print individual pages using the paper size and margins from the score. |
-| **[Vector PDF](docs/README.md#vector-pdf)** | Print the complete score from one file with outlined notation and text. |
+| **[Vector PDF](docs/README.md#vector-pdf)** | Print outlined notation and search or copy titles, lyrics, chord names and directions. |
 | **Java scene** | Draw vector primitives and match each event to its staff, measure and position. |
 
 </details>

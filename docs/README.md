@@ -52,9 +52,12 @@ with distributed copies. No fonts or third-party scores are included here.
 A `.pdf` output filename selects a single multipage document at the score's
 physical paper size. Choose actual size in the print dialog to keep staff spacing.
 The desktop backend uses the JDK's `java.desktop` module and works headlessly.
-It draws glyph outlines and stores each music symbol once per document. Text
-cannot be selected or searched. Installed fonts can change lyric and title
-appearance. Check unusual scripts and symbols before printing.
+It draws glyph outlines and stores each music symbol once per document.
+A Unicode text layer lets readers search and copy titles, lyrics, chord
+names, staff directions and other printed text. It excludes music glyphs.
+Selection order and whitespace depend on the reader, especially for stacked
+verses and closely spaced diagram labels. Installed fonts can change lyric
+and title appearance. Check unusual scripts and symbols before printing.
 
 ```java
 var pages = Layout.pages(score, score.paper());
@@ -62,7 +65,8 @@ Files.write(Path.of("score.pdf"), Pdf.render(pages, font, score.paper().spaceMm(
 ```
 
 Run `java -cp build org.scoreengraver.PrintRegression Bravura.otf` to exercise
-page dimensions, shared symbols, compressed drawing commands and PDF offsets.
+page dimensions, shared symbols, compressed drawing commands, Unicode
+maps, right-to-left text, font switching and PDF offsets.
 
 ## Java API
 
@@ -209,6 +213,8 @@ and `Svg.render(scene, font)`.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
 * Drawing converts a scene into paths and styled text shared by Svg and PdfDrawing.
   Pdf writes the page tree, compressed streams and reusable symbol outlines.
+  PdfText maps grapheme clusters to Unicode and uses the advances from the
+  same shaped text as the outlines. Its Type 3 glyphs add no visible ink.
 
 Regression accepts additional trusted local score paths to check event coverage,
 anchor bounds and rhythmic alignment. Keep private scores and renders outside Git.
@@ -316,6 +322,6 @@ without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
+spanners, automatic drum selection for missing maps, advanced tablature and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

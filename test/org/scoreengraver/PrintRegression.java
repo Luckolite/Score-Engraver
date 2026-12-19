@@ -17,6 +17,23 @@ public final class PrintRegression {
         if (!valid) throw new AssertionError("Invalid PDF output");
     }
 
+    private static void unicodeText() {
+        var layer = new PdfText();
+        var commands = new StringBuilder();
+        var font = new java.awt.Font(java.awt.Font.SERIF, java.awt.Font.PLAIN, 1000);
+        var context = new java.awt.font.FontRenderContext(null, true, true);
+        StringBuilder sample = new StringBuilder("e\u0301𝄞");
+        for (int i = 0; i < 300; i++) sample.appendCodePoint(0x4e00 + i);
+        String text = sample.toString();
+        layer.append(commands, text, new java.awt.font.TextLayout(text, font, context), 0, 10, .002);
+        check(layer.fontCount() == 2 && layer.count(0) == 255 && layer.count(1) == 47);
+        check(layer.mapping(0).contains("<01> <00650301>") && layer.mapping(0).contains("<02> <D834DD1E>"));
+        check(layer.mapping(1).contains("<2F> <4F2B>") && commands.toString().contains("> Tj /T1 "));
+        var rtl = new PdfText();
+        rtl.append(commands, "שלום", new java.awt.font.TextLayout("שלום", font, context), 0, 10, .002);
+        check(rtl.mapping(0).contains("<01> <05DD>") && rtl.mapping(0).contains("<04> <05E9>"));
+    }
+
     public static void main(String[] args) throws IOException {
         byte[] font = Files.readAllBytes(Path.of(args[0]));
         var scene = new Scene(120, 160, List.of(
@@ -42,7 +59,8 @@ public final class PrintRegression {
         String[] lines = pdf.substring(xref).split("\n");
         check(lines[0].equals("xref"));
         int count = Integer.parseInt(lines[1].split(" ")[1]);
-        int streams = 0;
+        check(pdf.contains("/Subtype /Type3") && pdf.contains("/ToUnicode "));
+        int streams = 0, mappings = 0, procedures = 0, printed = 0;
         for (int id = 1; id < count; id++) {
             int start = Integer.parseInt(lines[id + 2].substring(0, 10));
             check(pdf.startsWith(id + " 0 obj\n", start));
@@ -53,7 +71,15 @@ public final class PrintRegression {
             check(pdf.startsWith("\nendstream", body + length));
             try (var zip = new InflaterInputStream(new ByteArrayInputStream(bytes, body, length))) {
                 String operators = new String(zip.readAllBytes(), StandardCharsets.US_ASCII);
-                if (operators.contains(" Do ")) {
+                if (operators.contains("begincmap")) {
+                    mappings++;
+                    check(operators.contains("<00C9>") && operators.contains("<0044>"));
+                    check(!operators.contains("<E0A4>"));
+                } else if (operators.endsWith(" d1\n")) {
+                    procedures++;
+                } else if (operators.contains(" Do ")) {
+                    printed++;
+                    check(operators.contains("BT 3 Tr") && operators.contains("> Tj ET Q"));
                     check(operators.split(" Do ").length == 3);
                     check(operators.contains("q 0 -1 1 0 "));
                     check(operators.contains(" c ") && operators.contains("1 G .28 w") && operators.contains("] 0 d"));
@@ -61,7 +87,8 @@ public final class PrintRegression {
             }
             streams++;
         }
-        check(streams == 3);
+        check(printed == 2 && mappings == 1 && procedures > 0 && streams == 3 + mappings + procedures);
+        unicodeText();
         try {
             Pdf.render(pages, new byte[0], 1);
             throw new AssertionError("Accepted invalid font");
