@@ -17,7 +17,9 @@ java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/page.svg --pa
 The optional `--pages` flag writes numbered SVGs such as `page-1.svg`. Use a fresh
 output prefix for each edition. The default is a continuous SVG. Page mode reads
 MusicXML page layout and scaling, MuseScore inline style or score_style.mss.
-It uses odd-page margins throughout, with A4 defaults for unspecified geometry.
+Page mode respects odd and even margins, with A4 defaults for unspecified geometry.
+The narrower printable width sets line breaks for both sides. Each side uses its
+own top and bottom margins when choosing page turns.
 Call `Layout.pages(score, score.paper())` for page scenes, measure intervals and
 page-local playback anchors. Pass a custom `Paper` to override the print geometry.
 Oversized systems require a larger page or a smaller staff size.
@@ -181,6 +183,6 @@ are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
 spanners, sloped cross-staff beams, wavy glissandi, directional roll arrows, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
-percussion, advanced tablature, running headers, mirrored margins, PDF and Android
+percussion, advanced tablature, running headers, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

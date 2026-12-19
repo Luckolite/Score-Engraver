@@ -8,34 +8,38 @@ final class StaffShift {
     private StaffShift() {}
 
     static void move(List<Ink> ink, List<Anchor> anchors, double dy) {
-        ink.replaceAll(op -> shift(op, dy));
-        anchors.replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(), a.x(), a.y() + dy,
-                a.top() + dy, a.headX(), a.stem()));
+        move(ink, anchors, 0, dy);
     }
 
-    private static Ink shift(Ink op, double dy) {
-        if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left(), r.right(), r.centerY() + dy);
-        if (op instanceof Slide s) return new Slide(s.x(), s.y() + dy, s.endX(), s.endY() + dy);
-        if (op instanceof Arpeggio a) return new Arpeggio(a.x(), a.top() + dy, a.bottom() + dy);
+    static void move(List<Ink> ink, List<Anchor> anchors, double dx, double dy) {
+        ink.replaceAll(op -> shift(op, dx, dy));
+        anchors.replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(), a.x() + dx, a.y() + dy,
+                a.top() + dy, a.headX() + dx, a.stem()));
+    }
+
+    private static Ink shift(Ink op, double dx, double dy) {
+        if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx, r.centerY() + dy);
+        if (op instanceof Slide s) return new Slide(s.x() + dx, s.y() + dy, s.endX() + dx, s.endY() + dy);
+        if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy);
         if (op instanceof Caption c)
-            return new Caption(c.role(), c.text(), c.x(), c.y() + dy, c.size(), c.align());
+            return new Caption(c.role(), c.text(), c.x() + dx, c.y() + dy, c.size(), c.align());
         if (op instanceof Bracket b)
-            return new Bracket(b.join(), b.x(), b.top() + dy, b.bottom() + dy);
+            return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy);
         if (op instanceof Line l)
-            return new Line(l.x(), l.y() + dy, l.endX(), l.endY() + dy, l.thickness());
-        if (op instanceof Glyph g) return new Glyph(g.code(), g.x(), g.y() + dy, g.scale());
+            return new Line(l.x() + dx, l.y() + dy, l.endX() + dx, l.endY() + dy, l.thickness());
+        if (op instanceof Glyph g) return new Glyph(g.code(), g.x() + dx, g.y() + dy, g.scale());
         if (op instanceof Beam b)
-            return new Beam(b.x(), b.y() + dy, b.endX(), b.endY() + dy, b.thickness());
-        if (op instanceof TabNumber t) return new TabNumber(t.x(), t.y() + dy, t.fret());
-        if (op instanceof Label l) return new Label(l.mark(), l.value(), l.x(), l.y() + dy, l.style());
+            return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness());
+        if (op instanceof TabNumber t) return new TabNumber(t.x() + dx, t.y() + dy, t.fret());
+        if (op instanceof Label l) return new Label(l.mark(), l.value(), l.x() + dx, l.y() + dy, l.style());
         if (op instanceof Curve c)
-            return new Curve(c.kind(), c.x(), c.y() + dy, c.endX(), c.endY() + dy,
+            return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,
                     c.leftLift(), c.rightLift(), c.thickness());
         if (op instanceof TupletMark t)
-            return new TupletMark(t.actual(), t.left(), t.right(), t.y() + dy, t.above(), t.bracket());
+            return new TupletMark(t.actual(), t.left() + dx, t.right() + dx, t.y() + dy, t.above(), t.bracket());
         if (op instanceof Ottava o)
-            return new Ottava(o.label(), o.x(), o.endX(), o.y() + dy, o.below(), o.end());
-        if (op instanceof Hairpin h) return new Hairpin(h.x(), h.endX(), h.y() + dy, h.leftGap(), h.rightGap());
+            return new Ottava(o.label(), o.x() + dx, o.endX() + dx, o.y() + dy, o.below(), o.end());
+        if (op instanceof Hairpin h) return new Hairpin(h.x() + dx, h.endX() + dx, h.y() + dy, h.leftGap(), h.rightGap());
         throw new IllegalStateException("Unexpected staff primitive " + op.getClass());
     }
 }

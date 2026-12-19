@@ -156,6 +156,50 @@ public final class Regression {
                 "gentle short tie continuations");
     }
 
+    private static void duplex() throws Exception {
+        String row = "<measure><print new-page='yes'/><note><pitch><step>D</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note></measure>";
+        String xml = """
+                <score-partwise><defaults><page-layout>
+                  <page-margins type="even"><left-margin>40</left-margin><right-margin>120</right-margin>
+                    <top-margin>90</top-margin><bottom-margin>60</bottom-margin></page-margins>
+                  <page-margins type="odd"><left-margin>100</left-margin><right-margin>40</right-margin>
+                    <top-margin>60</top-margin><bottom-margin>60</bottom-margin></page-margins>
+                </page-layout></defaults><part>""" + row.repeat(3) + "</part></score-partwise>";
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        Paper paper = score.paper();
+        check(paper.systemArea().right() == 6 && paper.side(1).right() == 12, "common duplex width");
+        var pages = Layout.pages(score, paper);
+        var even = pages.get(1).scene();
+        var odd = pages.get(2).scene();
+        var a = even.anchors().get(0);
+        var b = odd.anchors().get(0);
+        check(Math.abs(b.x() - a.x() - 6) < 1e-6 && Math.abs(a.top() - b.top() - 3) < 1e-6,
+                "alternating playback anchors");
+        check(even.ink().stream().anyMatch(i -> i instanceof Scene.Line l && l.x() == 4
+                && Math.abs(l.endX() - paper.width() + 12) < 1e-6), "even staff margins");
+
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        for (int h : new int[]{10, 10, 22, 10}) {
+            int i = rows.size();
+            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, h, 2, 0, 0, 0, 0));
+        }
+        var blank = new Scene(100, 100, java.util.List.of(), java.util.List.of());
+        var small = new Paper(100, 40, 4, 4, 5, 5, 1.75, new Paper.Margins(4, 4, 12, 12));
+        var turns = Pagination.fit(blank, rows, small, score.numbering());
+        check(turns.size() == 4 && turns.get(2).first() == 2, "reserve taller recto for large system");
+
+        var rules = new Scene(100, 100, java.util.List.of(new Scene.Line(4, 0, 96, 0, .1),
+                new Scene.Line(4, 0, 96, 0, .1), new Scene.Line(4, 0, 96, 0, .1)), java.util.List.of());
+        var mixed = java.util.List.of(new Pagination.SystemBox(0, 1, false, 0, 10, 0, 0, 1, 0, 0),
+                new Pagination.SystemBox(1, 2, false, 0, 10, 7, 1, 2, 0, 0),
+                new Pagination.SystemBox(2, 3, false, 0, 10, 1, 2, 3, 0, 0));
+        var compact = new Paper(100, 49, 4, 4, 5, 5, 1.75);
+        var fitted = Pagination.fit(rules, mixed, compact, score.numbering()).get(0).scene().ink();
+        check(((Scene.Line) fitted.get(1)).y() == 22 && ((Scene.Line) fitted.get(2)).y() == 34,
+                "compress only gaps with spare room");
+    }
+
     private static void beamGroups() throws Exception {
         String start = "<measure><attributes><divisions>4</divisions>";
         String pitch = "<note><pitch><step>C</step><octave>4</octave></pitch>";
@@ -184,6 +228,7 @@ public final class Regression {
     }
 
     public static void main(String[] files) throws Exception {
+        duplex();
         beamGroups();
         Formats.run();
         voices();

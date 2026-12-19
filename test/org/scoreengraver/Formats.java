@@ -155,8 +155,13 @@ final class Formats {
                     + "</Rest></voice></Measure>"));
             require(Layout.pages(ScoreFiles.read(file), 114, 160).get(1).first() == 1);
             Files.writeString(file, NATIVE.replace("<Score>", "<Score><Style><pageWidth>8.5</pageWidth>"
-                    + "<pageHeight>11</pageHeight><spatium>1.5</spatium></Style>"));
+                    + "<pageHeight>11</pageHeight><spatium>1.5</spatium>"
+                    + "<pageTwosided>1</pageTwosided><pagePrintableWidth>7</pagePrintableWidth>"
+                    + "<pageOddLeftMargin>1</pageOddLeftMargin><pageEvenLeftMargin>0.5</pageEvenLeftMargin>"
+                    + "<pageEvenTopMargin>0.75</pageEvenTopMargin></Style>"));
             Paper letter = ScoreFiles.read(file).paper();
+            require(Math.abs(letter.side(1).left() - letter.right()) < .001);
+            require(Math.abs(letter.side(1).top() * letter.spaceMm() - 19.05) < .001);
             require(Math.abs(letter.width() * letter.spaceMm() - 215.9) < .001);
             Files.writeString(file, XML.replace("<part>", "<defaults><scaling><millimeters>8</millimeters>"
                     + "<tenths>40</tenths></scaling><page-layout><page-width>1050</page-width>"

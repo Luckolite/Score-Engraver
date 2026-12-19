@@ -35,7 +35,7 @@ public final class Layout {
     }
 
     static Prepared prepare(Score score, Paper paper) {
-        Layout layout = new Layout(score, 10, paper);
+        Layout layout = new Layout(score, 10, paper.systemArea());
         return new Prepared(layout.systems(paper.width()), List.copyOf(layout.boxes), paper, score.numbering());
     }
 
