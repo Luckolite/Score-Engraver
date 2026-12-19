@@ -76,10 +76,18 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private double keyWidth() { return key() ? 1.1 * (cancellations() + Math.abs(current.fifths())) : 0; }
-    private double meterWidth() { return meter() ? 1.4 + 1.65 * digits() : 0; }
+    private double meterWidth() {
+        if (!meter()) return 0;
+        if (current.meter().symbol() != MeterSymbol.NUMERIC) return 1.4 + advance('4');
+        return 1.4 + Math.max(advance(numerator()), advance(Integer.toString(current.meter().unit())));
+    }
 
-    private int digits() {
-        return Integer.toString(Math.max(current.meter().unit(), current.meter().beats())).length();
+    private String numerator() {
+        Meter value = current.meter();
+        if (value.groups().isEmpty()) return Integer.toString(value.beats());
+        var label = new java.util.StringJoiner("+");
+        for (int group : value.groups()) label.add(Integer.toString(group));
+        return label.toString();
     }
 
     void draw(List<Ink> ink, double left, double top) {
@@ -117,11 +125,17 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private void drawMeter(List<Ink> ink, double x, double top) {
-        if (meter()) {
-            double center = x + .6 + .825 * (digits() - 1);
-            number(ink, current.meter().beats(), center, top + height / 2 - 1);
-            number(ink, current.meter().unit(), center, top + height / 2 + 1);
+        if (!meter()) return;
+        double middle = top + height / 2;
+        Meter value = current.meter();
+        if (value.symbol() != MeterSymbol.NUMERIC) {
+            ink.add(new Glyph(value.symbol() == MeterSymbol.COMMON ? 0xe08a : 0xe08b, x + .6, middle, 1));
+            return;
         }
+        String upper = numerator(), lower = Integer.toString(value.unit());
+        double center = x + .6 + Math.max(advance(upper), advance(lower)) / 2;
+        number(ink, upper, center, middle - 1);
+        number(ink, lower, center, middle + 1);
     }
 
     private static double keyHeight(Clef clef, int fifths, int i) {
@@ -133,9 +147,20 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return 4 - step * .5;
     }
 
-    private static void number(List<Ink> ink, int number, double x, double y) {
-        String digits = Integer.toString(number);
-        for (int i = 0; i < digits.length(); i++)
-            ink.add(new Glyph(0xe080 + digits.charAt(i) - '0', x + 1.65 * (i - (digits.length() - 1) * .5), y, 1));
+    private static double advance(char c) { return c == '+' ? 1.25 : 1.65; }
+
+    private static double advance(String label) {
+        double width = 0;
+        for (int i = 0; i < label.length(); i++) width += advance(label.charAt(i));
+        return width;
+    }
+
+    private static void number(List<Ink> ink, String label, double center, double y) {
+        double x = center - advance(label) / 2;
+        for (int i = 0; i < label.length(); i++) {
+            char c = label.charAt(i);
+            ink.add(new Glyph(c == '+' ? 0xe08d : 0xe080 + c - '0', x, y, 1));
+            x += advance(c);
+        }
     }
 }

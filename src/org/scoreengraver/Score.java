@@ -137,9 +137,23 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Meter(int beats, int unit) {
+    public enum MeterSymbol { NUMERIC, COMMON, CUT }
+
+    public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups) {
+        public Meter(int beats, int unit) {
+            this(beats, unit, MeterSymbol.NUMERIC, List.of());
+        }
+
         public Meter {
             if (beats < 1 || unit < 1) throw new IllegalArgumentException("Invalid meter");
+            if (symbol == null || symbol == MeterSymbol.COMMON && (beats != 4 || unit != 4)
+                    || symbol == MeterSymbol.CUT && (beats != 2 || unit != 2))
+                throw new IllegalArgumentException("Meter symbol disagrees with its fraction");
+            groups = List.copyOf(groups);
+            if (!groups.isEmpty() && (symbol != MeterSymbol.NUMERIC
+                    || groups.stream().anyMatch(n -> n < 1)
+                    || groups.stream().mapToLong(Integer::longValue).sum() != beats))
+                throw new IllegalArgumentException("Invalid beat grouping");
         }
         Time duration() { return new Time(4L * beats, unit); }
     }

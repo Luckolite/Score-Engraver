@@ -48,6 +48,15 @@ final class BeamPlan {
         for (Tuplet span : bar.tuplets())
             if (span.contains(a) && span.contains(b) && span.end().compareTo(span.start().plus(new Time(1, 1))) <= 0)
                 return true;
+        if (!meter.groups().isEmpty()) {
+            long first = beat(a.onset(), meter.unit(), 1), next = beat(b.onset(), meter.unit(), 1);
+            int boundary = 0;
+            for (int group : meter.groups()) {
+                boundary += group;
+                if (first < boundary) return next < boundary;
+            }
+            return false;
+        }
         // Paired dotted eighths can carry a syncopation across the half-bar.
         if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.value() == 8
                 && a.dots() == 1 && b.dots() == 1 && a.onset().equals(BEFORE_MIDDLE)

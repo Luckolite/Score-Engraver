@@ -123,8 +123,7 @@ public final class MusicXml {
                 switch (item.getTagName()) {
                     case "staff-details" -> staffLines = number(item, "staff-lines", staffLines);
                     case "key" -> track.key(time, number(item, "fifths", 0));
-                    case "time" -> track.meter(time, new Meter(number(item, "beats", track.openingMeter().beats()),
-                            number(item, "beat-type", track.openingMeter().unit())));
+                    case "time" -> track.meter(time, MeterReader.musicXml(item, track.openingMeter()));
                     case "clef" -> {
                         String sign = text(item, "sign");
                         int defaultLine = switch (sign) {

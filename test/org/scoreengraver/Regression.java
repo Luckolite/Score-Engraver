@@ -560,6 +560,7 @@ public final class Regression {
         styledDirections();
         expressions();
         signatures();
+        meterForms();
         courtesySignatures();
         slurClearance();
         chordSymbols();
@@ -799,6 +800,40 @@ public final class Regression {
             }
             check((natural.x() > 60) == (mode == 0) && (clefs.get(0).scale() < 1) == (mode == 0),
                     "warning before the break or full header after it");
+        }
+    }
+
+    private static void meterForms() throws Exception {
+        String time = "<measure><attributes><divisions>2</divisions><time symbol='%s'><beats>%s</beats>"
+                + "<beat-type>%d</beat-type></time></attributes>%s</measure>";
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type></note>";
+        Score score = parse(time.formatted("common", "4", 4, note.repeat(8))
+                + time.formatted("cut", "2", 2, note.repeat(8))
+                + time.formatted("normal", "3 + 2", 8, note.repeat(5))
+                + time.formatted("normal", "2+3", 8, note.repeat(5)));
+        var bars = score.staves().get(0);
+        for (int i = 0; i < bars.size(); i++) {
+            Meter meter = bars.get(i).opening().meter();
+            check(meter.duration().equals(i < 2 ? new Time(4, 1) : new Time(5, 2)), "meter duration");
+            var chords = Chord.plan(bars.get(i));
+            int split = i < 2 ? 4 : i == 2 ? 3 : 2;
+            for (int j = 1; j < chords.size(); j++)
+                check((chords.get(j).group() != chords.get(j - 1).group()) == (j == split), "written beam groups");
+        }
+        var glyphs = Layout.engrave(score, 240).ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).map(Scene.Glyph::code).filter(c -> c >= 0xe080 && c <= 0xe08f).toList();
+        check(glyphs.equals(java.util.List.of(0xe08a, 0xe08b, 0xe083, 0xe08d, 0xe082, 0xe088,
+                0xe082, 0xe08d, 0xe083, 0xe088)), "symbolic and additive meter glyphs");
+        String nativeTime = "<TimeSig><subtype>%d</subtype><sigN>%d</sigN><sigD>%d</sigD><textN>%s</textN></TimeSig>";
+        String[] cases = {nativeTime.formatted(1, 4, 4, ""), nativeTime.formatted(2, 2, 2, ""),
+                nativeTime.formatted(0, 5, 8, "3+2"), nativeTime.formatted(0, 5, 8, "2+3"),
+                nativeTime.formatted(0, 5, 8, "2+2")};
+        for (int i = 0; i < cases.length; i++) {
+            var root = Xml.parse(new ByteArrayInputStream(cases[i].getBytes(StandardCharsets.UTF_8)));
+            var actual = MeterReader.nativeScore(root, new Meter(4, 4));
+            check(actual.equals(i < bars.size() ? bars.get(i).opening().meter() : new Meter(5, 8)),
+                    "native meter form and custom label fallback");
         }
     }
 

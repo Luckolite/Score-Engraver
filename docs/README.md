@@ -118,6 +118,11 @@ and `Svg.render(scene, font)`.
   notes, keys and printed directions, so its playback transposition does
   not shift those notes again.
 * Accidentals resolves written changes across voices in musical time.
+* MeterReader preserves common and cut time in MusicXML and MuseScore files.
+  A single additive numerator such as `3+2` over 8 controls the printed
+  grouping and automatic beams. Written beams take precedence. MuseScore
+  display labels must agree with the stored fraction to affect grouping.
+  Mixed denominators and arbitrary replacement text remain unsupported.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes. At a
   system break, a small warning clef precedes the barline. The upcoming key

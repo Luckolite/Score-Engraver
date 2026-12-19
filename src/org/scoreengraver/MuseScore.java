@@ -173,8 +173,7 @@ final class MuseScore {
                         cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
                     }
                     case "TimeSig" -> {
-                        track.meter(cursor, new Meter(number(item, "sigN", track.openingMeter().beats()),
-                                number(item, "sigD", track.openingMeter().unit())));
+                        track.meter(cursor, MeterReader.nativeScore(item, track.openingMeter()));
                         track.showMeter(cursor, number(item, "showCourtesySig", 1) != 0);
                     }
                     case "location" -> {
