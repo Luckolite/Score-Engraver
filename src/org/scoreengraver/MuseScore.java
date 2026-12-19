@@ -225,6 +225,7 @@ final class MuseScore {
                         } else {
                             boolean first = true;
                             var marks = marks(item);
+                            var tremolo = Tremolo.nativeChord(item);
                             Placement placement = placement(item);
                             var active = instrument(cursor);
                             var drums = active.drums();
@@ -241,7 +242,7 @@ final class MuseScore {
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,
-                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement, dots)));
+                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement, dots, tremolo)));
                                 first = false;
                             }
                         }
@@ -355,7 +356,7 @@ final class MuseScore {
     }
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
-                               Placement placement, int dotCount) throws SAXException {
+                               Placement placement, int dotCount, Tremolo tremolo) throws SAXException {
         Offset position = offset(note);
         List<Offset> dots = dotCount == 0 ? List.of()
                 : children(note, "NoteDot").stream().limit(dotCount).map(MuseScore::offset).toList();
@@ -393,7 +394,7 @@ final class MuseScore {
         Notehead head = hit != null && (name.isEmpty() || name.equals("auto")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(),
-                roll, null, head, hit != null, placement);
+                roll, null, head, hit != null, placement, tremolo);
     }
 
     private static void endpoints(Element parent, List<Endpoint> result) {

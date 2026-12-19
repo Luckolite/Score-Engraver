@@ -69,7 +69,11 @@ abstract class Drawing {
                 close();
                 end();
             } else if (op instanceof Beam b) {
-                begin("", 0, true, false);
+                begin(switch (b.stroke()) {
+                    case BEAM -> "";
+                    case TREMOLO -> "TremoloSingleChord";
+                    case ALTERNATING -> "TremoloTwoChord";
+                }, 0, true, false);
                 move(b.x(), b.y());
                 line(b.endX(), b.endY());
                 line(b.endX(), b.endY() + b.thickness());

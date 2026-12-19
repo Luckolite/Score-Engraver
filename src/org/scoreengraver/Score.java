@@ -313,7 +313,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
-                        Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement) {
+                        Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement, Tremolo tremolo) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, null);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                      Roll roll, BeamLink bridge, Notehead head, boolean unpitched) {
             this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, Placement.DEFAULT);
@@ -343,8 +347,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                         String accidental, int value, int dots, int stem, boolean grace,
                         int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
         Event linked(BeamLink bridge, int side) {
+            return withStrokes(bridge, side, style.tremolo);
+        }
+
+        Event withTremolo(Tremolo tremolo) {
+            return withStrokes(style.bridge, stem, tremolo);
+        }
+
+        private Event withStrokes(BeamLink bridge, int side, Tremolo tremolo) {
             Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
-                    bridge, style.head, style.unpitched, style.placement);
+                    bridge, style.head, style.unpitched, style.placement, tremolo);
             return new Event(onset, duration, voice, step, alter, accidental, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }

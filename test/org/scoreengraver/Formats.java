@@ -496,6 +496,7 @@ final class Formats {
         try {
             dotOffsets(file);
             ExtensionsTest.run(file);
+            TremoloTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

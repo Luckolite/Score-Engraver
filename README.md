@@ -25,6 +25,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
 - **Pitch and rhythm** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
+- **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
 - **Phrasing and dynamics** — Fit tapered slurs around notes and beams. Carry ties, hairpins and octave lines across systems.
 - **[Pedals, trills and text lines](examples/echoes.musicxml)** — Draw pedal changes, extend trills over their final note and continue instructions across page turns.

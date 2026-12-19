@@ -234,6 +234,7 @@ public final class MusicXml {
         }
         int stem = switch (text(e, "stem")) { case "up" -> 1; case "down" -> -1; default -> 0; };
         Roll roll = null;
+        Tremolo tremolo = null;
         List<String> marks = new ArrayList<>();
         Fret fret = null;
         List<Endpoint> endpoints = new ArrayList<>();
@@ -286,6 +287,10 @@ public final class MusicXml {
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
                     for (Element mark : children(group, null)) {
                         if ("no".equals(mark.getAttribute("print-object"))) continue;
+                        if (mark.getTagName().equals("tremolo")) {
+                            tremolo = Tremolo.musicXml(mark);
+                            continue;
+                        }
                         String side = mark.getAttribute("placement");
                         String name = mark.getTagName();
                         if (name.equals("detached-legato")) {
@@ -306,6 +311,6 @@ public final class MusicXml {
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll, null,
-                        Notehead.musicXml(text(e, "notehead")), unpitched));
+                        Notehead.musicXml(text(e, "notehead")), unpitched, Placement.DEFAULT, tremolo));
     }
 }

@@ -166,6 +166,12 @@ and `Svg.render(scene, font)`.
   In 4/4, an attack sustained across beat three can complete a group of
   eighth notes on either side. Notation collects articulations across the
   visible notes of a chord and prints shared marks once.
+* Tremolo stores the stroke count separately from note duration. BeamPlan
+  pairs consecutive attacks in the same voice and measure. MuseScore marks
+  the first chord of a pair. MusicXML supplies both endpoints. TremoloLayout
+  leaves space for flags and beams and draws strokes as filled polygons,
+  including on stemless whole notes. Buzz rolls use the SMuFL buzz glyph.
+  Alternating tremolos across staves or barlines are unsupported.
 * Articulations fits marks after the measure’s voices have drawn their
   stems and beams. Simultaneous voices place articulations on the stem
   side unless the score specifies a side. Supported ornaments include
@@ -318,7 +324,8 @@ with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, fingerings,
 slides, arpeggios,
 dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplet labels and bracket strokes, staff brackets and octave labels.
-The checker pairs opposing strokes with a shared span when MuseScore
+The checker counts individual tremolo strokes, including multiple subpaths
+in a single MuseScore path. It pairs opposing strokes with a shared span when MuseScore
 exports an open hairpin as two lines. It counts lyric text separately from notes. Append `--pages` for
 strict page count and per-page comparisons in the supplied order. Matching
 counts do not establish placement, appearance or exact extender lengths.

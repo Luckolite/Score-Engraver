@@ -42,10 +42,15 @@ public final class Reference {
         if (ink instanceof Hairpin) return "HairpinSegment";
         if (ink instanceof Bracket) return "Bracket";
         if (ink instanceof TabNumber) return "Note";
-        if (ink instanceof Beam) return "Beam";
+        if (ink instanceof Beam b) return switch (b.stroke()) {
+            case BEAM -> "Beam";
+            case TREMOLO -> "TremoloSingleChord";
+            case ALTERNATING -> "TremoloTwoChord";
+        };
         if (ink instanceof Line l && l.x() != l.endX() && l.y() != l.endY()) return "StemSlash";
         if (ink instanceof Glyph g) {
             int code = g.code();
+            if (code == 0xe22a) return "TremoloSingleChord";
             if (code >= 0xe240 && code <= 0xe24f) return "Hook";
             if (Notehead.radius(code) > 0) return "Note";
             if (code >= 0xe4e3 && code <= 0xe4ea) return "Rest";
@@ -147,6 +152,13 @@ public final class Reference {
                         && !nodes.item(j).getNodeName().equals("path")) continue;
                 if (tag == null) continue;
                 String name = tag.getNodeValue();
+                // A single-chord path can contain several disconnected strokes.
+                if ((name.equals("TremoloSingleChord") || name.equals("TremoloTwoChord"))
+                        && nodes.item(j) instanceof org.w3c.dom.Element path) {
+                    int strokes = (int) path.getAttribute("d").chars().filter(c -> c == 'M' || c == 'm').count();
+                    reference.merge(name, strokes, Integer::sum);
+                    continue;
+                }
                 // MuseScore associates the round augmentation dot under TAB with its stem.
                 if (name.equals("Stem") && nodes.item(j) instanceof org.w3c.dom.Element stem
                         && stem.getNodeName().equals("path") && stem.getAttribute("d").matches(
@@ -249,7 +261,7 @@ public final class Reference {
         boolean lily = reference.containsKey("StaffSymbol");
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
-                "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
+                "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
                 "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = lily ? switch (key) {

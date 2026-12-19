@@ -112,7 +112,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return (side == inward ? 3.26 : outside) * scale;
         }
     }
-    public record Beam(double x, double y, double endX, double endY, double thickness) implements Ink {
+    public enum Stroke { BEAM, TREMOLO, ALTERNATING }
+    public record Beam(double x, double y, double endX, double endY, double thickness, Stroke stroke) implements Ink {
+        public Beam(double x, double y, double endX, double endY, double thickness) {
+            this(x, y, endX, endY, thickness, Stroke.BEAM);
+        }
         double yAt(double at) {
             return x == endX ? y : y + (endY - y) * (at - x) / (endX - x);
         }

@@ -72,6 +72,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             Event e = notes.get(i);
             if (!e.visible()) continue;
             if (!Double.isFinite(high)) first = e;
+            // The stroke belongs to the chord even if only an inner MusicXML note carries it.
+            else if (first.style().tremolo() == null && e.style().tremolo() != null)
+                first = first.withTremolo(e.style().tremolo());
             double y = height(bar, e);
             high = Math.min(y, high);
             low = Math.max(y, low);

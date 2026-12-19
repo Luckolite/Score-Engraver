@@ -71,7 +71,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ink.add(new Line(left, y, right, y, .16));
             int direction = chord.direction();
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
-            if (e.value() == 1) continue;
+            if (e.value() == 1 && e.style().tremolo() == null && group.isEmpty()) continue;
             Offset stemOffset = placement.stem();
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
                     direction, size, e, Tuplets.division(measure, e));
@@ -164,15 +164,24 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double start = first.axis();
         double slope = last.x == first.x ? 0 : Math.max(-.22, Math.min(.22,
                 (last.edge(sign) - first.edge(sign)) * .5 / (last.x - first.x)));
+        boolean pair = TremoloLayout.alternating(group);
+        if (pair && last.x != first.x) {
+            // Alternating strokes stay nearly level even across large leaps.
+            double limit = .25 / Math.abs(last.x - first.x);
+            slope = Math.max(-limit, Math.min(limit, slope));
+        }
         double baseline = sign * Double.POSITIVE_INFINITY;
         for (Stem s : group) {
-            double ideal = s.edge(sign) - sign * stemLength(s, group.size() > 1, top) - slope * (s.axis() - start);
+            double length = Math.max(stemLength(s, group.size() > 1, top),
+                    TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
+            double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
             double x = s.axis(), y = baseline + slope * (x - start);
-            ink.add(new Line(x, s.edge(-sign), x, y, .12 * s.size));
+            if (s.note.value() != 1) ink.add(new Line(x, s.edge(-sign), x, y, .12 * s.size));
+            if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
             if (group.size() == 1 && s.note.value() >= 8)
                 ink.add(new Glyph(0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3)
                         + (sign < 0 ? 1 : 0), x - .06 * s.size, y, s.size));
@@ -181,7 +190,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13));
             }
         }
-        if (group.size() > 1) drawBeams(ink, group, sign, start, slope, baseline);
+        if (pair) TremoloLayout.pair(ink, first, last, baseline, slope);
+        else if (group.size() > 1) drawBeams(ink, group, sign, start, slope, baseline);
         group.clear();
     }
 

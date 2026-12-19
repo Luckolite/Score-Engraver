@@ -19,6 +19,23 @@ final class BeamPlan {
     Member add(Event event, int direction, Bar bar) {
         var lane = new Lane(event.voice(), event.grace() ? event.onset() : null);
         Previous previous = active.get(lane);
+        // Native scores mark just the first chord. MusicXML marks both ends.
+        // Never pair across a rest, a voice change, or a gap in musical time.
+        var tremolo = event.style().tremolo();
+        if (previous != null && startsPair(previous.event)) {
+            active.remove(lane);
+            Event start = previous.event;
+            if (event.visible() && event.step() != null && event.style().bridge() == null
+                    && (tremolo == null ? start.style().tremolo().kind() == Tremolo.Kind.PAIR
+                            : tremolo.kind() == Tremolo.Kind.STOP)
+                    && start.onset().plus(start.duration()).equals(event.onset())) return previous.member;
+            previous = null;
+        }
+        if (startsPair(event)) {
+            Member member = new Member(sequence++, direction);
+            active.put(lane, new Previous(event, member));
+            return member;
+        }
         String beam = event.beams().isEmpty() ? "" : event.beams().get(0);
         boolean eligible = event.visible() && event.step() != null && event.value() >= 8
                 && event.style().bridge() == null;
@@ -28,6 +45,12 @@ final class BeamPlan {
         if (eligible && !beam.equals("end")) active.put(lane, new Previous(event, member));
         else active.remove(lane);
         return member;
+    }
+
+    private static boolean startsPair(Event event) {
+        var tremolo = event.style().tremolo();
+        return tremolo != null && tremolo.paired() && event.visible()
+                && event.style().bridge() == null && event.step() != null;
     }
 
     private static boolean compatible(Event a, Event b, Bar bar) {
