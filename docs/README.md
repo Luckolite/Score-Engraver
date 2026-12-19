@@ -195,7 +195,11 @@ and `Svg.render(scene, font)`.
   proportional spacing (2). The default is 1.5. In tight written
   systems, it reserves space for short notes before distributing the remaining
   width. A run of whole-measure rests can contract while keeping each bar
-  separately numbered and playable.
+  separately numbered and playable. On the final system, instrument names,
+  signatures and music count toward MuseScore’s `lastSystemFillLimit`
+  (default 0.3 of the printable width). Shorter lines keep a natural
+  quarter-note gap of 3.5 staff spaces. The final barline can absorb
+  trailing space while retaining clearance for the last note.
 * StaffVisibility reads MuseScore’s empty-staff and first-system settings.
   Staff labels and brackets follow the visible staves. A hidden rest keeps
   its event coordinates on a visible staff for playback. Open slurs,

@@ -95,15 +95,16 @@ final class MuseScore {
                 form.nativeForm(staves, styles), Credits.nativeScore(score),
                 Numbering.nativeScore(score, styles),
                 PartNames.nativeScore(score, styles, staves.size(), changes), StaffVisibility.nativeStyle(styles),
-                spacingRatio(styles));
+                spacing(styles, "measureSpacing", 1, 2, Score.DEFAULT_SPACING_RATIO),
+                spacing(styles, "lastSystemFillLimit", 0, 1, Score.DEFAULT_LAST_SYSTEM_FILL));
     }
 
-    private static double spacingRatio(Element styles) {
+    private static double spacing(Element styles, String name, double min, double max, double fallback) {
         for (Element style : children(styles, "Style")) {
-            double ratio = decimal(style, "measureSpacing", Score.DEFAULT_SPACING_RATIO);
-            if (ratio >= 1 && ratio <= 2) return ratio;
+            double value = decimal(style, name, fallback);
+            if (value >= min && value <= max) return value;
         }
-        return Score.DEFAULT_SPACING_RATIO;
+        return fallback;
     }
 
     private static final class Staff {

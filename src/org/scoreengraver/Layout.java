@@ -83,7 +83,17 @@ public final class Layout {
             return new Grid(offsets, chords, changes, prefix, width.compact(), duration, before, words);
         }
 
-        double position(Time time, double scale) {
+        // A final double rule already provides a visual stop. Keep the last
+        // head's minimum clearance and any bearings for dots, flags or text.
+        double finalTrim(double scale, double rule) {
+            if (rule == 0 || offsets.size() < 2 || words != null) return 0;
+            Space last = offsets.lastEntry().getValue();
+            double free = BAR_PADDING + (width.rhythmic - last.rhythmic) * scale
+                    - (width.reserve - last.reserve);
+            return Math.max(0, Math.min(free, rule + BAR_PADDING * scale));
+        }
+
+        double position(Time time, double scale, double span) {
             var column = new Column(time, 0);
             var before = offsets.floorEntry(column);
             var after = offsets.ceilingEntry(column);
@@ -92,7 +102,7 @@ public final class Layout {
             if (before.getKey().onset.equals(time)) return x;
             double start = before.getKey().onset.quarters();
             double end = after == null ? duration.quarters() : after.getKey().onset.quarters();
-            double target = after == null ? width.at(scale) : after.getValue().at(scale);
+            double target = after == null ? span : after.getValue().at(scale);
             if (end <= start) return target;
             double ratio = Math.min(1, (time.quarters() - start) / (end - start));
             return x + ratio * (target - x);
@@ -200,11 +210,11 @@ public final class Layout {
             last = current;
         }
         double remaining = last == null ? 0 : duration.quarters() - last.onset.quarters();
-        double tail = last == null ? 1.25 : Math.max(1.2, rhythm(remaining) - 1);
+        double tail = last == null ? 1.25 : Math.max(1.2, rhythm(remaining) - BAR_PADDING);
         boolean silent = columns.size() <= 1 && plans.stream().flatMap(List::stream)
                 .allMatch(c -> c.event().step() == null);
         double minimumTail = silent ? Math.min(tail, 2.35) : minimumGap(tail, remaining, 1.1);
-        Space width = new Space(fixed + 1, rhythmic + Math.max(minimumTail, tail * stretch), reserve + minimumTail);
+        Space width = new Space(fixed + BAR_PADDING, rhythmic + Math.max(minimumTail, tail * stretch), reserve + minimumTail);
         Underlay words = syllables.isEmpty() ? null : new Underlay(offsets, syllables, extensions, width, diagrams);
         int count = rests.count(bar);
         if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
@@ -296,9 +306,13 @@ public final class Layout {
         return quarters <= .25 ? bearing : Math.max(bearing, .55 * gap);
     }
 
+    private static final double BAR_PADDING = 1;
+    private static final double QUARTER_SPACE = 4.8;
+    private static final double RAGGED_SCALE = 3.5 / QUARTER_SPACE;
+
     private double rhythm(double quarters) {
         // Anchor the quarter note. Each doubling multiplies its gap by the score's spacing ratio.
-        return Math.max(1.7, 4.8 * Math.pow(quarters, spacingExponent));
+        return Math.max(1.7, QUARTER_SPACE * Math.pow(quarters, spacingExponent));
     }
 
     private static Signatures inline(Bar bar, Time time) {
@@ -326,6 +340,7 @@ public final class Layout {
             double fixed = 0, rhythmic = 0, reserve = 0;
             boolean underlay = false;
             boolean isolated = true;
+            int paddedBars = 0;
             costs[first] = Double.POSITIVE_INFINITY;
             for (int i = first; i < count; i++) {
                 Grid next = grids.get(i);
@@ -335,6 +350,7 @@ public final class Layout {
                 rhythmic += next.width.rhythmic;
                 reserve += next.width.reserve;
                 underlay |= next.words != null;
+                if (rests.count(i) == 0) paddedBars++;
                 isolated &= next.offsets.size() == 1 && rests.count(i) == 0;
                 if (fixed >= capacity) break;
                 int end = i + 1;
@@ -358,17 +374,26 @@ public final class Layout {
                 // costs more than compressing even a long run of rests.
                 if (compact) penalty = Math.min(penalty, .95);
                 if (end == count && spare > 0) penalty *= .75;
-                if (end == count && spare > .7) {
-                    // A lone attack or rest has no following onset to space against.
-                    // Limit its average tail to a half note on a ragged final line.
-                    if (isolated && !underlay)
-                        scale = Math.max(.68, Math.min(1, rhythm(2) * (end - first) / rhythmic));
-                    else scale = Math.min(scale, 1.6);
+                double trim = 0;
+                if (end == count && scale > 1) {
+                    // Include instrument labels and signatures in the occupied fraction.
+                    // Exclude the header gap, bar-end padding and closing rule.
+                    double occupied = left - paper.left() + header - Signatures.GAP + fixed - paddedBars * BAR_PADDING
+                            - Barlines.closing(score.form(), end);
+                    boolean singleAttacks = isolated && !underlay;
+                    occupied += singleAttacks ? reserve : rhythmic * RAGGED_SCALE;
+                    double printable = width - paper.left() - paper.right();
+                    if (occupied < printable * score.lastSystemFillLimit()) {
+                        // An isolated onset has no following attack to space against.
+                        scale = singleAttacks ? Math.max(.68, Math.min(1, rhythm(2) * paddedBars / rhythmic))
+                                : RAGGED_SCALE;
+                        if (!underlay) trim = next.finalTrim(scale, Barlines.closing(score.form(), end));
+                    }
                 }
                 double cost = 1 + penalty + costs[end];
                 if (cost <= costs[first]) {
                     costs[first] = cost;
-                    double right = left + header + fixed + rhythmic * scale;
+                    double right = left + header + fixed + rhythmic * scale - trim;
                     // A warning clef can use excess whitespace after the last onset.
                     // Preserve the minimum tail, including space for flags and dots.
                     if (scale > 1 && trailer.before() > 0 && !underlay && !next.offsets.isEmpty()
@@ -398,7 +423,7 @@ public final class Layout {
         var notes = anchors.subList(noteStart, anchors.size());
         lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
-            double at = origin + grid.position(d.time(), scale);
+            double at = origin + grid.position(d.time(), scale, span);
             if (d.eventIndex() >= 0) {
                 for (Anchor anchor : notes) {
                     if (anchor.index() != d.eventIndex()) continue;
@@ -472,7 +497,7 @@ public final class Layout {
                         inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
                     double origin = x;
                     double span = grid.width.at(scale);
-                    if (i + 1 == end && plan.trailer.before() > 0)
+                    if (i + 1 == end)
                         span = right - x - Barlines.closing(score.form(), end);
                     int restCount = rests.count(i);
                     if (restCount > 0) {

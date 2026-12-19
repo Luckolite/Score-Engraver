@@ -6,6 +6,7 @@ import static org.scoreengraver.Scene.*;
 
 /** A staff header or a compact change before the corresponding note column. */
 record Signatures(Signature previous, Signature current, boolean system, double height, boolean tab) {
+    static final double GAP = .5;
     private static final int[] SHARPS = {8, 5, 9, 6, 3, 7, 4};
     private static final int[] FLATS = {4, 7, 3, 6, 2, 5, 1};
 
@@ -45,7 +46,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             return new Trailer(before + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra);
         }
 
-        double after() { return keys + time == 0 ? 0 : .8 + keys + time + .5; }
+        double after() { return keys + time == 0 ? 0 : .8 + keys + time + GAP; }
 
         void draw(List<Ink> ink, List<Bar> bars, int end, double right, double top) {
             if (before + keys + time == 0) return;
@@ -71,7 +72,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     double width() {
         if (!clef() && !meter() && !key()) return 0;
-        return clefWidth() + keyWidth() + meterWidth() + .5;
+        return clefWidth() + keyWidth() + meterWidth() + GAP;
     }
 
     private double keyWidth() { return key() ? 1.1 * (cancellations() + Math.abs(current.fifths())) : 0; }

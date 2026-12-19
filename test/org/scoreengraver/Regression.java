@@ -47,6 +47,31 @@ public final class Regression {
                 "retain a turn when the page cannot fit safely");
     }
 
+    private static void finalSystemSpacing() throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String source = "<museScore><Score><Style><lastSystemFillLimit>%s</lastSystemFillLimit></Style>"
+                + "%s<Staff id='1'><Measure><voice>" + note.repeat(4) + "</voice></Measure></Staff></Score></museScore>";
+        String part = "<Part><Staff id='1'/><Instrument><longName>Clarinet in B-flat</longName></Instrument></Part>";
+        for (String limit : new String[]{"0", "0.3", "1", "-1"}) {
+            for (String caption : new String[]{"", part}) {
+                String xml = source.formatted(limit, caption);
+                Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+                Scene scene = Layout.engrave(score, 114);
+                var notes = scene.anchors();
+                double gap = notes.get(1).headX() - notes.get(0).headX();
+                boolean filled = limit.equals("0") || (!caption.isEmpty() && !limit.equals("1"));
+                double end = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(l -> l.y() == l.endY()).mapToDouble(Scene.Line::endX).max().orElseThrow();
+                if (filled) {
+                    check(gap > 12 && Math.abs(end - 110) < 1e-6, "fill includes label and header");
+                } else {
+                    double tail = end - notes.get(3).headX();
+                    check(Math.abs(gap - 3.5) < 1e-6 && tail >= 3 && tail < 3.5, "short line spacing and final clearance");
+                }
+            }
+        }
+    }
+
     private static void writtenSpacing() throws Exception {
         String rest = "<note><rest measure='yes'/><duration>4</duration><type>whole</type></note></measure>";
         String row = "<measure><print new-system='yes'/>" + rest + ("<measure>" + rest).repeat(15);
@@ -131,6 +156,14 @@ public final class Regression {
         var scene = Layout.engrave(score, 100);
         check(scene.anchors().size() == 6 && scene.ink().stream().filter(Scene.MultiRest.class::isInstance).count() == 2,
                 "automatic rests keep playback positions");
+
+        String counted = "<museScore><Score><Style><createMultiMeasureRests>1</createMultiMeasureRests>"
+                + "<lastSystemFillLimit>0</lastSystemFillLimit></Style><Staff id='1'>"
+                + bar.formatted("").repeat(40) + "</Staff></Score></museScore>";
+        var grouped = MuseScore.read(Xml.parse(new ByteArrayInputStream(counted.getBytes(StandardCharsets.UTF_8))), null);
+        var ending = Layout.engrave(grouped, 100);
+        check(ending.anchors().size() == 40 && ending.ink().stream().anyMatch(item -> item instanceof Scene.Line l
+                && l.y() == l.endY() && Math.abs(l.endX() - 96) < 1e-6), "counted rests share one printed width");
     }
 
     private static void multipleRests() throws Exception {
@@ -461,6 +494,7 @@ public final class Regression {
         rollsAndSlides();
         verticalSpacing();
         writtenSpacing();
+        finalSystemSpacing();
         inferredNotation();
         multipleRests();
         repeatBoundaries();
