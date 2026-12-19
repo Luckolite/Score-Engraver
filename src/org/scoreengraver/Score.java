@@ -39,11 +39,15 @@ public record Score(List<List<Bar>> staves) {
         public double quarters() { return (double) numerator / denominator; }
     }
 
+    public enum Mark { DYNAMIC, WORDS, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP }
+    public record Direction(Time time, Mark mark, String value, boolean below) {}
+
     public record Bar(int bottomStep, int clefGlyph, int clefLine, int fifths, int beats,
-                      int unit, boolean newSystem, int tabLines, List<Event> events) {
+                      int unit, boolean newSystem, int tabLines, List<Event> events, List<Direction> directions) {
         public Bar {
             if (tabLines != 0 && (tabLines < 2 || tabLines > 12))
                 throw new IllegalArgumentException("Invalid tablature string count");
+            directions = List.copyOf(directions);
             events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, fifths);
         }
         public boolean tab() { return tabLines > 0; }

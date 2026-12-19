@@ -18,6 +18,7 @@ public final class Regression {
 
     public static void main(String[] files) throws Exception {
         Formats.run();
+        expressions();
         String pitch = "<pitch><step>C</step><octave>4</octave></pitch>";
         String note = "<note>" + pitch + "<duration>1</duration><type>16th</type></note>";
         String attributes = "<attributes><divisions>4</divisions></attributes>";
@@ -73,8 +74,52 @@ public final class Regression {
         System.out.println("Passed");
     }
 
+    private static void expressions() throws Exception {
+        Score score = parse("""
+                <measure><attributes><divisions>4</divisions></attributes>
+                  <direction placement="above"><direction-type><words>A &amp; B &lt; C</words></direction-type></direction>
+                  <direction><direction-type><dynamics><mf/></dynamics></direction-type></direction>
+                  <direction print-object="no"><direction-type><words>hidden</words></direction-type></direction>
+                  <direction><direction-type><wedge number="2" type="crescendo"/></direction-type>
+                    <offset>2</offset></direction>
+                  <note><rest/><duration>4</duration><type>quarter</type></note>
+                  <note><rest/><duration>4</duration><type>quarter</type></note>
+                </measure>
+                <measure><print new-system="yes"/>
+                  <note><rest/><duration>4</duration><type>quarter</type></note>
+                  <direction><direction-type><wedge number="2" type="stop"/></direction-type></direction>
+                </measure>
+                """);
+        Scene scene = Layout.engrave(score, 80);
+        var wedges = scene.ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).toList();
+        check(wedges.size() == 2, "hairpin split");
+        var a = scene.anchors();
+        check(Math.abs(wedges.get(0).x() - (a.get(0).x() + a.get(1).x()) / 2) < 1e-6, "direction offset");
+        check(wedges.get(0).leftGap() == 0 && wedges.get(1).rightGap() > wedges.get(1).leftGap(),
+                "hairpin opening");
+        String stacked = "<direction placement='above'><direction-type><words>espr.</words>"
+                + "</direction-type></direction>";
+        var dense = parse("<measure>" + stacked.repeat(6)
+                + "<note><rest/><duration>1</duration><type>quarter</type></note></measure>");
+        verify(dense);
+        Scene expanded = Layout.engrave(dense, 80);
+        check(expanded.anchors().get(0).top() > 10, "expand margin for stacked instructions");
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("A &amp; B &lt; C") && !svg.contains("hidden"), "visible escaped words");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
+                && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
+    }
+
     static int verify(Score score) {
         var scene = Layout.engrave(score, Layout.DEFAULT_WIDTH);
+        for (var op : scene.ink()) {
+            if (op instanceof Scene.Label l)
+                check(l.x() >= 0 && l.x() < scene.width() && l.y() >= 2 && l.y() + .6 <= scene.height(),
+                        "label outside");
+            if (op instanceof Scene.Hairpin h)
+                check(h.x() < h.endX() && h.y() > .6 && h.y() + .6 < scene.height(), "hairpin outside");
+        }
         var ids = new HashSet<String>();
         var columns = new java.util.HashMap<String, Double>();
         int count = 0;

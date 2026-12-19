@@ -17,6 +17,14 @@ public final class Svg {
                 out.append("<text x='").append(g.x()).append("' y='").append(g.y())
                         .append("' font-size='").append(4 * g.scale()).append("'>&#")
                         .append(g.code()).append(";</text>");
+            } else if (op instanceof Label l) {
+                label(out, l);
+            } else if (op instanceof Hairpin h) {
+                out.append("<path fill='none' stroke='black' stroke-width='.13' d='");
+                for (int side : new int[]{1, -1})
+                    out.append('M').append(h.x()).append(' ').append(h.y() + side * h.leftGap())
+                            .append('L').append(h.endX()).append(' ').append(h.y() + side * h.rightGap());
+                out.append("'/>");
             } else if (op instanceof TabNumber t) {
                 out.append("<text text-anchor='middle' style='font:1.48px sans-serif;paint-order:stroke;"
                         + "stroke:white;stroke-width:.28' x='").append(t.x()).append("' y='")
@@ -45,5 +53,43 @@ public final class Svg {
             }
         }
         return out.append("</svg>").toString();
+    }
+
+    private static void label(StringBuilder out, Label label) {
+        String value = label.value();
+        int code = label.mark() == Score.Mark.DYNAMIC ? dynamic(value) : 0;
+        String font = switch (label.mark()) {
+            case DYNAMIC -> code == 0 ? "bold italic 2px serif" : "4px music";
+            case REHEARSAL -> "bold 2.1px sans-serif";
+            case TEMPO -> "bold 1.85px serif";
+            default -> "italic 1.8px serif";
+        };
+        out.append("<text x='").append(label.x()).append("' y='").append(label.y())
+                .append("' style='font:").append(font).append("'>");
+        if (code != 0) out.append("&#").append(code).append(';');
+        else {
+            if (label.mark() == Score.Mark.TEMPO && value.charAt(0) >= 0xeca2 && value.charAt(0) <= 0xecab) {
+                out.append("<tspan style='font:3px music'>&#").append((int) value.charAt(0)).append(";</tspan>");
+                value = value.substring(1);
+            }
+            out.append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
+        }
+        out.append("</text>");
+    }
+
+    private static int dynamic(String value) {
+        return switch (value) {
+            case "p" -> 0xe520;
+            case "f" -> 0xe522;
+            case "ppp" -> 0xe52a;
+            case "pp" -> 0xe52b;
+            case "mp" -> 0xe52c;
+            case "mf" -> 0xe52d;
+            case "pf" -> 0xe52e;
+            case "ff" -> 0xe52f;
+            case "fff" -> 0xe530;
+            case "ffff" -> 0xe531;
+            default -> 0;
+        };
     }
 }

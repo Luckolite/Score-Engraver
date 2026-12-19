@@ -1,0 +1,113 @@
+package org.scoreengraver;
+
+import java.util.List;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.Score.Mark.*;
+import static org.scoreengraver.Xml.*;
+
+/** Normalize performance directions without turning them into time-consuming events. */
+final class Directions {
+    private Directions() {}
+
+    static void musicXml(Element direction, Time cursor, int divisions, List<Direction> result) {
+        if ("no".equals(direction.getAttribute("print-object"))) return;
+        Time time = cursor.plus(new Time(number(direction, "offset", 0), divisions));
+        String placement = direction.getAttribute("placement");
+        for (Element type : children(direction, "direction-type")) {
+            for (Element item : children(type, null)) {
+                if ("no".equals(item.getAttribute("print-object"))) continue;
+                switch (item.getTagName()) {
+                    case "dynamics" -> {
+                        for (Element symbol : children(item, null)) {
+                            String value = symbol.getTagName().equals("other-dynamics")
+                                    ? symbol.getTextContent() : symbol.getTagName();
+                            add(result, time, DYNAMIC, value, placement);
+                        }
+                    }
+                    case "words" -> add(result, time, WORDS, item.getTextContent(), placement);
+                    case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
+                    case "metronome" -> {
+                        String bpm = text(item, "per-minute");
+                        if (bpm.isBlank()) continue;
+                        String beat = beat(text(item, "beat-unit"));
+                        if (has(item, "beat-unit-dot")) beat += ".";
+                        add(result, time, TEMPO, beat + " = " + bpm, placement);
+                    }
+                    case "wedge" -> {
+                        Mark mark = switch (item.getAttribute("type")) {
+                            case "crescendo" -> CRESCENDO;
+                            case "diminuendo" -> DIMINUENDO;
+                            case "stop" -> STOP;
+                            default -> null;
+                        };
+                        if (mark != null) add(result, time, mark, item.getAttribute("number"), placement);
+                    }
+                }
+            }
+        }
+    }
+
+    static void nativeItem(Element item, Time time, List<Direction> result) {
+        if ("0".equals(text(item, "visible"))) return;
+        String placement = text(item, "placement");
+        if (placement.isBlank()) placement = text(item, "direction");
+        switch (item.getTagName()) {
+            case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
+            case "StaffText", "Expression" -> add(result, time, WORDS, richText(item), placement);
+            case "Tempo" -> add(result, time, TEMPO, richText(item), placement);
+            case "RehearsalMark" -> add(result, time, REHEARSAL, richText(item), placement);
+            case "Spanner" -> {
+                if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) return;
+                if (has(item, "prev")) add(result, time, STOP, "1", placement);
+                for (Element pin : children(item, "HairPin")) {
+                    String side = text(pin, "direction");
+                    switch (text(pin, "subtype")) {
+                        case "0", "" -> add(result, time, CRESCENDO, "1", side);
+                        case "1" -> add(result, time, DIMINUENDO, "1", side);
+                    }
+                }
+            }
+        }
+    }
+
+    private static String richText(Element parent) {
+        StringBuilder value = new StringBuilder();
+        for (Element text : children(parent, "text")) {
+            for (Node n = text.getFirstChild(); n != null; n = n.getNextSibling()) {
+                if (n.getNodeName().equals("sym")) {
+                    value.append(switch (n.getTextContent()) {
+                        case "metNoteHalfUp" -> beat("half");
+                        case "metNoteQuarterUp" -> beat("quarter");
+                        case "metNote8thUp" -> beat("eighth");
+                        case "metAugmentationDot" -> ".";
+                        default -> "";
+                    });
+                } else value.append(n.getTextContent());
+            }
+        }
+        return value.toString();
+    }
+
+    private static String beat(String unit) {
+        return switch (unit) {
+            case "half" -> "\ueca3";
+            case "quarter" -> "\ueca5";
+            case "eighth" -> "\ueca7";
+            case "16th" -> "\ueca9";
+            default -> unit;
+        };
+    }
+
+    private static void add(List<Direction> result, Time time, Mark mark, String text, String placement) {
+        boolean below = switch (placement) {
+            case "above", "up" -> false;
+            case "below", "down" -> true;
+            default -> mark == DYNAMIC || mark == CRESCENDO || mark == DIMINUENDO;
+        };
+        String value = text.strip();
+        if (value.isEmpty() && (mark == CRESCENDO || mark == DIMINUENDO || mark == STOP)) value = "1";
+        if (!value.isEmpty()) result.add(new Direction(time, mark, value, below));
+    }
+}

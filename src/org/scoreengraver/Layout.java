@@ -3,6 +3,7 @@ package org.scoreengraver;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.TreeMap;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
@@ -39,13 +40,29 @@ public final class Layout {
         double at(double scale) { return fixed + rhythmic * scale; }
     }
 
-    private record Grid(Map<Column, Space> offsets, List<List<Chord>> chords, Space width, boolean lineBreak) {}
+    private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords, Space width, Time duration, boolean lineBreak) {
+        double position(Time time, double scale) {
+            var column = new Column(time, 0);
+            var before = offsets.floorEntry(column);
+            var after = offsets.ceilingEntry(column);
+            if (before == null) return after == null ? 1.6 : after.getValue().at(scale);
+            double x = before.getValue().at(scale);
+            if (before.getKey().onset.equals(time)) return x;
+            double start = before.getKey().onset.quarters();
+            double end = after == null ? duration.quarters() : after.getKey().onset.quarters();
+            double target = after == null ? width.at(scale) : after.getValue().at(scale);
+            if (end <= start) return target;
+            double ratio = Math.min(1, (time.quarters() - start) / (end - start));
+            return x + ratio * (target - x);
+        }
+    }
 
     private Grid grid(int bar) {
         var columns = new TreeMap<Column, Double>();
         var trailing = new TreeMap<Column, Double>();
         List<List<Chord>> plans = new ArrayList<>();
         boolean lineBreak = false;
+        Time duration = Time.ZERO;
         for (var staff : score.staves()) {
             Bar measure = staff.get(bar);
             lineBreak |= measure.newSystem();
@@ -53,11 +70,13 @@ public final class Layout {
             plans.add(chords);
             for (Chord chord : chords) {
                 Column column = new Column(chord.event());
+                Time end = chord.event().onset().plus(chord.event().duration());
+                if (end.compareTo(duration) > 0) duration = end;
                 columns.merge(column, chord.before(), Math::max);
                 trailing.merge(column, chord.after(), Math::max);
             }
         }
-        Map<Column, Space> offsets = new TreeMap<>();
+        NavigableMap<Column, Space> offsets = new TreeMap<>();
         double fixed = 1.6, rhythmic = 0;
         Column last = null;
         for (var entry : columns.entrySet()) {
@@ -72,15 +91,17 @@ public final class Layout {
             fixed += trailing.get(current);
             last = current;
         }
-        return new Grid(offsets, plans, new Space(fixed + 1, rhythmic + 1.25), lineBreak);
+        return new Grid(offsets, plans, new Space(fixed + 1, rhythmic + 1.25), duration, lineBreak);
     }
 
     private Scene systems(double width) {
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
         Curves curves = new Curves(ink);
-        double y = 10;
+        double y = 10, previousBottom = 0;
         int count = score.staves().size();
+        List<Expressions> expressions = new ArrayList<>();
+        for (int i = 0; i < count; i++) expressions.add(new Expressions());
         for (int first = 0; first < grids.size();) {
             int end = first;
             double header = 0;
@@ -102,10 +123,11 @@ public final class Layout {
                     end == grids.size() ? 1.6 : Double.POSITIVE_INFINITY);
 
             double right = MARGIN + header + fixed + rhythmic * scale;
-            double lastHeight = score.staves().get(count - 1).get(first).height();
-            ink.add(new Line(MARGIN, y, MARGIN, y + (count - 1) * STAFF_DISTANCE + lastHeight, .16));
+            double systemTop = y;
+            double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
-                double top = y + staff * STAFF_DISTANCE;
+                double top = y;
+                int rowStart = ink.size();
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
                 int lines = start.tab() ? start.tabLines() : 5;
@@ -114,6 +136,8 @@ public final class Layout {
                     ink.add(new Line(MARGIN, line, right, line, .11));
                 }
                 signature(start, top, first == 0);
+                int inkStart = ink.size();
+                Expressions marks = expressions.get(staff);
                 int anchorStart = anchors.size();
                 double x = MARGIN + header;
                 for (int i = first; i < end; i++) {
@@ -121,16 +145,31 @@ public final class Layout {
                     double origin = x;
                     new Notation(ink, anchors, staff, i, top).draw(bars.get(i), grid.chords.get(staff),
                             event -> origin + grid.offsets.get(new Column(event)).at(scale));
+                    for (Direction d : bars.get(i).directions())
+                        marks.add(d, origin + grid.position(d.time(), scale));
                     x += grid.width.at(scale);
                     ink.add(new Line(x, top, x, top + start.height(), .16));
                 }
+                var extent = marks.finish(ink, inkStart, MARGIN + header, right, top, start.height());
+                double gap = staff == 0 ? 4 : 2;
+                // Round to half spaces to preserve the staff grid after moving the row.
+                double shift = Math.max(0, Math.ceil(2 * (previousBottom + gap - extent.top())) / 2);
+                if (shift > 0) {
+                    StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(anchorStart, anchors.size()), shift);
+                    top += shift;
+                }
+                if (staff == 0) systemTop = top;
+                bottomLine = top + start.height();
+                previousBottom = extent.bottom() + shift;
+                y = top + STAFF_DISTANCE;
                 curves.add(staff, MARGIN + header, right, top, anchors.subList(anchorStart, anchors.size()));
             }
-            y += STAFF_DISTANCE * count + lastHeight;
+            ink.add(new Line(MARGIN, systemTop, MARGIN, bottomLine, .16));
+            y = bottomLine + STAFF_DISTANCE;
             first = end;
         }
         curves.draw(score);
-        return new Scene(width, y - 6, ink, anchors);
+        return new Scene(width, Math.max(y - 6, previousBottom + MARGIN), ink, anchors);
     }
 
     private void signature(Bar bar, double y, boolean meter) {

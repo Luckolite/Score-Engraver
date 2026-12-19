@@ -25,6 +25,8 @@ with distributed copies. No fonts or third-party scores are included here.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Layout shares horizontal positions across staves and respects requested system starts.
 * Notation draws staff-relative symbols and groups beams by voice.
+* Directions imports timed expressions. Expressions places labels and splits hairpins
+  across systems. StaffShift moves notation and anchors together for vertical clearance.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
 * Svg serializes a scene without depending on the input format.
 
@@ -44,7 +46,8 @@ This checks musical data independently of layout, voice numbering and note order
 
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
-rests, dots, slurs, ties, grace slashes, flags, beams, articulations and ornaments.
+rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments,
+dynamics, staff text, tempo paths, rehearsal marks and hairpin segments.
 Matching counts do not establish placement or appearance.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
@@ -64,7 +67,7 @@ Transposition, overlapping native spans, some markings and legacy variants still
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 Remaining work includes changes within measures, voice collision handling,
-spanners, lyrics, expressions, tuplet engraving,
-percussion, advanced tablature, adaptive vertical layout, page breaking, PDF and Android
+additional spanners, lyrics, rich text, tuplet engraving,
+percussion, advanced tablature, page breaking, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

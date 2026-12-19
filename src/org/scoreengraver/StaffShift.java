@@ -1,0 +1,27 @@
+package org.scoreengraver;
+
+import java.util.List;
+import static org.scoreengraver.Scene.*;
+
+/** Move a complete staff before cross-system curves are resolved. */
+final class StaffShift {
+    private StaffShift() {}
+
+    static void move(List<Ink> ink, List<Anchor> anchors, double dy) {
+        ink.replaceAll(op -> shift(op, dy));
+        anchors.replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(), a.x(), a.y() + dy,
+                a.top() + dy, a.headX()));
+    }
+
+    private static Ink shift(Ink op, double dy) {
+        if (op instanceof Line l)
+            return new Line(l.x(), l.y() + dy, l.endX(), l.endY() + dy, l.thickness());
+        if (op instanceof Glyph g) return new Glyph(g.code(), g.x(), g.y() + dy, g.scale());
+        if (op instanceof Beam b)
+            return new Beam(b.x(), b.y() + dy, b.endX(), b.endY() + dy, b.thickness());
+        if (op instanceof TabNumber t) return new TabNumber(t.x(), t.y() + dy, t.fret());
+        if (op instanceof Label l) return new Label(l.mark(), l.value(), l.x(), l.y() + dy);
+        if (op instanceof Hairpin h) return new Hairpin(h.x(), h.endX(), h.y() + dy, h.leftGap(), h.rightGap());
+        throw new IllegalStateException("Unexpected staff primitive " + op.getClass());
+    }
+}

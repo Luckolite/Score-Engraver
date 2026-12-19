@@ -1,0 +1,102 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import static org.scoreengraver.Scene.*;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.Score.Mark.*;
+
+/** Keeps horizontal placement tied to the score grid and stacks overlapping marks vertically. */
+final class Expressions {
+    private record Pin(boolean below, boolean growing, double x, boolean continuation) {}
+    private record Located(Direction direction, double x) {}
+    private record Range(double left, double right, double top, double bottom) {
+        boolean intersects(double start, double end) { return start < right && end > left; }
+    }
+
+    private final Map<String, Pin> open = new HashMap<>();
+    private final List<Located> items = new ArrayList<>();
+
+    void add(Direction direction, double x) { items.add(new Located(direction, x)); }
+
+    record Extent(double top, double bottom) {}
+
+    Extent finish(List<Ink> ink, int first, double left, double right, double top, double height) {
+        List<Range> ranges = new ArrayList<>();
+        for (int i = first; i < ink.size(); i++) {
+            Ink op = ink.get(i);
+            if (op instanceof Line l) {
+                ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
+                        Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
+            } else if (op instanceof Glyph g) {
+                ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - .8, g.y() + .8));
+            } else if (op instanceof TabNumber t) {
+                ranges.add(new Range(t.x() - .8, t.x() + .8, t.y() - .75, t.y() + .75));
+            } else if (op instanceof Beam b) {
+                ranges.add(new Range(Math.min(b.x(), b.endX()), Math.max(b.x(), b.endX()),
+                        Math.min(b.y(), b.endY()) - .5, Math.max(b.y(), b.endY()) + .5));
+            }
+        }
+        items.sort(Comparator.comparingDouble(Located::x));
+        open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true));
+        for (Located item : items) {
+            Direction d = item.direction;
+            switch (d.mark()) {
+                case CRESCENDO, DIMINUENDO ->
+                        open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false));
+                case STOP -> {
+                    Pin pin = open.remove(d.value());
+                    if (pin != null) wedge(ink, ranges, pin, item.x, false, top, height);
+                }
+                default -> {
+                    double width = width(d);
+                    double x = Math.max(left - 1, Math.min(item.x - (d.mark() == DYNAMIC ? width / 2 : .5),
+                            right - width));
+                    double edge = edge(ranges, x, x + width, d.below(), top, height);
+                    double y = d.below() ? edge + 2.15 : edge - 1.45;
+                    ink.add(new Label(d.mark(), d.value(), x, y));
+                    double ascent = d.mark() == TEMPO ? 2.75 : 1.65;
+                    ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + .65));
+                }
+            }
+        }
+        for (Pin pin : open.values()) wedge(ink, ranges, pin, right, true, top, height);
+        items.clear();
+        double min = top - 2, max = top + height + 2;
+        for (Range r : ranges) {
+            min = Math.min(min, r.top);
+            max = Math.max(max, r.bottom);
+        }
+        return new Extent(min, max);
+    }
+
+    private static double width(Direction d) {
+        return switch (d.mark()) {
+            case DYNAMIC -> 1.5 * d.value().length();
+            case TEMPO -> 1.1 * d.value().length();
+            default -> .86 * d.value().length();
+        };
+    }
+
+    private static double edge(List<Range> ranges, double x, double end, boolean below, double top, double height) {
+        double edge = below ? top + height : top;
+        for (Range range : ranges) {
+            if (!range.intersects(x, end)) continue;
+            edge = below ? Math.max(edge, range.bottom) : Math.min(edge, range.top);
+        }
+        return edge;
+    }
+
+    private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,
+                              boolean continues, double top, double height) {
+        if (end - pin.x < .25) return;
+        double y = edge(ranges, pin.x, end, pin.below, top, height) + (pin.below ? 1.7 : -1.7);
+        double left = pin.continuation ? .34 : pin.growing ? 0 : .6;
+        double right = continues ? .34 : pin.growing ? .6 : 0;
+        ink.add(new Hairpin(pin.x, end, y, left, right));
+        ranges.add(new Range(pin.x, end, y - .6, y + .6));
+    }
+}

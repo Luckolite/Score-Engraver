@@ -10,6 +10,14 @@ import static org.scoreengraver.Scene.*;
 public final class Reference {
     private static String category(Ink ink) {
         if (ink instanceof Curve c) return c.kind() == Score.CurveKind.TIE ? "TieSegment" : "SlurSegment";
+        if (ink instanceof Label label) return switch (label.mark()) {
+            case TEMPO -> "Tempo";
+            case DYNAMIC -> "Dynamic";
+            case WORDS -> "StaffText";
+            case REHEARSAL -> "RehearsalMark";
+            default -> throw new AssertionError("Unexpected label");
+        };
+        if (ink instanceof Hairpin) return "HairpinSegment";
         if (ink instanceof Beam) return "Beam";
         if (ink instanceof Line l && l.x() != l.endX() && l.y() != l.endY()) return "StemSlash";
         if (ink instanceof Glyph g) {
@@ -37,10 +45,17 @@ public final class Reference {
             }
         }
         var scene = Layout.engrave(ScoreFiles.read(Path.of(args[0])), Layout.DEFAULT_WIDTH);
-        for (Ink ink : scene.ink()) actual.merge(category(ink), 1, Integer::sum);
+        for (Ink ink : scene.ink()) {
+            // MuseScore writes a separate SVG path for the beat symbol and tempo text.
+            int paths = ink instanceof Label l && l.mark() == Score.Mark.TEMPO
+                    && l.value().length() > 1 && Character.getType(l.value().charAt(0)) == Character.PRIVATE_USE
+                    ? 2 : 1;
+            actual.merge(category(ink), paths, Integer::sum);
+        }
         int errors = 0;
         for (String key : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
-                "StemSlash", "Hook", "Beam", "Articulation", "Ornament"}) {
+                "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
+                "StaffText", "HairpinSegment", "RehearsalMark"}) {
             int count = actual.getOrDefault(key, 0), target = reference.getOrDefault(key, 0);
             if (count != target) {
                 System.err.printf("%s %d, reference %d%n", key, count, target);

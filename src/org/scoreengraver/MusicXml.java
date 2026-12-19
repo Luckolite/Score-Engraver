@@ -49,6 +49,8 @@ public final class MusicXml {
                             if (cursor.numerator() < 0) throw new SAXException("Backup before measure");
                             graceIndex = 0;
                         }
+                        case "direction" -> Directions.musicXml(e, cursor, divisions,
+                                group.get(number(e, "staff", 1) - 1).directions);
                         case "note" -> {
                             boolean grace = has(e, "grace"), chord = has(e, "chord");
                             Time duration = new Time(grace ? 0 : number(e, "duration", 0), divisions);
@@ -72,6 +74,7 @@ public final class MusicXml {
         int strings = 6;
         int bottom = 30, glyph = 0xe050, line = 2, fifths, beats = 4, unit = 4;
         final List<Bar> bars = new ArrayList<>();
+        final List<Direction> directions = new ArrayList<>();
         final List<Event> events = new ArrayList<>();
 
         void attributes(Element attributes, int index) {
@@ -101,7 +104,8 @@ public final class MusicXml {
         }
 
         void finish(boolean newSystem) {
-            bars.add(new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events));
+            bars.add(new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events, directions));
+            directions.clear();
             events.clear();
         }
     }

@@ -38,6 +38,7 @@ final class MuseScore {
         int bottom = 30, glyph = 0xe050, line = 2, fifths, beats = 4, unit = 4;
         int strings = 6, division;
         Time measureStart = Time.ZERO;
+        final List<Direction> directions = new ArrayList<>();
         boolean newSystem;
 
         Bar bar(Element measure) throws SAXException {
@@ -48,7 +49,8 @@ final class MuseScore {
             if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
             String length = measure.getAttribute("len");
             measureStart = measureStart.plus(length.isEmpty() ? new Time(4L * beats, unit) : fraction(length));
-            Bar bar = new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events);
+            Bar bar = new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events, directions);
+            directions.clear();
             newSystem = children(measure, "LayoutBreak").stream()
                     .anyMatch(b -> !text(b, "subtype").equals("nobreak"));
             return bar;
@@ -60,6 +62,8 @@ final class MuseScore {
             var ratios = new ArrayDeque<Time>();
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
+                    case "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                            Directions.nativeItem(item, cursor, directions);
                     case "tick" -> {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
                         cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
