@@ -100,16 +100,21 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Written system breaks | 181/181 scores matched | All 4,399 breaks at their original measures, with no added systems |
 | Written page turns | 165/168 scores matched | All 497 turns preserved, with 7 additional turns across 3 scores |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
-| Vector PDF | 184/184 parsed | Page count and paper dimensions across 709 pages |
-| MuseScore across the library | 177/184 files matched | Total counts of checked symbols across 744 reference pages |
+| Vector PDF | 184/184 parsed | Page count and paper dimensions across 708 pages |
+| MuseScore across the library | 178/184 files matched | Total counts of checked symbols across 744 reference pages |
 | MuseScore page layout | 154/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
-| MuseScore noteheads | 131,805/131,805 matched | Counts by staff row, height and size class in 156 comparable files |
+| MuseScore noteheads | 133,257/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
 | reference_renderer 2.26 | 23/24 pages matched | Staff rows, written notehead heights and six symbol counts on nine scores |
 
-The MuseScore geometry check excluded 26 files with different staff-row counts and two with tablature.
-Of the 156 compared, 146 also matched page turns. Horizontal spacing is measured separately.
+Of the 158 files with comparable staff rows, 157 matched every notehead and 147 also matched
+page turns. One piano score has the same number of systems with different measures on each line.
+Horizontal spacing is measured separately.
+
+The row comparison excludes two files with tablature and 24 where MuseScore added systems
+between written breaks. Across those 24 files, all 12,328 noteheads matched in staff order
+by written height and size class in a separate [sequence check](docs/README.md#verification).
 
 Across the 23 comparable reference_renderer pages, 4,759 noteheads matched by staff, height and size class.
 On the remaining piano page, reference_renderer split one system into three and added a slur fragment.

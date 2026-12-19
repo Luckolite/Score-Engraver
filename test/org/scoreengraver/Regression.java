@@ -47,6 +47,21 @@ public final class Regression {
                 "retain a turn when the page cannot fit safely");
     }
 
+    private static void automaticSystems() throws Exception {
+        String bar = "<measure><note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration>"
+                + "<type>half</type><dot/></note><note><rest/><duration>1</duration><type>quarter</type></note></measure>";
+        Score score = parse(bar.repeat(25));
+        var wide = new Paper(122, 180, 4, 4, 6, 6, Paper.A4.spaceMm());
+        var layout = Layout.prepare(score, wide);
+        check(layout.boxes().size() == 3, "automatic lines use spare space in long durations");
+        for (var row : layout.boxes()) {
+            int count = row.end() - row.first();
+            check(count >= 8 && count <= 9, "balance unwritten line breaks");
+        }
+        var narrow = new Paper(84, 180, 4, 4, 6, 6, Paper.A4.spaceMm());
+        check(Layout.prepare(score, narrow).boxes().size() > 3, "respect minimum note spacing on narrow paper");
+    }
+
     private static void finalSystemSpacing() throws Exception {
         String note = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
         String source = "<museScore><Score><Style><lastSystemFillLimit>%s</lastSystemFillLimit></Style>"
@@ -495,6 +510,7 @@ public final class Regression {
         verticalSpacing();
         writtenSpacing();
         finalSystemSpacing();
+        automaticSystems();
         inferredNotation();
         multipleRests();
         repeatBoundaries();

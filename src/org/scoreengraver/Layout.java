@@ -362,8 +362,12 @@ public final class Layout {
                 // Keep an authored final line under the same rules as earlier lines.
                 boolean written = end < count ? grids.get(end).before != Break.AUTO
                         : grids.get(first).before != Break.AUTO;
-                boolean compact = written && !underlay && scale < .83 && fixed + reserve <= available
-                        && rhythmic > reserve;
+                // Only squeeze the part of each gap above its collision minimum.
+                // Automatic lines retain some of that flexibility for visual separation.
+                double flexible = rhythmic - reserve;
+                double room = available - fixed - reserve;
+                boolean compact = !underlay && scale < .83 && flexible > 0
+                        && room >= (written ? 0 : Math.max(flexible / 5, reserve * .15));
                 if (i > first && !compact && scale < (written ? .68 : .83)) {
                     if (scale < .68 && fixed + reserve > capacity) break;
                     continue;
@@ -373,7 +377,8 @@ public final class Layout {
                 // If the written line fits at its minimum, splitting it
                 // costs more than compressing even a long run of rests.
                 if (compact) penalty = Math.min(penalty, .95);
-                if (end == count && spare > 0) penalty *= .75;
+                // A slightly loose final line is preferable to a crowded ending.
+                if (end == count && !written) penalty *= spare > 0 ? .75 : 1.25;
                 double trim = 0;
                 if (end == count && scale > 1) {
                     // Include instrument labels and signatures in the occupied fraction.
@@ -405,7 +410,7 @@ public final class Layout {
                         if (tail >= rhythmic || tail * full - minimum >= trailer.before()) scale = full;
                         else scale = (available - fixed - minimum) / (rhythmic - tail);
                     }
-                    if (compact) scale = (available - fixed - reserve) / (rhythmic - reserve);
+                    if (compact) scale = room / flexible;
                     plans[first] = new SystemPlan(end, left, header, scale, right, compact, trailer);
                 }
             }

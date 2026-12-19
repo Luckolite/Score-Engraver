@@ -42,6 +42,15 @@ class GeometryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             geometry.collect([page(), page()], True)
 
+    def test_reflow_preserves_staff_order_and_cue_size(self):
+        a, b, c = geometry.Head(1, 1, 1), geometry.Head(2, 2, 1), geometry.Head(1, 3, .7)
+        split = geometry.staff_sequences([[a], [], [b], [c]], [2], 2)
+        self.assertEqual(split, geometry.staff_sequences([[b, a], [c]], [], 2))
+        self.assertEqual(split, [[(2, False), (4, False)], [(6, True)]])
+        self.assertNotEqual(split, geometry.staff_sequences([[b], [c], [a], []], [], 2))
+        with self.assertRaises(ValueError):
+            geometry.staff_sequences([[a], [], [b], [c]], [1], 2)
+
     def test_truncated_stream_fails(self):
         with self.assertRaises(EOFError):
             geometry.read_count(io.BytesIO(b"12"))

@@ -194,6 +194,8 @@ and `Svg.render(scene, font)`.
   multiplies its nominal gap by this ratio, from uniform spacing (1) to
   proportional spacing (2). The default is 1.5. In tight written
   systems, it reserves space for short notes before distributing the remaining
+  width. When choosing automatic breaks, it also keeps at least a fifth
+  of the flexible space and a margin of 15% above the minimum rhythmic
   width. A run of whole-measure rests can contract while keeping each bar
   separately numbered and playable. On the final system, instrument names,
   signatures and music count toward MuseScore’s `lastSystemFillLimit`
@@ -302,6 +304,14 @@ For five-line staves, run
 For multiple pages append `--more-output page-2.svg page-3.svg` and
 `--more-reference ref-2.svg ref-3.svg` in reading order. A different page turn
 fails the comparison. Different system counts preclude row-by-row matching.
+For scores with a constant staff roster, add `--trace-staves N` to report
+the first differing notehead per staff across system and page breaks.
+Use separate manifests for different staff counts. The trace sorts heads
+left to right, grouping centres rounded to a tenth of a staff space, then
+compares height and size class. It cannot distinguish equivalent heights in
+different clefs, confirm rhythm or identify hidden staves. It leaves the
+strict row comparison and exit status unchanged for a valid roster.
+
 The tool compares written heights and relative horizontal positions against a
 flattened MuseScore SVG. It measures glyph size relative to local staff
 spacing, assuming MuseScore’s 1200 dpi SVG coordinates. Heads match by count

@@ -6,7 +6,7 @@ import re
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass
-from itertools import combinations
+from itertools import combinations, zip_longest
 from xml.etree import ElementTree as ET
 
 
@@ -157,9 +157,32 @@ class Result:
         return not (self.unmatched or self.overlaps) and self.same_turns
 
 
-def measure(output, reference, more_output=(), more_reference=()):
+def head_key(head):
+    return round(2 * head.y), head.size < .85
+
+
+def staff_sequences(rows, turns, staves):
+    """Read left to right within each staff, keeping adjacent voices on their own rows."""
+    if staves < 1 or staves > len(rows) or any(end % staves for end in [*turns, len(rows)]):
+        raise ValueError("Expected a fixed number of staves on every system")
+    result = [[] for _ in range(staves)]
+    for index, row in enumerate(rows):
+        # Ignore sub-pixel differences between centres within a chord.
+        ordered = sorted(row, key=lambda h: (round(h.x, 1), head_key(h)))
+        result[index % staves].extend(map(head_key, ordered))
+    return result
+
+
+def measure(output, reference, more_output=(), more_reference=(), trace_staves=None):
     rows, widths, turns = collect([output, *more_output], False)
     refs, ref_widths, ref_turns = collect([reference, *more_reference], True)
+    if trace_staves is not None:
+        actual = staff_sequences(rows, turns, trace_staves)
+        expected = staff_sequences(refs, ref_turns, trace_staves)
+        for index, (a, b) in enumerate(zip(actual, expected), 1):
+            first = next((i for i, (x, y) in enumerate(zip_longest(a, b), 1) if x != y), None)
+            status = "match" if first is None else f"first difference at head {first}"
+            print(f"Staff {index} sequence ({len(a)} vs {len(b)}): {status}")
     if turns != ref_turns:
         print(f"Page turns after staff rows {turns}, reference {ref_turns}")
     if len(rows) != len(refs):
@@ -175,9 +198,9 @@ def measure(output, reference, more_output=(), more_reference=()):
         # Match left to right at each written height, independently of SVG drawing order.
         groups = defaultdict(list)
         for head in sorted(ref, key=lambda h: -h.x):
-            groups[round(2 * head.y), head.size < .85].append(head)
+            groups[head_key(head)].append(head)
         for head in sorted(row, key=lambda h: h.x):
-            options = groups[round(2 * head.y), head.size < .85]
+            options = groups[head_key(head)]
             if not options:
                 unmatched += 1
                 continue
@@ -190,8 +213,8 @@ def measure(output, reference, more_output=(), more_reference=()):
     return Result(len(errors), total, unmatched, overlaps, turns == ref_turns)
 
 
-def compare(output, reference, more_output=(), more_reference=()):
-    return not measure(output, reference, more_output, more_reference).exact
+def compare(output, reference, more_output=(), more_reference=(), trace_staves=None):
+    return not measure(output, reference, more_output, more_reference, trace_staves).exact
 
 
 def read_block(stream, size):
@@ -208,7 +231,7 @@ def read_count(stream):
     return count
 
 
-def batch(manifest, classpath):
+def batch(manifest, classpath, trace_staves=None):
     with open(manifest, encoding="utf-8") as source:
         entries = [line.rstrip("\r\n").split("\t") for line in source if line.strip()]
     if not entries or any(len(entry) < 2 for entry in entries):
@@ -221,7 +244,7 @@ def batch(manifest, classpath):
                      for _ in range(read_count(proc.stdout))]
             print(f"Input {i}")
             try:
-                result = measure(pages[0], refs[0], pages[1:], refs[1:])
+                result = measure(pages[0], refs[0], pages[1:], refs[1:], trace_staves)
             except (ValueError, ET.ParseError) as exc:
                 print(f"Cannot compare: {exc}")
                 continue
@@ -247,11 +270,13 @@ if __name__ == "__main__":
     parser.add_argument("--classpath", default="build", help="Java classes for batch rendering")
     parser.add_argument("--more-output", nargs="+", default=[], help="Remaining output pages in order")
     parser.add_argument("--more-reference", nargs="+", default=[], help="Remaining reference pages in order")
+    parser.add_argument("--trace-staves", type=int, metavar="N",
+                        help="Trace head sequences across line breaks for fixed N-staff systems")
     args = parser.parse_args()
     if args.batch:
         if args.output or args.reference or args.more_output or args.more_reference:
             parser.error("--batch takes a manifest instead of page arguments")
-        raise SystemExit(batch(args.batch, args.classpath))
+        raise SystemExit(batch(args.batch, args.classpath, args.trace_staves))
     if not args.output or not args.reference:
         parser.error("provide both SVG pages or use --batch")
-    raise SystemExit(compare(args.output, args.reference, args.more_output, args.more_reference))
+    raise SystemExit(compare(args.output, args.reference, args.more_output, args.more_reference, args.trace_staves))
