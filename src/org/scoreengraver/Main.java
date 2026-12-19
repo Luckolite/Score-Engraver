@@ -9,14 +9,21 @@ public final class Main {
     public static void main(String[] args) throws Exception {
         boolean paged = args.length == 4 && args[3].equals("--pages");
         if (args.length != 3 && !paged)
-            throw new IllegalArgumentException("input-score Bravura.otf output.svg [--pages]");
+            throw new IllegalArgumentException("input-score Bravura.otf output.svg [--pages] | output.pdf");
         var score = ScoreFiles.read(Path.of(args[0]));
         byte[] font = Files.readAllBytes(Path.of(args[1]));
-        if (paged) {
+        boolean pdf = args[2].toLowerCase(java.util.Locale.ROOT).endsWith(".pdf");
+        if (paged || pdf) {
             var pages = Layout.pages(score, score.paper());
-            String base = args[2].replaceFirst("(?i)[.]svg$", "");
-            for (int i = 0; i < pages.size(); i++)
-                Files.writeString(Path.of(base + "-" + (i + 1) + ".svg"), Svg.render(pages.get(i).scene(), font, score.paper().spaceMm()));
+            if (pdf) {
+                Files.write(Path.of(args[2]), Pdf.render(pages, font, score.paper().spaceMm()));
+            } else {
+                String base = args[2].replaceFirst("(?i)[.]svg$", "");
+                for (int i = 0; i < pages.size(); i++) {
+                    String svg = Svg.render(pages.get(i).scene(), font, score.paper().spaceMm());
+                    Files.writeString(Path.of(base + "-" + (i + 1) + ".svg"), svg);
+                }
+            }
             System.out.printf("%d pages%n", pages.size());
             return;
         }

@@ -1,6 +1,6 @@
 # Score Engraver — Music Notation Engraving
 
-Turn MusicXML and MuseScore files into **continuous or print-sized SVG pages**
+Turn MusicXML and MuseScore files into **SVG or multipage vector PDF**
 with offline music engraving. Score Engraver includes a Java layout engine and
 command-line tool, available as **`org.scoreengraver`** (Java package) and
 **`org.scoreengraver.Main`** (command-line entry point).
@@ -15,7 +15,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 
 ## What it supports
 
-**MusicXML · MXL · MSCX · MSCZ** &nbsp; → &nbsp; **SVG · Page layouts · Event coordinates**
+**MusicXML · MXL · MSCX · MSCZ** &nbsp; → &nbsp; **SVG · PDF · Page layouts · Event coordinates**
 
 <details>
 <summary>🎹 &nbsp; Piano, violin &amp; ensembles</summary>
@@ -43,12 +43,13 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <details>
 <summary>📄 &nbsp; Page layout &amp; export</summary>
 
-**Choose a scrolling score or individual pages.** Both layouts keep event coordinates for highlighting the music.
+**Choose a scrolling score or print pages.** Both layouts keep event coordinates for highlighting the music.
 
 | Format | What you can do |
 | --- | --- |
 | **Continuous SVG** | View a whole score in a browser or a scrolling reader. |
 | **[Paged SVG](#optional-paged-svg-preview)** | Print individual pages using the paper size and margins from the score. |
+| **[Vector PDF](docs/README.md#vector-pdf)** | Print the complete score from one file with outlined notation and text. |
 | **Java scene** | Draw vector primitives and match each event to its staff, measure and position. |
 
 </details>
@@ -68,16 +69,18 @@ git clone https://github.com/Luckolite/Score-Engraver.git
 Set-Location Score-Engraver
 javac --release 17 -d build (Get-ChildItem src,test -Recurse -Filter *.java)
 java -cp build org.scoreengraver.Main examples/clarinet.musicxml Bravura.otf build/score.svg
+java -cp build org.scoreengraver.Main examples/clarinet.musicxml Bravura.otf build/score.pdf
 ```
 
-Open `build/score.svg` in a browser. Processing runs locally. Use trusted scores and check the result against the original before printing. Some markings can be omitted.
+Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Processing runs locally. Use trusted scores and check the result against the original before printing. Some markings can be omitted.
 
 | Argument | What it sets |
 | --- | --- |
 | `examples/clarinet.musicxml` | Input score, plain or compressed |
-| `Bravura.otf` | Music font embedded in the SVG |
+| `Bravura.otf` | Music font for SVG embedding or PDF outlines |
 | `build/score.svg` | Output file or base name for numbered pages |
 | `--pages` | Export one SVG per page |
+| `build/score.pdf` | Use a PDF filename for a single print document |
 
 [API and output details](docs/README.md#java-api) · [Build and test instructions](docs/README.md#run-locally)
 
@@ -88,6 +91,7 @@ Open `build/score.svg` in a browser. Processing runs locally. Use trusted scores
 | Check | Result | What it measures |
 | --- | --- | --- |
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
+| Vector PDF | 184/184 parsed | Page count and paper dimensions across 730 pages |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | Notehead positions | 1,325/1,325 matched | Written height and staff on those seven pages |
 | reference_renderer 2.26 | 23/24 pages matched | Staff rows, written notehead heights and six symbol counts on nine scores |
@@ -102,7 +106,7 @@ These checks use private scores. They do not establish visual parity with MuseSc
 ## Integration and score model
 
 Use `ScoreFiles.read()` to import a score, `Layout.pages()` to lay out the music and
-`Svg.render()` to export a page. The Java scene exposes note coordinates for
+`Svg.render()` or `Pdf.render()` to export the result. The Java scene exposes note coordinates for
 applications that follow the score during playback. Anchors follow written order.
 
 [Java API example](docs/README.md#java-api) · [Repository design](docs/README.md#design) · [Score Reader](https://github.com/Luckolite/Score-Reader)

@@ -1,0 +1,65 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.zip.InflaterInputStream;
+import static org.scoreengraver.Scene.*;
+
+/** Exercise the desktop backend with a user-supplied SMuFL font. No external reader required. */
+public final class PrintRegression {
+    private PrintRegression() {}
+
+    private static void check(boolean valid) {
+        if (!valid) throw new AssertionError("Invalid PDF output");
+    }
+
+    public static void main(String[] args) throws IOException {
+        byte[] font = Files.readAllBytes(Path.of(args[0]));
+        var scene = new Scene(120, 160, List.of(
+                new Glyph(0xe0a4, 15, 34, 1), new Glyph(0xe0a4, 26, 35, .65),
+                new Caption(Credits.Role.TITLE, "Étude (I)", 60, 9, 4, Align.CENTER),
+                new Curve(Score.CurveKind.SLUR, 15, 33, 26, 34, -2, -2, .2),
+                new TabNumber(30, 70, 12), new Ottava("8va", 31, 48, 20, false, true)), List.of());
+        var page = new Pagination.Page(0, 1, scene);
+        var pages = List.of(page, new Pagination.Page(1, 2, scene));
+        byte[] bytes = Pdf.render(pages, font, 25.4 / 12);
+        String pdf = new String(bytes, StandardCharsets.ISO_8859_1);
+        check(pdf.startsWith("%PDF-1.4") && pdf.endsWith("%%EOF\n"));
+        check(pdf.contains("/Count 2 ") && pdf.contains("/MediaBox [0 0 720 960]"));
+        check(!pdf.contains("/Image") && pdf.split("/Subtype /Form ").length == 2);
+        int xref = Integer.parseInt(pdf.split("startxref\n")[1].split("\n")[0]);
+        String[] lines = pdf.substring(xref).split("\n");
+        check(lines[0].equals("xref"));
+        int count = Integer.parseInt(lines[1].split(" ")[1]);
+        int streams = 0;
+        for (int id = 1; id < count; id++) {
+            int start = Integer.parseInt(lines[id + 2].substring(0, 10));
+            check(pdf.startsWith(id + " 0 obj\n", start));
+            int body = pdf.indexOf("\nstream\n", start);
+            if (body == -1 || body > pdf.indexOf("endobj", start)) continue;
+            int length = Integer.parseInt(pdf.substring(start, body).split("/Length ")[1].split(" ")[0]);
+            body += 8;
+            check(pdf.startsWith("\nendstream", body + length));
+            try (var zip = new InflaterInputStream(new ByteArrayInputStream(bytes, body, length))) {
+                String operators = new String(zip.readAllBytes(), StandardCharsets.US_ASCII);
+                if (operators.contains(" Do ")) {
+                    check(operators.split(" Do ").length == 3);
+                    check(operators.contains(" c ") && operators.contains("1 G .28 w") && operators.contains("] 0 d"));
+                }
+            }
+            streams++;
+        }
+        check(streams == 3);
+        try {
+            Pdf.render(pages, new byte[0], 1);
+            throw new AssertionError("Accepted invalid font");
+        } catch (IOException expected) {
+            check(expected.getMessage() != null);
+        }
+        System.out.println("PDF checks passed");
+    }
+}

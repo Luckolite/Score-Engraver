@@ -1,0 +1,153 @@
+package org.scoreengraver;
+
+import java.awt.Font;
+import java.awt.Shape;
+import java.awt.font.FontRenderContext;
+import java.awt.font.TextLayout;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.PathIterator;
+import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import static org.scoreengraver.Scene.Align;
+
+/** PDF page operators. Music outlines are reusable forms shared by every page. */
+final class PdfDrawing extends Drawing {
+    private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
+    private static final int EM = 1000;
+    record Symbol(String name, String bounds, String path, double advance) {}
+
+    private final Font music;
+    private final Map<Integer, Symbol> forms = new LinkedHashMap<>();
+    private final Map<Type, Font> fonts = new LinkedHashMap<>();
+    private StringBuilder out;
+    private String paint;
+
+    PdfDrawing(Font music) { this.music = music.deriveFont((float) EM); }
+    Collection<Symbol> symbols() { return forms.values(); }
+
+    static String number(double value) {
+        if (!Double.isFinite(value)) throw new IllegalArgumentException("Non-finite PDF coordinate");
+        double rounded = Math.round(value * 100000) / 100000.0;
+        if (rounded == (long) rounded) return Long.toString((long) rounded);
+        if (Math.abs(rounded) < .001 || Math.abs(rounded) >= 1e7)
+            return BigDecimal.valueOf(rounded).toPlainString();
+        return Double.toString(rounded);
+    }
+
+    String page(Scene scene, double scale) {
+        out = new StringBuilder();
+        out.append("q ").append(number(scale)).append(" 0 0 ").append(number(-scale))
+                .append(" 0 ").append(number(scene.height() * scale)).append(" cm\n");
+        draw(scene);
+        return out.append("Q\n").toString();
+    }
+
+    @Override void begin(String tag, double stroke, boolean filled, boolean dashed) {
+        out.append("q ");
+        if (stroke > 0) out.append(number(stroke)).append(" w ");
+        if (tag.equals("Arpeggio")) out.append("1 J ");
+        if (filled && stroke > 0) out.append("1 j ");
+        if (dashed) out.append("[.85 .45] 0 d ");
+        paint = filled ? (stroke > 0 ? "B" : "f") : "S";
+    }
+
+    private void point(double x, double y) { out.append(number(x)).append(' ').append(number(y)).append(' '); }
+    @Override void move(double x, double y) { point(x, y); out.append("m "); }
+    @Override void line(double x, double y) { point(x, y); out.append("l "); }
+    @Override void cubic(double ax, double ay, double bx, double by, double x, double y) {
+        point(ax, ay);
+        point(bx, by);
+        point(x, y);
+        out.append("c ");
+    }
+    @Override void close() { out.append("h "); }
+    @Override void end() { out.append(paint).append(" Q\n"); }
+
+    private void outline(Shape shape) {
+        double[] v = new double[6];
+        double x = 0, y = 0;
+        for (var path = shape.getPathIterator(null); !path.isDone(); path.next()) {
+            switch (path.currentSegment(v)) {
+                case PathIterator.SEG_MOVETO -> move(x = v[0], y = v[1]);
+                case PathIterator.SEG_LINETO -> line(x = v[0], y = v[1]);
+                case PathIterator.SEG_QUADTO -> {
+                    // A quadratic has the same curve as a cubic with controls two thirds along each arm.
+                    cubic((x + 2 * v[0]) / 3, (y + 2 * v[1]) / 3,
+                            (v[2] + 2 * v[0]) / 3, (v[3] + 2 * v[1]) / 3, v[2], v[3]);
+                    x = v[2];
+                    y = v[3];
+                }
+                case PathIterator.SEG_CUBICTO -> cubic(v[0], v[1], v[2], v[3], x = v[4], y = v[5]);
+                case PathIterator.SEG_CLOSE -> close();
+                default -> throw new IllegalStateException("Unexpected outline segment");
+            }
+        }
+    }
+
+    private Symbol symbol(int code) {
+        if (!music.canDisplay(code))
+            throw new IllegalArgumentException("Missing music glyph U+" + Integer.toHexString(code));
+        var glyph = music.createGlyphVector(CONTEXT, Character.toString(code));
+        Shape shape = glyph.getOutline();
+        var box = shape.getBounds();
+        String bounds = box.x + " " + box.y + " " + (box.x + box.width) + " " + (box.y + box.height);
+        StringBuilder content = out;
+        out = new StringBuilder();
+        outline(shape);
+        String path = out.append("f\n").toString();
+        out = content;
+        return new Symbol("G" + code, bounds, path, glyph.getGlyphMetrics(0).getAdvanceX());
+    }
+
+    private double music(String value, double x, double y, double size, Align align) {
+        double scale = size / EM;
+        double length = 0;
+        for (int i = 0; i < value.length(); i++)
+            length += forms.computeIfAbsent((int) value.charAt(i), this::symbol).advance * scale;
+        x -= offset(align, length);
+        for (int i = 0; i < value.length(); i++) {
+            Symbol s = forms.get((int) value.charAt(i));
+            out.append("q ").append(number(scale)).append(" 0 0 ").append(number(scale)).append(' ');
+            point(x, y);
+            out.append("cm /").append(s.name).append(" Do Q\n");
+            x += s.advance * scale;
+        }
+        return x;
+    }
+
+    private static double offset(Align align, double width) {
+        return switch (align) {
+            case LEFT -> 0;
+            case CENTER -> width / 2;
+            case RIGHT -> width;
+        };
+    }
+
+    @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {
+        if (type.face() == Face.MUSIC) {
+            music(value, x, y, type.size(), align);
+            return;
+        }
+        if (tempoGlyph(value)) {
+            x = music(value.substring(0, 1), x, y, 3, Align.LEFT);
+            value = value.substring(1);
+        }
+        if (value.isEmpty()) return;
+        Font font = fonts.computeIfAbsent(type, t -> new Font(t.face() == Face.SANS ? Font.SANS_SERIF : Font.SERIF,
+                (t.bold() ? Font.BOLD : 0) | (t.italic() ? Font.ITALIC : 0), EM));
+        var layout = new TextLayout(value, font, CONTEXT);
+        double scale = type.size() / EM;
+        var transform = AffineTransform.getTranslateInstance(x - offset(align, layout.getAdvance() * scale), y);
+        transform.scale(scale, scale);
+        Shape shape = layout.getOutline(transform);
+        if (halo) {
+            out.append("q 1 G .28 w ");
+            outline(shape);
+            out.append("S Q\n");
+        }
+        outline(shape);
+        out.append("f\n");
+    }
+}

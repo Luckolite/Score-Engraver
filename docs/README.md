@@ -12,10 +12,11 @@ javac --release 17 -d build (Get-ChildItem src,test -Recurse -Filter *.java)
 java -cp build org.scoreengraver.Regression
 java -cp build org.scoreengraver.Main input.musicxml Bravura.otf build/score.svg
 java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/page.svg --pages
+java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/score.pdf
 ```
 
 The optional `--pages` flag writes numbered SVGs such as `page-1.svg`. Use a fresh
-output prefix for each edition. The default is a continuous SVG. Page mode reads
+output prefix for each edition. SVG defaults to a continuous layout. Page mode reads
 MusicXML page layout and scaling, MuseScore inline style or score_style.mss.
 Page mode respects odd and even margins, with A4 defaults for unspecified geometry.
 The narrower printable width sets line breaks for both sides. Each side uses its
@@ -39,12 +40,29 @@ visibility and odd/even left, center and right fields.
 | `$$` | Literal dollar sign |
 
 Fields fit within the page margins. The renderer estimates serif text widths
-and uses browser fonts. Exact source fonts, mixed styles, arbitrary credit
+and uses browser fonts for SVG and Java logical fonts for PDF. Exact source fonts, mixed styles, arbitrary credit
 positions and other MuseScore macros remain unsupported.
 
 Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.
 The SVG embeds the supplied font. Keep the font's license and copyright notice
 with distributed copies. No fonts or third-party scores are included here.
+
+## Vector PDF
+
+A `.pdf` output filename selects a single multipage document at the score's
+physical paper size. Choose actual size in the print dialog to keep staff spacing.
+The desktop backend uses the JDK's `java.desktop` module and works headlessly.
+It draws glyph outlines and stores each music symbol once per document. Text
+cannot be selected or searched. Installed fonts can change lyric and title
+appearance. Check unusual scripts and symbols before printing.
+
+```java
+var pages = Layout.pages(score, score.paper());
+Files.write(Path.of("score.pdf"), Pdf.render(pages, font, score.paper().spaceMm()));
+```
+
+Run `java -cp build org.scoreengraver.PrintRegression Bravura.otf` to exercise
+page dimensions, shared symbols, compressed drawing commands and PDF offsets.
 
 ## Java API
 
@@ -122,7 +140,8 @@ and `Svg.render(scene, font)`.
   for staff text. Expressions places labels and splits hairpins
   across systems. StaffShift moves notation and anchors together for vertical clearance.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
-* Svg serializes a scene without depending on the input format.
+* Drawing converts a scene into paths and styled text shared by Svg and PdfDrawing.
+  Pdf writes the page tree, compressed streams and reusable symbol outlines.
 
 Regression accepts additional trusted local score paths to check event coverage,
 anchor bounds and rhythmic alignment. Keep private scores and renders outside Git.
@@ -195,6 +214,6 @@ are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
 spanners, sloped cross-staff beams, wavy glissandi, directional roll arrows, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
-percussion, advanced tablature, PDF and Android
+percussion, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

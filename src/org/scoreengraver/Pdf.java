@@ -1,0 +1,91 @@
+package org.scoreengraver;
+
+import java.awt.Font;
+import java.awt.FontFormatException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.zip.DeflaterOutputStream;
+
+/** Self-contained PDF with outlined type. Only this backend needs the JDK desktop module. */
+public final class Pdf {
+    private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    private final List<Integer> offsets = new ArrayList<>();
+
+    private Pdf() {}
+
+    /** The supplied OpenType font must contain the music symbols used in the scenes. */
+    public static byte[] render(List<Pagination.Page> pages, byte[] font, double spaceMm) throws IOException {
+        if (pages.isEmpty() || !Double.isFinite(spaceMm) || spaceMm <= 0)
+            throw new IllegalArgumentException("Expected pages and a positive staff space");
+        try {
+            Font music = Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(font));
+            return new Pdf().document(pages, music, spaceMm * 72 / 25.4);
+        } catch (FontFormatException e) {
+            throw new IOException("Invalid music font", e);
+        }
+    }
+
+    private byte[] document(List<Pagination.Page> pages, Font music, double scale) throws IOException {
+        write("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
+        int catalog = reserve(), tree = reserve(), resources = reserve();
+        object(catalog, "<< /Type /Catalog /Pages " + tree + " 0 R >>");
+        var kids = new StringBuilder();
+        var drawing = new PdfDrawing(music);
+        for (var page : pages) {
+            Scene scene = page.scene();
+            int id = reserve(), content = reserve();
+            kids.append(id).append(" 0 R ");
+            String box = PdfDrawing.number(scene.width() * scale) + " " + PdfDrawing.number(scene.height() * scale);
+            object(id, "<< /Type /Page /Parent " + tree + " 0 R /MediaBox [0 0 " + box
+                    + "] /Resources " + resources + " 0 R /Contents " + content + " 0 R >>");
+            stream(content, "", drawing.page(scene, scale));
+        }
+        var forms = new StringBuilder();
+        for (var form : drawing.symbols()) {
+            int id = reserve();
+            forms.append('/').append(form.name()).append(' ').append(id).append(" 0 R ");
+            stream(id, "/Type /XObject /Subtype /Form /Resources <<>> /BBox [" + form.bounds() + "] ", form.path());
+        }
+        object(resources, "<< /XObject << " + forms + ">> >>");
+        object(tree, "<< /Type /Pages /Count " + pages.size() + " /Kids [" + kids + "] >>");
+        int start = bytes.size();
+        int size = offsets.size() + 1;
+        write("xref\n0 " + size + "\n0000000000 65535 f \n");
+        for (int offset : offsets) write(String.format(Locale.ROOT, "%010d 00000 n \n", offset));
+        write("trailer\n<< /Size " + size + " /Root " + catalog + " 0 R >>\nstartxref\n" + start + "\n%%EOF\n");
+        return bytes.toByteArray();
+    }
+
+    private int reserve() {
+        offsets.add(0);
+        return offsets.size();
+    }
+
+    private void write(String value) { bytes.writeBytes(value.getBytes(StandardCharsets.ISO_8859_1)); }
+
+    private void begin(int id) {
+        offsets.set(id - 1, bytes.size());
+        write(id + " 0 obj\n");
+    }
+
+    private void object(int id, String value) {
+        begin(id);
+        write(value + "\nendobj\n");
+    }
+
+    private void stream(int id, String dictionary, String contents) throws IOException {
+        var data = new ByteArrayOutputStream();
+        try (var zip = new DeflaterOutputStream(data)) {
+            zip.write(contents.getBytes(StandardCharsets.US_ASCII));
+        }
+        begin(id);
+        write("<< " + dictionary + "/Filter /FlateDecode /Length " + data.size() + " >>\nstream\n");
+        data.writeTo(bytes);
+        write("\nendstream\nendobj\n");
+    }
+}
