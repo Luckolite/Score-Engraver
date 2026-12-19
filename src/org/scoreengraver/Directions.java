@@ -66,11 +66,38 @@ final class Directions {
         }
     }
 
+    static void note(Element note, Time time, List<Direction> result) {
+        for (Element notation : children(note, "notations")) {
+            for (Element fermata : children(notation, "fermata")) {
+                if (!"no".equals(fermata.getAttribute("print-object")))
+                    result.add(new Direction(time, FERMATA, "", "inverted".equals(fermata.getAttribute("type"))));
+            }
+            for (Element group : children(notation, "technical")) {
+                for (Element mark : children(group, null)) {
+                    if ("no".equals(mark.getAttribute("print-object"))) continue;
+                    String placement = mark.getAttribute("placement");
+                    switch (mark.getTagName()) {
+                        case "fingering" -> add(result, time, FINGERING, mark.getTextContent(), placement);
+                        case "up-bow", "down-bow" -> add(result, time, BOW, mark.getTagName(), placement);
+                    }
+                }
+            }
+        }
+    }
+
     static void nativeItem(Element item, Time time, List<Direction> result) {
         if ("0".equals(text(item, "visible"))) return;
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
         switch (item.getTagName()) {
+            case "Fingering" -> add(result, time, FINGERING, richText(item), placement);
+            case "Fermata", "Articulation" -> {
+                String subtype = text(item, "subtype");
+                if (subtype.startsWith("fermata"))
+                    result.add(new Direction(time, FERMATA, "", subtype.endsWith("Below") || placement.equals("below")));
+                else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
+                    add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
+            }
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
             case "Expression", "StaffText" -> {
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION : WORDS;

@@ -107,6 +107,7 @@ public final class Svg {
         int code = label.mark() == Score.Mark.DYNAMIC ? dynamic(value) : 0;
         String font = switch (label.mark()) {
             case DYNAMIC -> code == 0 ? "bold italic 2px serif" : "4px music";
+            case FINGERING -> "1.65px serif";
             case ENDING -> "bold 1.8px serif";
             case HARMONY -> "2.15px sans-serif";
             case REHEARSAL -> "bold 2.1px sans-serif";

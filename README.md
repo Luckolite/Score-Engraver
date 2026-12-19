@@ -88,6 +88,11 @@ Open `build/score.svg` in a browser. Processing runs locally. Use trusted scores
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | Notehead positions | 1,325/1,325 matched | Written height and staff on those seven pages |
+| reference_renderer 2.26 | 23/24 pages matched | Staff rows, written notehead heights and six symbol counts on nine scores |
+
+Across the 23 comparable pages, 4,759 noteheads matched by staff, height and size class.
+On one piano page reference_renderer added two systems and a slur fragment.
+[Comparison method and limits](docs/README.md#verification)
 
 These checks use private scores. They do not establish visual parity with MuseScore or reference_renderer.
 [Run the checks on your own scores](docs/README.md#verification)

@@ -7,7 +7,7 @@ import subprocess
 
 def annotate(source):
     settings = []
-    for grob in ("NoteHead", "Rest", "Beam", "Stem", "Slur", "Tie", "StaffSymbol",
+    for grob in ("NoteHead", "Rest", "MultiMeasureRest", "Beam", "Stem", "Slur", "Tie", "StaffSymbol",
                  "Clef", "TimeSignature", "KeySignature", "DynamicText", "Hairpin"):
         settings.append(rf"""    \override {grob}.output-attributes = #'((class . "{grob}"))""")
     marker = r"\layout {}"
@@ -20,7 +20,9 @@ def annotate(source):
     staff = 0
     for line in source.replace(marker, block).splitlines():
         result.append(line)
-        if re.match(r"\s*\\new Staff\b", line):
+        # reference_converter wraps a solo staff in "new Staff" but uses only
+        # numbered Staff contexts inside a PianoStaff.
+        if re.match(r"\s*\\context Staff\b", line):
             staff += 1
         if staff and re.match(r"\s*\\context Voice\b.*\{\s*$", line):
             result.append(rf"""          \override NoteHead.output-attributes = #'((class . "NoteHead") (data-staff . "{staff}"))""")

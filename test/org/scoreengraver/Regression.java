@@ -16,6 +16,29 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void technique() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>5</octave></pitch>"
+                + "<duration>1</duration><type>eighth</type>";
+        var music = parse("<measure><attributes><divisions>2</divisions></attributes>" + note + """
+                <notations><technical><up-bow/><fingering placement="below">2</fingering></technical>
+                <articulations><detached-legato/></articulations></notations></note>
+                """ + (note + "</note>").repeat(2) + """
+                <note><rest/><duration>1</duration><type>eighth</type>
+                  <notations><fermata type="inverted"/></notations></note></measure>
+                """);
+        Scene scene = Layout.pages(music, 100, 80).get(0).scene();
+        var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).toList();
+        check(glyphs.stream().noneMatch(Scene.Glyph::flag), "trailing eighth rest completes beam group");
+        check(glyphs.stream().filter(g -> g.code() >= 0xe4a2 && g.code() <= 0xe4a5).count() == 2,
+                "detached legato combines dot and dash");
+        double top = scene.anchors().get(0).top();
+        check(glyphs.stream().anyMatch(g -> g.code() == 0xe612 && g.y() < top), "up bow");
+        check(glyphs.stream().anyMatch(g -> g.code() == 0xe4c1 && g.y() > top + 4), "inverted fermata");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l && l.mark() == Mark.FINGERING
+                && l.value().equals("2") && l.y() > top + 4), "lower fingering");
+    }
+
     private static void verticalSpace() throws Exception {
         var beam = new Scene.Beam(1, 5, 8, 4.5, -.5);
         check(beam.top() == 4 && beam.bottom() == 5, "beam extends towards heads");
@@ -79,6 +102,7 @@ public final class Regression {
         Formats.run();
         voices();
         verticalSpace();
+        technique();
         repeatBoundaries();
         lyricPlacement();
         expressions();

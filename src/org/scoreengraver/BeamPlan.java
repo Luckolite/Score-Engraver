@@ -49,7 +49,7 @@ final class BeamPlan {
         return beat(a.onset(), meter.unit(), pulse) == beat(b.onset(), meter.unit(), pulse);
     }
 
-    // A leading eighth rest can replace the first attack of a half-bar group.
+    // An eighth rest can replace the first or last attack of a half-bar group.
     private static boolean regularEighths(Bar bar, Event middle) {
         Time start = middle.onset().plus(new Time(-1, 1));
         Time half = new Time(1, 2);
@@ -58,7 +58,7 @@ final class BeamPlan {
             if (!e.voice().equals(middle.voice()) || e.grace() || e.value() != 8
                     || e.style().mode() != BeamMode.AUTO || !e.beams().isEmpty() || !e.duration().equals(half)) continue;
             for (int i = 0; i < 4; i++)
-                if ((i == 0 || e.step() != null) && e.onset().equals(start.plus(new Time(i, 2)))) found |= 1 << i;
+                if ((i == 0 || i == 3 || e.step() != null) && e.onset().equals(start.plus(new Time(i, 2)))) found |= 1 << i;
         }
         return found == 15;
     }

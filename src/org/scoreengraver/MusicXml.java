@@ -69,6 +69,7 @@ public final class MusicXml {
                             Staff staff = group.get(number(e, "staff", 1) - 1);
                             Event event = note(e, onset, duration, graceIndex, explicitBeams);
                             staff.events.add(event);
+                            if (event.visible()) Directions.note(e, onset, staff.directions);
                             staff.tuplets.accept(e, event);
                         }
                     }
@@ -167,7 +168,12 @@ public final class MusicXml {
                 } else {
                     if (group.getTagName().equals("technical") && has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
-                    for (Element mark : children(group, null)) marks.add(mark.getTagName());
+                    for (Element mark : children(group, null)) {
+                        if (mark.getTagName().equals("detached-legato")) {
+                            marks.add("staccato");
+                            marks.add("tenuto");
+                        } else marks.add(mark.getTagName());
+                    }
                 }
             }
         List<String> beams = children(e, "beam").stream().map(Node::getTextContent).toList();

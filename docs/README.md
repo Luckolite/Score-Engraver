@@ -118,7 +118,7 @@ note order.
 
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
-rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments,
+rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, fingerings,
 dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets, staff brackets and octave labels.
 Lyric text counts are checked separately from notes. Append `--pages` for
 strict page count and per-page comparisons in the supplied order. Matching
@@ -134,8 +134,11 @@ a collision check. Add `--pages` to exercise source paper sizes and compare
 rendered segment counts with imported starts and continuations. These checks
 cannot establish optical quality or detect spans omitted during import.
 
-For single pages with five-line staves, run
+For five-line staves, run
 `python tools/geometry.py build/score.svg build/reference.svg` with Python 3.10+.
+For multiple pages append `--more-output page-2.svg page-3.svg` and
+`--more-reference ref-2.svg ref-3.svg` in reading order. A different page turn
+fails the comparison. Different system counts preclude row-by-row matching.
 The tool compares written heights and relative horizontal positions against a
 flattened MuseScore SVG. It estimates notehead centres from path bounds, assigns
 ledger notes to nearby staff grids and flags close notehead pairs. These heuristics
@@ -149,7 +152,16 @@ Compressed files require a container manifest. Score XML is limited to 32 MiB.
 For an independent reference_renderer reference, convert a trusted MusicXML file locally
 with reference_converter, then run
 `python tools/reference_adapter.py build/input.ly build/tagged --reference_renderer PATH`.
-Use its SVG as the second geometry argument. The script expects the score layout
+Use its SVG as the second geometry argument. Pass the tagged SVGs to
+`Reference` with `--pages` to compare visible noteheads, rests, slur fragments,
+tie fragments, dynamics and hairpins. A different line break can split a
+single span into more fragments. The nine-score benchmark also checks staff
+rows and written heights with the geometry tool. It excludes the one page
+with a different system count from the notehead tally. Horizontal distances
+are reported separately and do not determine the match. Other marks, exact
+curves, typography and optical quality need separate checks.
+
+The script expects the score layout
 from reference_converter 2.26 and adds staff identifiers to distinguish ledger notes.
 Use trusted files only. reference_renderer can execute Scheme code. These optional tools
 are external to the Java library.

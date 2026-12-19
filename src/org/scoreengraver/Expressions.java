@@ -53,6 +53,11 @@ final class Expressions {
         if (octave != null) octave = new Shift(left, "", octave.below);
         items.sort(Comparator.comparingDouble(Located::x)
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
+        for (Located item : items) {
+            Mark mark = item.direction.mark();
+            if (mark == FINGERING || mark == BOW || mark == FERMATA)
+                technique(ink, ranges, item, top, height);
+        }
         // Octave lines hug the notes. Chord names and other text sit outside them.
         for (Located item : items) {
             Direction d = item.direction;
@@ -71,7 +76,7 @@ final class Expressions {
         for (Located item : items) {
             Direction d = item.direction;
             switch (d.mark()) {
-                case OCTAVE, OCTAVE_END -> { }
+                case FINGERING, BOW, FERMATA, OCTAVE, OCTAVE_END -> { }
                 case CRESCENDO, DIMINUENDO ->
                         open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false));
                 case STOP -> {
@@ -111,6 +116,24 @@ final class Expressions {
             max = Math.max(max, r.bottom);
         }
         return new Extent(min, max, skyline);
+    }
+
+    private static void technique(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {
+        Direction d = item.direction;
+        boolean finger = d.mark() == FINGERING;
+        boolean hold = d.mark() == FERMATA;
+        boolean up = d.value().equals("up-bow");
+        double width = finger ? d.value().length() * .92 : hold ? 2.42 : up ? 1 : 1.25;
+        double x = item.x - width / 2;
+        double size = finger ? 1.48 : hold ? 1.34 : up ? 2 : 1.28;
+        double limit = edge(ranges, x, x + width, d.below(), top, height);
+        double y = d.below() ? limit + .42 : limit - .42 - size;
+        if (finger) ink.add(new Label(FINGERING, d.value(), x, y + 1.25));
+        else {
+            int code = hold ? (d.below() ? 0xe4c1 : 0xe4c0) : (up ? 0xe612 : 0xe610);
+            ink.add(new Glyph(code, x, hold && d.below() ? y : y + size, 1));
+        }
+        ranges.add(new Range(x, x + width, y, y + size));
     }
 
     private static double width(Direction d) {

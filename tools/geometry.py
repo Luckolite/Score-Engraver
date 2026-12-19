@@ -1,4 +1,4 @@
-"""Compare a single SVG page against MuseScore or tagged reference_renderer SVG."""
+"""Compare SVG pages against MuseScore or tagged reference_renderer SVG."""
 import argparse
 import re
 import statistics
@@ -116,9 +116,22 @@ def collisions(row):
             yield a, b
 
 
-def compare(output, reference):
-    rows, widths = extract(output, False)
-    refs, ref_widths = extract(reference, True)
+def collect(paths, reference):
+    """Join pages in reading order while retaining the staff index of each turn."""
+    rows, widths, turns = [], [], []
+    for path in paths:
+        page, spans = extract(path, reference)
+        rows.extend(page)
+        widths.extend(spans)
+        turns.append(len(rows))
+    return rows, widths, turns[:-1]
+
+
+def compare(output, reference, more_output=(), more_reference=()):
+    rows, widths, turns = collect([output, *more_output], False)
+    refs, ref_widths, ref_turns = collect([reference, *more_reference], True)
+    if turns != ref_turns:
+        print(f"Page turns after staff rows {turns}, reference {ref_turns}")
     if len(rows) != len(refs):
         raise ValueError(f"Staff count differs: {len(rows)} vs {len(refs)}")
     unmatched = overlaps = total = 0
@@ -144,12 +157,14 @@ def compare(output, reference):
     print(f"{len(errors)}/{total} matched, {unmatched} unmatched heads, {overlaps} close pairs")
     if errors:
         print(f"Horizontal error in staff widths: median {statistics.median(errors):.2%}, max {max(errors):.2%}")
-    return bool(unmatched or overlaps)
+    return bool(unmatched or overlaps or turns != ref_turns)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output")
     parser.add_argument("reference")
+    parser.add_argument("--more-output", nargs="+", default=[], help="Remaining output pages in order")
+    parser.add_argument("--more-reference", nargs="+", default=[], help="Remaining reference pages in order")
     args = parser.parse_args()
-    raise SystemExit(compare(args.output, args.reference))
+    raise SystemExit(compare(args.output, args.reference, args.more_output, args.more_reference))

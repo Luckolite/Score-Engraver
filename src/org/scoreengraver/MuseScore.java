@@ -89,7 +89,7 @@ final class MuseScore {
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
                     case "Harmony" -> Harmony.nativeItem(item, cursor, directions);
-                    case "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                    case "Fermata", "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                             Directions.nativeItem(item, cursor, directions);
                     case "tick" -> {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
@@ -119,6 +119,10 @@ final class MuseScore {
                         tuplets.add(starts.pop().end(cursor));
                     }
                     case "Chord", "Rest" -> {
+                        if (visible(item)) {
+                            for (Element mark : children(item, "Articulation"))
+                                Directions.nativeItem(mark, cursor, directions);
+                        }
                         String voice = has(item, "track")
                                 ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         boolean grace = children(item, null).stream().map(Element::getTagName)
@@ -153,6 +157,9 @@ final class MuseScore {
                             boolean first = true;
                             var marks = marks(item);
                             for (Element note : children(item, "Note")) {
+                                if (visible(item) && visible(note))
+                                    for (Element finger : children(note, "Fingering"))
+                                        Directions.nativeItem(finger, cursor, directions);
                                 Pitch p = pitch(note, written);
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         accidental(note), value, dots, direction, grace, graceIndex,

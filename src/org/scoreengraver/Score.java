@@ -60,7 +60,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { ENDING, HARMONY, DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
+    public enum Mark { FINGERING, FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
     /** Uniform staff text style, with type size expressed in staff spaces. */
     public record TextStyle(boolean bold, boolean italic, double size) {
         static TextStyle standard(Mark mark) { return new TextStyle(false, mark == Mark.EXPRESSION, 1.8); }
