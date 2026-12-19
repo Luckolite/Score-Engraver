@@ -51,7 +51,7 @@ final class RestGroups {
             if (ending.first() == i || ending.end() == i) return false;
         for (var staff : staves) {
             Bar bar = staff.get(i);
-            if (bar.before() != Break.AUTO || !bar.directions().isEmpty()
+            if (bar.before().forced() || !bar.directions().isEmpty()
                     || !bar.opening().equals(staff.get(i - 1).opening())) return false;
         }
         return true;

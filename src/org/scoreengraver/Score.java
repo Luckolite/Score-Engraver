@@ -239,7 +239,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public enum Break { AUTO, SYSTEM, PAGE }
+    /** In increasing priority when different staves specify the same boundary. */
+    public enum Break {
+        AUTO, KEEP, SYSTEM, PAGE;
+
+        public boolean forced() { return this == SYSTEM || this == PAGE; }
+
+        Break combine(Break other) { return compareTo(other) >= 0 ? this : other; }
+    }
 
     /** Which changes may be announced on the preceding system. */
     public record Courtesy(boolean clef, boolean key, boolean meter) {

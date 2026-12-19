@@ -81,7 +81,7 @@ final class MuseScore {
                 if (tag.equals("VBox") || tag.equals("TBox")) {
                     if (staff == sources.get(0) && !text(measure, "visible").equals("0")) {
                         frames.computeIfAbsent(bars.size(), k -> new ArrayList<>()).add(Credits.nativeFrame(measure, styles));
-                        if (!bars.isEmpty() && state.before == Break.AUTO) state.before = Break.SYSTEM;
+                        if (!bars.isEmpty()) state.before = state.before.combine(Break.SYSTEM);
                     }
                     continue;
                 }
@@ -170,9 +170,11 @@ final class MuseScore {
             directions.clear();
             before = Break.AUTO;
             for (Element b : children(measure, "LayoutBreak")) {
-                String type = text(b, "subtype");
-                if (type.equals("page")) before = Break.PAGE;
-                else if (before == Break.AUTO && !type.equals("nobreak")) before = Break.SYSTEM;
+                before = before.combine(switch (text(b, "subtype")) {
+                    case "page" -> Break.PAGE;
+                    case "nobreak" -> Break.KEEP;
+                    default -> Break.SYSTEM;
+                });
             }
             barIndex++;
             return bar;

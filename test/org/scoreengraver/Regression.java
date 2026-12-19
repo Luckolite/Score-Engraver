@@ -17,6 +17,33 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void keepMeasures() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String bar = "<Measure><voice>" + chord.repeat(4) + "</voice>%s</Measure>";
+        String plain = bar.formatted("");
+        String keep = "<LayoutBreak><subtype>nobreak</subtype></LayoutBreak>";
+        String page = "<LayoutBreak><subtype>page</subtype></LayoutBreak>";
+        String xml = "<museScore><Score><Staff id='1'>" + plain.repeat(2) + bar.formatted(keep)
+                + plain.repeat(3) + "</Staff></Score></museScore>";
+        Score score = nativeScore(xml);
+        check(score.staves().get(0).get(3).before() == Break.KEEP, "keep applies to following boundary");
+        var paper = new Paper(80, 160, 4, 4, 6, 6, 1.75);
+        check(Layout.prepare(nativeScore(xml.replace(keep, "")), paper).boxes().get(0).end() == 3,
+                "unconstrained passage balances three bars per line");
+        var kept = Layout.prepare(score, paper).boxes();
+        check(kept.size() == 2 && kept.get(0).end() != 3, "reflow keeps the middle two bars together");
+        var chain = nativeScore(xml.replace(plain, bar.formatted(keep)));
+        check(Layout.prepare(chain, paper).boxes().size() == 2, "wide chain needs just one split");
+        for (String both : List.of(keep + page, page + keep)) {
+            var forced = nativeScore(xml.replace(keep, both));
+            check(Layout.pages(forced, paper).get(1).first() == 3, "page break overrides keep");
+        }
+    }
+
+    private static Score nativeScore(String xml) throws Exception {
+        return MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+    }
+
     private static void pageSpacing() throws Exception {
         String line = "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak>"
                 + "<voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
@@ -24,7 +51,7 @@ public final class Regression {
                 + "<staffLowerBorder>11</staffLowerBorder><minSystemSpread>8</minSystemSpread>"
                 + "<maxSystemSpread>12</maxSystemSpread><maxPageFillSpread>8</maxPageFillSpread></Style>"
                 + "<Staff id='1'>" + line.repeat(3) + "</Staff></Score></museScore>";
-        Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        Score score = nativeScore(xml);
         Paper paper = score.paper();
         check(paper.spacing().lower() == 11 && paper.spacing().fill() == 8, "native spread settings");
         var notes = Layout.pages(score, paper).get(0).scene().anchors();
@@ -66,7 +93,7 @@ public final class Regression {
                 + "</Staff><Staff id='3'>" + bar + "</Staff></Score></museScore>";
         for (boolean spread : new boolean[] {true, false}) {
             String input = spread ? xml : xml.replace("<Style>", "<Style><enableVerticalSpread>0</enableVerticalSpread>");
-            Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8))), null);
+            Score score = nativeScore(input);
             var a = Layout.pages(score, score.paper()).get(0).scene().anchors();
             check(a.get(1).top() - a.get(0).top() == (spread ? 12 : 13), "ordinary staff distance");
             check(a.get(2).top() - a.get(1).top() == (spread ? 10 : 11), "brace distance");
@@ -83,7 +110,7 @@ public final class Regression {
                 + "<dontHideStavesInFirstSystem>1</dontHideStavesInFirstSystem></Style>"
                 + "<Staff id='1'>" + bar.formatted(rest).repeat(2) + bar.formatted(note) + "</Staff>"
                 + "<Staff id='2'>" + bar.formatted(note).repeat(2) + bar.formatted(rest) + "</Staff></Score></museScore>";
-        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var score = nativeScore(xml);
         var layout = Layout.prepare(score, score.paper());
         check(layout.boxes().stream().map(Pagination.SystemBox::visibleStaves).toList()
                 .equals(java.util.List.of(2, 1, 1)), "keep full opening then hide either silent staff");
@@ -169,7 +196,7 @@ public final class Regression {
         for (String limit : new String[]{"0", "0.3", "1", "-1"}) {
             for (String caption : new String[]{"", part}) {
                 String xml = source.formatted(limit, caption);
-                Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+                Score score = nativeScore(xml);
                 Scene scene = Layout.engrave(score, 114);
                 var notes = scene.anchors();
                 double gap = notes.get(1).headX() - notes.get(0).headX();
@@ -275,7 +302,7 @@ public final class Regression {
                 + "<Fermata><subtype>fermataAbove</subtype></Fermata>"
                 + "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
                 + "</voice></Measure></Staff></Score></museScore>";
-        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var score = nativeScore(xml);
         check(score.form().multipleRests().equals(java.util.Map.of(0, 2, 2, 3)), "native counted rest breaks");
         check(score.staves().get(0).get(5).directions().size() == 1, "duplicate native fermata");
         var scene = Layout.engrave(score, 100);
@@ -285,7 +312,7 @@ public final class Regression {
         String counted = "<museScore><Score><Style><createMultiMeasureRests>1</createMultiMeasureRests>"
                 + "<lastSystemFillLimit>0</lastSystemFillLimit></Style><Staff id='1'>"
                 + bar.formatted("").repeat(40) + "</Staff></Score></museScore>";
-        var grouped = MuseScore.read(Xml.parse(new ByteArrayInputStream(counted.getBytes(StandardCharsets.UTF_8))), null);
+        var grouped = nativeScore(counted);
         var ending = Layout.engrave(grouped, 100);
         check(ending.anchors().size() == 40 && ending.ink().stream().anyMatch(item -> item instanceof Scene.Line l
                 && l.y() == l.endY() && Math.abs(l.endX() - 96) < 1e-6), "counted rests share one printed width");
@@ -785,6 +812,7 @@ public final class Regression {
         gestures();
         rollsAndSlides();
         verticalSpacing();
+        keepMeasures();
         pageSpacing();
         staffSpacing();
         writtenSpacing();
@@ -1037,7 +1065,7 @@ public final class Regression {
                         + "<genCourtesyTimesig>0</genCourtesyTimesig>", "", "", "");
                 default -> source.formatted("", "<showCourtesyClef>0</showCourtesyClef>", hide, hide);
             };
-            Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+            Score score = nativeScore(xml);
             var scene = Layout.engrave(score, 90);
             var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
             var clefs = glyphs.stream().filter(g -> g.code() == 0xe062).toList();

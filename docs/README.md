@@ -20,7 +20,10 @@ output prefix for each edition. SVG defaults to a continuous layout. Page mode r
 MusicXML page layout and scaling, MuseScore inline style or score_style.mss.
 Page mode respects odd and even margins, with A4 defaults for unspecified geometry.
 The narrower printable width sets line breaks for both sides. Each side uses its
-own top and bottom margins when choosing page turns.
+own top and bottom margins when choosing page turns. MuseScore `nobreak`
+keeps adjacent measures on the same system. Explicit line and page breaks
+take precedence. If a group is too wide, the planner minimizes the number
+of splits before balancing the space between notes.
 Call `Layout.pages(score, score.paper())` for page scenes, measure intervals and
 page-local playback anchors. Pass a custom `Paper` to override the print geometry.
 Oversized systems require a larger page or a smaller staff size.

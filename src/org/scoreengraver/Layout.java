@@ -147,7 +147,7 @@ public final class Layout {
         for (int staff = 0; staff < score.staves().size(); staff++) {
             Bar measure = score.staves().get(staff).get(bar);
             if (measure.stretch() != 1) stretch = measure.stretch();
-            if (measure.before().compareTo(before) > 0) before = measure.before();
+            before = before.combine(measure.before());
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
                 widths.merge(time, inline(measure, time).width(), Math::max);
@@ -371,6 +371,7 @@ public final class Layout {
         int count = grids.size();
         var plans = new SystemPlan[count];
         var costs = new double[count + 1];
+        var splitKeeps = new int[count + 1];
         var trailers = new Signatures.Boundary[count + 1];
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
@@ -389,9 +390,10 @@ public final class Layout {
             boolean changedMeter = false;
             int paddedBars = 0, columns = 0;
             costs[first] = Double.POSITIVE_INFINITY;
+            splitKeeps[first] = Integer.MAX_VALUE;
             for (int i = first; i < count; i++) {
                 Grid next = grids.get(i);
-                if (i != first && next.before != Break.AUTO) break;
+                if (i != first && next.before.forced()) break;
                 changedMeter |= next.prefix.time() > 0;
                 columns += next.offsets.size();
                 fixed += next.width.fixed + (i == first ? 0 : next.prefix.width())
@@ -420,8 +422,8 @@ public final class Layout {
                 if (fixed >= available) continue;
                 double scale = (available - fixed) / rhythmic;
                 // Keep an authored final line under the same rules as earlier lines.
-                boolean written = end < count ? grids.get(end).before != Break.AUTO
-                        : grids.get(first).before != Break.AUTO;
+                boolean written = end < count ? grids.get(end).before.forced()
+                        : grids.get(first).before.forced();
                 // Only squeeze the part of each gap above its collision minimum.
                 // Automatic lines retain some of that flexibility for visual separation.
                 double flexible = rhythmic - reserve;
@@ -469,7 +471,12 @@ public final class Layout {
                     }
                 }
                 double cost = 1 + penalty + costs[end];
-                if (cost <= costs[first]) {
+                // First minimize violations of explicit keeps. A run too wide for one
+                // system can still split at its best feasible boundary.
+                int splits = splitKeeps[end];
+                if (end < count && grids.get(end).before == Break.KEEP) splits++;
+                if (splits < splitKeeps[first] || splits == splitKeeps[first] && cost <= costs[first]) {
+                    splitKeeps[first] = splits;
                     costs[first] = cost;
                     double right = left + header + fixed + rhythmic * scale - trim;
                     if (!compact && trailer.clefSpace() > 0 && underlay == null && !next.offsets.isEmpty()
