@@ -9,6 +9,18 @@ public final class Pagination {
 
     private Pagination() {}
 
+    /** Controls how unused vertical space is shared after choosing page turns. */
+    public enum Fill {
+        /** Use the paper's spacing and spread limits. */
+        SOURCE,
+        /** Distribute the available height between systems, even on sparse pages. */
+        JUSTIFY,
+        /** Keep natural system gaps on every page. */
+        RAGGED,
+        /** Justify all pages except the last. */
+        RAGGED_LAST
+    }
+
     /** Zero-based measure interval [first, end). Coordinates belong to this page. */
     public record Page(int first, int end, Scene scene) {}
 
@@ -51,7 +63,7 @@ public final class Pagination {
     // Equalize rule-to-rule distances. A tall mark can force a larger gap,
     // so reserve those gaps first and divide the rest among unconstrained pairs.
     private static double[] ruleDistances(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
-                                          SystemLayout hints) {
+                                          SystemLayout hints, Fill fill, boolean lastPage) {
         double[] gaps = new double[rows.size() - 1];
         if (gaps.length == 0) return gaps;
         double minimum = 0, requested = 0;
@@ -73,14 +85,19 @@ public final class Pagination {
                 if (distance != null) gaps[i] += fraction * Math.max(0, distance - gaps[i]);
             }
         }
-        double common = ruleDistance(rows, budget, spacing, gaps.clone());
+        double limit = switch (fill) {
+            case SOURCE -> spreadLimit(rows, spacing);
+            case JUSTIFY -> Double.POSITIVE_INFINITY;
+            case RAGGED -> spacing.systemGap();
+            case RAGGED_LAST -> lastPage ? spacing.systemGap() : Double.POSITIVE_INFINITY;
+        };
+        double common = ruleDistance(budget, limit, gaps.clone());
         for (int i = 0; i < gaps.length; i++)
             gaps[i] = Math.max(gaps[i], common) - rows.get(i).below - rows.get(i + 1).above;
         return gaps;
     }
 
-    private static double ruleDistance(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
-                                       double[] floors) {
+    private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing) {
         // On a sparse page, limit expansion by the number of staff rows.
         // A title block contributes one additional share on the first page.
         double limit = spacing.maxGap();
@@ -89,10 +106,14 @@ public final class Pagination {
             int shares = rows.size();
             if (rows.get(0).first == 0 && rows.get(0).above > spacing.upper()) shares++;
             // Multi-staff groups need a wider boundary than the gaps inside them.
-            double weight = Math.min(spacing.systemWeight(), (double) shares / floors.length)
+            double weight = Math.min(spacing.systemWeight(), (double) shares / (rows.size() - 1))
                     + spacing.systemWeight() * (staves - rows.size()) / rows.size();
             limit = Math.min(limit, spacing.systemGap() + spacing.fill() * weight);
         }
+        return limit;
+    }
+
+    private static double ruleDistance(double budget, double limit, double[] floors) {
         java.util.Arrays.sort(floors);
         for (int count = floors.length; count > 1; count--) {
             if (floors[count - 1] <= budget / count) return Math.min(limit, budget / count);
@@ -102,10 +123,11 @@ public final class Pagination {
     }
 
     static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering) {
-        return fit(scene, systems, paper, numbering, SystemLayout.EMPTY);
+        return fit(scene, systems, paper, numbering, SystemLayout.EMPTY, Fill.SOURCE);
     }
 
-    static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering, SystemLayout hints) {
+    static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering,
+                          SystemLayout hints, Fill fill) {
         double height = paper.height();
         Paper[] sides = paper.even() == null ? new Paper[]{paper} : new Paper[]{paper, paper.side(1)};
         int n = systems.size();
@@ -185,7 +207,7 @@ public final class Pagination {
             }
             double inset = upper + lower;
             double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum) / inset));
-            double[] gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints);
+            double[] gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints, fill, end == n);
             double y = sheet.top() + upper * fraction;
             var ink = new ArrayList<Scene.Ink>();
             var anchors = new ArrayList<Scene.Anchor>();

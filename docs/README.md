@@ -68,6 +68,27 @@ Run `java -cp build org.scoreengraver.PrintRegression Bravura.otf` to exercise
 page dimensions, shared symbols, compressed drawing commands, Unicode
 maps, right-to-left text, font switching and PDF offsets.
 
+### Page fill
+
+For PDF or numbered SVG pages, choose how to distribute extra height between
+systems. The default keeps the paper’s spread limits. For a short final page,
+try `--fill=ragged-last` to keep its systems together.
+
+```sh
+java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/part.pdf --fill=ragged-last
+```
+
+| Command line | Java (`Pagination.Fill`) | Spacing |
+| --- | --- | --- |
+| `--fill=source` | `SOURCE` | Respect the paper’s limits on expansion. |
+| `--fill=justify` | `JUSTIFY` | Spread systems to fill every page, including sparse pages. |
+| `--fill=ragged` | `RAGGED` | Keep natural gaps and leave extra space at the bottom. |
+| `--fill=ragged-last` | `RAGGED_LAST` | Justify earlier pages and keep natural gaps on the last. |
+
+Pass the mode as the third argument to `Layout.pages(score, score.paper(), Pagination.Fill.JUSTIFY)`.
+All modes preserve page turns, horizontal positions and clearance around notation.
+A single system stays at the top because there are no gaps to expand.
+
 ## Java API
 
 ```java

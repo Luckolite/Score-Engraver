@@ -582,6 +582,36 @@ public final class Regression {
         var fitted = Pagination.fit(rules, mixed, compact, score.numbering()).get(0).scene().ink();
         check(((Scene.Line) fitted.get(1)).y() == 22 && ((Scene.Line) fitted.get(2)).y() == 34,
                 "compress only gaps with spare room");
+        pageFill(score.numbering());
+    }
+
+    private static void pageFill(Numbering numbering) {
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        for (int i = 0; i < 4; i++) {
+            ink.add(new Scene.Line(4, 0, 96, 0, .1));
+            rows.add(new Pagination.SystemBox(i, i + 1, i == 2, 0, 4, 2, i, i + 1, 0, 0, 1, 0, 0));
+        }
+        var scene = new Scene(100, 100, ink, java.util.List.of());
+        var sheet = new Paper(100, 100, 4, 4, 5, 5, 1.75);
+        var hints = new SystemLayout(java.util.Map.of(3, new SystemLayout.Insets(0, 0, null, 12.0)),
+                java.util.Map.of());
+        for (var fill : Pagination.Fill.values()) {
+            var pages = Pagination.fit(scene, rows, sheet, numbering, hints, fill);
+            check(pages.size() == 2 && pages.get(1).first() == 2, "fill preserves page break");
+            for (int i = 0; i < 2; i++) {
+                double natural = i == 0 ? 8.5 : 12;
+                double gap = switch (fill) {
+                    case SOURCE -> 20.5;
+                    case JUSTIFY -> 68;
+                    case RAGGED -> natural;
+                    case RAGGED_LAST -> i == 0 ? 68 : natural;
+                };
+                var lines = pages.get(i).scene().ink();
+                check(((Scene.Line) lines.get(0)).y() == 12 && ((Scene.Line) lines.get(1)).y() == 16 + gap,
+                        "page gap for " + fill + " on page " + (i + 1));
+            }
+        }
     }
 
     private static void nativeCrossBeams() throws Exception {

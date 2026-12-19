@@ -28,11 +28,18 @@ public final class Layout {
     }
 
     public static List<Pagination.Page> pages(Score score, Paper paper) {
-        return prepare(score, paper).pages();
+        return pages(score, paper, Pagination.Fill.SOURCE);
+    }
+
+    public static List<Pagination.Page> pages(Score score, Paper paper, Pagination.Fill fill) {
+        return prepare(score, paper).pages(fill);
     }
 
     record Prepared(Scene scene, List<Pagination.SystemBox> boxes, Paper paper, Numbering numbering, SystemLayout hints) {
-        List<Pagination.Page> pages() { return Pagination.fit(scene, boxes, paper, numbering, hints); }
+        List<Pagination.Page> pages() { return pages(Pagination.Fill.SOURCE); }
+        List<Pagination.Page> pages(Pagination.Fill fill) {
+            return Pagination.fit(scene, boxes, paper, numbering, hints, fill);
+        }
     }
 
     static Prepared prepare(Score score, Paper paper) {

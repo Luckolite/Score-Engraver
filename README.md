@@ -88,6 +88,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | `Bravura.otf` | Music font for SVG embedding or PDF outlines |
 | `build/score.svg` | Output file or base name for numbered pages |
 | `--pages` | Export one SVG per page |
+| `--fill=mode` | Choose [vertical spacing](docs/README.md#page-fill) for PDF or paged SVG |
 | `build/score.pdf` | Use a PDF filename for a single print document |
 
 [API and output details](docs/README.md#java-api) · [Build and test instructions](docs/README.md#run-locally)
