@@ -82,7 +82,9 @@ and `Svg.render(scene, font)`.
 * StaffMoves transfers native chords, rests and their attached marks between
   staves after reading both voices. PartPlacement uses numbered voice tracks
   and explicit staff distances to resolve MusicXML octave and rest placement.
-  LegacyBeams translates numbered groups into beam markers within each staff.
+  LegacyBeams translates numbered groups into beam markers. BeamLinks keeps
+  attacks together across piano staves. CrossBeams reserves space between
+  the staves and draws opposing stems after staff placement.
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
@@ -178,7 +180,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, continuous cross-staff beams, wavy glissandi, directional roll arrows, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
+spanners, sloped cross-staff beams, wavy glissandi, directional roll arrows, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
 percussion, advanced tablature, running headers, mirrored margins, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

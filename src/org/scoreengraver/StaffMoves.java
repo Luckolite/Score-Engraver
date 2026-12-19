@@ -43,9 +43,10 @@ final class StaffMoves {
             for (int staff : ordered) {
                 Bar source = staves.get(staff).get(bar);
                 int[] target = targets.get(staff);
+                var linked = BeamLinks.nativeEvents(source, staff, target);
                 int[] indices = new int[target.length];
                 for (int i = 0; i < target.length; i++) {
-                    Event event = source.events().get(i);
+                    Event event = linked.get(i);
                     List<Event> notes = events.get(target[i]);
                     indices[i] = notes.size();
                     notes.add(target[i] == staff ? event : moved(event, staff, target[i]));

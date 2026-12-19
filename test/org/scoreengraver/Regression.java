@@ -156,7 +156,35 @@ public final class Regression {
                 "gentle short tie continuations");
     }
 
+    private static void beamGroups() throws Exception {
+        String start = "<measure><attributes><divisions>4</divisions>";
+        String pitch = "<note><pitch><step>C</step><octave>4</octave></pitch>";
+        String five = start + "<time><beats>5</beats><beat-type>4</beat-type></time></attributes>"
+                + (pitch + "<duration>2</duration><type>eighth</type></note>").repeat(10) + "</measure>";
+        var groups = Chord.plan(parse(five).staves().get(0).get(0)).stream().map(Chord::group).toList();
+        check(groups.equals(java.util.List.of(0, 0, 0, 0, 0, 0, 1, 1, 1, 1)), "5/4 regular eighths");
+        String three = start + "<time><beats>3</beats><beat-type>8</beat-type></time></attributes>"
+                + (pitch + "<duration>1</duration><type>16th</type></note>").repeat(6) + "</measure>";
+        check(Chord.plan(parse(three).staves().get(0).get(0)).stream().map(Chord::group).distinct().count() == 1,
+                "3/8 primary beam");
+        String bridge = start + "<staves>2</staves><clef number='2'><sign>F</sign><line>4</line></clef></attributes>"
+                + pitch + "<duration>3</duration><voice>5</voice><type>eighth</type><dot/><staff>2</staff>"
+                + "<beam>begin</beam></note>" + pitch + "<duration>1</duration><voice>5</voice>"
+                + "<type>16th</type><staff>1</staff><beam>end</beam>"
+                + "<beam number='2'>backward hook</beam></note></measure>";
+        Scene scene = Layout.engrave(parse(bridge), 96);
+        var beams = scene.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
+        check(beams.size() == 2 && beams.get(1).endX() < beams.get(1).x(), "cross-staff backward hook");
+        check(scene.anchors().size() == 2 && scene.anchors().stream().allMatch(a ->
+                a.staff() == 0 ? a.stem() == -1 && a.y() < beams.get(0).top()
+                        : a.stem() == 1 && a.y() > beams.get(0).bottom()), "opposed stems");
+        check(scene.ink().stream().noneMatch(i -> i instanceof Scene.Glyph g && g.flag()), "no extra flags");
+        var separate = Layout.engrave(parse(bridge.replaceFirst("<voice>5", "<voice>6")), 96);
+        check(separate.ink().stream().noneMatch(Scene.Beam.class::isInstance), "independent voices");
+    }
+
     public static void main(String[] files) throws Exception {
+        beamGroups();
         Formats.run();
         voices();
         verticalSpace();

@@ -93,6 +93,17 @@ final class Formats {
         require(scene.ink().stream().anyMatch(op -> op instanceof Scene.Curve c && c.kind() == CurveKind.TIE));
         require(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()));
         Files.writeString(file, """
+                <museScore version="2.06"><Score>
+                <Part><Staff/><Staff><defaultClef>F</defaultClef></Staff></Part>
+                <Staff><Measure/></Staff><Staff><Measure>
+                  <Chord><durationType>eighth</durationType><dots>1</dots><Note><pitch>57</pitch></Note></Chord>
+                  <Chord><move>-1</move><durationType>16th</durationType><Note><pitch>64</pitch></Note></Chord>
+                </Measure></Staff></Score></museScore>
+                """);
+        var bridge = Layout.engrave(ScoreFiles.read(file), 100);
+        require(bridge.ink().stream().filter(Scene.Beam.class::isInstance).count() == 2);
+        require(bridge.ink().stream().noneMatch(i -> i instanceof Scene.Glyph g && g.flag()));
+        Files.writeString(file, """
                 <score-partwise><part><measure><print><staff-layout number="2"><staff-distance>64</staff-distance>
                 </staff-layout></print><attributes><staves>2</staves></attributes>
                 <note default-y="-114"><rest measure="yes"/><duration>4</duration><voice>1</voice><staff>1</staff></note>

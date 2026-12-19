@@ -32,6 +32,7 @@ public final class MusicXml {
             var placement = new PartPlacement();
             int divisions = 1;
             for (Element measure : children(part, "measure")) {
+                var links = new BeamLinks();
                 Time cursor = Time.ZERO, onset = cursor;
                 int graceIndex = 0;
                 Break before = Break.AUTO;
@@ -69,8 +70,10 @@ public final class MusicXml {
                                 graceIndex = grace ? graceIndex + 1 : 0;
                             }
                             Event event = note(e, onset, duration, graceIndex, explicitBeams, result.size());
-                            Staff staff = group.get(placement.staff(e, event, group.size()));
+                            int target = placement.staff(e, event, group.size());
+                            Staff staff = group.get(target);
                             staff.events.add(event);
+                            if (!chord && group.size() > 1) links.accept(result.size() + target, staff.events);
                             if (event.visible()) Directions.note(e, onset, staff.directions, staff.events.size() - 1);
                             staff.tuplets.accept(e, event);
                         }

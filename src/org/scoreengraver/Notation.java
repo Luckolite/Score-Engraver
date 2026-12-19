@@ -8,10 +8,10 @@ import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
-record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top) {
-    private record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
+record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross) {
+    record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
-        double axis(int sign) { return x + sign * .53 * size; }
+        double axis() { return x + direction * .53 * size; }
     }
 
     void draw(Bar measure, List<Chord> chords, double center, ToDoubleFunction<Event> position) {
@@ -59,9 +59,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             int direction = chord.direction();
             marks(e, x, high, low, direction);
             if (e.value() == 1) continue;
-            group.add(new Stem(x, high, low, direction, size, e, Tuplets.division(measure, e)));
+            Stem stem = new Stem(x, high, low, direction, size, e, Tuplets.division(measure, e));
+            if (e.style().bridge() == null) group.add(stem);
+            else cross.add(bar, staff, top, stem);
         }
-        groups.values().forEach(this::flush);
+        groups.values().forEach(group -> flush(ink, group, top));
         Tuplets.draw(measure, chords, position, ink, inkStart, top);
     }
 
@@ -111,7 +113,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         }
     }
 
-    private static int levels(Stem stem) {
+    static int levels(Stem stem) {
         return Math.max(Integer.numberOfTrailingZeros(stem.note.value()) - 2, stem.note.beams().size());
     }
 
@@ -147,7 +149,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     /** Outward stems shorten towards the staff edge. Keep room for flags and inner beams. */
-    private double stemLength(Stem stem, boolean beamed) {
+    private static double stemLength(Stem stem, boolean beamed, double top) {
         int sign = stem.direction;
         double outward = sign * (top + 2 - stem.edge(sign));
         double length = 3.4 - Math.min(1.05, Math.max(0, outward) * .55);
@@ -157,21 +159,21 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         return length * stem.size;
     }
 
-    private void flush(List<Stem> group) {
+    static void flush(List<Ink> ink, List<Stem> group, double top) {
         if (group.isEmpty()) return;
         Stem first = group.get(0), last = group.get(group.size() - 1);
         int sign = first.direction;
-        double start = first.axis(sign);
+        double start = first.axis();
         double slope = last.x == first.x ? 0 : Math.max(-.22, Math.min(.22,
                 (last.edge(sign) - first.edge(sign)) * .5 / (last.x - first.x)));
         double baseline = sign * Double.POSITIVE_INFINITY;
         for (Stem s : group) {
-            double ideal = s.edge(sign) - sign * stemLength(s, group.size() > 1) - slope * (s.axis(sign) - start);
+            double ideal = s.edge(sign) - sign * stemLength(s, group.size() > 1, top) - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
-            double x = s.axis(sign), y = baseline + slope * (x - start);
+            double x = s.axis(), y = baseline + slope * (x - start);
             ink.add(new Line(x, s.edge(-sign), x, y, .12 * s.size));
             if (group.size() == 1 && s.note.value() >= 8)
                 ink.add(new Glyph(0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3)
@@ -181,17 +183,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13));
             }
         }
-        if (group.size() > 1) drawBeams(group, sign, start, slope, baseline);
+        if (group.size() > 1) drawBeams(ink, group, sign, start, slope, baseline);
         group.clear();
     }
 
-    private void drawBeams(List<Stem> group, int sign, double start, double slope, double baseline) {
+    static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline) {
         int depth = group.stream().mapToInt(Notation::levels).max().orElseThrow();
         for (int level = 0; level < depth; level++) {
             for (int i = 0; i < group.size(); i++) {
                 Stem s = group.get(i);
                 if (level >= levels(s)) continue;
-                double x = s.axis(sign);
+                double x = s.axis();
                 double y = baseline + slope * (x - start);
                 String type = segment(group, i, level);
                 double end;
@@ -202,11 +204,12 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     int j = i + 1;
                     while (j + 1 < group.size() && levels(group.get(j)) > level
                             && segment(group, j, level).equals("continue")) j++;
-                    end = group.get(j).axis(sign);
+                    end = group.get(j).axis();
                     i = j - 1;
                 }
-                double edge = y + sign * level * .78 * s.size;
-                ink.add(new Beam(x, edge, end, edge + slope * (end - x), sign * .5 * s.size));
+                int side = level == 0 ? sign : s.direction;
+                double edge = y + (side == sign ? 0 : sign * .5 * s.size) + side * level * .78 * s.size;
+                ink.add(new Beam(x, edge, end, edge + slope * (end - x), side * .5 * s.size));
             }
         }
     }

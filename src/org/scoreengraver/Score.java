@@ -146,7 +146,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     /** MusicXML links numbered notes within a part. Native rolls specify a staff span. */
     public record Roll(int part, int number, int staffSpan) {}
 
-    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics, Roll roll) {
+    /** Identity of the first attack of a beam crossing staves within a measure. */
+    public record BeamLink(int staff, int index) {}
+
+    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                        Roll roll, BeamLink bridge) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics, Roll roll) {
+            this(mode, slash, endpoints, fret, lyrics, roll, null);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics) {
             this(mode, slash, endpoints, fret, lyrics, null);
         }
@@ -164,6 +171,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public record Event(Time onset, Time duration, String voice, Integer step, int alter,
                         String accidental, int value, int dots, int stem, boolean grace,
                         int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
+        Event linked(BeamLink bridge, int side) {
+            Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll, bridge);
+            return new Event(onset, duration, voice, step, alter, accidental, value, dots, side, grace,
+                    graceIndex, visible, beams, marks, linked);
+        }
+
         Event spelled(int writtenStep, String sign) {
             return new Event(onset, duration, voice, writtenStep, alter, sign, value, dots, stem,
                     grace, graceIndex, visible, beams, marks, style);

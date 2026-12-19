@@ -18,6 +18,7 @@ public final class Layout {
     private final List<Anchor> anchors = new ArrayList<>();
     private final Score score;
     private final RestGroups rests;
+    private final CrossBeams cross = new CrossBeams();
     private final Arpeggios arpeggios = new Arpeggios();
     private final List<Pagination.SystemBox> boxes = new ArrayList<>();
 
@@ -288,7 +289,7 @@ public final class Layout {
     private void measure(Bar bar, Grid grid, double scale, double origin, double span,
                          int staff, int i, double top, LyricLayout lyrics, Expressions marks) {
         int noteStart = anchors.size();
-        new Notation(ink, anchors, staff, i, top).draw(bar, grid.chords.get(staff),
+        new Notation(ink, anchors, staff, i, top, cross).draw(bar, grid.chords.get(staff),
                 origin + span / 2,
                 event -> origin + grid.offsets.get(new Column(event)).at(scale));
         var notes = anchors.subList(noteStart, anchors.size());
@@ -401,6 +402,7 @@ public final class Layout {
                 double needed = staff == 0 ? previousBottom + 4 - edge : 2 - previous.separation(skyline);
                 // Move the complete staff, including anchors. Coarse rounding here
                 // accumulates across dense ensembles and can force a page turn.
+                needed = Math.max(needed, cross.clearance(staff, tops));
                 double shift = Math.max(0, Math.ceil(16 * needed) / 16);
                 if (shift > 0) {
                     StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(anchorStart, anchors.size()), shift);
@@ -418,6 +420,7 @@ public final class Layout {
                 previousBottom = extent.bottom() + shift;
                 y = top + staffDistance;
             }
+            cross.draw(ink, tops);
             arpeggios.draw(score, anchors.subList(firstAnchor, anchors.size()), first, end, ink);
             barlines.draw(ink, tops, bottoms, score.joinedBarlines());
             score.names().draw(ink, first == 0, left, left - paper.left(), tops, bottoms);
