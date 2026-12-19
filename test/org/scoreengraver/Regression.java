@@ -993,7 +993,7 @@ public final class Regression {
             var scene = Layout.engrave(MuseScore.read(root, null), 96);
             check(scene.anchors().stream().filter(a -> a.staff() == 1).count() == 2, "native staff moves");
             var beams = scene.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
-            check(beams.size() == 2 && beams.stream().allMatch(b -> Math.abs(b.endY() - b.y() + .5) < 1e-8),
+            check(beams.size() == 2 && beams.stream().allMatch(b -> Math.abs(b.yAt(b.endX() - .06) - b.yAt(b.x() + .06) + .5) < 1e-8),
                     "both beams follow hand contours");
             for (var beam : beams) {
                 long stems = scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()
@@ -1073,6 +1073,11 @@ public final class Regression {
                     .map(Scene.Line.class::cast).toList();
             check(stems.size() == 2 && stems.stream().anyMatch(l -> Math.abs(l.thickness() - .12 * factor) < 1e-8),
                     "mixed-scale stems retain their staff thickness");
+            var primary = strips.get(0);
+            check(Math.abs(primary.x() - stems.get(0).x() + stems.get(0).thickness() / 2) < 1e-8
+                    && Math.abs(primary.endX() - stems.get(1).x() - stems.get(1).thickness() / 2) < 1e-8
+                    && Math.abs(strips.get(1).x() - primary.endX()) < 1e-8,
+                    "beam and backward hook reach the outside edges of unequal stems");
             check(SlurAudit.clear(mixed), "mixed-scale cross-staff slur clears both hands");
         }
         var original = new Scene.Curve(CurveKind.SLUR, 3, 4, 23, 6, -2, -3, .2);

@@ -12,11 +12,12 @@ import static org.scoreengraver.Score.*;
 record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
              double left, double right, double before, double after, double shift) {
     static final double STANDARD_RADIUS = Notehead.radius(Notehead.NORMAL.glyph(4));
-    static final double STEM_OFFSET = Notehead.NORMAL.printedRadius(4) - .06;
+    static final double STEM_WIDTH = .12;
+    static final double STEM_OFFSET = Notehead.NORMAL.printedRadius(4) - STEM_WIDTH / 2;
     static final double SECOND_GAP = 2 * STEM_OFFSET;
 
     static double stemOffset(Event note) {
-        return note.style().head() == Notehead.NORMAL ? STEM_OFFSET : STANDARD_RADIUS - .06;
+        return note.style().head() == Notehead.NORMAL ? STEM_OFFSET : STANDARD_RADIUS - STEM_WIDTH / 2;
     }
 
     static double extraRadius(Event e) {

@@ -11,6 +11,7 @@ import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves, double factor) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
+        double width() { return Chord.STEM_WIDTH * size; }
         double edge(int sign) { return sign > 0 ? high : low; }
         double axis() { return x + direction * Chord.stemOffset(note) * size; }
         static double axis(double x, int direction, double size) { return x + direction * Chord.STEM_OFFSET * size; }
@@ -58,7 +59,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     for (int i = 0; i < e.dots(); i++)
                         ink.add(new Glyph(0xe1e7, x + .65 + .55 * i, base + 1.4, 1));
                     if (e.value() == 2) {
-                        ink.add(new Line(x, base, x, base + 1.75, .12, true));
+                        ink.add(new Line(x, base, x, base + 1.75, Chord.STEM_WIDTH, true));
                         continue;
                     }
                     Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e));
@@ -178,40 +179,41 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             slope = Math.max(-limit, Math.min(limit, slope));
         }
         double baseline = sign * Double.POSITIVE_INFINITY;
+        double beamSize = first.size;
         for (Stem s : group) {
+            beamSize = Math.max(beamSize, s.size);
             double length = Math.max(stemLength(s, group.size() > 1, top),
                     TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
             double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
+        // Bury the stem tips in the primary strip so sloping beams have clean corners.
+        double inset = group.size() > 1 && !pair ? sign * .25 * beamSize : 0;
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
             double x = s.axis(), y = baseline + slope * (x - start);
-            if (s.note.value() != 1) ink.add(new Line(x, s.edge(-sign), x, y, .12 * s.size, true));
+            if (s.note.value() != 1) ink.add(new Line(x, s.edge(-sign), x, y + inset, s.width(), true));
             if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
             if (group.size() == 1 && s.note.value() >= 8)
                 ink.add(new Glyph(0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3)
-                        + (sign < 0 ? 1 : 0), x - .06 * s.size, y, s.size));
+                        + (sign < 0 ? 1 : 0), x - s.width() / 2, y, s.size));
             if (i == 0 && s.note.style().slash()) {
                 double center = y + sign * 1.1;
                 ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13));
             }
         }
         if (pair) TremoloLayout.pair(ink, first, last, baseline, slope);
-        else if (group.size() > 1) drawBeams(ink, group, sign, start, slope, baseline);
+        else if (group.size() > 1) drawBeams(ink, group, sign, start, slope, baseline, beamSize);
         group.clear();
     }
 
-    static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline) {
+    static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline, double beamSize) {
         int depth = group.stream().mapToInt(Notation::levels).max().orElseThrow();
-        // A beam is one graphical object even when it connects differently sized notes.
-        double beamSize = group.stream().mapToDouble(Stem::size).max().orElseThrow();
         for (int level = 0; level < depth; level++) {
             for (int i = 0; i < group.size(); i++) {
                 Stem s = group.get(i);
                 if (level >= levels(s)) continue;
                 double x = s.axis();
-                double y = baseline + slope * (x - start);
                 String type = segment(group, i, level);
                 double end;
                 if (type.equals("forward hook")) end = x + 1.2;
@@ -221,9 +223,13 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     int j = i + 1;
                     while (j + 1 < group.size() && levels(group.get(j)) > level
                             && segment(group, j, level).equals("continue")) j++;
-                    end = group.get(j).axis();
+                    Stem last = group.get(j);
+                    end = last.axis() + last.width() / 2;
                     i = j - 1;
                 }
+                // Extend only the attached end of a hook. Keep the slope fixed at the stem axes.
+                x += (type.equals("backward hook") ? .5 : -.5) * s.width();
+                double y = baseline + slope * (x - start);
                 int side = level == 0 ? sign : s.direction;
                 double edge = y + (side == sign ? 0 : sign * .5 * beamSize) + side * level * .78 * beamSize;
                 ink.add(new Beam(x, edge, end, edge + slope * (end - x), side * .5 * beamSize));

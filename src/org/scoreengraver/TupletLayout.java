@@ -23,10 +23,10 @@ final class TupletLayout {
             if (first.continued() || continues || firstChord == null || firstChord == lastChord
                     || firstChord.event().step() == null || lastChord.event().step() == null) return 0;
             if (firstChord.direction() == (above ? 1 : -1) && lastChord.direction() == firstChord.direction()) {
-                double a = Notation.Stem.axis(left + .55, firstChord.direction(), firstChord.size());
-                double b = Notation.Stem.axis(right - .55, lastChord.direction(), lastChord.size());
+                double a = beamEdge(firstChord, left + .55, -1);
+                double b = beamEdge(lastChord, right - .55, 1);
                 for (int i = from; i < ink.size(); i++) {
-                    if (ink.get(i) instanceof Beam beam && Math.abs(beam.x() - a) < .001
+                    if (ink.get(i) instanceof Beam beam && beam.stroke() == Stroke.BEAM && Math.abs(beam.x() - a) < .001
                             && Math.abs(beam.endX() - b) < .001 && b > a)
                         return width() * (beam.endY() - beam.y()) / (b - a);
                 }
@@ -34,6 +34,12 @@ final class TupletLayout {
             double delta = above ? lastChord.high() - firstChord.high() : lastChord.low() - firstChord.low();
             double limit = Math.min(1.5, width() * .2);
             return Math.max(-limit, Math.min(limit, delta));
+        }
+
+        private static double beamEdge(Chord chord, double x, int side) {
+            Event event = chord.event();
+            double offset = chord.direction() * Chord.stemOffset(event) + side * Chord.STEM_WIDTH / 2;
+            return x + event.style().placement().stem().x() + offset * chord.size();
         }
 
         Span(Tuplet first) { this.first = first; }

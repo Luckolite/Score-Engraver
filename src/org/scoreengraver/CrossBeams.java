@@ -86,7 +86,7 @@ final class CrossBeams {
             double center = (fit.above + fit.below) / 2;
             int first = ink.size();
             double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
-            Notation.drawBeams(ink, stems, 1, start, slope, center - .25 * beamSize);
+            Notation.drawBeams(ink, stems, 1, start, slope, center - .25 * beamSize, beamSize);
             int end = ink.size();
             for (Stem s : stems) {
                 double x = s.axis(), tip = center + slope * (x - start);
@@ -98,7 +98,7 @@ final class CrossBeams {
                     double mid = beam.yAt(x) + beam.thickness() / 2;
                     tip = s.direction() > 0 ? Math.min(tip, mid) : Math.max(tip, mid);
                 }
-                ink.add(new Line(x, s.edge(-s.direction()), x, tip, .12 * s.size(), true));
+                ink.add(new Line(x, s.edge(-s.direction()), x, tip, s.width(), true));
             }
         }
         groups.clear();
