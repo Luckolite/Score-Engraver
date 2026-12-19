@@ -9,7 +9,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, TupletMark, Bracket {}
+    public sealed interface Ink permits Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket {}
     public record Diagram(double x, double top, String name, FretDiagram frame) implements Ink {}
     public record MultiRest(int count, double left, double right, double centerY) implements Ink {}
     public record Slide(double x, double y, double endX, double endY, Score.SlideStyle style) implements Ink {
@@ -65,6 +65,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return Math.min(1.85, (right - left) * .8 / TextMetrics.ems(label));
         }
         double halfLabel() { return .5 * size() * TextMetrics.ems(label); }
+    }
+    /** One system fragment. Pedal change offsets are relative to its left end. */
+    public record ExtensionLine(Score.Extension.Kind kind, double x, double endX, double y, boolean below,
+                                boolean start, boolean end, List<Double> changes) implements Ink {
+        public ExtensionLine { changes = List.copyOf(changes); }
     }
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
     public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style) implements Ink {

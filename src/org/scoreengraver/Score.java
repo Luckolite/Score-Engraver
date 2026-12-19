@@ -97,21 +97,49 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { FINGERING, FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
+    public enum Mark { FINGERING, FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
+
+    /** Numbered horizontal notation, independent of its optional opening text. */
+    public record Extension(Kind kind, Action action, String number) {
+        public enum Kind {
+            PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE, TRILL, WAVE, DASHES, SOLID;
+
+            Kind family() {
+                return switch (this) {
+                    case PEDAL_HOOK, PEDAL_SIGNS, RELEASE -> PEDAL;
+                    case WAVE -> TRILL;
+                    case SOLID -> DASHES;
+                    default -> this;
+                };
+            }
+        }
+        public enum Action { START, CHANGE, END, SINGLE }
+        public Extension {
+            if (number == null || number.isBlank()) number = "1";
+        }
+    }
     /** Uniform staff text style, with type size expressed in staff spaces. */
     public record TextStyle(boolean bold, boolean italic, double size) {
         static TextStyle standard(Mark mark) { return new TextStyle(false, mark == Mark.EXPRESSION, 1.8); }
     }
 
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
-                            FretDiagram diagram) {
+                            FretDiagram diagram, Extension extension) {
+        public Direction {
+            if ((mark == Mark.EXTENSION) != (extension != null))
+                throw new IllegalArgumentException("Expected extension metadata only for extension marks");
+        }
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram) {
+            this(time, mark, content, below, style, eventIndex, diagram, null);
+        }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram) {
             this(time, mark, new StyledText(value), below, style, eventIndex, diagram);
         }
         public String value() { return content.value(); }
         Direction attached(int index) {
-            return new Direction(time, mark, content, below, style, index, diagram);
+            return new Direction(time, mark, content, below, style, index, diagram, extension);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);

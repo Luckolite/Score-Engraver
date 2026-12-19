@@ -239,6 +239,16 @@ and `Svg.render(scene, font)`.
   the part. Untagged short notes in that voice retain individual flags.
   Grace groups and other voices can still use automatic beaming.
 * Notation shortens outward stems and reserves room for flags and inner beams.
+* ExtensionReader pairs MusicXML trill marks with wavy lines, connects words
+  to dashes within a direction and reads pedal signs, brackets and changes.
+  It also reads modern MuseScore Pedal, Trill and TextLine spanners. Adjacent
+  slanted pedal hooks at one beat become a single change notch.
+  ExtensionLines tracks numbered MusicXML spans per staff. It reserves space
+  around the music, prints the label once and carries the line through system
+  and page breaks. A wavy-line stop includes the attached note. Native spans
+  of the same kind on a staff must be nonoverlapping. Custom hooks, alternate
+  pedal symbols and playback effects are outside this support.
+  [See the four-measure example](../examples/echoes.musicxml).
 * Directions imports timed expressions, staff text and system text. NativeText
   shares MuseScore inline formatting with lyrics. Adjacent MusicXML words
   with boundary whitespace or explicit whitespace preservation are treated
@@ -307,7 +317,10 @@ and includes continuations across line breaks. Hairpins and octave lines
 ending at the next downbeat close on the preceding system. The library
 check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
 fragments. An unclosed tie from the final bar of one excerpt is reported
-separately. Counts alone cannot verify the shape or location of each span.
+separately. The audit also checks pedal, trill and text line fragments.
+The private library had none of these three types. Four additional test
+inputs covered eight pedal, two trill and eight text line fragments.
+Counts alone cannot verify the shape or location of each span.
 
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur
 centrelines against notehead ellipses, stem shafts and beam polygons. The audit also

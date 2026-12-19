@@ -39,6 +39,9 @@ final class StaffShift {
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), t.left() + dx, t.right() + dx, t.y() + dy, t.above(), t.bracket(),
                     t.label(), t.leftHook(), t.rightHook(), t.rise());
+        if (op instanceof ExtensionLine e)
+            return new ExtensionLine(e.kind(), e.x() + dx, e.endX() + dx, e.y() + dy,
+                    e.below(), e.start(), e.end(), e.changes());
         if (op instanceof Ottava o)
             return new Ottava(o.label(), o.x() + dx, o.endX() + dx, o.y() + dy, o.below(), o.end());
         if (op instanceof Hairpin h) return new Hairpin(h.x() + dx, h.endX() + dx, h.y() + dy, h.leftGap(), h.rightGap());

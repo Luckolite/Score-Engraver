@@ -430,7 +430,11 @@ public final class Layout {
         lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
             double at = origin + grid.position(d.time(), scale, span);
-            if (d.eventIndex() >= 0) {
+            if (d.eventIndex() >= 0 && d.extension() != null && d.extension().action() == Extension.Action.END) {
+                // A MusicXML wavy-line stop includes the note it is attached to.
+                var event = bar.events().get(d.eventIndex());
+                at = origin + grid.position(event.onset().plus(event.duration()), scale, span);
+            } else if (d.eventIndex() >= 0) {
                 for (Anchor anchor : notes) {
                     if (anchor.index() != d.eventIndex()) continue;
                     at = anchor.headX();
@@ -536,7 +540,9 @@ public final class Layout {
                 // A stop exactly at a system break belongs to the preceding line.
                 if (end < bars.size()) {
                     for (Direction d : bars.get(end).directions())
-                        if ((d.mark() == Mark.STOP || d.mark() == Mark.OCTAVE_END) && d.time().equals(Time.ZERO))
+                        if (d.time().equals(Time.ZERO) && (d.mark() == Mark.STOP || d.mark() == Mark.OCTAVE_END
+                                || d.eventIndex() < 0 && d.extension() != null
+                                && d.extension().action() == Extension.Action.END))
                             marks.add(d, right - .45);
                 }
                 var extent = marks.finish(ink, inkStart, left + header, right, top, start.height(), width);

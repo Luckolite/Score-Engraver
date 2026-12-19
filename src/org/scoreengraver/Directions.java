@@ -14,6 +14,7 @@ final class Directions {
         if ("no".equals(direction.getAttribute("print-object"))) return;
         Time time = cursor.plus(new Time(number(direction, "offset", 0), divisions));
         String placement = direction.getAttribute("placement");
+        int first = result.size();
         for (Element type : children(direction, "direction-type")) {
             var items = children(type, null);
             for (int i = 0; i < items.size(); i++) {
@@ -57,6 +58,7 @@ final class Directions {
                             result.add(new Direction(time, OCTAVE, size + suffix, lower));
                         }
                     }
+                    case "pedal", "dashes" -> ExtensionReader.musicXml(item, time, placement, result, first);
                     case "wedge" -> {
                         Mark mark = switch (item.getAttribute("type")) {
                             case "crescendo" -> CRESCENDO;
@@ -82,6 +84,8 @@ final class Directions {
     static void note(Element note, Time time, List<Direction> result, int eventIndex) {
         int start = result.size();
         for (Element notation : children(note, "notations")) {
+            for (Element ornaments : children(notation, "ornaments"))
+                ExtensionReader.ornaments(ornaments, time, result);
             for (Element fermata : children(notation, "fermata")) {
                 if (!"no".equals(fermata.getAttribute("print-object")))
                     result.add(new Direction(time, FERMATA, "", "inverted".equals(fermata.getAttribute("type"))));
@@ -106,9 +110,11 @@ final class Directions {
         if (placement.isBlank()) placement = text(item, "direction");
         switch (item.getTagName()) {
             case "Fingering" -> add(result, time, FINGERING, richText(item), placement);
-            case "Fermata", "Articulation" -> {
+            case "Ornament", "Fermata", "Articulation" -> {
                 String subtype = text(item, "subtype");
-                if (subtype.startsWith("fermata")) {
+                if (subtype.equals("ornamentTrill")) {
+                    ExtensionReader.trill(time, below(EXTENSION, placement), result);
+                } else if (subtype.startsWith("fermata")) {
                     Direction hold = new Direction(time, FERMATA, "", subtype.endsWith("Below") || placement.equals("below"));
                     if (!result.contains(hold)) result.add(hold);
                 } else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
@@ -146,7 +152,10 @@ final class Directions {
                     for (Element ottava : children(item, "Ottava")) nativeItem(ottava, time, result);
                     return;
                 }
-                if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) return;
+                if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) {
+                    ExtensionReader.nativeSpan(item, time, result);
+                    return;
+                }
                 if (has(item, "prev")) add(result, time, STOP, "1", placement);
                 for (Element pin : children(item, "HairPin")) {
                     String side = text(pin, "direction");

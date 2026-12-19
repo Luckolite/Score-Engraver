@@ -43,6 +43,7 @@ abstract class Drawing {
             else if (op instanceof Diagram d) DiagramPainter.draw(this, d);
             else if (op instanceof Bracket b) bracket(b);
             else if (op instanceof TupletMark t) tuplet(t);
+            else if (op instanceof ExtensionLine e) extension(e);
             else if (op instanceof Ottava o) octave(o);
             else if (op instanceof Hairpin h) {
                 begin("", .13, false, false);
@@ -98,6 +99,41 @@ abstract class Drawing {
         }
         if (!value.isEmpty())
             text(value, center, t.y() + .32 * t.size(), Align.CENTER, new Type(t.size(), true, true), false);
+    }
+
+    private void extension(ExtensionLine e) {
+        double x = e.x(), endX = e.endX(), y = e.y();
+        switch (e.kind()) {
+            case TRILL, WAVE -> wave("Trill", x, y, endX, y, .96, .72);
+            case DASHES, SOLID -> {
+                begin("TextLine", .12, false, e.kind() == Score.Extension.Kind.DASHES);
+                move(x, y);
+                line(endX, y);
+                end();
+            }
+            case PEDAL, PEDAL_HOOK -> {
+                double hook = y + (e.below() ? -1.15 : 1.15);
+                begin("Pedal", .12, false, false);
+                if (e.start() && e.kind() == Score.Extension.Kind.PEDAL_HOOK) {
+                    move(x, hook);
+                    line(x, y);
+                } else move(x, y);
+                double previous = x;
+                for (double offset : e.changes()) {
+                    double center = x + offset;
+                    double half = Math.min(.48, Math.min(center - previous, endX - center));
+                    if (half <= 0) continue;
+                    line(center - half, y);
+                    line(center, hook);
+                    line(center + half, y);
+                    previous = center + half;
+                }
+                line(endX, y);
+                if (e.end()) line(endX, hook);
+                end();
+            }
+            case RELEASE, PEDAL_SIGNS -> throw new IllegalArgumentException("Expected a line, not a sign");
+        }
     }
 
     private void octave(Ottava o) {
@@ -223,7 +259,7 @@ abstract class Drawing {
             case HARMONY -> new Type(Face.SANS, 2.15, false, false);
             case REHEARSAL -> new Type(2.3, true, false);
             case TEMPO -> new Type(1.85, true, false);
-            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
+            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };

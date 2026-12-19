@@ -449,6 +449,7 @@ final class Formats {
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
+            ExtensionsTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

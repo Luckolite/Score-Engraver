@@ -10,8 +10,12 @@ final class NativeText {
     private NativeText() {}
 
     static StyledText read(Element item, TextStyle base) {
+        return read(item, "text", base);
+    }
+
+    static StyledText read(Element item, String field, TextStyle base) {
         var words = new StyledText.Builder();
-        for (Element text : children(item, "text")) append(text, base, words);
+        for (Element text : children(item, field)) append(text, base, words);
         return words.build(base);
     }
 

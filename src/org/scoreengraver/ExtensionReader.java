@@ -1,0 +1,117 @@
+package org.scoreengraver;
+
+import java.util.List;
+import org.w3c.dom.Element;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.Score.Extension.Action.*;
+import static org.scoreengraver.Score.Extension.Kind.*;
+import static org.scoreengraver.Xml.*;
+
+/** Normalize direction and note endpoints before splitting spans at system breaks. */
+final class ExtensionReader {
+    private ExtensionReader() {}
+
+    private static void add(List<Direction> out, Time time, Extension.Kind kind, Extension.Action action,
+                            String number, boolean below, Direction label) {
+        var content = label == null ? new StyledText("") : label.content();
+        var style = label == null ? TextStyle.standard(Mark.WORDS) : label.style();
+        out.add(new Direction(time, Mark.EXTENSION, content, below, style, -1, null,
+                new Extension(kind, action, number)));
+    }
+
+    static void musicXml(Element item, Time time, String placement, List<Direction> out, int first) {
+        String type = item.getAttribute("type"), number = item.getAttribute("number");
+        if (item.getTagName().equals("dashes")) {
+            if (!type.equals("start") && !type.equals("stop")) return;
+            Direction label = null;
+            if (type.equals("start") && out.size() > first) {
+                var last = out.get(out.size() - 1);
+                if (last.mark() == Mark.WORDS || last.mark() == Mark.EXPRESSION)
+                    label = out.remove(out.size() - 1);
+            }
+            add(out, time, DASHES, type.equals("start") ? START : END, number, placement.equals("below"), label);
+            return;
+        }
+        boolean line = item.getAttribute("line").equals("yes");
+        boolean sign = item.hasAttribute("sign") ? item.getAttribute("sign").equals("yes") : !line;
+        boolean below = !placement.equals("above");
+        switch (type) {
+            case "start", "resume" -> {
+                if (line) add(out, time, sign ? PEDAL : PEDAL_HOOK, START, number, below, null);
+                else if (sign) add(out, time, PEDAL_SIGNS, START, number, below, null);
+            }
+            case "stop", "discontinue" -> add(out, time, PEDAL, END, number, below, null);
+            case "change" -> add(out, time, PEDAL, CHANGE, number, below, null);
+        }
+    }
+
+    static void trill(Time time, boolean below, List<Direction> out) {
+        add(out, time, TRILL, SINGLE, "", below, null);
+    }
+
+    static void ornaments(Element group, Time time, List<Direction> out) {
+        Element trill = children(group, "trill-mark").stream().filter(ExtensionReader::printed).findFirst().orElse(null);
+        for (Element wave : children(group, "wavy-line")) {
+            if (!printed(wave)) continue;
+            String number = wave.getAttribute("number");
+            switch (wave.getAttribute("type")) {
+                case "start" -> {
+                    boolean below = "below".equals((trill == null ? wave : trill).getAttribute("placement"));
+                    add(out, time, trill == null ? WAVE : TRILL, START, number, below, null);
+                    trill = null;
+                }
+                case "stop" -> add(out, time, TRILL, END, number, false, null);
+            }
+        }
+        if (trill != null) trill(time, "below".equals(trill.getAttribute("placement")), out);
+    }
+
+    private static boolean printed(Element item) {
+        return !"no".equals(item.getAttribute("print-object"));
+    }
+
+    static void nativeSpan(Element item, Time time, List<Direction> out) {
+        String type = item.getAttribute("type");
+        Extension.Kind family = switch (type) {
+            case "Pedal" -> PEDAL;
+            case "Trill" -> TRILL;
+            case "TextLine" -> DASHES;
+            default -> null;
+        };
+        if (family == null) return;
+        if (has(item, "prev")) add(out, time, family, END, "", false, null);
+        for (Element span : children(item, type)) {
+            if (number(span, "visible", 1) == 0) continue;
+            String placement = text(span, "placement");
+            boolean below = placement.isEmpty() ? family == PEDAL : placement.equals("below");
+            var kind = family;
+            Direction label = null;
+            if (family == PEDAL) {
+                int hook = number(span, "beginHookType", 0);
+                if (hook == 2 && replaceRelease(out, time)) continue;
+                if (number(span, "lineVisible", 1) == 0) kind = PEDAL_SIGNS;
+                else if (hook != 0) kind = PEDAL_HOOK;
+            } else if (family == DASHES) {
+                String style = text(span, "lineStyle");
+                if (!style.equals("dashed") && !style.equals("2")) kind = SOLID;
+                var base = TextStyle.standard(Mark.WORDS);
+                label = new Direction(time, Mark.WORDS, NativeText.read(span, "beginText", base), below, base, -1, null);
+            } else if (text(span, "subtype").equals("prallprall")) kind = WAVE;
+            add(out, time, kind, START, "", below, label);
+        }
+    }
+
+    // MuseScore pairs two slanted hooks at the exact beat of a pedal change.
+    private static boolean replaceRelease(List<Direction> out, Time time) {
+        for (int i = out.size() - 1; i >= 0; i--) {
+            Direction d = out.get(i);
+            if (d.time().equals(time) && d.extension() != null && d.extension().kind() == PEDAL
+                    && d.extension().action() == END) {
+                out.remove(i);
+                add(out, time, PEDAL, CHANGE, "", true, null);
+                return true;
+            }
+        }
+        return false;
+    }
+}

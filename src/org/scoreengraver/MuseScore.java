@@ -207,8 +207,9 @@ final class MuseScore {
                         int firstEvent = events.size();
                         if (visible(item)) {
                             int start = directions.size();
-                            for (Element mark : children(item, "Articulation"))
-                                Directions.nativeItem(mark, cursor, directions);
+                            for (Element mark : children(item, null))
+                                if (mark.getTagName().equals("Articulation") || mark.getTagName().equals("Ornament"))
+                                    Directions.nativeItem(mark, cursor, directions);
                             Directions.attach(directions, start, events.size());
                         }
                         String voice = has(item, "track")

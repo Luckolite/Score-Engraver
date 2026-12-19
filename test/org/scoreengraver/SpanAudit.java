@@ -12,7 +12,7 @@ import static org.scoreengraver.Score.*;
 
 /** Compare imported spans with printed fragments, allowing for different system breaks. */
 public final class SpanAudit {
-    private enum Kind { SLUR, TIE, SLIDE, HAIRPIN, OCTAVE }
+    private enum Kind { SLUR, TIE, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL }
     private record Key(Kind kind, String voice, String number, Integer pitch) {}
     private record Start(int system, int bar) {}
 
@@ -36,6 +36,7 @@ public final class SpanAudit {
         var expected = systems.stream().map(s -> new EnumMap<Kind, Integer>(Kind.class)).toList();
         for (var staff : score.staves()) {
             var open = new HashMap<Key, ArrayDeque<Start>>();
+            var signs = new java.util.HashSet<String>();
             for (int row = 0; row < systems.size(); row++) {
                 var system = systems.get(row);
                 for (int i = system.first(); i < system.end(); i++) {
@@ -53,6 +54,22 @@ public final class SpanAudit {
                         }
                     }
                     for (Direction d : bar.directions()) {
+                        if (d.extension() != null) {
+                            Extension e = d.extension();
+                            if (e.action() == Extension.Action.SINGLE || e.action() == Extension.Action.CHANGE) continue;
+                            if (e.kind() == Extension.Kind.PEDAL_SIGNS) {
+                                signs.add(e.number());
+                                continue;
+                            }
+                            boolean start = e.action() == Extension.Action.START;
+                            Kind kind = extensionKind(e.kind());
+                            if (kind == Kind.PEDAL && !start && signs.remove(e.number())) continue;
+                            boolean previous = !start && d.eventIndex() < 0 && i == system.first()
+                                    && d.time().equals(Time.ZERO);
+                            record(open, expected, new Key(kind, "", e.number(), null), start,
+                                    previous ? row - 1 : row, i, input);
+                            continue;
+                        }
                         Kind kind = switch (d.mark()) {
                             case CRESCENDO, DIMINUENDO, STOP -> Kind.HAIRPIN;
                             case OCTAVE, OCTAVE_END -> Kind.OCTAVE;
@@ -84,6 +101,7 @@ public final class SpanAudit {
                 else if (ink instanceof Slide) kind = Kind.SLIDE;
                 else if (ink instanceof Hairpin) kind = Kind.HAIRPIN;
                 else if (ink instanceof Ottava) kind = Kind.OCTAVE;
+                else if (ink instanceof ExtensionLine line) kind = extensionKind(line.kind());
                 else continue;
                 actual.merge(kind, 1, Integer::sum);
             }
@@ -92,6 +110,14 @@ public final class SpanAudit {
                         + expected.get(i) + " drew " + actual);
             actual.forEach((kind, n) -> totals.merge(kind, n, Integer::sum));
         }
+    }
+
+    private static Kind extensionKind(Extension.Kind kind) {
+        return switch (kind) {
+            case PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE -> Kind.PEDAL;
+            case TRILL, WAVE -> Kind.TRILL;
+            case DASHES, SOLID -> Kind.TEXT;
+        };
     }
 
     private static void record(Map<Key, ArrayDeque<Start>> open, List<EnumMap<Kind, Integer>> expected,

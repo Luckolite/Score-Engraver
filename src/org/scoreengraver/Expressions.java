@@ -12,19 +12,23 @@ import static org.scoreengraver.Score.Mark.*;
 /** Keeps horizontal placement tied to the score grid and stacks overlapping marks vertically. */
 final class Expressions {
     private record Pin(boolean below, boolean growing, double x, boolean continuation) {}
-    private record Located(Direction direction, double x) {}
-    private record Range(double left, double right, double top, double bottom) {
+    record Located(Direction direction, double x) {}
+    record Range(double left, double right, double top, double bottom) {
         boolean intersects(double start, double end) { return start < right && end > left; }
     }
 
     private record Shift(double x, String label, boolean below) {}
     private Shift octave;
+    private ExtensionLines extensions;
     private final Map<String, Pin> open = new HashMap<>();
     private final List<Located> items = new ArrayList<>();
 
-    boolean continues() { return octave != null || !open.isEmpty(); }
+    boolean continues() { return octave != null || !open.isEmpty() || (extensions != null && extensions.continues()); }
 
-    void add(Direction direction, double x) { items.add(new Located(direction, x)); }
+    void add(Direction direction, double x) {
+        if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
+        items.add(new Located(direction, x));
+    }
 
     record Extent(double top, double bottom, Skyline skyline) {}
 
@@ -89,7 +93,7 @@ final class Expressions {
             Direction d = item.direction;
             if (d.mark() == WORDS && repeatsRehearsal(index)) continue;
             switch (d.mark()) {
-                case FINGERING, BOW, FERMATA, OCTAVE, OCTAVE_END -> { }
+                case FINGERING, BOW, FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     double start = item.x == dynamicAt && d.below() == dynamicBelow ? afterDynamic : item.x;
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, start, false));
@@ -152,6 +156,7 @@ final class Expressions {
             }
         }
         for (Pin pin : open.values()) wedge(ink, ranges, pin, right, true, top, height);
+        if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
         Skyline skyline = new Skyline(widthLimit, top, top + height);
         skyline.include(0, left, top - 2, top + height + 2);
@@ -212,7 +217,7 @@ final class Expressions {
         };
     }
 
-    private static double edge(List<Range> ranges, double x, double end, boolean below, double top, double height) {
+    static double edge(List<Range> ranges, double x, double end, boolean below, double top, double height) {
         double edge = below ? top + height : top;
         for (Range range : ranges) {
             if (!range.intersects(x, end)) continue;

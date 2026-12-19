@@ -26,11 +26,17 @@ public final class Reference {
             case DYNAMIC -> "Dynamic";
             case EXPRESSION -> "Expression";
             case WORDS -> "StaffText";
+            case EXTENSION -> "TextLineSegment";
             case SYSTEM_TEXT -> "SystemText";
             case INSTRUMENT_CHANGE -> "InstrumentChange";
             case ENDING -> "EndingLabel";
             case REHEARSAL -> "RehearsalMark";
             default -> throw new AssertionError("Unexpected label");
+        };
+        if (ink instanceof ExtensionLine line) return switch (line.kind()) {
+            case PEDAL, PEDAL_HOOK -> "PedalSegment";
+            case SOLID, DASHES -> "TextLineSegment";
+            default -> ""; // Trill waves are repeated glyph paths in MuseScore. SpanAudit checks the line.
         };
         if (ink instanceof Ottava) return "OttavaSegment";
         if (ink instanceof Hairpin) return "HairpinSegment";
@@ -47,7 +53,8 @@ public final class Reference {
             if (code == 0xe4c0 || code == 0xe4c1) return "Fermata";
             if (code == 0xe610 || code == 0xe612) return "Articulation";
             if (code == 0xe1e7) return "NoteDot";
-            if (code == 0xe56c) return "Ornament";
+            if (code == 0xe650 || code == 0xe655) return "PedalSegment";
+            if (code == 0xe56c || code == 0xe566) return "Ornament";
         }
         return "";
     }
@@ -216,6 +223,13 @@ public final class Reference {
                     && l.value().length() > 1 && Character.getType(l.value().charAt(0)) == Character.PRIVATE_USE
                     ? 2 : 1;
             if (ink instanceof Label l && l.mark() == Score.Mark.REHEARSAL) paths = 2; // frame and text
+            if (ink instanceof ExtensionLine line) {
+                // Each pedal notch joins two native segments. A trill sign
+                // leading a wave belongs to the spanner, not a standalone ornament.
+                paths += line.changes().size();
+                if (line.start() && line.kind() == Score.Extension.Kind.TRILL)
+                    actual.merge("Ornament", -1, Integer::sum);
+            }
             if (ink instanceof TupletMark t) {
                 if (!t.label().isEmpty()) actual.merge("Tuplet", 1, Integer::sum);
                 if (t.bracket()) actual.merge("TupletBracket", t.label().isEmpty() ? 1 : 2, Integer::sum);
@@ -236,7 +250,7 @@ public final class Reference {
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
+                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = lily ? switch (key) {
                 case "Note" -> "NoteHead";
