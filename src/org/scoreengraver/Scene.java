@@ -33,7 +33,24 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record Caption(Credits.Role role, String text, double x, double y, double size, Align align) implements Ink {}
     public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
     public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
-                             String label, boolean leftHook, boolean rightHook) implements Ink {
+                             String label, boolean leftHook, boolean rightHook, double rise) implements Ink {
+        public TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
+                          String label, boolean leftHook, boolean rightHook) {
+            this(actual, left, right, y, above, bracket, label, leftHook, rightHook, 0);
+        }
+        public double yAt(double x) {
+            return right <= left ? y : y + rise * ((x - left) / (right - left) - .5);
+        }
+        double hook() { return above ? .65 : -.65; }
+        double top() { return y - extent(false); }
+        double bottom() { return y + extent(true); }
+        private double extent(boolean below) {
+            double text = label.isEmpty() ? 0 : .9;
+            if (!bracket) return text;
+            double delta = (below ? rise : -rise) / 2;
+            double tip = below == above ? Math.abs(hook()) : 0;
+            return Math.max(text, Math.max((leftHook ? tip : 0) - delta, (rightHook ? tip : 0) + delta) + .06);
+        }
         public TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket) {
             this(actual, left, right, y, above, bracket, Integer.toString(actual), true, true);
         }
@@ -65,6 +82,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public record Beam(double x, double y, double endX, double endY, double thickness) implements Ink {
+        double yAt(double at) {
+            return x == endX ? y : y + (endY - y) * (at - x) / (endX - x);
+        }
         double top() { return Math.min(y, endY) + Math.min(0, thickness); }
         double bottom() { return Math.max(y, endY) + Math.max(0, thickness); }
     }

@@ -3,6 +3,7 @@ package org.scoreengraver;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.DoubleUnaryOperator;
 import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
@@ -16,6 +17,24 @@ final class TupletLayout {
         boolean continues, needsBracket;
         double left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
         int direction;
+        Chord firstChord, lastChord;
+
+        double rise(boolean above, List<Ink> ink, int from) {
+            if (first.continued() || continues || firstChord == null || firstChord == lastChord
+                    || firstChord.event().step() == null || lastChord.event().step() == null) return 0;
+            if (firstChord.direction() == (above ? 1 : -1) && lastChord.direction() == firstChord.direction()) {
+                double a = Notation.Stem.axis(left + .55, firstChord.direction(), firstChord.size());
+                double b = Notation.Stem.axis(right - .55, lastChord.direction(), lastChord.size());
+                for (int i = from; i < ink.size(); i++) {
+                    if (ink.get(i) instanceof Beam beam && Math.abs(beam.x() - a) < .001
+                            && Math.abs(beam.endX() - b) < .001 && b > a)
+                        return width() * (beam.endY() - beam.y()) / (b - a);
+                }
+            }
+            double delta = above ? lastChord.high() - firstChord.high() : lastChord.low() - firstChord.low();
+            double limit = Math.min(1.5, width() * .2);
+            return Math.max(-limit, Math.min(limit, delta));
+        }
 
         Span(Tuplet first) { this.first = first; }
         double width() { return right - left; }
@@ -28,6 +47,8 @@ final class TupletLayout {
                 Event e = chord.event();
                 if (!e.visible() || !fragment.contains(e)) continue;
                 double x = position.applyAsDouble(e) + chord.shift();
+                if (x - .55 < left) firstChord = chord;
+                if (x + .55 > right) lastChord = chord;
                 left = Math.min(left, x - .55);
                 right = Math.max(right, x + .55);
                 direction += chord.direction();
@@ -64,28 +85,43 @@ final class TupletLayout {
             String label = span.first.continued() ? "" : style.label();
             if (span.width() <= 0 || !bracket && label.isEmpty()) continue;
             boolean above = style.side() == 0 ? span.direction >= 0 : style.side() > 0;
-            double edge = above ? top : top + height;
+            double rise = bracket ? span.rise(above, ink, from) : 0;
+            double edge = above ? top - Math.abs(rise) / 2 : top + height + Math.abs(rise) / 2;
+            // Project each obstacle back to the bracket midpoint along its slope.
+            DoubleUnaryOperator offset = x -> rise * ((x - span.left) / span.width() - .5);
             for (int i = from; i < ink.size(); i++) {
                 Ink op = ink.get(i);
-                double low, high;
+                double low, high, left, right;
                 if (op instanceof Line l && l.x() >= span.left && l.x() <= span.right) {
+                    left = right = l.x();
                     high = Math.min(l.y(), l.endY());
                     low = Math.max(l.y(), l.endY());
                 } else if (op instanceof Beam b && Math.max(b.x(), b.endX()) > span.left
                         && Math.min(b.x(), b.endX()) < span.right) {
-                    high = b.top();
-                    low = b.bottom();
+                    left = Math.max(span.left, Math.min(b.x(), b.endX()));
+                    right = Math.min(span.right, Math.max(b.x(), b.endX()));
+                    double a = b.yAt(left) - offset.applyAsDouble(left);
+                    double z = b.yAt(right) - offset.applyAsDouble(right);
+                    edge = above ? Math.min(edge, Math.min(a, z) + Math.min(0, b.thickness()))
+                            : Math.max(edge, Math.max(a, z) + Math.max(0, b.thickness()));
+                    continue;
                 } else if (op instanceof TupletMark t && t.left() < span.right && t.right() > span.left) {
-                    high = t.y() - .95;
-                    low = t.y() + .95;
+                    left = t.left();
+                    right = t.right();
+                    high = t.top();
+                    low = t.bottom();
                 } else if (op instanceof Glyph g && g.x() + 1.2 * g.scale() > span.left && g.x() < span.right) {
+                    left = g.x();
+                    right = left + 1.2 * g.scale();
                     high = g.y() - g.reach(-1);
                     low = g.y() + g.reach(1);
                 } else continue;
-                edge = above ? Math.min(edge, high) : Math.max(edge, low);
+                double a = offset.applyAsDouble(Math.max(span.left, left));
+                double b = offset.applyAsDouble(Math.min(span.right, right));
+                edge = above ? Math.min(edge, high - Math.max(a, b)) : Math.max(edge, low - Math.min(a, b));
             }
             ink.add(new TupletMark(span.first.actual(), span.left, span.right, edge + (above ? -1.2 : 1.2),
-                    above, bracket, label, !span.first.continued(), !span.continues));
+                    above, bracket, label, !span.first.continued(), !span.continues, rise));
         }
     }
 }

@@ -84,10 +84,11 @@ abstract class Drawing {
             for (int side : new int[]{-1, 1}) {
                 double start = side < 0 ? t.left() : t.right();
                 if (side < 0 ? t.leftHook() : t.rightHook()) {
-                    move(start, t.y() + (t.above() ? .65 : -.65));
-                    line(start, t.y());
-                } else move(start, t.y());
-                line(center + side * gap, t.y());
+                    move(start, t.yAt(start) + t.hook());
+                    line(start, t.yAt(start));
+                } else move(start, t.yAt(start));
+                double inner = center + side * gap;
+                line(inner, t.yAt(inner));
             }
             end();
         }

@@ -129,7 +129,9 @@ and `Svg.render(scene, font)`.
 * Tuplets keeps MusicXML sounding durations separate from printed ratios and
   scales native notes by each enclosing group's ratio. TupletLayout joins
   same-system fragments, stacks inner brackets first and leaves continuation
-  hooks open at line breaks. [Nested example](../examples/tuplets.musicxml)
+  hooks open at line breaks. Brackets follow a shared beam on the stem side
+  or the outside notes of the group. Labels stay level. Open fragments and
+  groups with a rest at either end use horizontal brackets. [Nested example](../examples/tuplets.musicxml)
 * DrumMap reads staff positions, stem directions and notehead shapes from
   MuseScore instrument definitions. MusicXML unpitched display steps use the
   same centered grid. Unmapped native hits default to the center line.
@@ -155,6 +157,10 @@ and `Svg.render(scene, font)`.
 * Layout shares horizontal positions across staves and balances system widths.
 * Pagination balances whole systems between explicit page breaks, preserving
   slur continuations, brackets and playback coordinates.
+* MusicXml respects the exporter's beam declaration. When it is absent,
+  a complete primary beam marks that voice as explicitly beamed throughout
+  the part. Untagged short notes in that voice retain individual flags.
+  Grace groups and other voices can still use automatic beaming.
 * Notation shortens outward stems and reserves room for flags and inner beams.
 * Directions imports timed expressions and uniform bold, italic and size settings
   for staff text. Expressions places labels and splits hairpins
@@ -185,7 +191,7 @@ Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, fingerings,
 slides, arpeggios,
-dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets, staff brackets and octave labels.
+dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplet labels and bracket strokes, staff brackets and octave labels.
 Lyric text counts are checked separately from notes. Append `--pages` for
 strict page count and per-page comparisons in the supplied order. Matching
 counts do not establish placement, appearance or exact extender lengths.
@@ -233,7 +239,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, sloped cross-staff beams, mixed-style lyrics, horizontal chord diagrams, rich text, sloped tuplet brackets,
+spanners, sloped cross-staff beams, mixed-style lyrics, horizontal chord diagrams, rich text,
 automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

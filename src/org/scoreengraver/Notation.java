@@ -11,7 +11,8 @@ import static org.scoreengraver.Score.*;
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
-        double axis() { return x + direction * .53 * size; }
+        double axis() { return axis(x, direction, size); }
+        static double axis(double x, int direction, double size) { return x + direction * .53 * size; }
     }
 
     void draw(Bar measure, List<Chord> chords, double center, ToDoubleFunction<Event> position) {

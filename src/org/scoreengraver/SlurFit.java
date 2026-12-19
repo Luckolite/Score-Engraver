@@ -59,11 +59,16 @@ final class SlurFit {
             } else if (op instanceof TupletMark t) {
                 double center = (t.left() + t.right()) / 2;
                 double half = t.halfLabel();
-                clear(center - half, sign * t.y() + 1);
-                clear(center + half, sign * t.y() + 1);
+                if (half > 0) {
+                    clear(center - half, sign * t.y() + 1);
+                    clear(center + half, sign * t.y() + 1);
+                }
                 if (t.bracket()) {
-                    clear(t.left(), sign * t.y() + .35);
-                    clear(t.right(), sign * t.y() + .35);
+                    double tip = Math.max(0, sign * t.hook());
+                    clear(t.left(), sign * t.yAt(t.left()) + .35 + (t.leftHook() ? tip : 0));
+                    clear(t.right(), sign * t.yAt(t.right()) + .35 + (t.rightHook() ? tip : 0));
+                    for (double at = Math.max(x, t.left()) + .5; at < Math.min(endX, t.right()); at += 1)
+                        clear(at, sign * t.yAt(at) + .35);
                 }
             }
         }
@@ -110,7 +115,7 @@ final class SlurFit {
     }
 
     private void clearBeam(Beam b, double at) {
-        double y = b.y() + (at - b.x()) * (b.endY() - b.y()) / (b.endX() - b.x());
+        double y = b.yAt(at);
         clear(at, sign * y + Math.max(0, sign * b.thickness()) + .38);
     }
 

@@ -51,7 +51,7 @@ final class Expressions {
                             Math.max(c.yAt(a), c.yAt(b)) + .2));
                 }
             } else if (op instanceof TupletMark t) {
-                ranges.add(new Range(t.left(), t.right(), t.y() - .9, t.y() + .9));
+                ranges.add(new Range(t.left(), t.right(), t.top(), t.bottom()));
             } else if (op instanceof TabNumber t) {
                 ranges.add(new Range(t.x() - .8, t.x() + .8, t.y() - .75, t.y() + .75));
             } else if (op instanceof Beam b) {

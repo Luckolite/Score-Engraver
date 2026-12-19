@@ -247,6 +247,16 @@ public final class Regression {
     private static void beamGroups() throws Exception {
         String start = "<measure><attributes><divisions>4</divisions>";
         String pitch = "<note><pitch><step>C</step><octave>4</octave></pitch>";
+        String eighth = pitch + "<duration>2</duration><type>eighth</type>";
+        String tagged = start + "</attributes>" + eighth + "<beam>begin</beam></note>" + eighth
+                + "<beam>end</beam></note></measure>";
+        String bare = start + "</attributes>" + (eighth + "</note>").repeat(2) + "</measure>";
+        var spelled = parse(tagged + bare).staves().get(0);
+        check(Chord.plan(spelled.get(1)).stream().map(Chord::group).distinct().count() == 2,
+                "preserve separate flags after a written group without encoding declaration");
+        var other = parse(tagged + bare.replace("<type>", "<voice>2</voice><type>")).staves().get(0);
+        check(Chord.plan(other.get(1)).stream().map(Chord::group).distinct().count() == 1,
+                "another voice retains inferred beams");
         String five = start + "<time><beats>5</beats><beat-type>4</beat-type></time></attributes>"
                 + (pitch + "<duration>2</duration><type>eighth</type></note>").repeat(10) + "</measure>";
         var groups = Chord.plan(parse(five).staves().get(0).get(0)).stream().map(Chord::group).toList();
@@ -388,6 +398,11 @@ public final class Regression {
                 && b.join() == Join.BRACE && b.bottom() - b.top() > 16), "grand staff brace");
     }
 
+    private static Scene.TupletMark firstTuplet(Scene scene) {
+        return scene.ink().stream().filter(Scene.TupletMark.class::isInstance)
+                .map(Scene.TupletMark.class::cast).findFirst().orElseThrow();
+    }
+
     private static void tupletBreaks() throws Exception {
         String opening = "<measure><attributes><divisions>3</divisions></attributes>";
         String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
@@ -395,6 +410,33 @@ public final class Regression {
         String start = note + "<notations><tuplet type='start' placement='below' bracket='yes' show-number='both'/>"
                 + "</notations></note>";
         String stop = note + "<notations><tuplet type='stop'/></notations></note>";
+        String ascending = opening + start + note + "</note>" + stop.replace(">G<", ">A<") + "</measure>";
+        var up = firstTuplet(Layout.engrave(parse(ascending), 110));
+        check(up.rise() == -.5 && up.yAt(up.left()) == up.y() + .25 && up.yAt(up.right()) == up.y() - .25,
+                "below bracket follows upward step");
+        String descending = ascending.replace(">A<", ">F<").replace("below", "above").replace("eighth", "quarter");
+        var down = firstTuplet(Layout.engrave(parse(descending), 110));
+        check(down.above() && down.rise() == .5, "above bracket follows downward step");
+        String leap = ascending.replace(">A</step><octave>4", ">A</step><octave>6").replace("eighth", "quarter");
+        var steep = firstTuplet(Layout.engrave(parse(leap), 110));
+        check(steep.rise() < 0 && steep.rise() >= -1.5, "limit steep bracket");
+        var moved = new java.util.ArrayList<Scene.Ink>();
+        moved.add(up);
+        StaffShift.move(moved, new java.util.ArrayList<>(), 3, 7);
+        var shifted = (Scene.TupletMark) moved.get(0);
+        check(shifted.rise() == up.rise() && shifted.yAt(up.left() + 3) == up.yAt(up.left()) + 7,
+                "preserve slope when positioning staff");
+        String beamed = ascending.replace("below", "above").replace("<type>eighth</type>",
+                "<type>eighth</type><stem>up</stem>").replaceFirst("<notations>", "<beam>begin</beam><notations>")
+                .replace("</stem></note>", "</stem><beam>continue</beam></note>")
+                .replace("</stem><notations>", "</stem><beam>end</beam><notations>");
+        Scene group = Layout.engrave(parse(beamed), 110);
+        var markAbove = firstTuplet(group);
+        var beam = group.ink().stream().filter(Scene.Beam.class::isInstance)
+                .map(Scene.Beam.class::cast).findFirst().orElseThrow();
+        double gap = beam.y() - markAbove.yAt(beam.x());
+        check(gap >= 1 && markAbove.rise() < 0
+                && Math.abs(gap - (beam.endY() - markAbove.yAt(beam.endX()))) < .001, "bracket parallel to beam");
         String joined = opening + start + "</measure><measure>" + note + "</note>" + stop + "</measure>";
         Scene scene = Layout.engrave(parse(joined), 110);
         var marks = scene.ink().stream().filter(Scene.TupletMark.class::isInstance)
@@ -407,7 +449,7 @@ public final class Regression {
         for (var page : pages) {
             var mark = page.scene().ink().stream().filter(Scene.TupletMark.class::isInstance)
                     .map(Scene.TupletMark.class::cast).findFirst().orElseThrow();
-            check(mark.leftHook() == (page.first() == 0) && mark.rightHook() == (page.first() == 1)
+            check(mark.rise() == 0 && mark.leftHook() == (page.first() == 0) && mark.rightHook() == (page.first() == 1)
                     && mark.label().isEmpty() == (page.first() == 1), "open fragment ends and single label");
         }
         Score truncated = parse(joined.replace(stop, note + "</note>"));

@@ -2,7 +2,9 @@ package org.scoreengraver;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import static org.scoreengraver.Xml.*;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -19,14 +21,16 @@ public final class MusicXml {
 
     static Score read(Element root) throws SAXException {
         if (!root.getTagName().equals("score-partwise")) throw new SAXException("Expected score-partwise");
-        boolean explicitBeams = children(root, "identification").stream()
+        var beamSupport = children(root, "identification").stream()
                 .flatMap(i -> children(i, "encoding").stream())
                 .flatMap(e -> children(e, "supports").stream())
-                .anyMatch(s -> "beam".equals(s.getAttribute("element")) && "yes".equals(s.getAttribute("type")));
+                .filter(s -> "beam".equals(s.getAttribute("element")))
+                .map(s -> "yes".equals(s.getAttribute("type"))).findFirst();
         StaffGroups groups = new StaffGroups();
         FormReader form = new FormReader();
         List<List<Bar>> result = new ArrayList<>();
         for (Element part : children(root, "part")) {
+            Set<String> written = beamSupport.isPresent() ? Set.of() : writtenBeams(part);
             List<Staff> group = new ArrayList<>();
             group.add(new Staff());
             var placement = new PartPlacement();
@@ -69,7 +73,9 @@ public final class MusicXml {
                                 cursor = cursor.plus(duration);
                                 graceIndex = grace ? graceIndex + 1 : 0;
                             }
-                            Event event = note(e, onset, duration, graceIndex, explicitBeams, result.size());
+                            String voice = text(e, "voice");
+                            boolean explicit = beamSupport.orElse(false) || !grace && written.contains(voice);
+                            Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size());
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
                             // Display steps are relative to the bottom rule. Normalize reduced
@@ -169,7 +175,30 @@ public final class MusicXml {
         }
     }
 
-    private static Event note(Element e, Time onset, Time duration, int graceIndex, boolean explicitBeams, int part) {
+    // Some exports omit encoding/supports but still spell out beams. A complete
+    // primary group distinguishes a written voice from an isolated beam hook.
+    private static Set<String> writtenBeams(Element part) {
+        var voices = new HashSet<String>();
+        var open = new HashSet<String>();
+        var beams = part.getElementsByTagName("beam");
+        for (int i = 0; i < beams.getLength(); i++) {
+            Element beam = (Element) beams.item(i);
+            String level = beam.getAttribute("number");
+            if (!level.isEmpty() && !level.equals("1")) continue;
+            if (!(beam.getParentNode() instanceof Element note) || !note.getTagName().equals("note")
+                    || has(note, "grace")) continue;
+            String voice = text(note, "voice");
+            if (voices.contains(voice)) continue;
+            switch (beam.getTextContent().strip()) {
+                case "begin" -> open.add(voice);
+                case "end" -> { if (open.remove(voice)) voices.add(voice); }
+            }
+        }
+        return voices;
+    }
+
+    private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
+                              boolean explicitBeams, int part) {
         Integer step = null;
         int alter = 0;
         boolean unpitched = has(e, "unpitched");
@@ -247,7 +276,7 @@ public final class MusicXml {
             }
         List<String> beams = children(e, "beam").stream().map(Node::getTextContent).toList();
         BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
-        return new Event(onset, duration, text(e, "voice"), step, alter, text(e, "accidental"),
+        return new Event(onset, duration, voice, step, alter, text(e, "accidental"),
                 value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll, null,
