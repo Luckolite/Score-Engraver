@@ -44,10 +44,21 @@ final class PdfDrawing extends Drawing {
         return out.append("Q\n").toString();
     }
 
+    @Override void rotate(double x, double y, double angle) {
+        double cos = Math.cos(angle), sin = Math.sin(angle);
+        out.append("q ");
+        point(cos, sin);
+        point(-sin, cos);
+        point(x, y);
+        out.append("cm\n");
+    }
+
+    @Override void restore() { out.append("Q\n"); }
+
     @Override void begin(String tag, double stroke, boolean filled, boolean dashed) {
         out.append("q ");
         if (stroke > 0) out.append(number(stroke)).append(" w ");
-        if (tag.equals("Arpeggio")) out.append("1 J ");
+        if (roundCaps(tag)) out.append("1 J ");
         if (filled && stroke > 0) out.append("1 j ");
         if (dashed) out.append("[.85 .45] 0 d ");
         paint = filled ? (stroke > 0 ? "B" : "f") : "S";

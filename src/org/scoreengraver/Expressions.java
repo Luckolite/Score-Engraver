@@ -40,7 +40,10 @@ final class Expressions {
             } else if (op instanceof Glyph g) {
                 ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
             } else if (op instanceof Slide s) {
-                ranges.add(new Range(s.x(), s.endX(), Math.min(s.y(), s.endY()) - .1, Math.max(s.y(), s.endY()) + .1));
+                double pad = s.clearance();
+                double label = s.labelSize() > 0 ? s.labelSize() + .45 : 0;
+                ranges.add(new Range(s.x() - label, s.endX() + label,
+                        Math.min(s.y(), s.endY()) - pad - label, Math.max(s.y(), s.endY()) + pad));
             } else if (op instanceof Curve c) {
                 for (int j = 0; j < 8; j++) {
                     double a = j / 8.0, b = (j + 1) / 8.0;

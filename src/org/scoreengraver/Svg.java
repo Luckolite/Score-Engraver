@@ -49,13 +49,20 @@ public final class Svg extends Drawing {
         out.append("</text>");
     }
 
+    @Override void rotate(double x, double y, double angle) {
+        out.append("<g transform='translate(").append(x).append(' ').append(y)
+                .append(") rotate(").append(Math.toDegrees(angle)).append(")'>");
+    }
+
+    @Override void restore() { out.append("</g>"); }
+
     @Override void begin(String tag, double stroke, boolean filled, boolean dashed) {
         out.append("<path ");
         if (!tag.isEmpty()) out.append("class='").append(tag).append("' ");
         if (!filled) out.append("fill='none' ");
         if (stroke > 0) out.append("stroke='black' stroke-width='").append(stroke).append("' ");
         if (filled && stroke > 0) out.append("stroke-linejoin='round' ");
-        if (tag.equals("Arpeggio")) out.append("stroke-linecap='round' ");
+        if (roundCaps(tag)) out.append("stroke-linecap='round' ");
         if (dashed) out.append("stroke-dasharray='.85 .45' ");
         out.append("d='");
     }

@@ -45,6 +45,50 @@ public final class Regression {
         check(pins.size() == 1 && pins.get(0).rightGap() == .6, "end hairpin at line break");
     }
 
+    private static void gestures() throws Exception {
+        String low = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>";
+        String high = low.replace("step>E", "step>G").replace("octave>4", "octave>5");
+        String chord = high.replace("<note>", "<note><chord/>");
+        String end = "</notations></note>";
+        String roll = low + "<notations><arpeggiate/>" + end
+                + chord + "<notations><arpeggiate direction='up'/>" + end;
+        String block = low + "<notations><non-arpeggiate type='bottom'/>" + end
+                + chord + "<notations><non-arpeggiate type='top'/>" + end;
+        String start = low + "<notations><glissando type='start'>gliss.</glissando>" + end;
+        String stop = high + "<notations><glissando type='stop'/>" + end;
+        Score score = parse("<measure>" + roll + roll.replace("'up'", "'down'") + block
+                + "</measure><measure>" + start + stop + "</measure>");
+        var scene = Layout.pages(score, 100, 80).get(0).scene();
+        var shapes = scene.ink().stream().filter(Scene.Arpeggio.class::isInstance)
+                .map(i -> ((Scene.Arpeggio) i).style()).toList();
+        check(shapes.equals(java.util.List.of(RollStyle.UP, RollStyle.DOWN, RollStyle.BRACKET)), "roll directions");
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("class='Glissando'") && svg.contains("rotate(") && svg.contains("gliss.")
+                && svg.split("class='RollArrow'").length == 3, "glissando and arrow paths");
+        var split = parse("<measure>" + start + "</measure><measure><print new-page='yes'/>" + stop + "</measure>");
+        var pages = Layout.pages(split, 100, 80);
+        check(pages.size() == 2, "explicit glissando page break");
+        for (var page : pages) {
+            var fragment = page.scene().ink().stream().filter(Scene.Slide.class::isInstance)
+                    .map(Scene.Slide.class::cast).findFirst().orElseThrow();
+            check(fragment.endY() < fragment.y() && fragment.endX() - fragment.x() > 1,
+                    "broken glissando retains its slope and clears the new system header");
+            check(fragment.style().wavy() && fragment.style().label().isEmpty() == (page.first() > 0),
+                    "glissando label only at start");
+        }
+        for (String pattern : java.util.List.of("dotted", "dashed")) {
+            String opening = start.replace("glissando", "slide").replace("type='start'",
+                    "type='start' line-type='" + pattern + "'");
+            var patterned = parse("<measure>" + opening + stop.replace("glissando", "slide") + "</measure>");
+            var drawing = Svg.render(Layout.engrave(patterned, 100), new byte[0]);
+            check(drawing.contains(pattern.equals("dotted") ? "DottedSlide" : "DashedSlide"), "slide pattern");
+        }
+        var straight = parse("<measure>" + start.replace("type='start'", "type='start' line-type='solid'")
+                + stop + "</measure>");
+        check(Layout.engrave(straight, 100).ink().stream().anyMatch(i -> i instanceof Scene.Slide s
+                && !s.style().wavy()), "explicit solid glissando");
+    }
+
     private static void rollsAndSlides() throws Exception {
         String pitched = "<pitch><step>F</step><octave>4</octave></pitch>";
         String roll = "<notations><arpeggiate number='1'/></notations>";
@@ -234,6 +278,7 @@ public final class Regression {
         voices();
         verticalSpace();
         technique();
+        gestures();
         rollsAndSlides();
         multipleRests();
         repeatBoundaries();

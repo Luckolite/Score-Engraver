@@ -179,15 +179,23 @@ public final class MusicXml {
         boolean slash = children(e, "grace").stream().anyMatch(g -> "yes".equals(g.getAttribute("slash")));
         for (Element notation : children(e, "notations"))
             for (Element group : children(notation, null)) {
-                if (group.getTagName().equals("arpeggiate")) {
+                if (group.getTagName().equals("arpeggiate") || group.getTagName().equals("non-arpeggiate")) {
+                    if ("no".equals(group.getAttribute("print-object"))) continue;
                     String number = group.getAttribute("number");
-                    roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0);
+                    RollStyle shape = group.getTagName().equals("non-arpeggiate") ? RollStyle.BRACKET
+                            : switch (group.getAttribute("direction")) {
+                                case "up" -> RollStyle.UP;
+                                case "down" -> RollStyle.DOWN;
+                                default -> RollStyle.NORMAL;
+                            };
+                    roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0, shape);
                     continue;
                 }
                 CurveKind kind = switch (group.getTagName()) {
                     case "slur" -> CurveKind.SLUR;
                     case "tied" -> CurveKind.TIE;
                     case "slide" -> CurveKind.SLIDE;
+                    case "glissando" -> CurveKind.GLISSANDO;
                     default -> null;
                 };
                 if (kind != null) {
@@ -199,8 +207,19 @@ public final class MusicXml {
                         case "below" -> -1;
                         default -> 0;
                     };
-                    endpoints.add(new Endpoint(kind,
-                            type.equals("start"), number.isEmpty() ? 1 : Integer.parseInt(number), direction));
+                    SlideStyle slide = SlideStyle.PLAIN;
+                    if (kind.connectsHeads() && type.equals("start")) {
+                        SlideLine line = switch (group.getAttribute("line-type")) {
+                            case "wavy" -> SlideLine.WAVY;
+                            case "dashed" -> SlideLine.DASHED;
+                            case "dotted" -> SlideLine.DOTTED;
+                            case "solid" -> SlideLine.SOLID;
+                            default -> kind == CurveKind.GLISSANDO ? SlideLine.WAVY : SlideLine.SOLID;
+                        };
+                        slide = new SlideStyle(line, group.getTextContent().strip());
+                    }
+                    endpoints.add(new Endpoint(kind, type.equals("start"),
+                            number.isEmpty() ? 1 : Integer.parseInt(number), direction, slide));
                 } else {
                     if (group.getTagName().equals("technical") && has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));

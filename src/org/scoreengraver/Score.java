@@ -134,8 +134,20 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double height() { return tab() ? (tabLines - 1) * 1.5 : 4; }
     }
 
-    public enum CurveKind { SLUR, TIE, SLIDE }
-    public record Endpoint(CurveKind kind, boolean start, int number, int direction) {}
+    public enum CurveKind {
+        SLUR, TIE, SLIDE, GLISSANDO;
+        boolean connectsHeads() { return this == SLIDE || this == GLISSANDO; }
+    }
+    public enum SlideLine { SOLID, WAVY, DASHED, DOTTED }
+    public record SlideStyle(SlideLine line, String label) {
+        static final SlideStyle PLAIN = new SlideStyle(SlideLine.SOLID, "");
+        boolean wavy() { return line == SlideLine.WAVY; }
+    }
+    public record Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide) {
+        public Endpoint(CurveKind kind, boolean start, int number, int direction) {
+            this(kind, start, number, direction, SlideStyle.PLAIN);
+        }
+    }
     public enum BeamMode { AUTO, START, JOIN, SINGLE, BREAK_SECONDARY, BREAK_TERTIARY }
     /** String 1 is the top printed line. */
     public record Fret(int string, int number) {
@@ -143,8 +155,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (string < 1 || number < 0) throw new IllegalArgumentException("Invalid fret");
         }
     }
+    public enum RollStyle { NORMAL, UP, DOWN, BRACKET, STRAIGHT_UP, STRAIGHT_DOWN }
     /** MusicXML links numbered notes within a part. Native rolls specify a staff span. */
-    public record Roll(int part, int number, int staffSpan) {}
+    public record Roll(int part, int number, int staffSpan, RollStyle style) {
+        public Roll(int part, int number, int staffSpan) {
+            this(part, number, staffSpan, RollStyle.NORMAL);
+        }
+    }
 
     /** Identity of the first attack of a beam crossing staves within a measure. */
     public record BeamLink(int staff, int index) {}

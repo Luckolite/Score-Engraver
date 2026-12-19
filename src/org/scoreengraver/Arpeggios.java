@@ -23,6 +23,7 @@ final class Arpeggios {
 
     private static final class Span {
         final int origin, count;
+        RollStyle style = RollStyle.NORMAL;
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
         Span(int origin, int count) { this.origin = origin; this.count = count; }
         void include(Anchor a) {
@@ -51,7 +52,9 @@ final class Arpeggios {
             if (roll == null) continue;
             Key key = roll.staffSpan() > 0 ? new Key(a.staff(), 0, event.voice())
                     : new Key(roll.part(), roll.number(), "");
-            column.spans.computeIfAbsent(key, k -> new Span(a.staff(), roll.staffSpan())).include(a);
+            Span span = column.spans.computeIfAbsent(key, k -> new Span(a.staff(), roll.staffSpan()));
+            if (roll.style() != RollStyle.NORMAL) span.style = roll.style();
+            span.include(a);
         }
         for (int bar = first; bar < end; bar++) {
             var attacks = bars.remove(bar);
@@ -62,7 +65,7 @@ final class Arpeggios {
                     for (Anchor a : column.notes)
                         if (a.staff() > span.origin && a.staff() - span.origin < span.count) span.include(a);
                     double x = column.notes.get(0).x() - column.bearing - 1.48;
-                    ink.add(new Arpeggio(x, span.high - .62, span.low + .62));
+                    ink.add(new Arpeggio(x, span.high - .62, span.low + .62, span.style));
                 }
             }
         }

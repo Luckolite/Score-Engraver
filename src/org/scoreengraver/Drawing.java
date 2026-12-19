@@ -9,6 +9,8 @@ abstract class Drawing {
         Type(double size, boolean bold, boolean italic) { this(Face.SERIF, size, bold, italic); }
     }
     abstract void text(String value, double x, double y, Align align, Type type, boolean halo);
+    abstract void rotate(double x, double y, double angle);
+    abstract void restore();
     abstract void begin(String tag, double stroke, boolean filled, boolean dashed);
     abstract void move(double x, double y);
     abstract void line(double x, double y);
@@ -49,12 +51,8 @@ abstract class Drawing {
                         new Type(Face.SANS, 1.48, false, false), true);
             } else if (op instanceof MultiRest r) multiRest(r);
             else if (op instanceof Arpeggio a) arpeggio(a);
-            else if (op instanceof Slide s) {
-                begin("Slide", .15, false, false);
-                move(s.x(), s.y());
-                line(s.endX(), s.endY());
-                end();
-            } else if (op instanceof Line l) segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness());
+            else if (op instanceof Slide s) slide(s);
+            else if (op instanceof Line l) segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness());
             else if (op instanceof Curve c) {
                 double dx = c.arm();
                 double left = c.leftY() - c.thickness() / 2, right = c.rightY() - c.thickness() / 2;
@@ -119,15 +117,80 @@ abstract class Drawing {
         text(digits.toString(), center, y - 3.4, Align.CENTER, new Type(Face.MUSIC, 4, false, false), false);
     }
 
+    private void slide(Slide s) {
+        if (s.style().wavy()) {
+            wave("Glissando", s.x(), s.y(), s.endX(), s.endY(), .96, .68);
+        } else if (s.style().line() == Score.SlideLine.DASHED || s.style().line() == Score.SlideLine.DOTTED) {
+            boolean dots = s.style().line() == Score.SlideLine.DOTTED;
+            int steps = Math.max(1, (int) Math.round(s.length() / (dots ? .51 : 1.32)));
+            double dx = (s.endX() - s.x()) / steps, dy = (s.endY() - s.y()) / steps;
+            double half = dots ? .015 : .33;
+            begin(dots ? "DottedSlide" : "DashedSlide", dots ? .2 : .15, false, false);
+            for (int i = 0; i < steps; i++) {
+                move(s.x() + dx * (i + .5 - half), s.y() + dy * (i + .5 - half));
+                line(s.x() + dx * (i + .5 + half), s.y() + dy * (i + .5 + half));
+            }
+            end();
+        } else {
+            begin("Slide", .15, false, false);
+            move(s.x(), s.y());
+            line(s.endX(), s.endY());
+            end();
+        }
+        double size = s.labelSize();
+        if (size == 0) return;
+        rotate((s.x() + s.endX()) / 2, (s.y() + s.endY()) / 2,
+                Math.atan2(s.endY() - s.y(), s.endX() - s.x()));
+        text(s.style().label(), 0, -s.clearance() - .4, Align.CENTER, new Type(size, false, true), true);
+        restore();
+    }
+
     private void arpeggio(Arpeggio a) {
-        double height = a.bottom() - a.top();
-        int waves = Math.max(1, (int) Math.round(height / 1.05));
-        double step = height / waves;
-        begin("Arpeggio", .18, false, false);
-        move(a.x(), a.top());
+        double x = a.x(), top = a.top(), bottom = a.bottom();
+        if (a.style() == Score.RollStyle.BRACKET) {
+            begin("Arpeggio", .17, false, false);
+            move(x + .65, top);
+            line(x, top);
+            line(x, bottom);
+            line(x + .65, bottom);
+            end();
+            return;
+        }
+        int direction = switch (a.style()) {
+            case UP, STRAIGHT_UP -> -1;
+            case DOWN, STRAIGHT_DOWN -> 1;
+            default -> 0;
+        };
+        double tip = direction < 0 ? top : bottom;
+        double inset = Math.min(.6, (bottom - top) * .4);
+        if (direction < 0) top += inset;
+        if (direction > 0) bottom -= inset;
+        if (a.style() == Score.RollStyle.STRAIGHT_UP || a.style() == Score.RollStyle.STRAIGHT_DOWN)
+            segment(x, top, x, bottom, .18);
+        else wave("Arpeggio", x, top, x, bottom, 1.05, .87);
+        if (direction == 0) return;
+        begin("RollArrow", 0, true, false);
+        move(x, tip);
+        line(x + .48, tip - direction * .94);
+        line(x, tip - direction * .56);
+        line(x - .48, tip - direction * .94);
+        close();
+        end();
+    }
+
+    // Fit whole periods along the line, displacing the controls along its normal.
+    private void wave(String tag, double x, double y, double right, double bottom, double period, double amplitude) {
+        double dx = right - x, dy = bottom - y, length = Math.hypot(dx, dy);
+        if (length <= 0) return;
+        int waves = Math.max(1, (int) Math.round(length / period));
+        double nx = -dy / length * amplitude, ny = dx / length * amplitude;
+        double sx = dx / waves, sy = dy / waves;
+        begin(tag, .18, false, false);
+        move(x, y);
         for (int i = 0; i < waves; i++) {
-            double y = a.top() + i * step;
-            cubic(a.x() - .87, y + step * .37, a.x() + .87, y + step * .63, a.x(), y + step);
+            cubic(x + sx * (i + .37) + nx, y + sy * (i + .37) + ny,
+                    x + sx * (i + .63) - nx, y + sy * (i + .63) - ny,
+                    x + sx * (i + 1), y + sy * (i + 1));
         }
         end();
     }
@@ -194,6 +257,10 @@ abstract class Drawing {
             close();
             end();
         }
+    }
+
+    static boolean roundCaps(String tag) {
+        return tag.equals("Arpeggio") || tag.equals("DottedSlide");
     }
 
     static boolean tempoGlyph(String value) {

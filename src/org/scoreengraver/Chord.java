@@ -40,7 +40,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         return result;
     }
 
-    private static double height(Bar bar, Event note) {
+    static double height(Bar bar, Event note) {
         if (bar.tab()) {
             if (note.step() == null) return bar.height() / 2;
             Fret fret = note.style().fret();

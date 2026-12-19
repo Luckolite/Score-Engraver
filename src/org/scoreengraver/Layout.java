@@ -115,10 +115,18 @@ public final class Layout {
                     Event note = measure.events().get(head.index());
                     if (!note.visible()) continue;
                     if (note.style().roll() != null) rolled.add(column);
-                    if (note.grace()) {
-                        for (Endpoint endpoint : note.style().endpoints())
-                            if (endpoint.start() && endpoint.kind() == CurveKind.SLIDE)
-                                trailing.merge(column, chord.after() + 1.15, Math::max);
+                    for (Endpoint endpoint : note.style().endpoints()) {
+                        if (!endpoint.kind().connectsHeads()) continue;
+                        if (!endpoint.start()) {
+                            if (note.onset().equals(Time.ZERO) && !note.grace())
+                                columns.merge(column, chord.before() + 1.5, Math::max);
+                            continue;
+                        }
+                        double extra = note.grace() ? 1.15 : 0;
+                        if (endpoint.slide().wavy()) extra = Math.max(extra, 1);
+                        String label = endpoint.slide().label();
+                        if (!label.isBlank()) extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
+                        if (extra > 0) trailing.merge(column, chord.after() + extra, Math::max);
                     }
                     for (Lyric lyric : note.style().lyrics()) {
                         if (lyric.text().isEmpty()) continue;

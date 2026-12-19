@@ -13,8 +13,8 @@ import static org.scoreengraver.Scene.*;
 final class Curves {
     private record Key(String voice, CurveKind kind, int number, Integer pitch) {}
     private record Point(int bar, int event) {}
-    private record Start(Point point, int direction) {}
-    private record Span(Point from, Point to, CurveKind kind, int direction) {}
+    private record Start(Point point, int direction, SlideStyle slide) {}
+    private record Span(Point from, Point to, CurveKind kind, int direction, SlideStyle slide) {}
     private record Continuation(Span span, int direction, double height) {}
     record SystemLine(double left, double right, double top, List<Anchor> notes, List<Ink> obstacles) {}
 
@@ -41,10 +41,10 @@ final class Curves {
                         int direction = end.direction();
                         if (direction == 0 && voices.active())
                             direction = voices.direction(event, 0);
-                        starts.push(new Start(point, direction));
+                        starts.push(new Start(point, direction, end.slide()));
                     } else if (!starts.isEmpty()) {
                         Start start = starts.pop();
-                        spans.add(new Span(start.point, point, end.kind(), start.direction));
+                        spans.add(new Span(start.point, point, end.kind(), start.direction, start.slide));
                     }
                 }
             }
@@ -67,7 +67,7 @@ final class Curves {
             Span span = item.span;
             Anchor from = span.from.bar < first ? null : notes.get(span.from);
             Anchor to = span.to.bar >= end ? null : notes.get(span.to);
-            if (span.kind == CurveKind.SLIDE) {
+            if (span.kind.connectsHeads()) {
                 Slide slide = slide(line, from, to, item);
                 if (slide != null) ink.add(slide);
                 continue;
@@ -98,8 +98,21 @@ final class Curves {
             rightInset = (note.value() == 1 ? 1.1 : .85) + (note.accidental().isEmpty() ? 0 : 1.25);
         }
         if (right - x <= leftInset + rightInset) return null;
+        // Broken slides retain their direction at both system edges. Limit the
+        // rise of each fragment so a large leap does not become a vertical stroke.
+        if (to == null || from == null) {
+            Point target = item.span.to;
+            Bar destination = bars.get(target.bar);
+            double rise = Chord.height(destination, destination.events().get(target.event)) - item.height;
+            double limit = Math.min(1.35, (right - x) * .45);
+            double delta = Math.max(-limit, Math.min(limit, rise));
+            if (to == null) endY = startY + delta;
+            else startY = endY - delta;
+        }
         double slope = (endY - startY) / (right - x);
-        return new Slide(x + leftInset, startY + slope * leftInset, right - rightInset, endY - slope * rightInset);
+        SlideStyle style = item.span.slide;
+        if (from == null && !style.label().isEmpty()) style = new SlideStyle(style.line(), "");
+        return new Slide(x + leftInset, startY + slope * leftInset, right - rightInset, endY - slope * rightInset, style);
     }
 
     private static Curve tie(SystemLine line, Anchor from, Anchor to, Continuation item) {

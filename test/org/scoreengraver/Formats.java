@@ -182,11 +182,23 @@ final class Formats {
                     + "</Note></Chord>";
             String staff = "<Staff><Measure><voice>" + chord + "</voice></Measure></Staff>";
             Files.writeString(file, "<museScore version='4.00'><Score>"
-                    + staff.replace("</Chord>", "<Arpeggio><span>5</span></Arpeggio></Chord>")
+                    + staff.replace("</Chord>", "<Arpeggio><subtype>2</subtype><span>5</span></Arpeggio></Chord>")
                     + staff + "</Score></museScore>");
             var rolled = Layout.engrave(ScoreFiles.read(file), 100);
             require(rolled.ink().stream().anyMatch(op -> op instanceof Scene.Arpeggio a
-                    && a.top() < rolled.anchors().get(0).y() && a.bottom() > rolled.anchors().get(1).y()));
+                    && a.style() == RollStyle.DOWN && a.top() < rolled.anchors().get(0).y() && a.bottom() > rolled.anchors().get(1).y()));
+            Files.writeString(file, """
+                    <museScore version="4.00"><Score><Staff><Measure><voice>
+                      <Chord><durationType>quarter</durationType><Note><pitch>60</pitch>
+                        <Spanner type="Glissando"><Glissando><subtype>1</subtype><text>slide</text></Glissando>
+                          <next/></Spanner></Note></Chord>
+                      <Chord><durationType>quarter</durationType><Note><pitch>72</pitch>
+                        <Spanner type="Glissando"><prev/></Spanner></Note></Chord>
+                    </voice></Measure></Staff></Score></museScore>
+                    """);
+            var gliss = Layout.engrave(ScoreFiles.read(file), 100);
+            require(gliss.ink().stream().anyMatch(op -> op instanceof Scene.Slide s
+                    && s.style().wavy() && s.style().label().equals("slide") && s.endY() < s.y()));
             String guitar = NATIVE.replace("<Staff>", """
                     <Part><Staff/><Instrument><transposeChromatic>-12</transposeChromatic>
                     <transposeDiatonic>-7</transposeDiatonic></Instrument></Part><Staff>

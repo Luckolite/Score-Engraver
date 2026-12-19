@@ -123,7 +123,11 @@ and `Svg.render(scene, font)`.
   clear noteheads, stems, beams, articulations and nested spans.
 * Arpeggios reserves a shared column for rolled chords, then joins the marked
   notes across staves after vertical placement. MusicXML numbers are local
-  to the part. Native spans are measured in voice tracks.
+  to the part. Native spans are measured in voice tracks. Directional arrows
+  and non-arpeggiation brackets use the same column as a plain roll.
+* Slides and glissandi keep their direction across system breaks. Labels follow
+  the line on its first segment when there is space. The [gesture example](../examples/gestures.musicxml)
+  shows the MusicXML forms. Dashed and dotted slides fit whole marks between the noteheads.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Credits and Heading select first-page titles and bylines, with catalogue
   metadata as a fallback. Rights text follows the final system. PartNames
@@ -213,7 +217,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, sloped cross-staff beams, wavy glissandi, directional roll arrows, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
+spanners, sloped cross-staff beams, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
 percussion, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

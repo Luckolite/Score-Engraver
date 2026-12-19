@@ -279,7 +279,15 @@ final class MuseScore {
             if (visible(arpeggio)) {
                 // Native spans count voice tracks inclusively, four tracks per staff.
                 int tracks = Math.max(1, number(arpeggio, "span", 1));
-                roll = new Roll(-1, 1, 1 + (tracks - 1) / 4);
+                RollStyle shape = switch (text(arpeggio, "subtype")) {
+                    case "1" -> RollStyle.UP;
+                    case "2" -> RollStyle.DOWN;
+                    case "3" -> RollStyle.BRACKET;
+                    case "4" -> RollStyle.STRAIGHT_UP;
+                    case "5" -> RollStyle.STRAIGHT_DOWN;
+                    default -> RollStyle.NORMAL;
+                };
+                roll = new Roll(-1, 1, 1 + (tracks - 1) / 4, shape);
             }
         }
         int string = number(note, "string", -1), fret = number(note, "fret", -1);
@@ -304,14 +312,21 @@ final class MuseScore {
             };
             if (type == null) continue;
             int direction = 0;
-            for (Element detail : children(span, name))
+            SlideStyle slide = SlideStyle.PLAIN;
+            for (Element detail : children(span, name)) {
+                if (type == CurveKind.SLIDE) {
+                    String label = has(detail, "text") ? text(detail, "text") : "gliss.";
+                    SlideLine line = text(detail, "subtype").equals("1") ? SlideLine.WAVY : SlideLine.SOLID;
+                    slide = new SlideStyle(line, label);
+                }
                 direction = switch (text(detail, "up")) {
                     case "up" -> 1;
                     case "down" -> -1;
                     default -> 0;
                 };
+            }
             if (has(span, "prev")) result.add(new Endpoint(type, false, 1, 0));
-            if (has(span, "next")) result.add(new Endpoint(type, true, 1, direction));
+            if (has(span, "next")) result.add(new Endpoint(type, true, 1, direction, slide));
         }
     }
 

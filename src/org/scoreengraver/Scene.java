@@ -11,8 +11,23 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
 
     public sealed interface Ink permits MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, TupletMark, Bracket {}
     public record MultiRest(int count, double left, double right, double centerY) implements Ink {}
-    public record Slide(double x, double y, double endX, double endY) implements Ink {}
-    public record Arpeggio(double x, double top, double bottom) implements Ink {}
+    public record Slide(double x, double y, double endX, double endY, Score.SlideStyle style) implements Ink {
+        public Slide(double x, double y, double endX, double endY) {
+            this(x, y, endX, endY, Score.SlideStyle.PLAIN);
+        }
+        double length() { return Math.hypot(endX - x, endY - y); }
+        double labelSize() {
+            if (style.label().isBlank()) return 0;
+            double size = Math.min(1.5, (length() - .6) / TextMetrics.ems(style.label()));
+            return size < 1 ? 0 : size;
+        }
+        double clearance() { return style.wavy() ? .32 : .1; }
+    }
+    public record Arpeggio(double x, double top, double bottom, Score.RollStyle style) implements Ink {
+        public Arpeggio(double x, double top, double bottom) {
+            this(x, top, bottom, Score.RollStyle.NORMAL);
+        }
+    }
     public enum Align { LEFT, CENTER, RIGHT }
     public record Caption(Credits.Role role, String text, double x, double y, double size, Align align) implements Ink {}
     public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
