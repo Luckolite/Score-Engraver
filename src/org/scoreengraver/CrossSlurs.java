@@ -29,6 +29,7 @@ final class CrossSlurs {
     private final Set<Endpoint> routed = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<Span> spans = new ArrayList<>();
     private final Map<Span, Integer> directions = new IdentityHashMap<>();
+    private final Map<Span, Integer> fragments = new IdentityHashMap<>();
     final List<Curves> local;
     private final int[] rowStart;
 
@@ -136,7 +137,16 @@ final class CrossSlurs {
             }
             Curve curve = SlurFit.fit(line, a, b, direction,
                     span.from.mark.direction() == 0 && a != null && b != null, a != null && span.from.event.grace());
-            if (curve != null) ink.add(curve.withStroke(span.from.mark.stroke()));
+            int fragment = fragments.getOrDefault(span, 0);
+            if (curve != null) {
+                double sourceScale = score.systemLayout().staffSize(span.from.staff, first);
+                ink.add(span.from.mark.slurPlacement().apply(curve.withStroke(span.from.mark.stroke()),
+                        fragment, sourceScale));
+            }
+            if (!span.from.mark.slurPlacement().segments().isEmpty()) {
+                if (span.to.bar >= end) fragments.put(span, fragment + 1);
+                else fragments.remove(span);
+            }
         }
     }
 }

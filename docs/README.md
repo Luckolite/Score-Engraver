@@ -770,7 +770,20 @@ events, and numbered tablature with explicit strings and frets. For MuseScore
 2 files, LegacySlurs pairs chord references by ID on each staff. Same-voice
 slurs can overlap and continue across systems. The importer honors explicit
 `up` and `down` directions, skips unmatched endpoints and fits the curve
-to the current layout. It does not reproduce manual control-point offsets.
+to the current layout.
+[Manual slur example](../examples/manual-slur.mscx) applies native
+`SlurSegment` offset data to the current layout. The two tips and two
+Bézier controls can move independently in staff spaces. Segment translation
+and fragment indices are preserved, including a legacy position field.
+The rendered curve uses independent control arms, so its collision
+geometry follows its final centerline. These relative offsets can produce
+a different absolute shape if the score reflows or the automatic curve
+differs from MuseScore's. If offsets reverse the endpoints or controls in
+a new layout, the engraver keeps the curve left to right.
+In a controlled MuseScore 4.7.5 SVG comparison, a one-space offset to the
+left control point and a one-space translation each produced the same
+relative coordinate changes in both engines. MusicXML Bézier coordinates
+still need import support.
 NativeSpanners matches modern slur endpoints using the saved voice and
 measure offsets, fractional time and grace note index. This lets two slurs
 cross, start together or share a destination. When location data is absent,

@@ -86,20 +86,20 @@ public final class SlurAudit {
             if (!(op instanceof Curve c) || c.kind() != (counts.ties ? Score.CurveKind.TIE : Score.CurveKind.SLUR)) continue;
             counts.total++;
             // Opposite turns at the two control points imply an inflection.
-            double span = c.endX() - c.x(), middle = span - 2 * c.arm();
+            double span = c.endX() - c.x(), middle = span - c.arm() - c.rightArm();
             // Profile the tangents relative to the chord. A steep arch can be
             // necessary to avoid obstacles, so this is a diagnostic only.
             if (!counts.ties && span >= 4) {
                 counts.wide++;
                 double slope = Math.atan2(c.endY() - c.y(), span);
                 double left = Math.atan2(c.leftY() - c.y(), c.arm());
-                double right = Math.atan2(c.endY() - c.rightY(), c.arm());
+                double right = Math.atan2(c.endY() - c.rightY(), c.rightArm());
                 if (Math.toDegrees(Math.abs(left - slope) + Math.abs(right - slope)) / 2 > 50)
                     counts.steep++;
             }
             double shoulderDelta = c.rightY() - c.leftY();
             double turnIn = c.arm() * shoulderDelta - middle * (c.leftY() - c.y());
-            double turnOut = middle * (c.endY() - c.rightY()) - c.arm() * shoulderDelta;
+            double turnOut = middle * (c.endY() - c.rightY()) - c.rightArm() * shoulderDelta;
             if (turnIn * turnOut < -1e-8) counts.reversals++;
             double height = Math.abs(c.yAt(.5) - (c.y() + c.endY()) / 2);
             if (height > .5 * span) counts.tall++;

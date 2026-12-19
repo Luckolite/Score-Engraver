@@ -16,7 +16,7 @@ final class Curves {
     private record Start(Point point, int direction, Endpoint mark) {}
     private record Span(Point from, Point to, Endpoint mark, int direction) {}
     private record Pair(Point from, Point to) {}
-    private record Continuation(Span span, int direction, double height) {}
+    private record Continuation(Span span, int direction, double height, int fragment) {}
     record SystemLine(double left, double right, double top, double height, double spacing,
                       List<Anchor> notes, List<Ink> obstacles) {
         SystemLine(double left, double right, double top, List<Anchor> notes, List<Ink> obstacles) {
@@ -150,7 +150,7 @@ final class Curves {
             Span span = pending.remove();
             Anchor a = notes.get(span.from);
             int direction = span.direction == 0 ? -a.stem() : span.direction;
-            active.add(new Continuation(span, direction, a.y() - line.top));
+            active.add(new Continuation(span, direction, a.y() - line.top, 0));
         }
         for (Continuation item : active) {
             Span span = item.span;
@@ -180,7 +180,7 @@ final class Curves {
                             span.direction == 0 && from != null && to != null,
                             from != null && bars.get(from.bar()).events().get(from.index()).grace());
             if (curve != null) {
-                curve = curve.withStroke(span.mark.stroke());
+                curve = span.mark.slurPlacement().apply(curve.withStroke(span.mark.stroke()), item.fragment, 1);
                 ink.add(curve);
                 line.obstacles.add(curve);
                 if (from != null && span.mark.kind().legato()) {
@@ -191,6 +191,8 @@ final class Curves {
             }
         }
         active.removeIf(item -> item.span.to.bar < end);
+        active.replaceAll(item -> item.span.mark.slurPlacement().segments().isEmpty() ? item
+                : new Continuation(item.span, item.direction, item.height, item.fragment + 1));
     }
 
     private Slide slide(SystemLine line, Anchor from, Anchor to, Continuation item) {

@@ -639,6 +639,16 @@ final class Formats {
         Files.writeString(file, xml.replaceFirst("</Measure>", "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"));
         var split = Layout.engrave(ScoreFiles.read(file), 110);
         require(split.ink().stream().filter(Scene.Curve.class::isInstance).count() == 4);
+        Files.writeString(file, xml.replace("<Slur id=\"7\"><up>up</up></Slur>",
+                "<Slur id='7'><up>up</up><SlurSegment no='0'><pos x='0.1' y='-0.4'/></SlurSegment></Slur>"));
+        var edited = Layout.engrave(ScoreFiles.read(file), 110);
+        var upper = edited.ink().stream().filter(op -> op instanceof Scene.Curve c && c.leftLift() < 0)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        Files.writeString(file, xml);
+        var plain = Layout.engrave(ScoreFiles.read(file), 110).ink().stream()
+                .filter(op -> op instanceof Scene.Curve c && c.leftLift() < 0).map(Scene.Curve.class::cast)
+                .findFirst().orElseThrow();
+        require(Math.abs(upper.x() - plain.x() - .1) < .001 && Math.abs(upper.y() - plain.y() + .4) < .001);
     }
 
     private static void legacy(Path file) throws Exception {

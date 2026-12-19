@@ -31,6 +31,7 @@ final class NativeSpannersTest {
 
     static void run(Path file) throws Exception {
         crossVoice(file);
+        manualPlacement(file);
         crossStaff(file);
         String next = "<location><fractions>1/2</fractions></location>";
         String prev = "<location><fractions>-1/2</fractions></location>";
@@ -124,6 +125,50 @@ final class NativeSpannersTest {
     private static List<Scene.Curve> arcs(Score score) {
         return Layout.engrave(score, 110).ink().stream().filter(Scene.Curve.class::isInstance)
                 .map(Scene.Curve.class::cast).toList();
+    }
+
+    private static void manualPlacement(Path file) throws Exception {
+        String next = "<location><fractions>3/4</fractions></location>";
+        String prev = "<location><fractions>-3/4</fractions></location>";
+        String original = chord(start("up", next)) + chord("") + chord("") + chord(stop(prev));
+        Scene.Curve normal = arcs(read(file, original)).get(0);
+        String control = "<SlurSegment no='0'><o2 x='0.3' y='-0.4'/><o3 x='-0.2' y='-0.7'/>"
+                + "<offset x='0.15' y='-0.2'/></SlurSegment>";
+        Scene.Curve edited = arcs(read(file, original.replace("</Slur>", control + "</Slur>"))).get(0);
+        near(edited.x() - normal.x(), .15);
+        near(edited.y() - normal.y(), -.2);
+        near(edited.endX() - normal.endX(), .15);
+        near(edited.endY() - normal.endY(), -.2);
+        near(edited.arm() - normal.arm(), .3);
+        near(edited.rightArm() - normal.rightArm(), .2);
+        near(edited.leftY() - normal.leftY(), -.6);
+        near(edited.rightY() - normal.rightY(), -.9);
+        for (int i = 0; i <= 10; i++) {
+            double t = i / 10.;
+            near(edited.yAtX(edited.xAt(t)), edited.yAt(t));
+        }
+        String tips = "<SlurSegment no='0'><o1 x='0.2' y='-0.3'/><o4 x='-0.4' y='-0.5'/></SlurSegment>";
+        Scene.Curve movedTips = arcs(read(file, original.replace("</Slur>", tips + "</Slur>"))).get(0);
+        near(movedTips.x() - normal.x(), .2);
+        near(movedTips.y() - normal.y(), -.3);
+        near(movedTips.endX() - normal.endX(), -.4);
+        near(movedTips.endY() - normal.endY(), -.5);
+
+        String toward = "<location><measures>1</measures></location>";
+        // Persist the second segment's separate translation over a written system break.
+        String split = chord(start("up", toward)) + chord("") + chord("") + chord("")
+                + "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>"
+                + chord(stop("<location><measures>-1</measures></location>"));
+        var base = arcs(read(file, split));
+        var moved = arcs(read(file, split.replace("</Slur>",
+                "<SlurSegment no='1'><offset x='0.2' y='-0.5'/></SlurSegment></Slur>")));
+        require(base.size() == 2 && moved.size() == 2 && base.get(0).equals(moved.get(0)));
+        near(moved.get(1).x() - base.get(1).x(), .2);
+        near(moved.get(1).y() - base.get(1).y(), -.5);
+    }
+
+    private static void near(double a, double b) {
+        require(Math.abs(a - b) < 1e-6);
     }
 
     private static void checkVoices(Score score) {

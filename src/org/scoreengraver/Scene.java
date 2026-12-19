@@ -192,7 +192,12 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     /** Cubic centreline with independent shoulder heights and a tapered outline. */
     public record Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                         double leftLift, double rightLift, double thickness, StrokePattern stroke,
-                        double explicitArm) implements Ink {
+                        double explicitArm, double explicitRightArm) implements Ink {
+        public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
+                     double leftLift, double rightLift, double thickness, StrokePattern stroke, double explicitArm) {
+            this(kind, x, y, endX, endY, leftLift, rightLift, thickness, stroke, explicitArm, explicitArm);
+        }
+
         public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                      double leftLift, double rightLift, double thickness, StrokePattern stroke) {
             this(kind, x, y, endX, endY, leftLift, rightLift, thickness, stroke, 0);
@@ -204,7 +209,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
 
         Curve withStroke(StrokePattern pattern) {
-            return stroke.equals(pattern) ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift, thickness, pattern, explicitArm);
+            return stroke.equals(pattern) ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift, thickness, pattern, explicitArm, explicitRightArm);
         }
 
         // Shorter relative arms give long phrases a rounded entrance and exit.
@@ -219,7 +224,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                     : kind == Score.CurveKind.TIE ? .29 : .25);
         }
         public double leftY() { return y + (endY - y) * arm() / (endX - x) + leftLift; }
-        public double rightY() { return endY - (endY - y) * arm() / (endX - x) + rightLift; }
+        public double rightArm() { return explicitRightArm > 0 ? explicitRightArm : arm(); }
+        public double rightY() { return endY - (endY - y) * rightArm() / (endX - x) + rightLift; }
         // Invert the increasing horizontal cubic for symmetric control arms.
         static double parameter(double fraction, double armRatio) {
             double t = fraction;
@@ -232,10 +238,17 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
 
         double yAtX(double at) {
             double span = endX - x;
-            return yAt(parameter((at - x) / span, arm() / span));
+            if (arm() == rightArm()) return yAt(parameter((at - x) / span, arm() / span));
+            double low = 0, high = 1;
+            for (int i = 0; i < 36; i++) {
+                double middle = (low + high) / 2;
+                if (xAt(middle) < at) low = middle;
+                else high = middle;
+            }
+            return yAt((low + high) / 2);
         }
 
-        public double xAt(double t) { return cubic(x, x + arm(), endX - arm(), endX, t); }
+        public double xAt(double t) { return cubic(x, x + arm(), endX - rightArm(), endX, t); }
         public double yAt(double t) { return cubic(y, leftY(), rightY(), endY, t); }
 
         private static double cubic(double a, double b, double c, double d, double t) {

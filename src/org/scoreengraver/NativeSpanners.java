@@ -101,6 +101,7 @@ final class NativeSpanners {
             int direction = 0;
             SlideStyle slide = SlideStyle.PLAIN;
             StrokePattern stroke = StrokePattern.SOLID;
+            SlurPlacement placement = SlurPlacement.NONE;
             for (Element detail : children(span, name)) {
                 if (type == CurveKind.SLIDE) {
                     String label = has(detail, "text") ? text(detail, "text") : "gliss.";
@@ -108,6 +109,7 @@ final class NativeSpanners {
                     slide = new SlideStyle(line, label);
                 }
                 if (type != CurveKind.SLIDE) stroke = StrokePattern.nativeLine(detail);
+                if (type == CurveKind.SLUR) placement = SlurPlacement.nativeScore(detail, false);
                 direction = MuseScore.direction(text(detail, "up"));
             }
             boolean slur = type == CurveKind.SLUR;
@@ -118,7 +120,7 @@ final class NativeSpanners {
             }
             for (var next : children(span, "next")) {
                 int id = slur ? begin(here, here.relative(next)) : 1;
-                result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke));
+                result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke, 0, placement));
             }
         }
     }

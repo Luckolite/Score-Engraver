@@ -81,7 +81,7 @@ abstract class Drawing {
                 if (!c.stroke().solid()) {
                     begin(c.kind().name(), .1, false, c.stroke());
                     move(c.x(), c.y());
-                    cubic(c.x() + dx, c.leftY(), c.endX() - dx, c.rightY(), c.endX(), c.endY());
+                    cubic(c.x() + dx, c.leftY(), c.endX() - c.rightArm(), c.rightY(), c.endX(), c.endY());
                     end();
                     continue;
                 }
@@ -91,10 +91,10 @@ abstract class Drawing {
                     // Spread the two outlines normal to the chord, even on steep grace slurs.
                     double span = c.endX() - c.x(), rise = c.endY() - c.y();
                     double scale = oy / Math.hypot(span, rise);
-                    ox = Math.copySign(Math.min(dx * .75, Math.abs(rise * scale)), rise);
+                    ox = Math.copySign(Math.min(Math.min(dx, c.rightArm()) * .75, Math.abs(rise * scale)), rise);
                     oy = span * scale;
                 }
-                double left = c.x() + dx, right = c.endX() - dx;
+                double left = c.x() + dx, right = c.endX() - c.rightArm();
                 begin(c.kind().name(), slur ? .06 : .045, true, false);
                 move(c.x(), c.y());
                 cubic(left + ox, c.leftY() - oy, right + ox, c.rightY() - oy, c.endX(), c.endY());
