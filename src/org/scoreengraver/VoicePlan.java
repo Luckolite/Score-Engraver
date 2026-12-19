@@ -61,6 +61,7 @@ final class VoicePlan {
                         Event note = bar.events().get(a.index()), other = bar.events().get(b.index());
                         if (!note.visible() || !other.visible() || Math.abs(a.y() - b.y()) > .5) continue;
                         if (a.y() == b.y() && a.offset() == b.offset() + prior.shift()
+                                && note.style().head() == other.style().head()
                                 && note.alter() == other.alter() && note.value() == other.value()
                                 && note.dots() == other.dots() && note.duration().equals(other.duration())
                                 && chord.direction() != prior.direction()) {

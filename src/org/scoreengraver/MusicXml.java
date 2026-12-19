@@ -72,6 +72,11 @@ public final class MusicXml {
                             Event event = note(e, onset, duration, graceIndex, explicitBeams, result.size());
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
+                            // Display steps are relative to the bottom rule. Normalize reduced
+                            // percussion staves to the same centered grid as native drum maps.
+                            if (event.style().unpitched() && staff.staffLines != 0 && staff.staffLines != 5
+                                    && has(children(e, "unpitched").get(0), "display-step"))
+                                event = event.spelled(event.step() + 5 - staff.staffLines, "");
                             staff.events.add(event);
                             if (!chord && group.size() > 1) links.accept(result.size() + target, staff.events);
                             if (event.visible()) Directions.note(e, onset, staff.directions, staff.events.size() - 1);
@@ -95,7 +100,7 @@ public final class MusicXml {
     }
 
     private static final class Staff {
-        int strings = 6, octaveShift;
+        int staffLines, octaveShift;
         final Tuplets tuplets = new Tuplets();
         final SignatureTrack track = new SignatureTrack();
         final List<Bar> bars = new ArrayList<>();
@@ -107,7 +112,7 @@ public final class MusicXml {
                 String staff = item.getAttribute("number");
                 if (!staff.isEmpty() && Integer.parseInt(staff) != index) continue;
                 switch (item.getTagName()) {
-                    case "staff-details" -> strings = number(item, "staff-lines", strings);
+                    case "staff-details" -> staffLines = number(item, "staff-lines", staffLines);
                     case "key" -> track.key(time, number(item, "fifths", 0));
                     case "time" -> track.meter(time, new Meter(number(item, "beats", track.openingMeter().beats()),
                             number(item, "beat-type", track.openingMeter().unit())));
@@ -145,7 +150,7 @@ public final class MusicXml {
         void applyOctaves(List<Staff> group, PartPlacement placement) {
             // Use an explicit local shift first, then the voice's source staff.
             events.replaceAll(e -> {
-                if (e.step() == null) return e;
+                if (e.step() == null || e.style().unpitched()) return e;
                 int shift = shifts.floorEntry(e.onset()).getValue();
                 int origin = placement.origin(e.voice());
                 if (shift == 0 && origin >= 0)
@@ -155,7 +160,7 @@ public final class MusicXml {
         }
 
         void finish(Break before) {
-            bars.add(track.finish(before, strings, events, directions, tuplets.finish()));
+            bars.add(track.finish(before, staffLines, events, directions, tuplets.finish()));
             directions.clear();
             events.clear();
         }
@@ -164,7 +169,13 @@ public final class MusicXml {
     private static Event note(Element e, Time onset, Time duration, int graceIndex, boolean explicitBeams, int part) {
         Integer step = null;
         int alter = 0;
-        if (!has(e, "rest")) {
+        boolean unpitched = has(e, "unpitched");
+        if (unpitched) {
+            Element display = children(e, "unpitched").get(0);
+            String name = text(display, "display-step");
+            int degree = name.length() == 1 ? "CDEFGAB".indexOf(name) : -1;
+            step = degree < 0 ? DrumMap.CENTER : 7 * number(display, "display-octave", 4) + degree;
+        } else if (!has(e, "rest")) {
             Element pitch = children(e, "pitch").get(0);
             int degree = "CDEFGAB".indexOf(text(pitch, "step"));
             step = 7 * number(pitch, "octave", 4) + degree;
@@ -236,6 +247,7 @@ public final class MusicXml {
         return new Event(onset, duration, text(e, "voice"), step, alter, text(e, "accidental"),
                 value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
-                new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll));
+                new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll, null,
+                        Notehead.musicXml(text(e, "notehead")), unpitched));
     }
 }

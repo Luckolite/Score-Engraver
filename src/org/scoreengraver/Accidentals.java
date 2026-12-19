@@ -25,7 +25,7 @@ final class Accidentals {
         Map<Integer, Integer> changes = new HashMap<>();
         for (int index : indices) {
             Event e = ordered[index];
-            if (e.step() == null || !e.visible()) continue;
+            if (e.step() == null || e.style().unpitched() || !e.visible()) continue;
             while (next != null && next.getKey().compareTo(e.onset()) <= 0) {
                 int key = next.getValue().fifths();
                 if (key != fifths) {

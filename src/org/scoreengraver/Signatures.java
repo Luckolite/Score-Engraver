@@ -17,7 +17,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private boolean clef() { return system || previous == null || !current.clef().equals(previous.clef()); }
     private boolean meter() { return previous == null || !current.meter().equals(previous.meter()); }
-    private boolean key() { return !tab && (system || previous == null || current.fifths() != previous.fifths()); }
+    private boolean key() { return !tab && !current.clef().percussion() && (system || previous == null || current.fifths() != previous.fifths()); }
 
     private int cancellations() {
         if (previous == null || !key()) return 0;

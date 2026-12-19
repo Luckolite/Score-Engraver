@@ -31,6 +31,8 @@ public final class Svg extends Drawing {
         out.append("<text x='").append(x).append("' y='").append(y).append("' ");
         if (align != Align.LEFT) out.append("text-anchor='").append(align == Align.CENTER ? "middle" : "end").append("' ");
         if (type.face() == Face.MUSIC) {
+            double radius = value.length() == 1 ? Notehead.radius(value.charAt(0)) : 0;
+            if (radius > 0) out.append("data-head-radius='").append(radius).append("' ");
             out.append("font-size='").append(type.size()).append("'>");
             value.codePoints().forEach(code -> out.append("&#").append(code).append(';'));
         } else {

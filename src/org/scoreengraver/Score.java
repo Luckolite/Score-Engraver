@@ -76,7 +76,9 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public record Clef(int bottomStep, int glyph, int line) {
+        boolean percussion() { return glyph == 0xe069; }
         static Clef of(String sign, int line, int octave) {
+            if (sign.equals("percussion")) return new Clef(DrumMap.CENTER - 4, 0xe069, 3);
             int reference = switch (sign) {
                 case "G" -> 32;
                 case "F" -> 24;
@@ -117,8 +119,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum Break { AUTO, SYSTEM, PAGE }
 
     public record Bar(NavigableMap<Time, Signature> signatures, Break before,
-                      int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets) {
+                      int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines) {
+        public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
+                   List<Event> events, List<Direction> directions, List<Tuplet> tuplets) {
+            this(signatures, before, tabLines, events, directions, tuplets, tabLines > 0 ? tabLines : 5);
+        }
         public Bar {
+            if (lines < 1 || lines > 12) throw new IllegalArgumentException("Invalid staff line count");
             if (tabLines != 0 && (tabLines < 2 || tabLines > 12))
                 throw new IllegalArgumentException("Invalid tablature string count");
             if (!signatures.containsKey(Time.ZERO)) throw new IllegalArgumentException("No initial signature");
@@ -130,6 +137,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public Signature at(Time time) { return signatures.floorEntry(time).getValue(); }
         public Signature opening() { return signatures.firstEntry().getValue(); }
         public Signature closing() { return signatures.lastEntry().getValue(); }
+        double ruleInset() { return tab() ? 0 : (5 - lines) * .5; }
         public boolean tab() { return tabLines > 0; }
         public double height() { return tab() ? (tabLines - 1) * 1.5 : 4; }
     }
@@ -167,7 +175,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public record BeamLink(int staff, int index) {}
 
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
-                        Roll roll, BeamLink bridge) {
+                        Roll roll, BeamLink bridge, Notehead head, boolean unpitched) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, Notehead.NORMAL, false);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics, Roll roll) {
             this(mode, slash, endpoints, fret, lyrics, roll, null);
         }
@@ -184,12 +196,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    /** Step is diatonic from C0. A null step denotes a rest. */
+    /** Step is diatonic from C0, or the display position for unpitched notes. A null step denotes a rest. */
     public record Event(Time onset, Time duration, String voice, Integer step, int alter,
                         String accidental, int value, int dots, int stem, boolean grace,
                         int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
         Event linked(BeamLink bridge, int side) {
-            Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll, bridge);
+            Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll, bridge, style.head, style.unpitched);
             return new Event(onset, duration, voice, step, alter, accidental, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }

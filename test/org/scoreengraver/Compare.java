@@ -7,7 +7,8 @@ import static org.scoreengraver.Score.*;
 
 /** Compare musical content independently of XML order, chord order and voice numbering. */
 public final class Compare {
-    private record Sound(int staff, int bar, Time start, Time length, Integer step, int alter, int grace, Fret fret) {}
+    private record Sound(int staff, int bar, Time start, Time length, Integer step, int alter, int grace, Fret fret,
+                         Notehead head, boolean unpitched) {}
 
     private static Map<Sound, Integer> sounds(Score score) {
         Map<Sound, Integer> counts = new HashMap<>();
@@ -16,7 +17,8 @@ public final class Compare {
             for (int j = 0; j < staff.size(); j++) {
                 for (Event event : staff.get(j).events()) {
                     Sound key = new Sound(i, j, event.onset(), event.duration(), event.step(),
-                            event.alter(), event.graceIndex(), staff.get(j).tab() ? event.style().fret() : null);
+                            event.alter(), event.graceIndex(), staff.get(j).tab() ? event.style().fret() : null,
+                            event.style().head(), event.style().unpitched());
                     counts.merge(key, 1, Integer::sum);
                 }
             }
@@ -32,6 +34,7 @@ public final class Compare {
             if (a.size() != b.size()) throw new AssertionError("Measure count");
             for (int j = 0; j < a.size(); j++) {
                 Bar x = a.get(j), y = b.get(j);
+                if (x.lines() != y.lines()) throw new AssertionError("Staff line count");
                 if (!lyrics(x).equals(lyrics(y)))
                     throw new AssertionError("Lyric mismatch at staff " + i + ", measure " + j);
                 if (!harmonies(x).equals(harmonies(y)))

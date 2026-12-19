@@ -24,24 +24,31 @@ final class MuseScore {
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         for (Element staff : children(score, "Staff")) {
             var state = new Staff(moves, staves.size());
-            if (!concert && staves.size() < definitions.size()) {
-                var part = (Element) definitions.get(staves.size()).getParentNode();
-                for (Element instrument : children(part, "Instrument")) {
-                    state.written = new Transposition(number(instrument, "transposeChromatic", 0),
-                            number(instrument, "transposeDiatonic", 0));
-                    break;
-                }
-            }
             state.division = number(score, "Division", 480);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
                 String initial = text(definition, "defaultClef");
                 if (!initial.isEmpty()) state.track.clef(Time.ZERO, clef(initial));
-                for (var type : children(definition, "StaffType"))
+                boolean percussion = initial.startsWith("PERC");
+                for (var type : children(definition, "StaffType")) {
                     if ("tablature".equals(type.getAttribute("group"))) {
-                        state.strings = number(type, "lines", 6);
+                        state.staffLines = number(type, "lines", 6);
                         state.track.clef(Time.ZERO, clef("TAB"));
+                    } else if ("percussion".equals(type.getAttribute("group"))) {
+                        percussion = true;
+                        state.staffLines = number(type, "lines", 5);
                     }
+                }
+                var part = (Element) definition.getParentNode();
+                var instruments = children(part, "Instrument");
+                Element instrument = instruments.isEmpty() ? part : instruments.get(0);
+                if (percussion || number(instrument, "useDrumset", 0) != 0) {
+                    state.drums = new DrumMap(instrument, state.staffLines == 0 ? 5 : state.staffLines);
+                    state.track.clef(Time.ZERO, clef("PERC"));
+                } else if (!concert) {
+                    state.written = new Transposition(number(instrument, "transposeChromatic", 0),
+                            number(instrument, "transposeDiatonic", 0));
+                }
             }
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, "Measure")) {
@@ -76,7 +83,8 @@ final class MuseScore {
 
         Transposition written = new Transposition(0, 0);
         final SignatureTrack track = new SignatureTrack();
-        int strings = 6, division;
+        int staffLines, division;
+        DrumMap drums;
         Time measureStart = Time.ZERO;
         final List<Tuplet> tuplets = new ArrayList<>();
         final List<Direction> directions = new ArrayList<>();
@@ -90,7 +98,7 @@ final class MuseScore {
             if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
             String length = measure.getAttribute("len");
             measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
-            Bar bar = track.finish(before, strings, events, directions, tuplets);
+            Bar bar = track.finish(before, staffLines, events, directions, tuplets);
             tuplets.clear();
             directions.clear();
             before = Break.AUTO;
@@ -197,10 +205,12 @@ final class MuseScore {
                                         Directions.nativeItem(finger, cursor, directions);
                                     Directions.attach(directions, start, events.size());
                                 }
-                                Pitch p = pitch(note, written);
+                                DrumMap.Hit hit = drums == null ? null : drums.lookup(number(note, "pitch", -1));
+                                Pitch p = hit == null ? pitch(note, written) : new Pitch(hit.step(), 0);
+                                if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
-                                        accidental(note), value, dots, direction, grace, graceIndex,
-                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first)));
+                                        hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,
+                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit)));
                                 first = false;
                             }
                         }
@@ -217,6 +227,7 @@ final class MuseScore {
 
     private static Clef clef(String type) throws SAXException {
         return switch (type) {
+            case "PERC", "PERC2" -> Clef.of("percussion", 3, 0);
             case "TAB", "TAB4" -> Clef.of("TAB", 5, 0);
             case "G", "G8va", "G8vb", "F", "F8va", "F8vb" ->
                     Clef.of(type.substring(0, 1), type.startsWith("G") ? 2 : 4,
@@ -262,7 +273,7 @@ final class MuseScore {
         return new Pitch(7 * (c / 12 - 1) + degree, alter);
     }
 
-    private static Style style(Element chord, Element note, boolean first) throws SAXException {
+    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit) throws SAXException {
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;
@@ -291,8 +302,11 @@ final class MuseScore {
             }
         }
         int string = number(note, "string", -1), fret = number(note, "fret", -1);
+        String name = text(note, "head");
+        Notehead head = hit != null && (name.isEmpty() || name.equals("auto")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
-                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(), roll);
+                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(),
+                roll, null, head, hit != null);
     }
 
     private static void endpoints(Element parent, List<Endpoint> result) {

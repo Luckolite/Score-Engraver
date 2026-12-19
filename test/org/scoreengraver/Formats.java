@@ -109,6 +109,50 @@ final class Formats {
         require(margins(pages.get(1).scene()).equals(java.util.List.of("Study $P", "iv")));
     }
 
+    private static void percussion(Path file) throws Exception {
+        String nativeKit = """
+                <museScore version="4.00"><Score><Part><Staff><StaffType group="percussion">
+                <lines>5</lines></StaffType></Staff><Instrument><useDrumset>1</useDrumset>
+                <Drum pitch="42"><head>cross</head><line>-1</line><stem>1</stem></Drum>
+                <Drum pitch="36"><line>7</line><stem>2</stem></Drum>
+                </Instrument></Part><Staff><Measure><voice>
+                <Chord><durationType>quarter</durationType><Note><pitch>42</pitch></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>36</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String xmlKit = """
+                <score-partwise><part><measure><attributes><key><fifths>2</fifths></key>
+                <clef><sign>percussion</sign><line>2</line></clef><staff-details><staff-lines>5</staff-lines></staff-details>
+                </attributes><note><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
+                <duration>1</duration><type>quarter</type><stem>up</stem><notehead>x</notehead></note>
+                <note><unpitched><display-step>F</display-step><display-octave>4</display-octave></unpitched>
+                <duration>1</duration><type>quarter</type><stem>down</stem></note></measure></part></score-partwise>
+                """;
+        Scene previous = null;
+        for (String source : java.util.List.of(nativeKit, xmlKit)) {
+            Files.writeString(file, source);
+            var kit = ScoreFiles.read(file);
+            var events = kit.staves().get(0).get(0).events();
+            require(events.stream().allMatch(e -> e.style().unpitched() && e.accidental().isEmpty()));
+            require(events.get(0).style().head() == Notehead.CROSS && events.get(0).stem() == 1);
+            require(events.get(1).style().head() == Notehead.NORMAL && events.get(1).stem() == -1);
+            var scene = Layout.engrave(kit, 100);
+            require(scene.ink().stream().anyMatch(i -> i instanceof Scene.Glyph g && g.code() == 0xe069));
+            require(scene.ink().stream().anyMatch(i -> i instanceof Scene.Glyph g && g.code() == 0xe0a9));
+            require(scene.anchors().get(0).y() - scene.anchors().get(0).top() == -.5);
+            require(scene.anchors().get(1).y() - scene.anchors().get(1).top() == 3.5);
+            if (previous != null) require(previous.ink().equals(scene.ink()));
+            previous = scene;
+        }
+        String single = xmlKit.replace("staff-lines>5", "staff-lines>1").replace("step>F", "step>E");
+        Files.writeString(file, single);
+        var scene = Layout.engrave(ScoreFiles.read(file), 100);
+        var hit = scene.anchors().get(1);
+        require(hit.y() == hit.top() + 2);
+        require(scene.ink().stream().filter(i -> i instanceof Scene.Line l && l.thickness() == .11).count() == 1);
+        require(Notehead.musicXml("cross") == Notehead.PLUS && Notehead.parse("cross") == Notehead.CROSS);
+    }
+
     private static void staffChanges(Path file) throws Exception {
         Files.writeString(file, """
                 <museScore version="2.06"><Score>
@@ -170,6 +214,7 @@ final class Formats {
             credits(file);
             staffChanges(file);
             runningText(file);
+            percussion(file);
             String empty = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
             Files.writeString(file, "<museScore version='4.00'><Score><Staff>" + empty
                     + empty.replace("<Measure>", "<Measure><multiMeasureRest>2</multiMeasureRest>")

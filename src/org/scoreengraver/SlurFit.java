@@ -113,8 +113,8 @@ final class SlurFit {
         if (g.x() > endX || g.x() + 2.5 < x) return;
         int code = g.code();
         double y = sign * g.y();
-        if (code >= 0xe0a2 && code <= 0xe0a4) {
-            double radius = (code == 0xe0a2 ? .85 : .59) * g.scale();
+        if (Notehead.radius(code) > 0) {
+            double radius = Notehead.radius(code) * g.scale();
             for (int i = -1; i <= 1; i++)
                 clear(g.x() + radius * (1 + .7 * i), y + (i == 0 ? .8 : .64) * g.scale());
         } else if (g.flag()) {

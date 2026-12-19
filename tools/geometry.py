@@ -22,8 +22,8 @@ def numbers(value):
 
 def reference_head(item):
     path = item.attrib["d"]
-    if re.search(r"[a-df-zABDF-LN-Z]", path):
-        raise ValueError("Expected absolute move/cubic path")
+    if re.search(r"[a-df-zABDF-KN-Z]", path):
+        raise ValueError("Expected absolute move/line/cubic path")
     coords = numbers(path)
     xs, ys = coords[::2], coords[1::2]
     a, b, c, d, tx, ty = numbers(item.get("transform", "matrix(1,0,0,1,0,0)"))
@@ -65,9 +65,9 @@ def extract(path, reference):
                 heads.append(reference_head(item))
         elif item.get("stroke-width") == "0.11":
             lines.append(numbers(item.attrib["d"]))
-        elif item.tag.endswith("}text") and item.text in ("\ue0a2", "\ue0a3", "\ue0a4"):
+        elif item.tag.endswith("}text") and (item.get("data-head-radius") or item.text in ("\ue0a2", "\ue0a3", "\ue0a4")):
             scale = float(item.attrib["font-size"]) / 4
-            offset = .85 if item.text == "\ue0a2" else .59
+            offset = float(item.get("data-head-radius", .85 if item.text == "\ue0a2" else .59))
             heads.append(Head(float(item.attrib["x"]) + offset * scale, float(item.attrib["y"]), scale))
     lines.sort(key=lambda line: line[1])
     if not lines or len(lines) % 5 or not heads:

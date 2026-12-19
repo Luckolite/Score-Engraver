@@ -52,9 +52,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 }
                 continue;
             }
-            for (double y = top - 1; y >= high; y--)
+            for (double y = top + measure.ruleInset() - 1; y >= high; y--)
                 ink.add(new Line(x + chord.left() - .92 * size, y, x + chord.right() + .92 * size, y, .16));
-            for (double y = top + 5; y <= low; y++)
+            for (double y = top + 5 - measure.ruleInset(); y <= low; y++)
                 ink.add(new Line(x + chord.left() - .92 * size, y, x + chord.right() + .92 * size, y, .16));
             int direction = chord.direction();
             marks(e, x, high, low, direction);
@@ -75,8 +75,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ink.add(new Line(x - .92, y, x + .92, y, .16));
             ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - .55 * size, y, size));
         } else {
-            int glyph = value == 1 ? 0xe0a2 : value == 2 ? 0xe0a3 : 0xe0a4;
-            if (!h.shared()) ink.add(new Glyph(glyph, x - (value == 1 ? .85 : .59) * size, y, size));
+            int glyph = note.style().head().glyph(value);
+            if (!h.shared()) ink.add(new Glyph(glyph, x - Notehead.radius(glyph) * size, y, size));
             int accidental = switch (note.accidental()) {
                 case "sharp" -> 0xe262;
                 case "flat" -> 0xe260;

@@ -62,7 +62,7 @@ public final class SlurAudit {
     private static void check(Scene scene, Counts counts) {
         List<Ink> obstacles = new ArrayList<>();
         for (Ink op : scene.ink()) {
-            if (op instanceof Glyph g && g.code() >= 0xe0a2 && g.code() <= 0xe0a4
+            if (op instanceof Glyph g && Notehead.radius(g.code()) > 0
                     || op instanceof Line l && l.x() == l.endX() && l.thickness() <= .12
                     || op instanceof Beam) obstacles.add(op);
         }
@@ -76,7 +76,7 @@ public final class SlurAudit {
                     double y = c.yAt(parameter(c, l.x()));
                     if (y >= Math.min(l.y(), l.endY()) && y <= Math.max(l.y(), l.endY())) stem = true;
                 } else if (obstacle instanceof Glyph g) {
-                    double radius = (g.code() == 0xe0a2 ? .85 : .59) * g.scale();
+                    double radius = Notehead.radius(g.code()) * g.scale();
                     if (g.x() > c.endX() || g.x() + 2 * radius < c.x()) continue;
                     for (int i = -4; i <= 4; i++) {
                         double u = i * .2;

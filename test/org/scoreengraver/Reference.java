@@ -39,7 +39,7 @@ public final class Reference {
         if (ink instanceof Glyph g) {
             int code = g.code();
             if (code >= 0xe240 && code <= 0xe24f) return "Hook";
-            if (code >= 0xe0a2 && code <= 0xe0a4) return "Note";
+            if (Notehead.radius(code) > 0) return "Note";
             if (code >= 0xe4e3 && code <= 0xe4ea) return "Rest";
             if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
             if (code == 0xe4c0 || code == 0xe4c1) return "Fermata";

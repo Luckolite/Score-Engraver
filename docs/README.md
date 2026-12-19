@@ -121,6 +121,13 @@ and `Svg.render(scene, font)`.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans.
+* DrumMap reads staff positions, stem directions and notehead shapes from
+  MuseScore instrument definitions. MusicXML unpitched display steps use the
+  same centered grid. Unmapped native hits default to the center line.
+  The display step on an unpitched event does not identify its MIDI sound.
+* Notehead selects duration-specific normal, X, circled X, plus, diamond,
+  square and upright or inverted triangle glyphs. The slur fitter and geometry
+  checks use the same head widths as the renderer.
 * Arpeggios reserves a shared column for rolled chords, then joins the marked
   notes across staves after vertical placement. MusicXML numbers are local
   to the part. Native spans are measured in voice tracks. Directional arrows
@@ -160,7 +167,7 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 ## Verification
 
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
-to compare staff signatures, written pitches, onset times, durations and grace order.
+to compare staff signatures, written pitches, notehead shapes, onset times, durations and grace order.
 This also checks lyric text and onset, barlines, repeats, endings, chord names,
 chord offsets and staff grouping independently of layout, voice numbering and
 note order.
@@ -218,6 +225,6 @@ are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
 spanners, sloped cross-staff beams, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
-percussion, advanced tablature, searchable PDF text and Android
+automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

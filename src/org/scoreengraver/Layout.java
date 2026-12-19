@@ -336,16 +336,15 @@ public final class Layout {
             double left = plan.left, header = plan.header, scale = justify(grids, first, end, plan.scale), right = plan.right;
             double[] tops = new double[count], bottoms = new double[count];
             var barlines = new Barlines(score.form(), first, end, left + header);
-            double systemTop = y;
             double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
                 double top = y;
                 int rowStart = ink.size();
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
-                int lines = start.tab() ? start.tabLines() : 5;
+                int lines = start.lines();
                 for (int i = 0; i < lines; i++) {
-                    double line = top + i * start.height() / (lines - 1);
+                    double line = top + start.ruleInset() + i * (start.tab() ? 1.5 : 1);
                     ink.add(new Line(left, line, right, line, .11));
                 }
                 Signatures.opening(bars, first, true).draw(ink, left, top);
@@ -417,7 +416,6 @@ public final class Layout {
                     top += shift;
                 }
                 if (staff == 0) {
-                    systemTop = top;
                     inkTop = edge + shift;
                 }
                 bottomLine = top + start.height();
@@ -430,10 +428,17 @@ public final class Layout {
             }
             cross.draw(ink, tops);
             arpeggios.draw(score, anchors.subList(firstAnchor, anchors.size()), first, end, ink);
+            // Keep the five-line coordinate grid for note placement, even on
+            // reduced drum staves. Barline ends follow the visible rules.
+            for (int staff = 0; staff < count; staff++) {
+                double inset = Math.min(1, score.staves().get(staff).get(first).ruleInset());
+                tops[staff] += inset;
+                bottoms[staff] -= inset;
+            }
             barlines.draw(ink, tops, bottoms, score.joinedBarlines());
             score.names().draw(ink, first == 0, left, left - paper.left(), tops, bottoms);
             StaffGroups.draw(score.groups(), ink, left, tops, bottoms);
-            ink.add(new Line(left, systemTop, left, bottomLine, .16));
+            ink.add(new Line(left, tops[0], left, bottoms[count - 1], .16));
             if (end == grids.size() && !(paged && score.numbering().running().suppliesRights()))
                 previousBottom = heading.below(ink, previousBottom);
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
