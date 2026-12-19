@@ -153,6 +153,10 @@ and `Svg.render(scene, font)`.
   metadata as a fallback. Rights text follows the final system. PartNames
   handles full instrument names and abbreviations. Numbering keeps printed
   measure labels independent of zero-based event indices.
+* Layout reads current and legacy MuseScore measure stretch. In tight written
+  systems, it reserves space for short notes before distributing the remaining
+  width. A run of whole-measure rests can contract while keeping each bar
+  separately numbered and playable.
 * Skyline compares overlapping columns of notation to determine staff and
   system clearance. The page planner can reduce whitespace before moving a
   system to the next page.
@@ -202,6 +206,11 @@ Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-
 list of input paths, one per line. This checks parsing, event anchors, bounds and
 simultaneous timing, page boundaries and preservation of drawing operations. It does not check all notation or compare to a reference.
 
+Run `java -cp build org.scoreengraver.BreakAudit build/paths.txt` to compare
+system and page starts with the imported measure boundaries. Each check
+excludes scores with no explicit breaks of that kind. Additional breaks
+can be necessary when the music exceeds the available space.
+
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur
 centrelines against notehead ellipses, stem shafts and beam polygons. The audit also
 checks for curvature reversals and flags an arch if the midpoint deviates
@@ -243,7 +252,8 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Automatic system breaks can change page counts. One legacy piano score
-without authored breaks takes five pages here and six in MuseScore.
+without authored breaks spans six pages in both engines, with 29 systems
+here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, instrument changes, additional
 spanners, mixed-style lyrics, horizontal chord diagrams, rich text,

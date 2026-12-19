@@ -102,7 +102,8 @@ final class MuseScore {
             if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
             String length = measure.getAttribute("len");
             measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
-            Bar bar = track.finish(before, staffLines, events, directions, tuplets.finish(events));
+            double stretch = decimal(measure, "userStretch", decimal(measure, "stretch", 1));
+            Bar bar = track.finish(before, staffLines, events, directions, tuplets.finish(events), stretch);
             directions.clear();
             before = Break.AUTO;
             for (Element b : children(measure, "LayoutBreak")) {

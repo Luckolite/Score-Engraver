@@ -169,7 +169,7 @@ public final class MusicXml {
         }
 
         void finish(Break before) {
-            bars.add(track.finish(before, staffLines, events, directions, tuplets.finish(events)));
+            bars.add(track.finish(before, staffLines, events, directions, tuplets.finish(events), 1));
             directions.clear();
             events.clear();
         }

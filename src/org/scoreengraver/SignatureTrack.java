@@ -35,7 +35,7 @@ final class SignatureTrack {
     }
 
     Bar finish(Score.Break before, int lines, List<Event> events, List<Direction> directions,
-               List<Tuplet> tuplets) {
+               List<Tuplet> tuplets, double stretch) {
         TreeMap<Time, Signature> result = new TreeMap<>();
         result.put(Time.ZERO, current);
         Time end = Time.ZERO;
@@ -54,6 +54,6 @@ final class SignatureTrack {
         boolean tab = result.firstEntry().getValue().clef().glyph() == 0xe06d;
         boolean percussion = result.firstEntry().getValue().clef().percussion();
         int count = tab ? (lines == 0 ? 6 : lines) : percussion && lines != 0 ? lines : 5;
-        return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count);
+        return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch);
     }
 }

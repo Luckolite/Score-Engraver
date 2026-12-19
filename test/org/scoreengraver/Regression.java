@@ -16,6 +16,32 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void writtenSpacing() throws Exception {
+        String rest = "<note><rest measure='yes'/><duration>4</duration><type>whole</type></note></measure>";
+        String row = "<measure><print new-system='yes'/>" + rest + ("<measure>" + rest).repeat(15);
+        Score rests = parse("<measure>" + rest + row + row);
+        var prepared = Layout.prepare(rests, Paper.A4);
+        check(prepared.boxes().size() == 3 && prepared.boxes().get(2).first() == 17,
+                "written middle and final lines retain sixteen independent rests");
+        var anchors = prepared.scene().anchors();
+        for (int i = 2; i < anchors.size(); i++) if (i != 17)
+            check(anchors.get(i).headX() - anchors.get(i - 1).headX() >= 4.9, "silent bar width");
+        var narrow = new Paper(64, 150, 4, 4, 6, 6, Paper.A4.spaceMm());
+        check(Layout.prepare(rests, narrow).boxes().size() > 3, "split an infeasible written line");
+
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String bar = "<Measure>%s<voice>" + chord.repeat(4) + "</voice></Measure>";
+        for (String tag : new String[]{"stretch", "userStretch"}) {
+            String xml = "<museScore><Score><Staff id='1'>" + bar.formatted("")
+                    + bar.formatted("<" + tag + ">1.5</" + tag + ">") + "</Staff></Score></museScore>";
+            var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var notes = Layout.engrave(MuseScore.read(root, null), 96).anchors();
+            double plain = notes.get(1).x() - notes.get(0).x();
+            double wide = notes.get(5).x() - notes.get(4).x();
+            check(Math.abs(wide / plain - 1.5) < 1e-8, "native relative measure spacing");
+        }
+    }
+
     private static void multipleRests() throws Exception {
         String rest = "<note><rest measure='yes'/><duration>4</duration></note>";
         String grouped = "<measure><attributes><measure-style><multiple-rest>3</multiple-rest>"
@@ -328,6 +354,7 @@ public final class Regression {
         technique();
         gestures();
         rollsAndSlides();
+        writtenSpacing();
         multipleRests();
         repeatBoundaries();
         lyricPlacement();

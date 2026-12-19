@@ -135,12 +135,18 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum Break { AUTO, SYSTEM, PAGE }
 
     public record Bar(NavigableMap<Time, Signature> signatures, Break before,
-                      int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines) {
+                      int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
+                      double stretch) {
+        public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
+                   List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines) {
+            this(signatures, before, tabLines, events, directions, tuplets, lines, 1);
+        }
         public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
                    List<Event> events, List<Direction> directions, List<Tuplet> tuplets) {
             this(signatures, before, tabLines, events, directions, tuplets, tabLines > 0 ? tabLines : 5);
         }
         public Bar {
+            if (!Double.isFinite(stretch) || stretch <= 0) throw new IllegalArgumentException("Invalid measure stretch");
             if (lines < 1 || lines > 12) throw new IllegalArgumentException("Invalid staff line count");
             if (tabLines != 0 && (tabLines < 2 || tabLines > 12))
                 throw new IllegalArgumentException("Invalid tablature string count");

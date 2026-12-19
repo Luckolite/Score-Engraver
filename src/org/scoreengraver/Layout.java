@@ -61,12 +61,20 @@ public final class Layout {
     }
 
     /** Only rhythmic gaps stretch during justification. Glyph bearings stay at print size. */
-    private record Space(double fixed, double rhythmic) {
+    private record Space(double fixed, double rhythmic, double reserve) {
+        Space(double fixed, double rhythmic) { this(fixed, rhythmic, 0); }
+        Space compact() { return new Space(fixed + reserve, rhythmic - reserve); }
         double at(double scale) { return fixed + rhythmic * scale; }
     }
 
     private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
                         Map<Time, Space> changes, double prefix, Space width, Time duration, Break before, Underlay words) {
+        Grid compact() {
+            offsets.replaceAll((column, space) -> space.compact());
+            changes.replaceAll((time, space) -> space.compact());
+            return new Grid(offsets, chords, changes, prefix, width.compact(), duration, before, words);
+        }
+
         double position(Time time, double scale) {
             var column = new Column(time, 0);
             var before = offsets.floorEntry(column);
@@ -93,11 +101,12 @@ public final class Layout {
         var extensions = new java.util.HashSet<Column>();
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
-        double prefix = 0;
+        double prefix = 0, stretch = 1;
         Break before = Break.AUTO;
         Time duration = Time.ZERO;
         for (var staff : score.staves()) {
             Bar measure = staff.get(bar);
+            if (measure.stretch() != 1) stretch = measure.stretch();
             if (measure.before().compareTo(before) > 0) before = measure.before();
             prefix = Math.max(prefix, Signatures.opening(staff, bar, false).width());
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
@@ -150,18 +159,25 @@ public final class Layout {
         }
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
-        double fixed = 1.6, rhythmic = 0;
+        double fixed = 1.6, rhythmic = 0, reserve = 0;
         Column last = null;
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
                 if (last.grace > 0) fixed += 2.05;
-                else rhythmic += rhythm(span);
+                else {
+                    double gap = rhythm(span);
+                    // A short note needs room for its head even in a tight
+                    // system. Longer values can give up more of their width.
+                    double minimum = Math.max(1.45, .55 * gap);
+                    reserve += minimum;
+                    rhythmic += Math.max(minimum, gap * stretch);
+                }
             }
             Double change = widths.remove(current.onset);
             if (change != null) {
-                changes.put(current.onset, new Space(fixed - .65, rhythmic));
+                changes.put(current.onset, new Space(fixed - .65, rhythmic, reserve));
                 fixed += change;
             }
             if (rolled.contains(current)) {
@@ -169,17 +185,20 @@ public final class Layout {
                 fixed += Arpeggios.WIDTH;
             }
             fixed += entry.getValue();
-            offsets.put(current, new Space(fixed, rhythmic));
+            offsets.put(current, new Space(fixed, rhythmic, reserve));
             fixed += trailing.getOrDefault(current, 0.0);
             last = current;
         }
         double tail = last == null ? 1.25 : Math.max(1.2, rhythm(duration.quarters() - last.onset.quarters()) - 1);
-        Space width = new Space(fixed + 1, rhythmic + tail);
+        boolean silent = columns.size() <= 1 && plans.stream().flatMap(List::stream)
+                .allMatch(c -> c.event().step() == null);
+        double minimumTail = silent ? Math.min(tail, 2.35) : Math.max(1.1, .55 * tail);
+        Space width = new Space(fixed + 1, rhythmic + Math.max(minimumTail, tail * stretch), reserve + minimumTail);
         Underlay words = syllables.isEmpty() ? null : new Underlay(offsets, syllables, extensions, width);
         int count = rests.count(bar);
-        if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3));
+        if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
         double padding = words == null ? 0 : words.padding(.68, null, null);
-        return new Grid(offsets, plans, changes, prefix, new Space(width.fixed + padding, width.rhythmic),
+        return new Grid(offsets, plans, changes, prefix, new Space(width.fixed + padding, width.rhythmic, width.reserve),
                 duration, before, words);
     }
 
@@ -254,7 +273,7 @@ public final class Layout {
                 false, bar.height(), bar.tab());
     }
 
-    private record SystemPlan(int end, double left, double header, double scale, double right) {}
+    private record SystemPlan(int end, double left, double header, double scale, double right, boolean compact) {}
 
     /** Minimize uneven density across a passage, respecting all written breaks. */
     private SystemPlan[] planSystems(List<Grid> grids, double width) {
@@ -268,7 +287,8 @@ public final class Layout {
                 header = Math.max(header, Signatures.opening(staff, first, true).width());
             double left = paper.left() + score.names().indent(first == 0, width - paper.left() - paper.right());
             double available = width - left - paper.right() - header;
-            double fixed = 0, rhythmic = 0;
+            double fixed = 0, rhythmic = 0, reserve = 0;
+            boolean underlay = false;
             costs[first] = Double.POSITIVE_INFINITY;
             for (int i = first; i < count; i++) {
                 Grid next = grids.get(i);
@@ -276,24 +296,34 @@ public final class Layout {
                 fixed += next.width.fixed + (i == first ? 0 : next.prefix)
                         + Barlines.opening(score.form(), i) + Barlines.closing(score.form(), i + 1);
                 rhythmic += next.width.rhythmic;
+                reserve += next.width.reserve;
+                underlay |= next.words != null;
                 if (fixed >= available) break;
                 int end = i + 1;
                 if (rests.interior(end)) continue;
                 double scale = (available - fixed) / rhythmic;
-                // Allow modest extra compression to keep an explicitly ended line intact.
-                boolean written = end < count && grids.get(end).before != Break.AUTO;
-                if (i > first && scale < (written ? .68 : .83)) {
-                    if (scale < .68) break;
+                // Keep an authored final line under the same rules as earlier lines.
+                boolean written = end < count ? grids.get(end).before != Break.AUTO
+                        : grids.get(first).before != Break.AUTO;
+                boolean compact = written && !underlay && scale < .83 && fixed + reserve <= available
+                        && rhythmic > reserve;
+                if (i > first && !compact && scale < (written ? .68 : .83)) {
+                    if (scale < .68 && fixed + reserve > available) break;
                     continue;
                 }
                 double spare = (available - fixed - rhythmic) / available;
                 double penalty = spare * spare * (spare < 0 ? 2 : 1);
+                // If the written line fits at its minimum, splitting it
+                // costs more than compressing even a long run of rests.
+                if (compact) penalty = Math.min(penalty, .95);
                 if (end == count && spare > 0) penalty *= .75;
                 if (end == count && spare > .7) scale = Math.min(scale, 1.6);
                 double cost = 1 + penalty + costs[end];
                 if (cost <= costs[first]) {
                     costs[first] = cost;
-                    plans[first] = new SystemPlan(end, left, header, scale, left + header + fixed + rhythmic * scale);
+                    double right = left + header + fixed + rhythmic * scale;
+                    if (compact) scale = (available - fixed - reserve) / (rhythmic - reserve);
+                    plans[first] = new SystemPlan(end, left, header, scale, right, compact);
                 }
             }
             if (plans[first] == null) throw new IllegalArgumentException("Measure too wide for page");
@@ -340,6 +370,10 @@ public final class Layout {
             double inkTop = y, minimumGap = 0;
             SystemPlan plan = plans[first];
             int end = plan.end;
+            if (plan.compact) {
+                for (int i = first; i < end; i++)
+                    if (!rests.interior(i)) grids.set(i, grids.get(i).compact());
+            }
             double left = plan.left, header = plan.header, scale = justify(grids, first, end, plan.scale), right = plan.right;
             double[] tops = new double[count], bottoms = new double[count];
             var barlines = new Barlines(score.form(), first, end, left + header);

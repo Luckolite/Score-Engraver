@@ -44,4 +44,9 @@ final class Xml {
         String value = text(e, tag);
         return value.isEmpty() ? fallback : Integer.parseInt(value);
     }
+
+    static double decimal(Element element, String name, double fallback) {
+        String value = text(element, name);
+        return value.isBlank() ? fallback : Double.parseDouble(value);
+    }
 }
