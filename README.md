@@ -99,7 +99,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Written page turns | 165/168 scores matched | All 497 turns preserved, with 7 additional turns across 3 scores |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 709 pages |
-| MuseScore across the library | 175/184 files matched | Total counts of checked symbols across 744 reference pages |
+| MuseScore across the library | 177/184 files matched | Total counts of checked symbols across 744 reference pages |
 | MuseScore page layout | 154/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |

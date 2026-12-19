@@ -154,20 +154,25 @@ final class Directions {
 
     private static String richText(Element parent) {
         StringBuilder value = new StringBuilder();
-        for (Element text : children(parent, "text")) {
-            for (Node n = text.getFirstChild(); n != null; n = n.getNextSibling()) {
-                if (n.getNodeName().equals("sym")) {
-                    value.append(switch (n.getTextContent()) {
-                        case "metNoteHalfUp" -> beat("half");
-                        case "unicodeNoteQuarterUp", "metNoteQuarterUp" -> beat("quarter");
-                        case "metNote8thUp" -> beat("eighth");
-                        case "metAugmentationDot" -> ".";
-                        default -> "";
-                    });
-                } else value.append(n.getTextContent());
-            }
-        }
+        for (Element text : children(parent, "text")) appendText(text, value);
         return value.toString();
+    }
+
+    private static void appendText(Node parent, StringBuilder value) {
+        for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n.getNodeName().equals("sym")) {
+                value.append(switch (n.getTextContent()) {
+                    case "metNoteHalfUp" -> beat("half");
+                    case "unicodeNoteQuarterUp", "metNoteQuarterUp" -> beat("quarter");
+                    case "metNote8thUp" -> beat("eighth");
+                    case "metAugmentationDot" -> ".";
+                    default -> "";
+                });
+            } else if (n.getNodeName().equals("br")) value.append('\n');
+            else if (n instanceof Element) appendText(n, value);
+            else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
+                value.append(n.getNodeValue());
+        }
     }
 
     private static String beat(String unit) {

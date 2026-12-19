@@ -48,6 +48,10 @@ final class BeamPlan {
         for (Tuplet span : bar.tuplets())
             if (span.contains(a) && span.contains(b) && span.end().compareTo(span.start().plus(new Time(1, 1))) <= 0)
                 return true;
+        // Paired dotted eighths can carry a syncopation across the half-bar.
+        if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.value() == 8
+                && a.dots() == 1 && b.dots() == 1 && a.onset().equals(BEFORE_MIDDLE)
+                && b.onset().equals(new Time(9, 4))) return true;
         // A sustained attack crossing the pulse leaves no chord on which to break the beam.
         if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.onset().denominator() != 1
                 && beat(a.onset(), 4, 2) == beat(b.onset(), 4, 2)) return true;

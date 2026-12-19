@@ -183,7 +183,8 @@ and `Svg.render(scene, font)`.
   Grace groups and other voices can still use automatic beaming.
 * Notation shortens outward stems and reserves room for flags and inner beams.
 * Directions imports timed expressions and uniform bold, italic and size settings
-  for staff text. Expressions places labels and splits hairpins
+  for staff text. Expressions preserves line breaks in spoken instructions
+  and other staff text, reserves space for each block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
   and leaves the narrow end open at a break. StaffShift moves notation
   and anchors together for vertical clearance.

@@ -370,6 +370,11 @@ public final class Regression {
         var pulses = Chord.plan(parse(sync).staves().get(0).get(0));
         check(pulses.stream().map(Chord::group).toList().equals(java.util.List.of(0, 0, 0, 1, 2, 2, 2)),
                 "syncopation occupies the outside eighth of each half bar");
+        String pair = pitch + "<duration>3</duration><type>eighth</type><dot/></note>";
+        String across = start + "</attributes>" + held.replace(">4</duration>", ">6</duration>")
+                .replace("</note>", "<dot/></note>") + pair.repeat(2) + held + "</measure>";
+        var paired = Chord.plan(parse(across).staves().get(0).get(0));
+        check(paired.get(1).group() == paired.get(2).group(), "dotted pair across mid-bar");
         String broken = sync.replaceFirst("<type>eighth</type>", "<type>eighth</type><beam>end</beam>");
         var separated = Chord.plan(parse(broken).staves().get(0).get(0));
         check(separated.get(0).group() != separated.get(1).group(), "respect explicit beam boundary");
@@ -698,6 +703,20 @@ public final class Regression {
                 "hairpin opening");
         String stacked = "<direction placement='above'><direction-type><words>espr.</words>"
                 + "</direction-type></direction>";
+        String nativeText = "<museScore version='4.0'><Score><Staff id='1'><Measure><voice>"
+                + "<StaffText><text><i>First<br/>Second</i></text></StaffText>"
+                + "<Rest><durationType>quarter</durationType></Rest></voice></Measure></Staff></Score></museScore>";
+        var nativeRoot = Xml.parse(new ByteArrayInputStream(nativeText.getBytes(StandardCharsets.UTF_8)));
+        var words = parse("<measure>" + stacked.replace("espr.", "First\nSecond").replace("above", "below")
+                + "<note><rest/><duration>1</duration><type>quarter</type></note></measure>");
+        for (var example : new Score[]{words, MuseScore.read(nativeRoot, null)}) {
+            var block = Layout.engrave(example, 80);
+            var lines = block.ink().stream().filter(Scene.Label.class::isInstance)
+                    .map(Scene.Label.class::cast).toList();
+            check(lines.stream().map(Scene.Label::value).toList().equals(java.util.List.of("First", "Second"))
+                    && lines.get(0).x() == lines.get(1).x() && lines.get(1).y() - lines.get(0).y() > 2,
+                    "stack printed instructions in source order");
+        }
         var dense = parse("<measure>" + stacked.repeat(6)
                 + "<note><rest/><duration>1</duration><type>quarter</type></note></measure>");
         verify(dense);
