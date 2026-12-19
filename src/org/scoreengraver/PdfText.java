@@ -59,7 +59,7 @@ final class PdfText {
             float start = layout.getCaretInfo(TextHitInfo.leading(clusters.start()))[0];
             float end = layout.getCaretInfo(TextHitInfo.trailing(clusters.end() - 1))[0];
             int width = (int) Math.round(1000 * Math.abs(end - start) / em);
-            visual.add(new Glyph(clusters.group(), width));
+            visual.add(new Glyph(Metronome.unicode(clusters.group()), width));
         }
         if (!reorder) return visual;
         var ordered = visual.toArray(Glyph[]::new);

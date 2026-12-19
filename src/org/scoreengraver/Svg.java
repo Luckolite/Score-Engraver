@@ -42,6 +42,23 @@ public final class Svg extends Drawing {
         out.append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
     }
 
+    private void inline(String value) {
+        if (!Metronome.contains(value)) {
+            escaped(value);
+            return;
+        }
+        int start = 0;
+        var runs = Metronome.MUSIC.matcher(value);
+        while (runs.find()) {
+            escaped(value.substring(start, runs.start()));
+            out.append("<tspan style='font:").append(Metronome.SIZE).append("px music'>");
+            runs.group().chars().forEach(code -> out.append("&#").append(code).append(';'));
+            out.append("</tspan>");
+            start = runs.end();
+        }
+        escaped(value.substring(start));
+    }
+
     @Override void styled(StyledText content, double x, double y, Align align) {
         startText(x, y, align);
         out.append("xml:space='preserve'>");
@@ -50,7 +67,7 @@ public final class Svg extends Drawing {
             out.append("<tspan style='font:");
             font(new Type(style.size(), style.bold(), style.italic()));
             out.append("'>");
-            escaped(run.text());
+            inline(run.text());
             out.append("</tspan>");
         }
         out.append("</text>");
@@ -68,11 +85,7 @@ public final class Svg extends Drawing {
             font(type);
             if (halo) out.append(";paint-order:stroke;stroke:white;stroke-width:.28");
             out.append("'>");
-            if (tempoGlyph(value)) {
-                out.append("<tspan style='font:3px music'>&#").append((int) value.charAt(0)).append(";</tspan>");
-                value = value.substring(1);
-            }
-            escaped(value);
+            inline(value);
         }
         out.append("</text>");
     }

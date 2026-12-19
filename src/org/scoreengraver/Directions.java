@@ -43,11 +43,8 @@ final class Directions {
                     }
                     case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
                     case "metronome" -> {
-                        String bpm = text(item, "per-minute");
-                        if (bpm.isBlank()) continue;
-                        String beat = NativeText.beat(text(item, "beat-unit"));
-                        if (has(item, "beat-unit-dot")) beat += ".";
-                        add(result, time, TEMPO, beat + " = " + bpm, placement);
+                        Mark mark = has(item, "per-minute") ? TEMPO : WORDS;
+                        add(result, time, mark, Metronome.equation(item), placement);
                     }
                     case "octave-shift" -> {
                         String typeName = item.getAttribute("type");

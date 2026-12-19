@@ -127,6 +127,15 @@ and `Svg.render(scene, font)`.
   endings. Barlines draws paired rules, repeat dots and ending fragments across
   systems and page turns. These symbols describe the printed score. Playback
   anchors follow written order without expanding repeats.
+* Metronome reads MusicXML beat units from breve through 1024th, including
+  multiple dots, parentheses and beat-to-beat equations. MuseScore tempo
+  and staff text use the same note symbols. Both renderers switch fonts
+  within a phrase. PDF selection maps music symbols to Unicode note values
+  through 128th notes and spells out shorter values. The example includes
+  a double-dotted sixteenth. The MusicXML importer in MuseScore 4.7.5 kept
+  one dot when saving that example, so tests check both dots directly
+  against the source. Beamed metronome groups and metronome tuplets remain
+  unsupported. [Tempo example](../examples/tempo.musicxml)
 * Navigation draws segno and coda signs from MusicXML directions and
   barlines, MuseScore markers and embedded staff symbols. It aligns return
   instructions such as D.S. al Coda and D.C. al Fine to the end of the bar.

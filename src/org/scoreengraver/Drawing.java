@@ -317,8 +317,4 @@ abstract class Drawing {
     static boolean roundCaps(String tag) {
         return tag.equals("Arpeggio") || tag.equals("DottedSlide");
     }
-
-    static boolean tempoGlyph(String value) {
-        return !value.isEmpty() && value.charAt(0) >= 0xeca2 && value.charAt(0) <= 0xecab;
-    }
 }

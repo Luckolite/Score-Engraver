@@ -45,6 +45,7 @@ public final class PrintRegression {
                 new Diagram(60, 80, "Dm", new FretDiagram(5, 4,
                         List.of(FretDiagram.Marker.OPEN, FretDiagram.Marker.NONE, FretDiagram.Marker.MUTED),
                         List.of(new FretDiagram.Dot(1, 2, "3")), List.of(), true)),
+                new Label(Score.Mark.TEMPO, "Allegro (  = )", 10, 23),
                 new Caption(Credits.Role.TITLE, "Étude (I)", 60, 9, 4, Align.CENTER),
                 new Curve(Score.CurveKind.SLUR, 15, 33, 26, 34, -2, -2, .2),
                 new TabNumber(30, 70, 12), new Ottava("8va", 31, 48, 20, false, true)), List.of());
@@ -73,6 +74,8 @@ public final class PrintRegression {
                 String operators = new String(zip.readAllBytes(), StandardCharsets.US_ASCII);
                 if (operators.contains("begincmap")) {
                     mappings++;
+                    check(operators.contains("<D834DD5F>") && operators.contains("<D834DD6D>")
+                            && operators.contains("<D834DD60>") && !operators.contains("<ECA5>"));
                     check(operators.contains("<00C9>") && operators.contains("<0044>"));
                     check(!operators.contains("<E0A4>"));
                 } else if (operators.endsWith(" d1\n")) {

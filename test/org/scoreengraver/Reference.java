@@ -238,10 +238,19 @@ public final class Reference {
 
     private static void count(Scene scene, Map<String, Integer> actual) {
         for (Ink ink : scene.ink()) {
-            // MuseScore writes a separate SVG path for the beat symbol and tempo text.
-            int paths = ink instanceof Label l && l.mark() == Score.Mark.TEMPO
-                    && l.value().length() > 1 && Character.getType(l.value().charAt(0)) == Character.PRIVATE_USE
-                    ? 2 : 1;
+            // MuseScore exports a path per alternating text and metronome run.
+            int paths = 1;
+            if (ink instanceof Label l && Metronome.contains(l.value())) {
+                var beats = Metronome.MUSIC.matcher(l.value());
+                int cursor = 0;
+                paths = 0;
+                while (beats.find()) {
+                    if (!l.value().substring(cursor, beats.start()).isBlank()) paths++;
+                    paths++;
+                    cursor = beats.end();
+                }
+                if (!l.value().substring(cursor).isBlank()) paths++;
+            }
             if (ink instanceof BendStroke b && b.shape() == BendStroke.Shape.TAB && !b.label().isEmpty())
                 actual.merge("GuitarBendText", 1, Integer::sum);
             if (ink instanceof Label l && l.mark() == Score.Mark.REHEARSAL) paths = 2; // frame and text

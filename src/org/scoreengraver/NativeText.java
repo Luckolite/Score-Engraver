@@ -28,13 +28,9 @@ final class NativeText {
     private static void append(Element parent, TextStyle style, StyledText.Builder words, boolean points) {
         for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n.getNodeName().equals("sym")) {
-                words.append(switch (n.getTextContent()) {
-                    case "metNoteHalfUp" -> beat("half");
-                    case "unicodeNoteQuarterUp", "metNoteQuarterUp" -> beat("quarter");
-                    case "metNote8thUp" -> beat("eighth");
-                    case "metAugmentationDot" -> ".";
-                    default -> Navigation.symbol(n.getTextContent());
-                }, style);
+                String name = n.getTextContent();
+                String sign = Metronome.symbol(name);
+                words.append(sign.isEmpty() ? Navigation.symbol(name) : sign, style);
             } else if (n.getNodeName().equals("br")) words.append("\n", style);
             else if (n instanceof Element child) {
                 if (child.getTagName().equals("font")) {
@@ -47,15 +43,5 @@ final class NativeText {
             } else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
                 words.append(n.getNodeValue(), style);
         }
-    }
-
-    static String beat(String unit) {
-        return switch (unit) {
-            case "half" -> "\ueca3";
-            case "quarter" -> "\ueca5";
-            case "eighth" -> "\ueca7";
-            case "16th" -> "\ueca9";
-            default -> unit;
-        };
     }
 }

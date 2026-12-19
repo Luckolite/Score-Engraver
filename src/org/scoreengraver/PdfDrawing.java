@@ -144,9 +144,11 @@ final class PdfDrawing extends Drawing {
             music(value, x, y, type.size(), align);
             return;
         }
-        if (tempoGlyph(value)) {
-            x = music(value.substring(0, 1), x, y, 3, Align.LEFT);
-            value = value.substring(1);
+        if (Metronome.contains(value)) {
+            var mixed = new AttributedString(value);
+            mixed.addAttribute(TextAttribute.FONT, font(type).deriveFont((float) (EM * type.size())));
+            drawRuns(value, mixed, x, y, align, halo);
+            return;
         }
         if (value.isEmpty()) return;
         drawText(value, new TextLayout(value, font(type), CONTEXT), x, y, align, type.size() / EM, halo);
@@ -167,7 +169,18 @@ final class PdfDrawing extends Drawing {
             value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
             start = end;
         }
-        drawText(content.value(), new TextLayout(value.getIterator(), CONTEXT), x, y, align, 1.0 / EM, false);
+        drawRuns(content.value(), value, x, y, align, false);
+    }
+
+    private void drawRuns(String text, AttributedString value, double x, double y, Align align, boolean halo) {
+        var runs = Metronome.MUSIC.matcher(text);
+        while (runs.find()) {
+            for (int i = runs.start(); i < runs.end(); i++)
+                if (!music.canDisplay(text.charAt(i)))
+                    throw new IllegalArgumentException("Missing metronome glyph U+" + Integer.toHexString(text.charAt(i)));
+            value.addAttribute(TextAttribute.FONT, music.deriveFont((float) (EM * Metronome.SIZE)), runs.start(), runs.end());
+        }
+        drawText(text, new TextLayout(value.getIterator(), CONTEXT), x, y, align, 1.0 / EM, halo);
     }
 
     private void drawText(String value, TextLayout layout, double x, double y, Align align, double scale, boolean halo) {

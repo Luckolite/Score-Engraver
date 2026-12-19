@@ -502,6 +502,7 @@ final class Formats {
             NavigationTest.run(file);
             StemTest.run(file);
             GuitarTest.run(file);
+            MetronomeTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

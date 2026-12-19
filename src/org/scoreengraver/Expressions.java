@@ -173,9 +173,10 @@ final class Expressions {
                         edge = d.below() ? Math.max(edge, top + height + 2) : Math.min(edge, top - 2);
                     if (d.mark() == HARMONY)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
-                    double leading = Math.max(2.35, 1.25 * size);
+                    double beatHeight = Metronome.ascent(d.value());
+                    double leading = Math.max(Math.max(2.35, 1.25 * size), beatHeight + .7);
                     double span = (lines.size() - 1) * leading;
-                    double y = d.below() ? edge + Math.max(2.05, .8 * size + .4)
+                    double y = d.below() ? edge + Math.max(2.05, Math.max(.8 * size, beatHeight) + .4)
                             : edge - Math.max(1, .25 * size + .35) - span;
                     for (int i = 0; i < lines.size(); i++)
                         if (!lines.get(i).value().isBlank())
@@ -185,7 +186,7 @@ final class Expressions {
                         case REHEARSAL -> 2.55;
                         default -> Math.max(1.65, .8 * size);
                     };
-                    ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + span + Math.max(.65, .25 * size)));
+                    ranges.add(new Range(x - .25, x + width + .25, y - Math.max(ascent, beatHeight), y + span + Math.max(.65, .25 * size)));
                 }
             }
         }
