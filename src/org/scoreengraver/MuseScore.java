@@ -246,8 +246,9 @@ final class MuseScore {
                                         drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines);
                                 Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
+                                var sign = hit == null ? Accidental.nativeNote(note) : Accidental.NONE;
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
-                                        hit == null ? Accidental.nativeNote(note) : Accidental.NONE, value, dots, direction, grace, graceIndex,
+                                        sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement, dots, tremolo)));
                                 first = false;
                             }

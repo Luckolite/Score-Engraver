@@ -1,14 +1,18 @@
 package org.scoreengraver;
 
 import java.util.List;
+import java.util.Map;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** A written pitch sign. Automatic signs can be recomputed when notes change staves. */
-public record Accidental(String name, Display display) {
+public record Accidental(String name, Display display, double centOffset) {
+    public Accidental(String name, Display display) {
+        this(name, display, 0);
+    }
+
     public enum Display { AUTO, PLAIN, ROUND, SQUARE, HIDDEN }
     static final Accidental NONE = new Accidental("", Display.AUTO);
-    private static final Accidental HIDDEN = new Accidental("", Display.HIDDEN);
 
     static Accidental explicit(String name) {
         return name.isEmpty() ? NONE : new Accidental(name, Display.PLAIN);
@@ -29,10 +33,19 @@ public record Accidental(String name, Display display) {
         return NONE;
     }
 
+    // Native microtonal signs adjust the pitch independently of the TPC
+    // spelling used to track ordinary accidentals within a measure.
+    private static final Map<String, Accidental> MICROTONES = Map.of(
+            "accidentalQuarterToneFlatStein", new Accidental("quarter-flat", Display.PLAIN, -50),
+            "accidentalThreeQuarterTonesFlatZimmermann", new Accidental("three-quarters-flat", Display.PLAIN, -150),
+            "accidentalQuarterToneSharpStein", new Accidental("quarter-sharp", Display.PLAIN, 50),
+            "accidentalThreeQuarterTonesSharpStein", new Accidental("three-quarters-sharp", Display.PLAIN, 150));
+
     static Accidental nativeNote(Element note) {
         for (var item : children(note, "Accidental")) {
-            if ("0".equals(text(item, "visible"))) return HIDDEN;
-            String name = switch (text(item, "subtype")) {
+            String subtype = text(item, "subtype");
+            var micro = MICROTONES.get(subtype);
+            String name = micro != null ? micro.name : switch (subtype) {
                 case "accidentalSharp", "sharp" -> "sharp";
                 case "accidentalFlat", "flat" -> "flat";
                 case "accidentalNatural", "natural" -> "natural";
@@ -48,13 +61,20 @@ public record Accidental(String name, Display display) {
                     default -> Display.AUTO;
                 };
             };
-            return new Accidental(name, display);
+            if ("0".equals(text(item, "visible"))) display = Display.HIDDEN;
+            if (micro == null) return new Accidental(name, display);
+            if (display == Display.AUTO) display = micro.display;
+            return new Accidental(name, display, decimal(note, "centOffset", micro.centOffset));
         }
         return NONE;
     }
 
     private int code() {
         return switch (name) {
+            case "quarter-flat" -> 0xe280;
+            case "three-quarters-flat" -> 0xe281;
+            case "quarter-sharp" -> 0xe282;
+            case "three-quarters-sharp" -> 0xe283;
             case "flat" -> 0xe260;
             case "natural" -> 0xe261;
             case "sharp" -> 0xe262;
@@ -69,9 +89,12 @@ public record Accidental(String name, Display display) {
         };
     }
 
-    private double advance() {
-        return switch (code()) {
-            case 0xe260 -> .91;
+    static double advance(int code) {
+        return switch (code) {
+            case 0xe260, 0xe280 -> .91;
+            case 0xe281 -> 1.87;
+            case 0xe282 -> .72;
+            case 0xe283 -> 1.27;
             case 0xe261 -> .68;
             case 0xe264 -> 1.66;
             case 0xe265 -> 2.06;
@@ -91,7 +114,7 @@ public record Accidental(String name, Display display) {
         };
     }
 
-    double extra() { return Math.max(0, advance() + 2 * enclosure() - 1); }
+    double extra() { return Math.max(0, advance(code()) + 2 * enclosure() - 1); }
 
     void draw(List<Scene.Ink> ink, double x, double y, double size) {
         int code = code();
@@ -100,6 +123,6 @@ public record Accidental(String name, Display display) {
         int left = display == Display.ROUND ? 0xe26a : 0xe26c;
         if (inset > 0) ink.add(new Scene.Glyph(left, x, y, size, true));
         ink.add(new Scene.Glyph(code, x + inset * size, y, size, true));
-        if (inset > 0) ink.add(new Scene.Glyph(left + 1, x + (inset + advance() + .12) * size, y, size, true));
+        if (inset > 0) ink.add(new Scene.Glyph(left + 1, x + (inset + advance(code) + .12) * size, y, size, true));
     }
 }

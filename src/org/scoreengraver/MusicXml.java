@@ -259,7 +259,7 @@ public final class MusicXml {
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
                               boolean explicitBeams, int part) {
         Integer step = null;
-        int alter = 0;
+        double alter = 0;
         boolean unpitched = has(e, "unpitched");
         if (unpitched) {
             Element display = children(e, "unpitched").get(0);
@@ -270,7 +270,7 @@ public final class MusicXml {
             Element pitch = children(e, "pitch").get(0);
             int degree = "CDEFGAB".indexOf(text(pitch, "step"));
             step = 7 * number(pitch, "octave", 4) + degree;
-            alter = number(pitch, "alter", 0);
+            alter = decimal(pitch, "alter", 0);
         }
         String typeName = text(e, "type");
         int value = Durations.value(typeName);

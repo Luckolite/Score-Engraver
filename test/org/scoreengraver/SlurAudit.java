@@ -71,7 +71,7 @@ public final class SlurAudit {
         List<Ink> obstacles = new ArrayList<>();
         for (Ink op : scene.ink()) {
             if (op instanceof Glyph g && (Notehead.radius(g.code()) > 0
-                    || counts.ties && (g.code() == 0xe1e7 || g.code() >= 0xe260 && g.code() <= 0xe264))
+                    || counts.ties && (g.code() == 0xe1e7 || g.accidental()))
                     || op instanceof Line l && (l.x() == l.endX() && l.thickness() <= .12
                     || counts.ties && l.thickness() == .11 && l.y() == l.endY())
                     || op instanceof Beam) obstacles.add(op);
@@ -103,7 +103,7 @@ public final class SlurAudit {
                     double radius = Notehead.radius(g.code()) * g.scale();
                     if (radius == 0) {
                         boolean isDot = g.code() == 0xe1e7;
-                        double x = g.x() + (isDot ? .2 : .45) * g.scale();
+                        double x = g.x() + (isDot ? .2 : Accidental.advance(g.code()) / 2) * g.scale();
                         if (x < c.x() || x > c.endX()) continue;
                         double dy = Math.abs(g.y() - c.yAt(parameter(c, x)));
                         if (isDot && dy < .25 * g.scale()) dot = true;

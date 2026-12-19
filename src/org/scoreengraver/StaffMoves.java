@@ -69,7 +69,7 @@ final class StaffMoves {
     private static Event moved(Event note, int from, int to) {
         int stem = note.stem() == 0 ? Integer.compare(to, from) : note.stem();
         return new Event(note.onset(), note.duration(), from + "/" + note.voice(), note.step(),
-                note.alter(), note.sign(), note.value(), note.dots(), stem, note.grace(),
+                note.writtenAlteration(), note.sign(), note.value(), note.dots(), stem, note.grace(),
                 note.graceIndex(), note.visible(), note.beams(), note.marks(), note.style());
     }
 }

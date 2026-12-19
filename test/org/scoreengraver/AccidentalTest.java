@@ -19,9 +19,42 @@ final class AccidentalTest {
     }
 
     static void run(Path file) throws Exception {
+        quarterTones(file);
         ties(file);
         staffMoves(file);
         enclosures(file);
+    }
+
+    private static void quarterTones(Path file) throws Exception {
+        String note = "<note><pitch><step>F</step><alter>%s</alter><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type>%s</note>";
+        String sharp = note.formatted("0.5", "");
+        String natural = note.formatted("0", "");
+        String xml = "<score-partwise><part><measure><attributes><key><fifths>1</fifths></key></attributes>"
+                + sharp + sharp + note.formatted("1", "") + note.formatted("-1.5", "")
+                + "</measure><measure>" + note.formatted("1.5", "<notations><tied type='start'/></notations>")
+                + "</measure><measure>" + note.formatted("1.5", "<notations><tied type='stop'/></notations>")
+                + natural + note.formatted("-0.5", "<accidental bracket='yes'>quarter-flat</accidental>")
+                + "</measure></part></score-partwise>";
+        var score = read(file, xml);
+        var events = score.staves().get(0).get(0).events();
+        if (events.get(1).alteration() != .5 || events.get(3).alteration() != -1.5
+                || !signs(score).equals(List.of(0xe282, 0xe262, 0xe281, 0xe283, 0xe261, 0xe26c, 0xe280, 0xe26d)))
+            throw new AssertionError("Quarter-tone changes, key reset, tied continuation and brackets " + signs(score));
+
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc>%s</Note></Chord>";
+        String sign = "<Accidental><subtype>accidental%s</subtype>%s</Accidental>";
+        String nativeXml = "<museScore><Score><Staff id='1'><Measure><voice>"
+                + chord.formatted(sign.formatted("QuarterToneFlatStein", ""))
+                + chord.formatted(sign.formatted("ThreeQuarterTonesFlatZimmermann", ""))
+                + chord.formatted(sign.formatted("QuarterToneSharpStein", "<visible>0</visible>"))
+                + chord.formatted(sign.formatted("ThreeQuarterTonesSharpStein", "") + "<centOffset>150</centOffset>")
+                + chord.formatted("") + "</voice></Measure></Staff></Score></museScore>";
+        var nativeScore = read(file, nativeXml);
+        var pitches = nativeScore.staves().get(0).get(0).events().stream().map(Event::alteration).toList();
+        if (!pitches.equals(List.of(-.5, -1.5, .5, 1.5, 0.0))
+                || !signs(nativeScore).equals(List.of(0xe280, 0xe281, 0xe283)))
+            throw new AssertionError("Native offsets must not change ordinary accidental state");
     }
 
     private static void ties(Path file) throws Exception {

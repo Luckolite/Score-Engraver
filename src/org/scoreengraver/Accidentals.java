@@ -61,27 +61,35 @@ final class Accidentals {
                 }
                 next = timeline.hasNext() ? timeline.next() : null;
             }
-            int key = defaults[Math.floorMod(e.step(), 7)];
+            // Track pitch in integer quarter tones, including hidden signs and tied stops.
+            int key = 2 * defaults[Math.floorMod(e.step(), 7)];
+            int pitch = (int) (2 * e.writtenAlteration());
+            if (pitch != 2 * e.writtenAlteration())
+                throw new IllegalArgumentException("Unsupported alteration " + e.writtenAlteration());
             int previous = changes.getOrDefault(e.step(), key);
             boolean continuation = e.onset().equals(Time.ZERO) && !e.grace() && e.style().endpoints().stream()
                     .anyMatch(end -> end.kind() == CurveKind.TIE && !end.start());
             // An altered pitch carried over the barline does not decide the
             // spelling of the next attack. Show its sign even if it returns to the key.
-            changes.put(e.step(), continuation && e.alter() != key ? Integer.MIN_VALUE : e.alter());
+            changes.put(e.step(), continuation && pitch != key ? Integer.MIN_VALUE : pitch);
             if (e.sign().display() != Accidental.Display.AUTO) continue;
-            if (previous == e.alter() || continuation) {
+            if (previous == pitch || continuation) {
                 if (!e.accidental().isEmpty()) ordered[index] = e.spelled(e.step(), "");
                 continue;
             }
-            String sign = switch (e.alter()) {
-                case -3 -> "triple-flat";
-                case -2 -> "flat-flat";
-                case -1 -> "flat";
+            String sign = switch (pitch) {
+                case -6 -> "triple-flat";
+                case -4 -> "flat-flat";
+                case -3 -> "three-quarters-flat";
+                case -2 -> "flat";
+                case -1 -> "quarter-flat";
                 case 0 -> "natural";
-                case 1 -> "sharp";
-                case 2 -> "double-sharp";
-                case 3 -> "triple-sharp";
-                default -> throw new IllegalArgumentException("Unsupported alteration " + e.alter());
+                case 1 -> "quarter-sharp";
+                case 2 -> "sharp";
+                case 3 -> "three-quarters-sharp";
+                case 4 -> "double-sharp";
+                case 6 -> "triple-sharp";
+                default -> throw new IllegalArgumentException("Unsupported alteration " + e.writtenAlteration());
             };
             ordered[index] = e.spelled(e.step(), sign);
         }

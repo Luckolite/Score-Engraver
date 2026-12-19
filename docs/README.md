@@ -120,6 +120,11 @@ class Export {
 ```
 
 Each page covers measures from `first()` inclusive to `end()` exclusive.
+Use `Event.alteration()` for the effective pitch alteration in semitones,
+including quarter tones. `writtenAlteration()` returns the MusicXML alteration
+or the native spelling before applying a sign’s cent offset. The legacy
+`alter()` requires an integral written alteration.
+
 Index `score.staves().get(a.staff()).get(a.bar()).events().get(a.index())`
 with a scene anchor `a` to recover its source event. Coordinates use staff
 spaces from the upper left. Use `x()` for rhythmic alignment and `headX()`
@@ -172,7 +177,6 @@ and `Svg.render(scene, font)`.
   MusicXML already supplies written
   notes, keys and printed directions, so its playback transposition does
   not shift those notes again.
-* Accidentals resolves written changes across voices in musical time.
 * MeterReader preserves common and cut time in MusicXML and MuseScore files.
   A single additive numerator such as `3+2` over 8 controls the printed
   grouping and automatic beams. Written beams take precedence. MuseScore
@@ -300,11 +304,17 @@ and `Svg.render(scene, font)`.
 * Slides and glissandi keep their direction across system breaks. Labels follow
   the line on its first segment when there is space. The [gesture example](../examples/gestures.musicxml)
   shows the MusicXML forms. Dashed and dotted slides fit whole marks between the noteheads.
-* Accidentals resolves automatic signs on the destination staff after staff moves.
+* Accidentals resolves written changes across voices in musical time on the
+  destination staff after staff moves.
   A tie into a new bar carries the pitch without repeating an automatic sign.
   The next attack restates the alteration or cancels it with a natural.
   Explicit reminders retain their parentheses or brackets. Chord spacing
   accounts for the enclosure, ledger lines and wide whole-note heads.
+  The [quarter-tone example](../examples/microtones.musicxml) uses both
+  explicit signs and fractional MusicXML pitch alterations. Automatic signs
+  support offsets of ±0.5 and ±1.5 semitones. Native Stein and Zimmermann
+  signs retain their cent offsets separately from ordinary accidental state.
+  Other fractional MusicXML alterations remain unsupported.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Credits and Heading select first-page titles and bylines, with catalogue
   metadata as a fallback. MusicXML credit words and MuseScore title blocks

@@ -26,6 +26,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
 - **Pitch and rhythm** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
 - **[Accidentals](examples/accidentals.musicxml)** — Keep reminders in parentheses or brackets, space stacked signs beside chords and follow ties across barlines.
+- **[Quarter tones](examples/microtones.musicxml)** — Engrave quarter-tone and three-quarter-tone sharps and flats in MusicXML and MuseScore scores.
 - **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
 - **Phrasing and dynamics** — Fit tapered slurs around notes and beams. Carry ties, hairpins and octave lines across systems.
@@ -139,6 +140,11 @@ written height and size class. Page turns also matched in 148 files.
 In a six-page piano score with changing meters, all 27 systems and page
 turns matched. The median horizontal difference across its 1,651 noteheads
 was 1.39% of the staff width.
+
+The ten remaining page-turn differences cover five pairs of editions. Two
+files have automatic turns throughout. The other eight retain all written
+turns. In six of those eight, MuseScore adds a page containing just one
+system. The other two require extra pages in both renderers.
 
 The row comparison excludes two files with tablature and 24 where MuseScore added systems
 between written breaks. Across those 24 files, all 12,328 noteheads matched in staff order

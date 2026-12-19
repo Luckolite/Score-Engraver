@@ -71,6 +71,7 @@ final class Expressions {
                 if (Notehead.radius(g.code()) > 0) skyline.note(g.y(), top, top + height);
                 var ornament = Articulations.ornament(g.code());
                 double width = ornament == null ? 1.4 : ornament.width();
+                if (g.noteAccidental()) width = Math.max(width, Accidental.advance(g.code()));
                 ranges.add(new Range(g.x(), g.x() + width * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
             } else if (op instanceof BendStroke b) {
                 double half = Math.max(.3, .75 * TextMetrics.ems(b.label()));

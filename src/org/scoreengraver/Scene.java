@@ -110,13 +110,17 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record Line(double x, double y, double endX, double endY, double thickness) implements Ink {}
     public record Glyph(int code, double x, double y, double scale, boolean noteAccidental) implements Ink {
         public Glyph(int code, double x, double y, double scale) { this(code, x, y, scale, false); }
+        boolean accidental() { return noteAccidental || code >= 0xe260 && code <= 0xe26d; }
+
         boolean flag() { return code >= 0xe240 && code <= 0xe24f; }
 
         boolean rest() { return code >= 0xe4e3 && code <= 0xe4ec; }
 
         double reach(int side) {
             if (noteAccidental) return scale * switch (code) {
-                case 0xe260, 0xe264, 0xe266 -> side < 0 ? 1.76 : .71;
+                case 0xe260, 0xe264, 0xe266, 0xe280, 0xe281 -> side < 0 ? 1.76 : .71;
+                case 0xe282 -> side < 0 ? 1.23 : 1.42;
+                case 0xe283 -> side < 0 ? 1.48 : 1.39;
                 case 0xe263 -> .51;
                 case 0xe267, 0xe268 -> side < 0 ? 1.76 : 1.4;
                 case 0xe26a, 0xe26b -> 1;

@@ -76,7 +76,7 @@ final class VoicePlan {
                         double separation = a.offset() + here.headX() - (b.offset() + there.headX() + prior.shift());
                         if (distance == 0 && separation == 0
                                 && note.style().head() == other.style().head()
-                                && note.alter() == other.alter() && note.value() == other.value()
+                                && note.alteration() == other.alteration() && note.value() == other.value()
                                 && note.dots() == other.dots() && note.duration().equals(other.duration())
                                 && chord.direction() != prior.direction()) {
                             shared.add(a.index());

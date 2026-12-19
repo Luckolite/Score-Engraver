@@ -22,7 +22,7 @@ record TieFit(double top, double spacing, int lines) {
                     && Math.abs(g.y() - start + direction * .32) < .65) {
                 double after = g.x() + .4 * g.scale() + .22;
                 if (right - after >= .65) x = Math.max(x, after);
-            } else if (to != null && g.code() >= 0xe260 && g.code() <= 0xe26d
+            } else if (to != null && g.accidental()
                     && g.x() > right - (g.noteAccidental() ? 4.6 : 3) && Math.abs(g.y() - end) < 1.7 * g.scale()) {
                 double before = g.x() - .23;
                 if (before - x >= .65) right = Math.min(right, before);
