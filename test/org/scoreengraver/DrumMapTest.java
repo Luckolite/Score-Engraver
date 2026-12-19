@@ -24,6 +24,30 @@ public final class DrumMapTest {
 
     public static void main(String[] args) throws Exception {
         String kit = "<useDrumset>1</useDrumset>";
+        var standard = new DrumMap(Xml.parse(new ByteArrayInputStream(
+                ("<Instrument>" + kit + "</Instrument>").getBytes(StandardCharsets.UTF_8))));
+        var special = java.util.Map.of(27, Notehead.SLASH, 28, Notehead.SLASH_X, 37, Notehead.SLASHED,
+                52, Notehead.HEAVY_X_HAT, 58, Notehead.TI, 62, Notehead.ORNATE_X, 75, Notehead.SQUARE,
+                79, Notehead.BACK_SLASHED, 86, Notehead.SLASH_X, 87, Notehead.SLASH);
+        special.forEach((pitch, expected) -> {
+            if (standard.lookup(pitch, 5, 4).head() != expected)
+                throw new AssertionError("Incorrect standard head at pitch " + pitch);
+        });
+        String symbols = """
+                <Drum pitch="42"><head>diamond</head><noteheads>
+                  <whole>noteheadSlashX</whole><half>noteheadXOrnate</half>
+                  <quarter>noteheadHeavyXHat</quarter>
+                </noteheads><line>-3</line></Drum>
+                """;
+        var mixed = new DrumMap(Xml.parse(new ByteArrayInputStream(
+                ("<Instrument>" + symbols + "</Instrument>").getBytes(StandardCharsets.UTF_8))));
+        if (mixed.lookup(42, 5, 1).head() != Notehead.SLASH_X
+                || mixed.lookup(42, 5, 2).head() != Notehead.ORNATE_X
+                || mixed.lookup(42, 5, 16).head() != Notehead.HEAVY_X_HAT)
+            throw new AssertionError("Custom kit heads must follow written value");
+        var customHead = read(5, kit + symbols).staves().get(0).get(0).events().get(2);
+        if (customHead.style().head() != Notehead.HEAVY_X_HAT)
+            throw new AssertionError("Custom percussion symbol lost");
         for (int lines : new int[]{1, 5}) {
             var score = read(lines, kit);
             var events = score.staves().get(0).get(0).events();

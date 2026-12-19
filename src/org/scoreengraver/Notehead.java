@@ -1,5 +1,7 @@
 package org.scoreengraver;
 
+import org.w3c.dom.Element;
+
 /** SMuFL whole, half and filled glyphs and optical half-widths in staff spaces. */
 public enum Notehead {
     NORMAL(0xe0a2, .85, 0xe0a3, .59, 0xe0a4, .59),
@@ -9,10 +11,17 @@ public enum Notehead {
     SQUARE(0xe0b8, .63, 0xe0b8, .63, 0xe0b9, .63),
     TRIANGLE(0xe0bb, .64, 0xe0bc, .57, 0xe0be, .59),
     INVERTED_TRIANGLE(0xe0c4, .64, 0xe0c5, .57, 0xe0c7, .58),
+    SLASH(0xe102, 1.96, 0xe103, 1.56, 0xe101, 1.062),
+    SLASH_X(0xe106, 1.062),
+    SLASHED(0xe0d3, .836, 0xe0d1, .584, 0xe0cf, .59),
+    BACK_SLASHED(0xe0d4, .836, 0xe0d2, .586, 0xe0d0, .59),
+    HEAVY_X_HAT(0xe0f9, .77),
+    ORNATE_X(0xe0aa, .496),
+    TI(0xe1be, .712, 0xe1be, .712, 0xe1bf, .712),
     DIAMOND(0xe0d8, .83, 0xe0d9, .49, 0xe0db, .49);
 
     private static final int FIRST = 0xe0a2;
-    private static final double[] WIDTHS = new double[0xe0dc - FIRST];
+    private static final double[] WIDTHS = new double[0xe1c0 - FIRST];
     static {
         for (Notehead shape : values())
             for (int i = 0; i < shape.codes.length; i++) WIDTHS[shape.codes[i] - FIRST] = shape.radii[i];
@@ -20,6 +29,10 @@ public enum Notehead {
 
     private final int[] codes;
     private final double[] radii;
+
+    Notehead(int code, double radius) {
+        this(code, radius, code, radius, code, radius);
+    }
 
     Notehead(int whole, double w, int half, double h, int filled, double f) {
         codes = new int[]{whole, half, filled};
@@ -44,8 +57,38 @@ public enum Notehead {
         return radius(glyph(value)) * opticalScale(value);
     }
 
+    // Slashes and hats overhang the advance used for centering and stem attachment.
+    double inkRadius(int value) {
+        return switch (this) {
+            case SLASHED, BACK_SLASHED -> value == 1 ? .93 : .96;
+            case HEAVY_X_HAT -> 1.07;
+            default -> printedRadius(value);
+        };
+    }
+
+    // Vertical attachment relative to the head centre, positive down the page.
+    double stemBase(int sign) {
+        return switch (this) {
+            case TRIANGLE -> .46;
+            case INVERTED_TRIANGLE -> -.46;
+            case SLASH, SLASH_X -> -.94 * sign;
+            case CROSS, HEAVY_X_HAT -> -.41 * sign;
+            case ORNATE_X -> -.28 * sign;
+            case TI -> -.14;
+            default -> 0;
+        };
+    }
+
     static double radius(int code) {
         return code >= FIRST && code - FIRST < WIDTHS.length ? WIDTHS[code - FIRST] : 0;
+    }
+
+    static Notehead fromNote(Element note) {
+        var heads = Xml.children(note, "notehead");
+        if (heads.isEmpty()) return NORMAL;
+        var head = heads.get(0);
+        String name = head.getTextContent().trim();
+        return name.equals("other") ? parse(head.getAttribute("smufl")) : musicXml(name);
     }
 
     static Notehead musicXml(String name) {
@@ -58,7 +101,14 @@ public enum Notehead {
             case "x", "cross" -> CROSS;
             case "crossed", "plus" -> PLUS;
             case "circle-x", "xcircle" -> CIRCLE_X;
-            case "square" -> SQUARE;
+            case "slash" -> SLASH;
+            case "slashed", "slashed1" -> SLASHED;
+            case "back slashed", "slashed2" -> BACK_SLASHED;
+            case "noteheadSlashX" -> SLASH_X;
+            case "noteheadHeavyXHat" -> HEAVY_X_HAT;
+            case "noteheadXOrnate" -> ORNATE_X;
+            case "ti" -> TI;
+            case "square", "la" -> SQUARE;
             case "triangle", "triangle-up" -> TRIANGLE;
             case "inverted triangle", "triangle-down" -> INVERTED_TRIANGLE;
             case "diamond", "diamond-old" -> DIAMOND;

@@ -272,7 +272,7 @@ final class MuseScore {
                                     Directions.attach(directions, start, events.size());
                                 }
                                 DrumMap.Hit hit = drums == null ? null :
-                                        drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines);
+                                        drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines, value);
                                 Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 var sign = hit == null ? Accidental.nativeNote(note) : Accidental.NONE;
@@ -446,7 +446,7 @@ final class MuseScore {
         }
         int string = number(note, "string", -1), fret = number(note, "fret", -1);
         String name = text(note, "head");
-        Notehead head = hit != null && (name.isEmpty() || name.equals("auto")) ? hit.head() : Notehead.parse(name);
+        Notehead head = hit != null && (name.isEmpty() || name.equals("auto") || name.equals("custom")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note));

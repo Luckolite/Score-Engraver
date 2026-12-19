@@ -13,6 +13,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double width() { return Chord.STEM_WIDTH * size; }
         double edge(int sign) { return sign > 0 ? high : low; }
+        double base() {
+            return edge(-direction) + note.style().head().stemBase(direction) * size;
+        }
         double axis() { return x + direction * Chord.stemOffset(note) * size; }
         static double axis(double x, int direction, double size) { return x + direction * Chord.STEM_OFFSET * size; }
     }
@@ -193,7 +196,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
             double x = s.axis(), y = baseline + slope * (x - start);
-            if (s.note.value() != 1) ink.add(new Line(x, s.edge(-sign), x, y + inset, s.width(), true));
+            if (s.note.value() != 1) ink.add(new Line(x, s.base(), x, y + inset, s.width(), true));
             if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
             if (group.size() == 1 && s.note.value() >= 8)
                 ink.add(new Glyph(0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3)

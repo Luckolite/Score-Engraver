@@ -17,7 +17,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     static final double SECOND_GAP = 2 * STEM_OFFSET;
 
     static double stemOffset(Event note) {
-        return note.style().head() == Notehead.NORMAL ? STEM_OFFSET : STANDARD_RADIUS - STEM_WIDTH / 2;
+        return note.style().head().printedRadius(note.value()) - STEM_WIDTH / 2;
     }
 
     // Extra half-width beyond the standard rest column, in staff spaces.
@@ -34,13 +34,13 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     }
 
     static double extraRadius(Event e) {
-        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().printedRadius(e.value()) - STANDARD_RADIUS);
+        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.value()) - STANDARD_RADIUS);
     }
 
     // A standard dotted attack already reserves the dot column. Only wider
     // heads (for example whole notes) need extra rhythmic space.
     static double dotReserve(Event e) {
-        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().printedRadius(e.value())
+        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.value())
                 - Notehead.NORMAL.printedRadius(4));
     }
 

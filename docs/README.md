@@ -480,12 +480,15 @@ and `Svg.render(scene, font)`.
   voices, with line positions relative to each staff. Clefs follow explicit
   clef changes in the file. MusicXML unpitched display steps use the
   same centered grid. A native drumset without an instrument map uses
-  standard positions for MIDI pitches 27 through 87. Some specialty heads
-  use approximate shapes. Explicit maps take precedence, with unspecified
+  standard positions for MIDI pitches 27 through 87. Explicit maps can select
+  separate whole, half and filled symbols. They take precedence, with unspecified
   hits on the center line.
   The display step on an unpitched event does not identify its MIDI sound.
 * Notehead selects duration-specific normal, X, circled X, plus, diamond,
-  square and upright or inverted triangle glyphs. The slur fitter and geometry
+  square, triangle, inverted triangle, rounded ti, slash and slashed glyphs.
+  Custom kit symbols include slash X, ornate X and heavy X with a hat.
+  Stems attach to the head edges, with space reserved for projecting strokes.
+  The slur fitter and geometry
   checks use the same head widths as the renderer. With Bravura, the
   standard filled head spans 1.27 staff spaces. Half and filled heads use
   108% of the base glyph size and whole heads use 105%. The chord layout

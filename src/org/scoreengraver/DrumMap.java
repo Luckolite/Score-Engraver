@@ -11,7 +11,11 @@ final class DrumMap {
     record Hit(int step, Notehead head, int stem) {}
     private static final Hit DEFAULT = new Hit(CENTER, Notehead.NORMAL, 0);
     // The same instrument may be shared by staves with different line counts.
-    private record Drum(Integer line, Notehead head, int stem) {}
+    private record Drum(Integer line, Notehead whole, Notehead half, Notehead filled, int stem) {
+        Drum(Integer line, Notehead head, int stem) { this(line, head, head, head, stem); }
+
+        Notehead head(int value) { return value == 1 ? whole : value == 2 ? half : filled; }
+    }
     private final Map<Integer, Drum> drums = new HashMap<>();
     private final boolean standardKit;
 
@@ -24,17 +28,35 @@ final class DrumMap {
                 case "2", "down" -> -1;
                 default -> 0;
             };
-            drums.put(pitch, new Drum(line, Notehead.parse(text(drum, "head")), stem));
+            Notehead base = Notehead.parse(text(drum, "head"));
+            Drum definition = new Drum(line, base, stem);
+            for (Element heads : children(drum, "noteheads")) {
+                definition = new Drum(line, custom(heads, "whole", base), custom(heads, "half", base),
+                        custom(heads, "quarter", base), stem);
+            }
+            drums.put(pitch, definition);
         }
         // An authored kit replaces the standard map, even if it contains just one drum.
         standardKit = drums.isEmpty() && number(instrument, "useDrumset", 0) != 0;
     }
 
-    Hit lookup(int pitch, int lines) {
+    private static Notehead custom(Element heads, String duration, Notehead base) {
+        String name = text(heads, duration);
+        if (name.isEmpty()) return base;
+        return switch (name) {
+            case "noteheadBlack", "noteheadHalf", "noteheadWhole" -> Notehead.NORMAL;
+            default -> {
+                Notehead shape = Notehead.parse(name);
+                yield shape == Notehead.NORMAL ? base : shape;
+            }
+        };
+    }
+
+    Hit lookup(int pitch, int lines, int value) {
         Drum drum = standardKit ? standardDrum(pitch) : drums.get(pitch);
         if (drum == null) return DEFAULT;
         int step = drum.line == null ? CENTER : CENTER + lines - 1 - drum.line;
-        return new Hit(step, drum.head, drum.stem);
+        return new Hit(step, drum.head(value), drum.stem);
     }
 
     // MIDI percussion positions relative to the top rule. Keep stems automatic
@@ -60,7 +82,14 @@ final class DrumMap {
         };
         Notehead head = switch (pitch) {
             case 31, 32, 39 -> Notehead.PLUS;
-            case 28, 33, 42, 44, 49, 51, 52, 55, 57, 59, 62, 71, 73, 78, 80, 86 -> Notehead.CROSS;
+            case 27, 29, 30, 40, 87 -> Notehead.SLASH;
+            case 28, 86 -> Notehead.SLASH_X;
+            case 33, 42, 44, 49, 51, 55, 57, 59, 71, 73, 78, 80 -> Notehead.CROSS;
+            case 37, 74 -> Notehead.SLASHED;
+            case 52 -> Notehead.HEAVY_X_HAT;
+            case 58, 72, 84 -> Notehead.TI;
+            case 62 -> Notehead.ORNATE_X;
+            case 79 -> Notehead.BACK_SLASHED;
             case 46 -> Notehead.CIRCLE_X;
             case 53, 54, 69, 70, 82 -> Notehead.DIAMOND;
             case 34, 81 -> Notehead.TRIANGLE;
