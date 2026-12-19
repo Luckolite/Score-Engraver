@@ -1,0 +1,33 @@
+package org.scoreengraver;
+
+import java.util.Base64;
+import static org.scoreengraver.Scene.*;
+
+public final class Svg {
+    private Svg() {}
+
+    public static String render(Scene scene, byte[] font) {
+        var out = new StringBuilder("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ");
+        out.append(scene.width()).append(' ').append(scene.height()).append("'>")
+                .append("<style>@font-face{font-family:music;src:url(data:font/otf;base64,")
+                .append(Base64.getEncoder().encodeToString(font)).append(")}text{font-family:music}</style>")
+                .append("<rect width='100%' height='100%' fill='white'/>");
+        for (Ink op : scene.ink()) {
+            if (op instanceof Glyph g) {
+                out.append("<text x='").append(g.x()).append("' y='").append(g.y())
+                        .append("' font-size='").append(4 * g.scale()).append("'>&#")
+                        .append(g.code()).append(";</text>");
+            } else if (op instanceof Line l) {
+                out.append("<path stroke='black' stroke-width='").append(l.thickness())
+                        .append("' d='M").append(l.x()).append(' ').append(l.y())
+                        .append('L').append(l.endX()).append(' ').append(l.endY()).append("'/>");
+            } else if (op instanceof Beam b) {
+                out.append("<path d='M").append(b.x()).append(' ').append(b.y())
+                        .append('L').append(b.endX()).append(' ').append(b.endY())
+                        .append('v').append(b.thickness()).append('L').append(b.x()).append(' ')
+                        .append(b.y() + b.thickness()).append("Z'/>");
+            }
+        }
+        return out.append("</svg>").toString();
+    }
+}

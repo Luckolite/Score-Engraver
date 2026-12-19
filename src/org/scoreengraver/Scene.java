@@ -1,0 +1,17 @@
+package org.scoreengraver;
+
+import java.util.List;
+
+/** Device-independent drawing operations in staff spaces. Glyph origins use the SMuFL baseline. */
+public record Scene(double width, double height, List<Ink> ink, List<Anchor> anchors) {
+    public Scene {
+        ink = List.copyOf(ink);
+        anchors = List.copyOf(anchors);
+    }
+
+    public sealed interface Ink permits Line, Glyph, Beam {}
+    public record Line(double x, double y, double endX, double endY, double thickness) implements Ink {}
+    public record Glyph(int code, double x, double y, double scale) implements Ink {}
+    public record Beam(double x, double y, double endX, double endY, double thickness) implements Ink {}
+    public record Anchor(int staff, int bar, int index, double x, double y) {}
+}
