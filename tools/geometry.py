@@ -1,0 +1,113 @@
+"""Compare a single SVG page against MuseScore's flattened SVG export."""
+import argparse
+import re
+import statistics
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import combinations
+from xml.etree import ElementTree as ET
+
+
+@dataclass(frozen=True)
+class Head:
+    x: float
+    y: float
+    size: float
+
+
+def numbers(value):
+    return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", value)]
+
+
+def reference_head(item):
+    path = item.attrib["d"]
+    if re.search(r"[a-df-zABDF-LN-Z]", path):
+        raise ValueError("Expected absolute move/cubic path")
+    coords = numbers(path)
+    xs, ys = coords[::2], coords[1::2]
+    a, b, c, d, tx, ty = numbers(item.get("transform", "matrix(1,0,0,1,0,0)"))
+    if a != d or b or c:
+        raise ValueError("Unsupported reference transformation")
+    return Head(tx + a * (min(xs) + max(xs)) / 2, ty + a * (min(ys) + max(ys)) / 2, a)
+
+
+def extract(path, reference):
+    lines, heads = [], []
+    for item in ET.parse(path).iter():
+        if reference:
+            if item.get("class") == "StaffLines":
+                lines.append(numbers(item.attrib["points"]))
+            elif item.get("class") == "Note":
+                heads.append(reference_head(item))
+        elif item.get("stroke-width") == "0.11":
+            lines.append(numbers(item.attrib["d"]))
+        elif item.tag.endswith("}text") and item.text in ("\ue0a2", "\ue0a3", "\ue0a4"):
+            scale = float(item.attrib["font-size"]) / 4
+            offset = .85 if item.text == "\ue0a2" else .59
+            heads.append(Head(float(item.attrib["x"]) + offset * scale, float(item.attrib["y"]), scale))
+    lines.sort(key=lambda line: line[1])
+    if not lines or len(lines) % 5 or not heads:
+        raise ValueError("Expected five-line staves with notes")
+    staves = []
+    for i in range(0, len(lines), 5):
+        left, top, right, _ = lines[i]
+        space = (lines[i + 4][1] - top) / 4
+        staves.append((left, top, right, space))
+    rows = [[] for _ in staves]
+    for head in heads:
+        # Ledger notes can be closer to a neighbouring staff. Prefer the grid
+        # the head actually sits on when the two staff centres are nearly equidistant.
+        positions = [(head.y - top) / space for _, top, _, space in staves]
+        nearest = min(abs(y - 2) for y in positions)
+        candidates = [j for j, y in enumerate(positions) if abs(y - 2) <= nearest + .75]
+        row = min(candidates, key=lambda j: (abs(positions[j] * 2 - round(positions[j] * 2)),
+                                              abs(positions[j] - 2)))
+        left, top, right, space = staves[row]
+        rows[row].append(Head((head.x - left) / space, (head.y - top) / space, head.size))
+    return rows, [(r - l) / space for l, _, r, space in staves]
+
+
+def collisions(row):
+    for a, b in combinations(row, 2):
+        size = (a.size + b.size) / 2
+        if abs(a.x - b.x) < 1.02 * size and abs(a.y - b.y) < .87 * size:
+            yield a, b
+
+
+def compare(output, reference):
+    rows, widths = extract(output, False)
+    refs, ref_widths = extract(reference, True)
+    if len(rows) != len(refs):
+        raise ValueError(f"Staff count differs: {len(rows)} vs {len(refs)}")
+    unmatched = overlaps = total = 0
+    errors = []
+    for i, (row, ref) in enumerate(zip(rows, refs)):
+        total += len(row)
+        pairs = list(collisions(row))
+        overlaps += len(pairs)
+        if pairs:
+            print(f"Staff {i + 1} close pairs: {pairs[:3]}")
+        # Match left to right at each written height, independently of SVG drawing order.
+        groups = defaultdict(list)
+        for head in sorted(ref, key=lambda h: -h.x):
+            groups[round(2 * head.y), head.size < .85].append(head)
+        for head in sorted(row, key=lambda h: h.x):
+            options = groups[round(2 * head.y), head.size < .85]
+            if not options:
+                unmatched += 1
+                continue
+            other = options.pop()
+            errors.append(abs(head.x / widths[i] - other.x / ref_widths[i]))
+        unmatched += sum(map(len, groups.values()))
+    print(f"{len(errors)}/{total} matched, {unmatched} unmatched heads, {overlaps} close pairs")
+    if errors:
+        print(f"Horizontal error in staff widths: median {statistics.median(errors):.2%}, max {max(errors):.2%}")
+    return bool(unmatched or overlaps)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output")
+    parser.add_argument("reference")
+    args = parser.parse_args()
+    raise SystemExit(compare(args.output, args.reference))

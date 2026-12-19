@@ -53,8 +53,8 @@ final class Curves {
         int dir = start.direction;
         for (int i = start.system; i <= last; i++) {
             SystemLine line = systems.get(i);
-            double x = i == start.system ? start.anchor.x() + pad : line.left;
-            double right = i == last ? end.x() - pad : line.right;
+            double x = i == start.system ? start.anchor.headX() + pad : line.left;
+            double right = i == last ? end.headX() - pad : line.right;
             if (right <= x) continue;
             double outer = dir > 0 ? -.6 : 4.6;
             double y = i == start.system ? endpoint(line, start.anchor, dir, tie)
@@ -64,8 +64,9 @@ final class Curves {
             double lift = Math.min(tie ? 1.25 : 2.6, .48 + Math.sqrt(right - x) * .44);
             if (!tie) {
                 for (Anchor obstacle : line.notes) {
-                    double t = (obstacle.x() - x) / (right - x);
-                    if (t <= 0 || t >= 1) continue;
+                    double t = (obstacle.headX() - x) / (right - x);
+                    if (obstacle.x() == start.anchor.x() && i == start.system
+                            || obstacle.x() == end.x() && i == last || t <= 0 || t >= 1) continue;
                     double gap = dir * (y + (bottom - y) * t - obstacle.y()) + .9;
                     lift = Math.max(lift, Math.min(5.5, gap / (3 * t * (1 - t))));
                 }

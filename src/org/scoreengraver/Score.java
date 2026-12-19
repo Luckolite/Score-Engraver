@@ -40,15 +40,27 @@ public record Score(List<List<Bar>> staves) {
     }
 
     public record Bar(int bottomStep, int clefGlyph, int clefLine, int fifths, int beats,
-                      int unit, boolean newSystem, List<Event> events) {
-        public Bar { events = Accidentals.resolve(events, fifths); }
+                      int unit, boolean newSystem, int tabLines, List<Event> events) {
+        public Bar {
+            if (tabLines != 0 && (tabLines < 2 || tabLines > 12))
+                throw new IllegalArgumentException("Invalid tablature string count");
+            events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, fifths);
+        }
+        public boolean tab() { return tabLines > 0; }
+        public double height() { return tab() ? (tabLines - 1) * 1.5 : 4; }
     }
 
     public enum CurveKind { SLUR, TIE }
     public record Endpoint(CurveKind kind, boolean start, int number, int direction) {}
     public enum BeamMode { AUTO, START, JOIN, SINGLE, BREAK_SECONDARY, BREAK_TERTIARY }
-    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints) {
-        static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of());
+    /** String 1 is the top printed line. */
+    public record Fret(int string, int number) {
+        public Fret {
+            if (string < 1 || number < 0) throw new IllegalArgumentException("Invalid fret");
+        }
+    }
+    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret) {
+        static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of(), null);
         public Style { endpoints = List.copyOf(endpoints); }
     }
 

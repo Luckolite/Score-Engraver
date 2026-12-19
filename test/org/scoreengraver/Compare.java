@@ -7,7 +7,7 @@ import static org.scoreengraver.Score.*;
 
 /** Compare musical content independently of XML order, chord order and voice numbering. */
 public final class Compare {
-    private record Sound(int staff, int bar, Time start, Time length, Integer step, int alter, int grace) {}
+    private record Sound(int staff, int bar, Time start, Time length, Integer step, int alter, int grace, Fret fret) {}
 
     private static Map<Sound, Integer> sounds(Score score) {
         Map<Sound, Integer> counts = new HashMap<>();
@@ -16,7 +16,7 @@ public final class Compare {
             for (int j = 0; j < staff.size(); j++) {
                 for (Event event : staff.get(j).events()) {
                     Sound key = new Sound(i, j, event.onset(), event.duration(), event.step(),
-                            event.alter(), event.graceIndex());
+                            event.alter(), event.graceIndex(), staff.get(j).tab() ? event.style().fret() : null);
                     counts.merge(key, 1, Integer::sum);
                 }
             }
@@ -34,7 +34,7 @@ public final class Compare {
                 Bar x = a.get(j), y = b.get(j);
                 if (x.bottomStep() != y.bottomStep() || x.clefGlyph() != y.clefGlyph()
                         || x.clefLine() != y.clefLine() || x.fifths() != y.fifths()
-                        || x.beats() != y.beats() || x.unit() != y.unit())
+                        || x.tabLines() != y.tabLines() || x.beats() != y.beats() || x.unit() != y.unit())
                     throw new AssertionError("Signature mismatch at staff " + i + ", measure " + j);
             }
         }

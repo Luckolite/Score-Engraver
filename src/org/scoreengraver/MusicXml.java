@@ -69,6 +69,7 @@ public final class MusicXml {
     }
 
     private static final class Staff {
+        int strings = 6;
         int bottom = 30, glyph = 0xe050, line = 2, fifths, beats = 4, unit = 4;
         final List<Bar> bars = new ArrayList<>();
         final List<Event> events = new ArrayList<>();
@@ -78,6 +79,7 @@ public final class MusicXml {
                 String staff = item.getAttribute("number");
                 if (!staff.isEmpty() && Integer.parseInt(staff) != index) continue;
                 switch (item.getTagName()) {
+                    case "staff-details" -> strings = number(item, "staff-lines", strings);
                     case "key" -> fifths = number(item, "fifths", 0);
                     case "time" -> {
                         beats = number(item, "beats", beats);
@@ -86,6 +88,7 @@ public final class MusicXml {
                     case "clef" -> {
                         line = number(item, "line", 2);
                         int reference = switch (text(item, "sign")) {
+                            case "TAB" -> { glyph = 0xe06d; yield 0; }
                             case "F" -> { glyph = 0xe062; yield 24; }
                             case "C" -> { glyph = 0xe05c; yield 28; }
                             case "G" -> { glyph = 0xe050; yield 32; }
@@ -98,7 +101,7 @@ public final class MusicXml {
         }
 
         void finish(boolean newSystem) {
-            bars.add(new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, events));
+            bars.add(new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events));
             events.clear();
         }
     }
@@ -115,6 +118,7 @@ public final class MusicXml {
         int value = Durations.value(text(e, "type"));
         int stem = switch (text(e, "stem")) { case "up" -> 1; case "down" -> -1; default -> 0; };
         List<String> marks = new ArrayList<>();
+        Fret fret = null;
         List<Endpoint> endpoints = new ArrayList<>();
         boolean slash = children(e, "grace").stream().anyMatch(g -> "yes".equals(g.getAttribute("slash")));
         for (Element notation : children(e, "notations"))
@@ -131,6 +135,8 @@ public final class MusicXml {
                     endpoints.add(new Endpoint(group.getTagName().equals("slur") ? CurveKind.SLUR : CurveKind.TIE,
                             type.equals("start"), number.isEmpty() ? 1 : Integer.parseInt(number), direction));
                 } else {
+                    if (group.getTagName().equals("technical") && has(group, "string") && has(group, "fret"))
+                        fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
                     for (Element mark : children(group, null)) marks.add(mark.getTagName());
                 }
             }
@@ -139,6 +145,6 @@ public final class MusicXml {
         return new Event(onset, duration, text(e, "voice"), step, alter, text(e, "accidental"),
                 value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
-                new Style(mode, slash, endpoints));
+                new Style(mode, slash, endpoints, fret));
     }
 }

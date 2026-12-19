@@ -17,6 +17,10 @@ public final class Svg {
                 out.append("<text x='").append(g.x()).append("' y='").append(g.y())
                         .append("' font-size='").append(4 * g.scale()).append("'>&#")
                         .append(g.code()).append(";</text>");
+            } else if (op instanceof TabNumber t) {
+                out.append("<text text-anchor='middle' style='font:1.48px sans-serif;paint-order:stroke;"
+                        + "stroke:white;stroke-width:.28' x='").append(t.x()).append("' y='")
+                        .append(t.y() + .53).append("'>").append(t.fret()).append("</text>");
             } else if (op instanceof Line l) {
                 out.append("<path stroke='black' stroke-width='").append(l.thickness())
                         .append("' d='M").append(l.x()).append(' ').append(l.y())

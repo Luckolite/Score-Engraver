@@ -10,59 +10,69 @@ import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top) {
     private record BeamLane(String voice, Time graceOnset) {}
-    private record Attack(String voice, Time onset, int grace) {}
     private record Stem(double x, double high, double low, int direction, double size, Event note) {
         double edge(int sign) { return sign > 0 ? high : low; }
         double axis(int sign) { return x + sign * .53 * size; }
     }
 
-    void draw(Bar measure, ToDoubleFunction<Event> position) {
-        Map<Attack, List<Integer>> chords = new LinkedHashMap<>();
-        for (int i = 0; i < measure.events().size(); i++) {
-            Event e = measure.events().get(i);
-            var attack = new Attack(e.voice(), e.onset(), e.graceIndex());
-            chords.computeIfAbsent(attack, k -> new ArrayList<>()).add(i);
-        }
+    void draw(Bar measure, List<Chord> chords, ToDoubleFunction<Event> position) {
         Map<BeamLane, List<Stem>> groups = new LinkedHashMap<>();
-        for (var indices : chords.values()) {
-            Event e = measure.events().get(indices.get(0));
+        for (Chord chord : chords) {
+            Event e = chord.event();
             double x = position.applyAsDouble(e);
-            double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
-            double size = e.grace() ? .68 : 1;
-            for (int index : indices) {
-                Event note = measure.events().get(index);
-                double y = note.step() == null ? top + (note.value() == 1 ? 1 : 2)
-                        : top + 4 - .5 * (note.step() - measure.bottomStep());
-                anchors.add(new Anchor(staff, bar, index, x, y, top));
+            double high = top + chord.high(), low = top + chord.low();
+            double size = chord.size();
+            for (Chord.Head h : chord.heads()) {
+                Event note = measure.events().get(h.index());
+                double y = top + h.y();
+                anchors.add(new Anchor(staff, bar, h.index(), x, y, top, x + h.offset()));
                 if (!note.visible()) continue;
-                if (!Double.isFinite(high)) e = note;
-                high = Math.min(y, high);
-                low = Math.max(y, low);
-                head(note, x, y, size);
+                if (measure.tab() && note.step() != null)
+                    ink.add(new TabNumber(x, y, note.style().fret().number()));
+                else head(note, chord, h, x);
             }
             var lane = new BeamLane(e.voice(), e.grace() ? e.onset() : null);
             var group = groups.computeIfAbsent(lane, k -> new ArrayList<>());
             if (e.step() == null || e.value() < 8) flush(group);
             if (e.step() == null) continue;
             if (!Double.isFinite(high)) continue;
+            if (measure.tab()) {
+                if (e.value() > 1) {
+                    double base = top + measure.height() + .75;
+                    for (int i = 0; i < e.dots(); i++)
+                        ink.add(new Glyph(0xe1e7, x + .65 + .55 * i, base + 1.4, 1));
+                    if (e.value() == 2) {
+                        ink.add(new Line(x, base, x, base + 1.75, .12));
+                        continue;
+                    }
+                    Stem rhythm = new Stem(x + .53, base, base, -1, 1, e);
+                    append(group, rhythm, measure);
+                }
+                continue;
+            }
             for (double y = top - 1; y >= high; y--)
-                ink.add(new Line(x - .92, y, x + .92, y, .16));
+                ink.add(new Line(x + chord.left() - .92 * size, y, x + chord.right() + .92 * size, y, .16));
             for (double y = top + 5; y <= low; y++)
-                ink.add(new Line(x - .92, y, x + .92, y, .16));
-            int direction = e.stem() != 0 ? e.stem() : e.grace() ? 1 : high + low < 2 * top + 4 ? -1 : 1;
+                ink.add(new Line(x + chord.left() - .92 * size, y, x + chord.right() + .92 * size, y, .16));
+            int direction = chord.direction();
             marks(e, x, high, low, direction);
             if (e.value() == 1) continue;
-            Stem stem = new Stem(x, high, low, direction, size, e);
-            String beam = e.beams().isEmpty() ? "" : e.beams().get(0);
-            if (beam.equals("begin") || (!group.isEmpty()
-                    && !compatible(group.get(group.size() - 1).note, e, measure))) flush(group);
-            group.add(stem);
-            if (beam.equals("end") || e.value() < 8) flush(group);
+            append(group, new Stem(x, high, low, direction, size, e), measure);
         }
         groups.values().forEach(this::flush);
     }
 
-    private void head(Event note, double x, double y, double size) {
+    private void append(List<Stem> group, Stem stem, Bar measure) {
+        Event e = stem.note;
+        String beam = e.beams().isEmpty() ? "" : e.beams().get(0);
+        if (beam.equals("begin") || (!group.isEmpty()
+                && !compatible(group.get(group.size() - 1).note, e, measure))) flush(group);
+        group.add(stem);
+        if (beam.equals("end") || e.value() < 8) flush(group);
+    }
+
+    private void head(Event note, Chord chord, Chord.Head h, double origin) {
+        double x = origin + h.offset(), y = top + h.y(), size = chord.size();
         int value = note.value();
         if (note.step() == null) {
             ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - .55 * size, y, size));
@@ -77,10 +87,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 case "flat-flat" -> 0xe264;
                 default -> 0;
             };
-            if (accidental != 0) ink.add(new Glyph(accidental, x - 1.88 * size, y, size));
+            if (accidental != 0) ink.add(new Glyph(accidental, origin + chord.left() + h.accidental(), y, size));
         }
         for (int i = 0; i < note.dots(); i++)
-            ink.add(new Glyph(0xe1e7, x + (.95 + i * .55) * size, y % 1 == 0 ? y - .5 : y, size));
+            ink.add(new Glyph(0xe1e7, origin + chord.right() + (.95 + i * .55) * size,
+                    top + h.dotY(), size));
     }
 
     private void marks(Event note, double x, double high, double low, int sign) {

@@ -9,6 +9,8 @@ import static org.scoreengraver.Scene.*;
 
 /** All staves in a measure share one rhythmic grid. */
 public final class Layout {
+    /** Approximate A4 width at a 7.4 mm staff height. */
+    public static final double DEFAULT_WIDTH = 114;
     private static final double MARGIN = 4;
     private static final double STAFF_DISTANCE = 16;
     private final List<Ink> ink = new ArrayList<>();
@@ -32,30 +34,45 @@ public final class Layout {
         }
     }
 
-    private record Grid(Map<Column, Double> offsets, double width, boolean lineBreak) {}
+    /** Only rhythmic gaps stretch during justification. Glyph bearings stay at print size. */
+    private record Space(double fixed, double rhythmic) {
+        double at(double scale) { return fixed + rhythmic * scale; }
+    }
+
+    private record Grid(Map<Column, Space> offsets, List<List<Chord>> chords, Space width, boolean lineBreak) {}
 
     private Grid grid(int bar) {
         var columns = new TreeMap<Column, Double>();
+        var trailing = new TreeMap<Column, Double>();
+        List<List<Chord>> plans = new ArrayList<>();
         boolean lineBreak = false;
         for (var staff : score.staves()) {
             Bar measure = staff.get(bar);
             lineBreak |= measure.newSystem();
-            for (Event event : measure.events())
-                columns.merge(new Column(event), event.accidental().isEmpty() ? 0.0 : 1.4, Math::max);
+            var chords = Chord.plan(measure);
+            plans.add(chords);
+            for (Chord chord : chords) {
+                Column column = new Column(chord.event());
+                columns.merge(column, chord.before(), Math::max);
+                trailing.merge(column, chord.after(), Math::max);
+            }
         }
-        double x = 1.6;
+        Map<Column, Space> offsets = new TreeMap<>();
+        double fixed = 1.6, rhythmic = 0;
         Column last = null;
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
-                x += last.grace > 0 ? 2.15 : 2.0 + 2.4 * Math.sqrt(span);
+                if (last.grace > 0) fixed += 2.05;
+                else rhythmic += 1.35 + 1.65 * Math.sqrt(span);
             }
-            x += entry.getValue();
-            entry.setValue(x);
+            fixed += entry.getValue();
+            offsets.put(current, new Space(fixed, rhythmic));
+            fixed += trailing.get(current);
             last = current;
         }
-        return new Grid(columns, x + 3, lineBreak);
+        return new Grid(offsets, plans, new Space(fixed + 1, rhythmic + 1.25), lineBreak);
     }
 
     private Scene systems(double width) {
@@ -72,36 +89,44 @@ public final class Layout {
                 header = Math.max(header, 5 + Math.abs(b.fifths()) * 1.1 + (first == 0 ? 3 : 0));
             }
             double available = width - 2 * MARGIN - header;
-            double natural = 0;
+            double fixed = 0, rhythmic = 0;
             while (end < grids.size()) {
                 Grid next = grids.get(end);
-                if (end > first && (next.lineBreak || natural + next.width > available * 1.20)) break;
-                natural += next.width;
+                if (end > first && (next.lineBreak || fixed + next.width.fixed + (rhythmic + next.width.rhythmic) / 1.20 > available)) break;
+                fixed += next.width.fixed;
+                rhythmic += next.width.rhythmic;
                 end++;
             }
-            double scale = Math.min(available / natural, end == grids.size() ? 1.6 : Double.POSITIVE_INFINITY);
+            if (fixed >= available) throw new IllegalArgumentException("Measure too wide for page");
+            double scale = Math.min((available - fixed) / rhythmic,
+                    end == grids.size() ? 1.6 : Double.POSITIVE_INFINITY);
 
-            double right = MARGIN + header + natural * scale;
-            ink.add(new Line(MARGIN, y, MARGIN, y + (count - 1) * STAFF_DISTANCE + 4, .16));
+            double right = MARGIN + header + fixed + rhythmic * scale;
+            double lastHeight = score.staves().get(count - 1).get(first).height();
+            ink.add(new Line(MARGIN, y, MARGIN, y + (count - 1) * STAFF_DISTANCE + lastHeight, .16));
             for (int staff = 0; staff < count; staff++) {
                 double top = y + staff * STAFF_DISTANCE;
-                for (int i = 0; i < 5; i++)
-                    ink.add(new Line(MARGIN, top + i, right, top + i, .11));
                 var bars = score.staves().get(staff);
-                signature(bars.get(first), top, first == 0);
+                Bar start = bars.get(first);
+                int lines = start.tab() ? start.tabLines() : 5;
+                for (int i = 0; i < lines; i++) {
+                    double line = top + i * start.height() / (lines - 1);
+                    ink.add(new Line(MARGIN, line, right, line, .11));
+                }
+                signature(start, top, first == 0);
                 int anchorStart = anchors.size();
                 double x = MARGIN + header;
                 for (int i = first; i < end; i++) {
                     Grid grid = grids.get(i);
                     double origin = x;
-                    new Notation(ink, anchors, staff, i, top).draw(bars.get(i),
-                            event -> origin + grid.offsets.get(new Column(event)) * scale);
-                    x += grid.width * scale;
-                    ink.add(new Line(x, top, x, top + 4, .16));
+                    new Notation(ink, anchors, staff, i, top).draw(bars.get(i), grid.chords.get(staff),
+                            event -> origin + grid.offsets.get(new Column(event)).at(scale));
+                    x += grid.width.at(scale);
+                    ink.add(new Line(x, top, x, top + start.height(), .16));
                 }
                 curves.add(staff, MARGIN + header, right, top, anchors.subList(anchorStart, anchors.size()));
             }
-            y += STAFF_DISTANCE * count + 4;
+            y += STAFF_DISTANCE * count + lastHeight;
             first = end;
         }
         curves.draw(score);
@@ -109,6 +134,15 @@ public final class Layout {
     }
 
     private void signature(Bar bar, double y, boolean meter) {
+        if (bar.tab()) {
+            double middle = y + bar.height() / 2;
+            ink.add(new Glyph(bar.clefGlyph(), MARGIN + .8, middle, 1));
+            if (meter) {
+                meter(bar.beats(), MARGIN + 5, middle - 1);
+                meter(bar.unit(), MARGIN + 5, middle + 1);
+            }
+            return;
+        }
         ink.add(new Glyph(bar.clefGlyph(), MARGIN + .8, y + 5 - bar.clefLine(), 1));
         double x = MARGIN + 4.5;
         boolean sharp = bar.fifths() > 0;

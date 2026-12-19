@@ -22,6 +22,7 @@ with distributed copies. No fonts or third-party scores are included here.
 * ScoreFiles dispatches plain and compressed MusicXML and MuseScore files.
   MusicXml and MuseScore share one score model with rational quarter-note time.
 * Accidentals resolves written changes across voices in musical time.
+* Chord plans displaced seconds, accidental columns and dot positions.
 * Layout shares horizontal positions across staves and respects requested system starts.
 * Notation draws staff-relative symbols and groups beams by voice.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
@@ -46,12 +47,24 @@ with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations and ornaments.
 Matching counts do not establish placement or appearance.
 
-MuseScore import covers basic concert-pitch scores using measure/voice elements.
+Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
+list of input paths, one per line. This checks parsing, event anchors, bounds and
+simultaneous timing. It does not check all notation or compare to a reference.
+
+For single pages with five-line staves, run
+`python tools/geometry.py build/score.svg build/reference.svg` with Python 3.10+.
+The tool compares written heights and relative horizontal positions against a
+flattened MuseScore SVG. It estimates notehead centres from path bounds, assigns
+ledger notes to nearby staff grids and flags close notehead pairs. These heuristics
+can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
+
+MuseScore import covers basic concert-pitch scores, including legacy direct measure
+events, and numbered tablature with explicit strings and frets.
 Transposition, overlapping native spans, some markings and legacy variants still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 Remaining work includes changes within measures, voice collision handling,
 spanners, lyrics, expressions, tuplet engraving,
-percussion, tablature, adaptive vertical layout, page breaking, PDF and Android
+percussion, advanced tablature, adaptive vertical layout, page breaking, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

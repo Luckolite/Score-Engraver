@@ -16,8 +16,17 @@ final class MuseScore {
         List<Element> scores = children(root, "Score");
         if (scores.isEmpty()) throw new SAXException("Missing Score");
         List<List<Bar>> staves = new ArrayList<>();
-        for (Element staff : children(scores.get(0), "Staff")) {
+        Element score = scores.get(0);
+        var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
+        for (Element staff : children(score, "Staff")) {
             var state = new Staff();
+            state.division = number(score, "Division", 480);
+            if (staves.size() < definitions.size())
+                for (var type : children(definitions.get(staves.size()), "StaffType"))
+                    if ("tablature".equals(type.getAttribute("group"))) {
+                        state.strings = number(type, "lines", 6);
+                        state.clef("TAB");
+                    }
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, "Measure")) bars.add(state.bar(measure));
             staves.add(bars);
@@ -27,6 +36,8 @@ final class MuseScore {
 
     private static final class Staff {
         int bottom = 30, glyph = 0xe050, line = 2, fifths, beats = 4, unit = 4;
+        int strings = 6, division;
+        Time measureStart = Time.ZERO;
         boolean newSystem;
 
         Bar bar(Element measure) throws SAXException {
@@ -34,8 +45,10 @@ final class MuseScore {
             int voice = 0;
             for (Element layer : children(measure, "voice"))
                 voice(layer, Integer.toString(++voice), measure.getAttribute("len"), events);
-            if (voice == 0) throw new SAXException("Expected MuseScore voice");
-            Bar bar = new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, events);
+            if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
+            String length = measure.getAttribute("len");
+            measureStart = measureStart.plus(length.isEmpty() ? new Time(4L * beats, unit) : fraction(length));
+            Bar bar = new Bar(bottom, glyph, line, fifths, beats, unit, newSystem, glyph == 0xe06d ? strings : 0, events);
             newSystem = children(measure, "LayoutBreak").stream()
                     .anyMatch(b -> !text(b, "subtype").equals("nobreak"));
             return bar;
@@ -47,6 +60,10 @@ final class MuseScore {
             var ratios = new ArrayDeque<Time>();
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
+                    case "tick" -> {
+                        Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
+                        cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
+                    }
                     case "Clef" -> clef(text(item, "concertClefType"));
                     case "KeySig" -> fifths = number(item, "concertKey", number(item, "accidental", 0));
                     case "TimeSig" -> {
@@ -63,6 +80,8 @@ final class MuseScore {
                         ratios.pop();
                     }
                     case "Chord", "Rest" -> {
+                        String voice = has(item, "track")
+                                ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         boolean grace = children(item, null).stream().map(Element::getTagName)
                                 .anyMatch(n -> n.startsWith("grace") || n.equals("acciaccatura")
                                         || n.equals("appoggiatura"));
@@ -74,7 +93,11 @@ final class MuseScore {
                         Time duration = new Time(4 * ((2L << dots) - 1), (long) value << dots);
                         if (type.equals("measure"))
                             duration = length.isEmpty() ? new Time(4L * beats, unit) : fraction(length);
-                        if (has(item, "duration")) duration = fraction(text(item, "duration"));
+                        for (Element encoded : children(item, "duration")) {
+                            if (encoded.hasAttribute("z") && encoded.hasAttribute("n"))
+                                duration = fraction(encoded.getAttribute("z") + "/" + encoded.getAttribute("n"));
+                            else duration = fraction(encoded.getTextContent().trim());
+                        }
                         if (grace) duration = Time.ZERO;
                         for (Time ratio : ratios)
                             duration = new Time(Math.multiplyExact(duration.numerator(), ratio.numerator()),
@@ -85,14 +108,14 @@ final class MuseScore {
                             default -> 0;
                         };
                         if (item.getTagName().equals("Rest")) {
-                            events.add(new Event(cursor, duration, id, null, 0, "", value, dots,
+                            events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,
                                     direction, false, 0, visible(item), List.of(), List.of(), Style.DEFAULT));
                         } else {
                             boolean first = true;
                             var marks = marks(item);
                             for (Element note : children(item, "Note")) {
                                 Pitch p = pitch(note);
-                                events.add(new Event(cursor, duration, id, p.step, p.alter,
+                                events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         accidental(note), value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), List.of(), marks, style(item, note, first)));
                                 first = false;
@@ -107,6 +130,9 @@ final class MuseScore {
 
         void clef(String type) throws SAXException {
             switch (type) {
+                case "TAB", "TAB4" -> { glyph = 0xe06d; line = 5; bottom = -8; }
+                case "G8va" -> { glyph = 0xe053; line = 2; bottom = 37; }
+                case "G8vb" -> { glyph = 0xe052; line = 2; bottom = 23; }
                 case "G" -> { glyph = 0xe050; line = 2; bottom = 30; }
                 case "F" -> { glyph = 0xe062; line = 4; bottom = 18; }
                 case "C1", "C2", "C3", "C4", "C5" -> {
@@ -153,7 +179,9 @@ final class MuseScore {
         List<Endpoint> endpoints = new ArrayList<>();
         if (first) endpoints(chord, CurveKind.SLUR, endpoints);
         endpoints(note, CurveKind.TIE, endpoints);
-        return new Style(mode, has(chord, "acciaccatura"), endpoints);
+        int string = number(note, "string", -1), fret = number(note, "fret", -1);
+        return new Style(mode, has(chord, "acciaccatura"), endpoints,
+                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null);
     }
 
     private static void endpoints(Element parent, CurveKind kind, List<Endpoint> result) {

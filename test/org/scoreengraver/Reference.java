@@ -36,7 +36,7 @@ public final class Reference {
                 }
             }
         }
-        var scene = Layout.engrave(ScoreFiles.read(Path.of(args[0])), 160);
+        var scene = Layout.engrave(ScoreFiles.read(Path.of(args[0])), Layout.DEFAULT_WIDTH);
         for (Ink ink : scene.ink()) actual.merge(category(ink), 1, Integer::sum);
         int errors = 0;
         for (String key : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",

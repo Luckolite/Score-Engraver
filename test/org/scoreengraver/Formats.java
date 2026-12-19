@@ -33,6 +33,8 @@ final class Formats {
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
+            legacy(file);
+            tablature(file);
             Files.writeString(file, NATIVE);
             Score plain = ScoreFiles.read(file);
             var notes = plain.staves().get(0).get(0).events();
@@ -60,6 +62,47 @@ final class Formats {
             }
         } finally {
             Files.deleteIfExists(file);
+        }
+    }
+
+    private static void legacy(Path file) throws Exception {
+        Files.writeString(file, """
+                <museScore version="2.06"><Score><Division>480</Division><Staff>
+                  <Measure><Rest><durationType>measure</durationType><duration z="4" n="4"/></Rest></Measure>
+                  <Measure><Clef><concertClefType>G8va</concertClefType></Clef>
+                    <tick>2160</tick><Chord><track>5</track><durationType>eighth</durationType>
+                    <Note><pitch>79</pitch><tpc>15</tpc></Note></Chord>
+                  </Measure></Staff></Score></museScore>
+                """);
+        var bars = ScoreFiles.read(file).staves().get(0);
+        require(bars.get(0).events().get(0).duration().equals(new Time(4, 1)));
+        require(bars.get(1).bottomStep() == 37);
+        Event e = bars.get(1).events().get(0);
+        require(e.voice().equals("2") && e.onset().equals(new Time(1, 2)));
+    }
+
+    private static void tablature(Path file) throws Exception {
+        Files.writeString(file, """
+                <museScore version="4.70"><Score><Part><Staff>
+                <StaffType group="tablature"><lines>4</lines></StaffType></Staff></Part>
+                <Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Note><pitch>55</pitch><string>2</string><fret>12</fret></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        Score nativeTab = ScoreFiles.read(file);
+        Files.writeString(file, """
+                <score-partwise><part><measure><attributes><clef><sign>TAB</sign><line>5</line></clef>
+                <staff-details><staff-lines>4</staff-lines></staff-details></attributes>
+                <note><pitch><step>G</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><technical><string>3</string><fret>12</fret></technical></notations></note>
+                </measure></part></score-partwise>
+                """);
+        for (Score score : java.util.List.of(nativeTab, ScoreFiles.read(file))) {
+            var bar = score.staves().get(0).get(0);
+            require(bar.height() == 4.5 && bar.tabLines() == 4);
+            var scene = Layout.engrave(score, 90);
+            var a = scene.anchors().get(0);
+            require(a.y() == a.top() + 3 && scene.ink().contains(new Scene.TabNumber(a.x(), a.y(), 12)));
         }
     }
 

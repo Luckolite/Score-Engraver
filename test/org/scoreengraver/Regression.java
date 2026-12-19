@@ -23,9 +23,17 @@ public final class Regression {
         String attributes = "<attributes><divisions>4</divisions></attributes>";
         String bar = "<measure>" + attributes + note.repeat(8) + "</measure>";
         var score = parse(bar);
-        var scene = Layout.engrave(score, 160);
+        var scene = Layout.engrave(score, Layout.DEFAULT_WIDTH);
         check(scene.ink().stream().filter(Scene.Beam.class::isInstance).count() == 4, "beat groups");
-        check(scene.equals(Layout.engrave(score, 160)), "stable drawing");
+        check(scene.equals(Layout.engrave(score, Layout.DEFAULT_WIDTH)), "stable drawing");
+        String second = note.replace("<note>", "<note><chord/>").replace("<step>C", "<step>D");
+        for (String stem : java.util.List.of("up", "down")) {
+            var chord = parse("<measure>" + attributes + note.replace("</note>", "<stem>" + stem
+                    + "</stem></note>") + second + "</measure>");
+            var heads = Layout.engrave(chord, 100).anchors();
+            check(heads.get(0).x() == heads.get(1).x(), "retain shared time");
+            check(Math.abs(heads.get(0).headX() - heads.get(1).headX()) > 1, "separate seconds");
+        }
         String shortEnd = note.replace("16th", "32nd");
         String pulse = attributes.replace(">4<", ">8<") + note.replace(">1<", ">2<").repeat(2);
         var mixed = Layout.engrave(parse("<measure>" + pulse + shortEnd + "</measure>"), 100);
@@ -54,7 +62,7 @@ public final class Regression {
                 + note.replace("<note>", "<note><voice>2</voice>") + note + "</measure>");
         var events = poly.staves().get(0).get(0).events();
         check(events.get(4).onset().equals(new Time(1, 4)), "voice cursor");
-        var anchors = Layout.engrave(poly, 160).anchors();
+        var anchors = Layout.engrave(poly, Layout.DEFAULT_WIDTH).anchors();
         check(anchors.get(0).x() < anchors.get(1).x(), "grace spacing");
         check(anchors.get(1).x() == anchors.get(2).x() && anchors.get(2).x() == anchors.get(3).x(),
                 "chord and voice alignment");
@@ -65,8 +73,8 @@ public final class Regression {
         System.out.println("Passed");
     }
 
-    private static void verify(Score score) {
-        var scene = Layout.engrave(score, 160);
+    static int verify(Score score) {
+        var scene = Layout.engrave(score, Layout.DEFAULT_WIDTH);
         var ids = new HashSet<String>();
         var columns = new java.util.HashMap<String, Double>();
         int count = 0;
@@ -80,6 +88,6 @@ public final class Regression {
             check(previous == null || previous == a.x(), "misaligned onset");
         }
         check(ids.size() == count, "missing anchor");
-        System.out.printf("%d anchors, %d shared time columns%n", count, columns.size());
+        return count;
     }
 }
