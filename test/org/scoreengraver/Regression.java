@@ -2,7 +2,6 @@ package org.scoreengraver;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import static org.scoreengraver.Score.*;
@@ -18,6 +17,7 @@ public final class Regression {
     }
 
     public static void main(String[] files) throws Exception {
+        Formats.run();
         String pitch = "<pitch><step>C</step><octave>4</octave></pitch>";
         String note = "<note>" + pitch + "<duration>1</duration><type>16th</type></note>";
         String attributes = "<attributes><divisions>4</divisions></attributes>";
@@ -40,9 +40,7 @@ public final class Regression {
                 "chord and voice alignment");
         check(new Time(1, 3).plus(new Time(1, 6)).equals(new Time(1, 2)), "exact tuplets");
         for (String file : files) {
-            try (var input = Files.newInputStream(Path.of(file))) {
-                verify(MusicXml.read(input));
-            }
+            verify(ScoreFiles.read(Path.of(file)));
         }
         System.out.println("Passed");
     }

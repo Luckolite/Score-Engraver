@@ -32,14 +32,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 Event note = measure.events().get(index);
                 double y = note.step() == null ? top + (note.value() == 1 ? 1 : 2)
                         : top + 4 - .5 * (note.step() - measure.bottomStep());
+                anchors.add(new Anchor(staff, bar, index, x, y));
+                if (!note.visible()) continue;
+                if (!Double.isFinite(high)) e = note;
                 high = Math.min(y, high);
                 low = Math.max(y, low);
-                anchors.add(new Anchor(staff, bar, index, x, y));
                 head(note, x, y, size);
             }
             var group = groups.computeIfAbsent(e.voice(), k -> new ArrayList<>());
             if (e.step() == null || e.value() < 8 || e.grace()) flush(group);
             if (e.step() == null) continue;
+            if (!Double.isFinite(high)) continue;
             for (double y = top - 1; y >= high; y--)
                 ink.add(new Line(x - .92, y, x + .92, y, .16));
             for (double y = top + 5; y <= low; y++)

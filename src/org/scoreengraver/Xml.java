@@ -1,0 +1,47 @@
+package org.scoreengraver;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.xml.sax.SAXException;
+
+final class Xml {
+    private Xml() {}
+
+    static Element parse(InputStream input) throws IOException, SAXException, ParserConfigurationException {
+        var factory = DocumentBuilderFactory.newInstance();
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setExpandEntityReferences(false);
+        var builder = factory.newDocumentBuilder();
+        builder.setEntityResolver((id, system) -> { throw new SAXException("External XML disabled"); });
+        return builder.parse(input).getDocumentElement();
+    }
+
+    static List<Element> children(Element e, String tag) {
+        List<Element> found = new ArrayList<>();
+        for (Node n = e.getFirstChild(); n != null; n = n.getNextSibling())
+            if (n instanceof Element child && (tag == null || child.getTagName().equals(tag))) found.add(child);
+        return found;
+    }
+
+    static boolean has(Element e, String tag) { return !children(e, tag).isEmpty(); }
+
+    static String text(Element e, String tag) {
+        List<Element> nodes = children(e, tag);
+        return nodes.isEmpty() ? "" : nodes.get(0).getTextContent().trim();
+    }
+
+    static int number(Element e, String tag, int fallback) {
+        String value = text(e, tag);
+        return value.isEmpty() ? fallback : Integer.parseInt(value);
+    }
+}

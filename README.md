@@ -19,13 +19,15 @@ with distributed copies. No fonts or third-party scores are included here.
 
 ## Design
 
-* MusicXml imports partwise measures into Score. Time uses rational quarter notes.
+* ScoreFiles dispatches plain and compressed MusicXML and MuseScore files.
+  MusicXml and MuseScore share one score model with rational quarter-note time.
+* Accidentals resolves written changes across voices in musical time.
 * Layout shares horizontal positions across staves and respects requested system starts.
 * Notation draws staff-relative symbols and groups beams by voice.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
 * Svg serializes a scene without depending on the input format.
 
-Regression accepts additional trusted local MusicXML paths to check event coverage,
+Regression accepts additional trusted local score paths to check event coverage,
 anchor bounds and rhythmic alignment. Keep private scores and renders outside Git.
 
 ## Coverage
@@ -35,8 +37,16 @@ clefs, basic signatures, notes, chords, rests, grace spacing, ledger lines,
 selected articulations and explicit or inferred beams. Unsupported markings can
 currently be omitted. Use trusted input only. Do not use for performance editions yet.
 
-Remaining work includes MuseScore and compressed imports, changes within measures,
-accidental state, voice collision handling, spanners, lyrics, expressions, tuplets,
+Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
+to compare staff signatures, written pitches, onset times, durations and grace order.
+This checks musical data independently of layout, voice numbering and note order.
+
+MuseScore import covers basic concert-pitch scores using measure/voice elements.
+Native beam overrides, transposition, some markings and legacy variants still need work.
+Compressed files require a container manifest. Score XML is limited to 32 MiB.
+
+Remaining work includes changes within measures, voice collision handling,
+spanners, lyrics, expressions, tuplet engraving,
 percussion, tablature, adaptive vertical layout, page breaking, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

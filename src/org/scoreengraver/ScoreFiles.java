@@ -1,0 +1,61 @@
+package org.scoreengraver;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import javax.xml.parsers.ParserConfigurationException;
+import org.w3c.dom.Element;
+import org.xml.sax.SAXException;
+
+/** Content-based dispatch. Archive members are read in place, never extracted. */
+public final class ScoreFiles {
+    private static final int MAX_SCORE = 32 * 1024 * 1024;
+    private ScoreFiles() {}
+
+    public static Score read(Path path) throws IOException, SAXException, ParserConfigurationException {
+        try (var input = new BufferedInputStream(Files.newInputStream(path))) {
+            input.mark(2);
+            boolean archive = input.read() == 'P' && input.read() == 'K';
+            input.reset();
+            Element root = archive ? archive(path) : parse(input, MAX_SCORE);
+            return switch (root.getTagName()) {
+                case "score-partwise" -> MusicXml.read(root);
+                case "museScore" -> MuseScore.read(root);
+                default -> throw new SAXException("Unsupported score root " + root.getTagName());
+            };
+        }
+    }
+
+    private static Element archive(Path path) throws IOException, SAXException, ParserConfigurationException {
+        try (var zip = new ZipFile(path.toFile())) {
+            ZipEntry manifest = zip.getEntry("META-INF/container.xml");
+            if (manifest == null) throw new IOException("Missing score manifest");
+            Element container = parse(zip.getInputStream(manifest), 512 * 1024);
+            for (Element files : Xml.children(container, "rootfiles")) {
+                for (Element file : Xml.children(files, "rootfile")) {
+                    String name = file.getAttribute("full-path");
+                    String lower = name.toLowerCase(Locale.ROOT);
+                    if (!lower.endsWith(".mscx") && !lower.endsWith(".musicxml")
+                            && !lower.endsWith(".xml")) continue;
+                    ZipEntry entry = zip.getEntry(name);
+                    if (entry == null) throw new IOException("Missing score member");
+                    return parse(zip.getInputStream(entry), MAX_SCORE);
+                }
+            }
+            throw new IOException("No score member in manifest");
+        }
+    }
+
+    private static Element parse(InputStream input, int limit)
+            throws IOException, SAXException, ParserConfigurationException {
+        byte[] data = input.readNBytes(limit + 1);
+        if (data.length > limit) throw new IOException("Score XML exceeds size limit");
+        return Xml.parse(new ByteArrayInputStream(data));
+    }
+}

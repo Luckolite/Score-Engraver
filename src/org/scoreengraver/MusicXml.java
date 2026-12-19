@@ -3,7 +3,7 @@ package org.scoreengraver;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import javax.xml.parsers.DocumentBuilderFactory;
+import static org.scoreengraver.Xml.*;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.xml.sax.SAXException;
@@ -14,14 +14,10 @@ public final class MusicXml {
     private MusicXml() {}
 
     public static Score read(InputStream input) throws Exception {
-        var factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-        factory.setExpandEntityReferences(false);
-        var builder = factory.newDocumentBuilder();
-        builder.setEntityResolver((id, system) -> { throw new SAXException("External XML disabled"); });
-        var root = builder.parse(input).getDocumentElement();
+        return read(Xml.parse(input));
+    }
+
+    static Score read(Element root) throws SAXException {
         if (!root.getTagName().equals("score-partwise")) throw new SAXException("Expected score-partwise");
         List<List<Bar>> result = new ArrayList<>();
         for (Element part : children(root, "part")) {
@@ -112,17 +108,7 @@ public final class MusicXml {
             step = 7 * number(pitch, "octave", 4) + degree;
             alter = number(pitch, "alter", 0);
         }
-        int value = switch (text(e, "type")) {
-            case "whole", "" -> 1;
-            case "half" -> 2;
-            case "quarter" -> 4;
-            case "eighth" -> 8;
-            case "16th" -> 16;
-            case "32nd" -> 32;
-            case "64th" -> 64;
-            case "128th" -> 128;
-            default -> throw new IllegalArgumentException("Unsupported note type");
-        };
+        int value = Durations.value(text(e, "type"));
         int stem = switch (text(e, "stem")) { case "up" -> 1; case "down" -> -1; default -> 0; };
         List<String> marks = new ArrayList<>();
         for (Element notation : children(e, "notations"))
@@ -130,25 +116,6 @@ public final class MusicXml {
                 for (Element mark : children(group, null)) marks.add(mark.getTagName());
         return new Event(onset, duration, text(e, "voice"), step, alter, text(e, "accidental"),
                 value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
-                children(e, "beam").stream().map(Node::getTextContent).toList(), marks);
-    }
-
-    private static List<Element> children(Element e, String tag) {
-        List<Element> found = new ArrayList<>();
-        for (Node n = e.getFirstChild(); n != null; n = n.getNextSibling())
-            if (n instanceof Element child && (tag == null || child.getTagName().equals(tag))) found.add(child);
-        return found;
-    }
-
-    private static boolean has(Element e, String tag) { return !children(e, tag).isEmpty(); }
-
-    private static String text(Element e, String tag) {
-        List<Element> nodes = children(e, tag);
-        return nodes.isEmpty() ? "" : nodes.get(0).getTextContent().trim();
-    }
-
-    private static int number(Element e, String tag, int fallback) {
-        String value = text(e, tag);
-        return value.isEmpty() ? fallback : Integer.parseInt(value);
+                !"no".equals(e.getAttribute("print-object")), children(e, "beam").stream().map(Node::getTextContent).toList(), marks);
     }
 }

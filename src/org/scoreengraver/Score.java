@@ -41,13 +41,13 @@ public record Score(List<List<Bar>> staves) {
 
     public record Bar(int bottomStep, int clefGlyph, int clefLine, int fifths, int beats,
                       int unit, boolean newSystem, List<Event> events) {
-        public Bar { events = List.copyOf(events); }
+        public Bar { events = Accidentals.resolve(events, fifths); }
     }
 
     /** Step is diatonic from C0. A null step denotes a rest. */
     public record Event(Time onset, Time duration, String voice, Integer step, int alter,
                         String accidental, int value, int dots, int stem, boolean grace,
-                        int graceIndex, List<String> beams, List<String> marks) {
+                        int graceIndex, boolean visible, List<String> beams, List<String> marks) {
         public Event {
             beams = List.copyOf(beams);
             marks = List.copyOf(marks);
