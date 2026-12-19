@@ -15,6 +15,7 @@ public final class Reference {
             case MEASURE -> "MeasureNumber";
             default -> "";
         };
+        if (ink instanceof Modulation) return "Tempo";
         if (ink instanceof Diagram d) return d.name().isBlank() ? "" : "Harmony";
         if (ink instanceof Arpeggio) return "Arpeggio";
         if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) return "GuitarBendSegment";

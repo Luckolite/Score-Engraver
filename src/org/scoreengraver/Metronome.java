@@ -1,8 +1,6 @@
 package org.scoreengraver;
 
 import java.util.regex.Pattern;
-import org.w3c.dom.Element;
-import static org.scoreengraver.Xml.*;
 
 /** Printed beat units, including metric modulations with no numeric playback tempo. */
 final class Metronome {
@@ -33,27 +31,24 @@ final class Metronome {
         return "";
     }
 
-    static String equation(Element item) {
-        String left = "", right = "";
-        for (Element part : children(item, null)) {
-            switch (part.getTagName()) {
-                case "beat-unit" -> {
-                    String unit = part.getTextContent().strip();
-                    for (int i = 0; i < UNITS.length; i++)
-                        if (UNITS[i].equals(unit)) { unit = beat(i); break; }
-                    if (left.isEmpty()) left = unit;
-                    else right = unit;
-                }
-                case "beat-unit-dot" -> {
-                    if (!right.isEmpty()) right += DOT;
-                    else if (!left.isEmpty()) left += DOT;
-                }
-                case "per-minute" -> right = part.getTextContent().strip();
-            }
-        }
+    static String unit(String name) {
+        for (int i = 0; i < UNITS.length; i++)
+            if (UNITS[i].equals(name)) return beat(i);
+        return name;
+    }
+
+    static String equation(MetricModulation rhythm) {
+        String left = beatText(rhythm.left());
+        String right = rhythm.rate().isEmpty() ? beatText(rhythm.right()) : rhythm.rate();
         if (left.isEmpty() || right.isEmpty()) return "";
         String value = left + " = " + right;
-        return "yes".equals(item.getAttribute("parentheses")) ? "(" + value + ")" : value;
+        return rhythm.parentheses() ? "(" + value + ")" : value;
+    }
+
+    private static String beatText(MetricModulation.Group group) {
+        if (group.notes().isEmpty()) return "";
+        var note = group.notes().get(0);
+        return unit(note.unit()) + DOT.repeat(note.dots());
     }
 
     static boolean contains(String value) {

@@ -43,8 +43,15 @@ final class Directions {
                     }
                     case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
                     case "metronome" -> {
-                        Mark mark = has(item, "per-minute") ? TEMPO : WORDS;
-                        add(result, time, mark, Metronome.equation(item), placement);
+                        var rhythm = MetricModulation.read(item);
+                        if (rhythm == null) continue;
+                        if (has(item, "metronome-note") || has(item, "beat-unit-tied")) {
+                            result.add(new Direction(time, TEMPO, new StyledText(""),
+                                    below(TEMPO, placement), TextStyle.standard(TEMPO), -1, null, null, rhythm));
+                        } else {
+                            Mark mark = has(item, "per-minute") ? TEMPO : WORDS;
+                            add(result, time, mark, Metronome.equation(rhythm), placement);
+                        }
                     }
                     case "octave-shift" -> {
                         String typeName = item.getAttribute("type");

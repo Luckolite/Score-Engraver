@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <direction placement="above">
+        <direction-type><metronome parentheses="yes">
+          <metronome-note>
+            <metronome-type>eighth</metronome-type>
+            <metronome-beam>begin</metronome-beam>
+          </metronome-note>
+          <metronome-note>
+            <metronome-type>eighth</metronome-type>
+            <metronome-beam>end</metronome-beam>
+          </metronome-note>
+          <metronome-relation>equals</metronome-relation>
+          <metronome-note>
+            <metronome-type>quarter</metronome-type>
+            <metronome-tuplet type="start" bracket="yes">
+              <actual-notes>3</actual-notes><normal-notes>2</normal-notes>
+            </metronome-tuplet>
+          </metronome-note>
+          <metronome-note>
+            <metronome-type>eighth</metronome-type>
+            <metronome-tuplet type="stop">
+              <actual-notes>3</actual-notes><normal-notes>2</normal-notes>
+            </metronome-tuplet>
+          </metronome-note>
+        </metronome></direction-type>
+      </direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+    <measure number="2">
+      <direction placement="above">
+        <direction-type><metronome>
+          <metronome-note>
+            <metronome-type>quarter</metronome-type>
+          </metronome-note>
+          <metronome-relation>equals</metronome-relation>
+          <metronome-note>
+            <metronome-type>16th</metronome-type>
+            <metronome-beam>begin</metronome-beam>
+            <metronome-beam number="2">forward hook</metronome-beam>
+          </metronome-note>
+          <metronome-note>
+            <metronome-type>eighth</metronome-type>
+            <metronome-beam>continue</metronome-beam>
+          </metronome-note>
+          <metronome-note>
+            <metronome-type>16th</metronome-type>
+            <metronome-beam>end</metronome-beam>
+            <metronome-beam number="2">backward hook</metronome-beam>
+          </metronome-note>
+        </metronome></direction-type>
+      </direction>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+    <measure number="3">
+      <direction placement="above">
+        <direction-type><metronome>
+          <beat-unit>quarter</beat-unit>
+          <beat-unit-tied><beat-unit>eighth</beat-unit></beat-unit-tied>
+          <per-minute>88</per-minute>
+        </metronome></direction-type>
+      </direction>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>A</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+    <measure number="4">
+      <direction placement="above">
+        <direction-type><metronome>
+          <metronome-arrows/>
+          <metronome-note>
+            <metronome-type>eighth</metronome-type>
+            <metronome-beam>begin</metronome-beam>
+            <metronome-tied type="start"/>
+          </metronome-note>
+          <metronome-note>
+            <metronome-type>eighth</metronome-type>
+            <metronome-beam>end</metronome-beam>
+            <metronome-tied type="stop"/>
+          </metronome-note>
+          <metronome-relation>equals</metronome-relation>
+          <metronome-note>
+            <metronome-type>quarter</metronome-type>
+          </metronome-note>
+        </metronome></direction-type>
+      </direction>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>A</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>B</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>

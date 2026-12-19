@@ -134,8 +134,18 @@ and `Svg.render(scene, font)`.
   through 128th notes and spells out shorter values. The example includes
   a double-dotted sixteenth. The MusicXML importer in MuseScore 4.7.5 kept
   one dot when saving that example, so tests check both dots directly
-  against the source. Beamed metronome groups and metronome tuplets remain
-  unsupported. [Tempo example](../examples/tempo.musicxml)
+  against the source. [Tempo example](../examples/tempo.musicxml)
+* MetricModulation keeps the written rhythms on each side of a MusicXML
+  metronome relation separate from the notes on the staff. MetricLayout
+  uses the same beam, tie and tuplet drawing operations as the score.
+  It reads explicit beam levels and hooks, tied beat units, brackets,
+  ratio labels, parentheses and arrows. A group moves with the staff and
+  reserves space above or below it without creating playback anchors.
+  Nested tuplets within a metronome marking and automatic wrapping of
+  long equations are unsupported.
+  [Swing example](../examples/swing.musicxml) passed MusicXML 4.0 schema
+  validation and was checked in SVG and PDF. The MuseScore 4.7.5 command-line
+  import timed out, so there is no native reference comparison for this file.
 * Navigation draws segno and coda signs from MusicXML directions and
   barlines, MuseScore markers and embedded staff symbols. It aligns return
   instructions such as D.S. al Coda and D.C. al Fine to the end of the bar.

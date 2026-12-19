@@ -144,6 +144,10 @@ final class Expressions {
                     }
                 }
                 default -> {
+                    if (d.modulation() != null) {
+                        MetricLayout.place(d.modulation(), item.x, d.below(), ink, ranges, left, right, top, height);
+                        continue;
+                    }
                     if (d.diagram() != null) {
                         double half = d.diagram().halfWidth(d.value());
                         double center = Math.max(left + half, Math.min(item.x, right - half));

@@ -45,6 +45,15 @@ final class Tuplets {
         }
     }
 
+    static TupletStyle xmlStyle(Element tuplet, int actual, int normal) {
+        String label = switch (tuplet.getAttribute("show-number")) {
+            case "both" -> actual + ":" + normal;
+            case "none" -> "";
+            default -> Integer.toString(actual);
+        };
+        return style(tuplet.getAttribute("bracket"), tuplet.getAttribute("placement"), label);
+    }
+
     private static TupletStyle style(String bracket, String side, String label) {
         TupletBracket mode = switch (bracket) {
             case "1", "yes", "show" -> TupletBracket.SHOW;
@@ -109,12 +118,7 @@ final class Tuplets {
                             actual = number(value, "tuplet-number", actual);
                         for (Element value : children(tuplet, "tuplet-normal"))
                             normal = number(value, "tuplet-number", normal);
-                        String label = switch (tuplet.getAttribute("show-number")) {
-                            case "both" -> actual + ":" + normal;
-                            case "none" -> "";
-                            default -> Integer.toString(actual);
-                        };
-                        var format = style(tuplet.getAttribute("bracket"), tuplet.getAttribute("placement"), label);
+                        var format = xmlStyle(tuplet, actual, normal);
                         Group replaced = numbered.put(key, new Group(event.onset(), event.voice(), actual, normal, format));
                         if (replaced != null) orphaned.add(replaced.id);
                     }

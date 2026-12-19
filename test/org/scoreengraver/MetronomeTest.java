@@ -7,7 +7,52 @@ import static org.scoreengraver.Scene.Label;
 import static org.scoreengraver.Score.Mark;
 
 final class MetronomeTest {
+    private static void groupedBeats(Path file) throws Exception {
+        String beat = "<metronome-note><metronome-type>16th</metronome-type>"
+                + "<metronome-beam>%s</metronome-beam><metronome-beam number='2'>%s</metronome-beam>"
+                + "<metronome-tied type='%s'/><metronome-tuplet type='%s' bracket='yes' show-number='both'>"
+                + "<actual-notes>3</actual-notes><normal-notes>2</normal-notes></metronome-tuplet></metronome-note>";
+        String rhythm = "<metronome-arrows/>" + beat.formatted("begin", "forward hook", "start", "start")
+                + beat.formatted("end", "backward hook", "stop", "stop")
+                + "<metronome-relation/><metronome-note><metronome-type>quarter</metronome-type>"
+                + "<metronome-dot/></metronome-note>";
+        String tied = "<beat-unit>quarter</beat-unit><beat-unit-tied><beat-unit>eighth</beat-unit>"
+                + "<beat-unit-dot/></beat-unit-tied><per-minute>88</per-minute>";
+        String direction = "<direction placement='%s'><direction-type><metronome parentheses='yes'>"
+                + "%s</metronome></direction-type></direction>";
+        Files.writeString(file, "<score-partwise><part><measure>" + direction.formatted("above", rhythm)
+                + direction.formatted("below", tied) + "<note><rest/><duration>4</duration><type>whole</type>"
+                + "</note></measure></part></score-partwise>");
+        var score = ScoreFiles.read(file);
+        var scene = Layout.pages(score, 90, 100).get(0).scene();
+        var groups = scene.ink().stream().filter(Scene.Modulation.class::isInstance)
+                .map(Scene.Modulation.class::cast).toList();
+        if (groups.size() != 2 || scene.anchors().size() != 1)
+            throw new AssertionError("Only played events should have anchors");
+        var upper = groups.get(0);
+        var lower = groups.get(1);
+        double staff = scene.anchors().get(0).top();
+        if (upper.y() >= staff || lower.y() <= staff + 4 || upper.x() < 0 || lower.x() < 0)
+            throw new AssertionError("Pulse placement after pagination");
+        var parts = upper.parts();
+        var beams = parts.stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
+        if (beams.size() != 3 || beams.stream().filter(b -> b.endX() - b.x() < 1).count() != 2
+                || parts.stream().filter(Scene.Line.class::isInstance).count() != 6)
+            throw new AssertionError("Pulse beam, hooks and arrows");
+        var tuplet = parts.stream().filter(Scene.TupletMark.class::isInstance).map(Scene.TupletMark.class::cast)
+                .findFirst().orElseThrow();
+        if (!tuplet.bracket() || !tuplet.label().equals("3:2") || upper.y() + tuplet.top() < 0)
+            throw new AssertionError("Visible ratio and bracket");
+        for (var group : groups)
+            if (group.parts().stream().filter(Scene.Curve.class::isInstance).count() != 1
+                    || group.parts().stream().noneMatch(p -> p instanceof Scene.Glyph g && g.code() == 0xecb7))
+                throw new AssertionError("Pulse tie or augmentation dot");
+        if (lower.parts().stream().noneMatch(p -> p instanceof Label l && l.value().equals("88")))
+            throw new AssertionError("Tied beat rate");
+    }
+
     static void run(Path file) throws Exception {
+        groupedBeats(file);
         String xml = """
                 <score-partwise><part><measure>
                 <direction><direction-type><metronome parentheses="yes">

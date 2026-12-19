@@ -9,7 +9,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket {}
+    public sealed interface Ink permits Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket {}
+    /** Relative ink in a tempo instruction, separate from played notes and staff beams. */
+    public record Modulation(double x, double y, List<Ink> parts) implements Ink {
+        public Modulation { parts = List.copyOf(parts); }
+    }
     public record BendStroke(double x, double y, double endX, double endY, String label, Shape shape) implements Ink {
         public enum Shape { LOCAL, TAB, ABOVE, BELOW }
         public BendStroke(double x, double y, double endX, double endY, String label) {

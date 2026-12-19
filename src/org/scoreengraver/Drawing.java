@@ -31,8 +31,16 @@ abstract class Drawing {
     }
 
     final void draw(Scene scene) {
-        for (Ink op : scene.ink()) {
-            if (op instanceof Glyph g) music(g.code(), g.x(), g.y(), 4 * g.scale());
+        drawItems(scene.ink());
+    }
+
+    private void drawItems(java.util.List<Ink> items) {
+        for (Ink op : items) {
+            if (op instanceof Modulation m) {
+                rotate(m.x(), m.y(), 0);
+                drawItems(m.parts());
+                restore();
+            } else if (op instanceof Glyph g) music(g.code(), g.x(), g.y(), 4 * g.scale());
             else if (op instanceof Caption c) {
                 if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
