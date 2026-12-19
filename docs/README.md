@@ -201,8 +201,10 @@ list of input paths, one per line. This checks parsing, event anchors, bounds an
 simultaneous timing, page boundaries and preservation of drawing operations. It does not check all notation or compare to a reference.
 
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur
-centrelines against notehead ellipses, stem shafts and beam polygons. This is
-a collision check. Add `--pages` to exercise source paper sizes and compare
+centrelines against notehead ellipses, stem shafts and beam polygons. The audit also
+checks for curvature reversals and flags an arch if the midpoint deviates
+from the line between tips by more than half the horizontal span. This
+threshold is a house style choice. Add `--pages` to exercise source paper sizes and compare
 rendered segment counts with imported starts and continuations. These checks
 cannot establish optical quality or detect spans omitted during import.
 

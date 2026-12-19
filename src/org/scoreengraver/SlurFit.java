@@ -7,13 +7,13 @@ import org.scoreengraver.Curves.SystemLine;
 /** Fit the two shoulders independently. In local coordinates, positive height is outwards. */
 final class SlurFit {
     private final int sign;
-    private final double x, endX, natural;
+    private final double x, endX, natural, limit;
     private double start, end, left, right, cost;
 
-    static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic) {
-        SlurFit fit = new SlurFit(line, from, to, direction);
+    static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic, boolean grace) {
+        SlurFit fit = new SlurFit(line, from, to, direction, grace);
         if (automatic && fit.cost > .5) {
-            SlurFit other = new SlurFit(line, from, to, -direction);
+            SlurFit other = new SlurFit(line, from, to, -direction, grace);
             if (other.cost < fit.cost) fit = other;
         }
         if (fit.x >= fit.endX) return null;
@@ -21,19 +21,25 @@ final class SlurFit {
                 fit.sign * fit.left, fit.sign * fit.right, .19);
     }
 
-    private SlurFit(SystemLine line, Anchor from, Anchor to, int direction) {
+    private SlurFit(SystemLine line, Anchor from, Anchor to, int direction, boolean grace) {
         sign = -direction;
-        x = from == null ? line.left() : tipX(from, direction, 1);
-        endX = to == null ? line.right() : tipX(to, direction, -1);
+        // Clear the grace flag and slash sideways, leaving room for an arc
+        // to reach the principal head rather than climbing over the flag.
+        boolean besideFlag = grace && from != null && direction > 0 && from.stem() == direction
+                && to != null && to.headX() - from.headX() >= 1.95 && to.stem() != direction;
+        x = besideFlag ? from.headX() + 1.19 : from == null ? line.left() : tipX(from, direction, 1);
+        endX = besideFlag ? to.headX() : to == null ? line.right() : tipX(to, direction, -1);
         double length = endX - x;
-        natural = Math.min(3, .34 + .37 * Math.sqrt(Math.max(0, length)));
+        // Tight grace pairs need a shallow arc even when a flag crowds one tip.
+        natural = Math.min(.45 * length, Math.min(3, .34 + .37 * Math.sqrt(Math.max(0, length))));
+        limit = Math.min(.64 * length, 2.5 * natural);
         if (length <= 0) {
             cost = Double.POSITIVE_INFINITY;
             return;
         }
         double outside = sign * (line.top() + 2) + 2.8;
-        start = from == null ? outside : attachment(line, from);
-        end = to == null ? outside : attachment(line, to);
+        start = from == null ? outside : attachment(line, from, grace ? .63 : .83);
+        end = to == null ? outside : attachment(line, to, .83);
         left = right = natural;
         if (from != null && from.stem() == direction) cost += .85;
         if (to != null && to.stem() == direction) cost += .65;
@@ -72,6 +78,15 @@ final class SlurFit {
                 }
             }
         }
+        // With quarter-span control arms, an outer lift over three times
+        // the opposite lift produces a curvature reversal near the weaker tip.
+        left = Math.max(left, right / 3);
+        right = Math.max(right, left / 3);
+        if (grace) {
+            double shift = Math.min(.45, Math.max(0, Math.abs(start - end) - .72 * length));
+            if (start > end) end += shift;
+            else start += shift;
+        }
         clearStaffRule(line.top());
         cost += 2 * (start + end - original) + left + right - 2 * natural;
     }
@@ -92,7 +107,7 @@ final class SlurFit {
         double rule = Math.rint(sign * peak - top);
         double distance = peak - sign * (top + rule);
         if (rule < 0 || rule > 4 || Math.abs(distance) >= .2) return;
-        double lift = (.26 - distance) / (3 * t * (1 - t));
+        double lift = Math.min(limit - Math.max(left, right), (.26 - distance) / (3 * t * (1 - t)));
         left += lift;
         right += lift;
     }
@@ -102,11 +117,11 @@ final class SlurFit {
         return insideStem ? anchor.headX() + inward * .87 : anchor.headX() + inward * .12;
     }
 
-    private double attachment(SystemLine line, Anchor tip) {
+    private double attachment(SystemLine line, Anchor tip, double gap) {
         double height = sign * tip.y();
         for (Anchor other : line.notes())
             if (other.x() == tip.x()) height = Math.max(height, sign * other.y());
-        height += .83;
+        height += gap;
         // Avoid losing a tapered end on a staff rule.
         double relative = sign * height - line.top();
         if (relative > -.12 && relative < 4.12 && Math.abs(relative - Math.rint(relative)) < .14)
@@ -158,9 +173,14 @@ final class SlurFit {
         double weight = .055;
         double l = 1 - fraction, r = fraction;
         double factor = shortfall / (a * a + b * b + weight * (l * l + r * r));
-        left += factor * a;
-        right += factor * b;
-        start += weight * factor * l;
-        end += weight * factor * r;
+        double dl = Math.min(factor * a, limit - left);
+        double dr = Math.min(factor * b, limit - right);
+        left += dl;
+        right += dr;
+        // Distribute any remaining clearance to the tips. Both movements
+        // are outward, preserving previously established clearances.
+        double shift = Math.max(0, shortfall - a * dl - b * dr) / (l * l + r * r);
+        start += shift * l;
+        end += shift * r;
     }
 }

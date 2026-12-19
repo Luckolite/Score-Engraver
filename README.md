@@ -94,6 +94,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Check | Result | What it measures |
 | --- | --- | --- |
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
+| Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 730 pages |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | Notehead positions | 1,325/1,325 matched | Written height and staff on those seven pages |

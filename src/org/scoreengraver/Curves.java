@@ -74,7 +74,9 @@ final class Curves {
             }
             Curve curve = span.kind == CurveKind.TIE
                     ? tie(line, from, to, item)
-                    : SlurFit.fit(line, from, to, item.direction, span.direction == 0 && from != null && to != null);
+                    : SlurFit.fit(line, from, to, item.direction,
+                            span.direction == 0 && from != null && to != null,
+                            from != null && bars.get(from.bar()).events().get(from.index()).grace());
             if (curve != null) {
                 ink.add(curve);
                 line.obstacles.add(curve);

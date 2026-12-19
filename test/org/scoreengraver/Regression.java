@@ -373,6 +373,15 @@ public final class Regression {
                 .replace("<stem>down</stem>", "") + "<beam>continue</beam></note>";
         String stop = first + "<beam>end</beam><notations><slur type='stop'/></notations></note>";
         String prefix = "<measure><attributes><divisions>2</divisions></attributes>";
+        String grace = "<note><grace slash='yes'/><pitch><step>B</step><octave>5</octave></pitch>"
+                + "<type>eighth</type><stem>up</stem><notations><slur type='start' placement='above'/></notations></note>";
+        Scene pair = Layout.engrave(parse(prefix + grace + stop.replace(">C<", ">G<")
+                .replace("<beam>end</beam>", "") + "</measure>"), 70);
+        var shortArc = pair.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(shortArc.leftLift() < 0 && shortArc.x() > pair.anchors().get(0).headX() + 1.1
+                && Math.abs(shortArc.y() - shortArc.endY()) < shortArc.endX() - shortArc.x()
+                && SlurAudit.clear(pair), "short grace slur clears the flag without a spike");
         for (boolean force : new boolean[]{false, true}) {
             String opening = force ? start.replace("type='start'", "type='start' placement='below'") : start;
             Scene scene = Layout.engrave(parse(prefix + opening + middle + stop + "</measure>"), 70);

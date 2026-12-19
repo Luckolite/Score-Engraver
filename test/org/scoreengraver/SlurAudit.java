@@ -9,7 +9,7 @@ import static org.scoreengraver.Scene.*;
 /** Sample the slur centreline against notehead interiors, stem shafts and beam polygons. */
 public final class SlurAudit {
     private static final class Counts {
-        int total, heads, stems, beams, any;
+        int total, heads, stems, beams, any, reversals, tall;
     }
 
     public static void main(String[] args) throws Exception {
@@ -27,7 +27,9 @@ public final class SlurAudit {
         }
         System.out.printf("%d slurs, %d intersecting (%d heads, %d stems, %d beams)%n",
                 counts.total, counts.any, counts.heads, counts.stems, counts.beams);
-        if (counts.any > 0 || counts.total == 0) throw new AssertionError("Slur audit failed");
+        System.out.printf("%d curvature reversals, %d arches taller than half their span%n",
+                counts.reversals, counts.tall);
+        if (counts.reversals + counts.tall + counts.any > 0 || counts.total == 0) throw new AssertionError("Slur audit failed");
     }
 
     // Count starts plus each active slur at a system boundary independently of curve fitting.
@@ -56,7 +58,7 @@ public final class SlurAudit {
     static boolean clear(Scene scene) {
         Counts counts = new Counts();
         check(scene, counts);
-        return counts.total > 0 && counts.any == 0;
+        return counts.total > 0 && counts.any + counts.reversals + counts.tall == 0;
     }
 
     private static void check(Scene scene, Counts counts) {
@@ -69,6 +71,14 @@ public final class SlurAudit {
         for (Ink op : scene.ink()) {
             if (!(op instanceof Curve c) || c.kind() != Score.CurveKind.SLUR) continue;
             counts.total++;
+            // Opposite turns at the two control points imply an inflection.
+            double span = c.endX() - c.x(), middle = span - 2 * c.arm();
+            double shoulderDelta = c.rightY() - c.leftY();
+            double turnIn = c.arm() * shoulderDelta - middle * (c.leftY() - c.y());
+            double turnOut = middle * (c.endY() - c.rightY()) - c.arm() * shoulderDelta;
+            if (turnIn * turnOut < -1e-8) counts.reversals++;
+            double height = Math.abs(c.yAt(.5) - (c.y() + c.endY()) / 2);
+            if (height > .5 * span) counts.tall++;
             boolean head = false, stem = false, beam = false;
             for (Ink obstacle : obstacles) {
                 if (obstacle instanceof Line l) {
