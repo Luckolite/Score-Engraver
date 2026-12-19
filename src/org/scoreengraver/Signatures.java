@@ -29,32 +29,40 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return new Signatures(old, visible, false, next.height(), next.tab());
     }
 
-    /** Align the warning clef before the barline and the key and meter after it across staves. */
-    record Trailer(double before, double keys, double time, boolean doubleRule) {
-        private static final Trailer EMPTY = new Trailer(0, 0, 0, false);
+    /** Shared columns on either side of a barline, including end-of-system warnings. */
+    record Boundary(double before, double keys, double time, boolean doubleRule) {
+        static final Boundary EMPTY = new Boundary(0, 0, 0, false);
 
-        static Trailer at(Score score, int end) {
-            if (end == score.staves().get(0).size()) return EMPTY;
+        static Boundary at(Score score, int end, boolean warning) {
+            if (end == 0 || end == score.staves().get(0).size()) return EMPTY;
             double before = 0, keys = 0, time = 0;
             for (var bars : score.staves()) {
-                Signatures s = preview(bars, end);
+                Signatures s = warning ? preview(bars, end) : opening(bars, end, false);
                 before = Math.max(before, s.clefWidth());
                 keys = Math.max(keys, s.keyWidth());
                 time = Math.max(time, s.meterWidth());
             }
-            boolean extra = keys > 0 && !score.form().rules().containsKey(end);
-            return new Trailer(before + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra);
+            if (before + keys + time == 0) return EMPTY;
+            boolean extra = warning && keys > 0 && !score.form().rules().containsKey(end);
+            return new Boundary(before + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra);
         }
 
         double after() { return keys + time == 0 ? 0 : .8 + keys + time + GAP; }
 
-        void draw(List<Ink> ink, List<Bar> bars, int end, double right, double top) {
-            if (before + keys + time == 0) return;
-            Signatures s = preview(bars, end);
-            s.drawClef(ink, right, top);
-            double x = right + before + .8;
-            s.drawKey(ink, x, top);
-            s.drawMeter(ink, x + keys, top);
+        double width() { return this == EMPTY ? 0 : before + keys + time + GAP; }
+
+        void warning(List<Ink> ink, List<Bar> bars, int end, double right, double top) {
+            if (this != EMPTY) draw(ink, preview(bars, end), right, right + before + .8, top);
+        }
+
+        void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top) {
+            draw(ink, opening(bars, bar, false), left - closing, left + before + GAP, top);
+        }
+
+        private void draw(List<Ink> ink, Signatures s, double clef, double key, double top) {
+            s.drawClef(ink, clef, top);
+            s.drawKey(ink, key, top);
+            s.drawMeter(ink, key + keys, top);
         }
     }
 

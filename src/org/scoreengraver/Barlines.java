@@ -12,6 +12,7 @@ final class Barlines {
     private final boolean doubleEnd;
     private final int first;
     private final double[] positions;
+    private double[] splitRepeats;
 
     Barlines(Form form, int first, int end, double start, boolean doubleEnd) {
         this.doubleEnd = doubleEnd;
@@ -36,8 +37,27 @@ final class Barlines {
         };
     }
 
-    void set(int boundary, double x) {
-        positions[boundary - first] = x;
+    // A closing repeat stays with the old music. An opening repeat
+    // comes after all changes, even when the two usually share a stroke.
+    double closingWidthAfterClef(int boundary) {
+        return shared(form.at(boundary)) ? 0 : closing(form, boundary);
+    }
+
+    void set(int boundary, double x, Signatures.Boundary change) {
+        int index = boundary - first;
+        if (change != Signatures.Boundary.EMPTY) {
+            if (shared(rule(index))) {
+                if (forward(index)) {
+                    if (splitRepeats == null) splitRepeats = new double[positions.length];
+                    splitRepeats[index] = change.width();
+                }
+            } else x += forward(index) ? change.width() : change.before();
+        }
+        positions[index] = x;
+    }
+
+    private double openingX(int index) {
+        return positions[index] + (splitRepeats == null ? 0 : splitRepeats[index]);
     }
 
     private Rule rule(int index) {
@@ -47,11 +67,15 @@ final class Barlines {
     }
 
     /** Centre over the rule itself, excluding repeat dots. */
-    double center(int boundary) {
+    double center(int boundary, boolean opening) {
         int index = boundary - first;
         double x = positions[index];
         Rule rule = rule(index);
-        if (forward(index)) return shared(rule) ? x - HEAVY / 2 : x + (HEAVY / 2 + REPEAT_DISTANCE + LIGHT / 2) / 2;
+        if (forward(index)) {
+            double start = openingX(index);
+            if (shared(rule) && start == x) return x - HEAVY / 2;
+            if (opening || !shared(rule)) return start + (HEAVY / 2 + REPEAT_DISTANCE + LIGHT / 2) / 2;
+        }
         return x - switch (rule) {
             case SINGLE, NONE -> 0;
             case HEAVY -> HEAVY / 2;
@@ -79,12 +103,13 @@ final class Barlines {
                 double start = joins.contains(staff - 1) && visible.get(staff - 1) ? bottoms[staff - 1] : top;
                 double center = (top + bottom) / 2;
                 if (forward) {
-                    boolean shared = shared(rule);
-                    double axis = shared ? x - .25 : x + .25;
-                    if (!shared) stroke(ink, axis, start, bottom, HEAVY);
+                    double opening = openingX(i);
+                    boolean combined = shared(rule) && opening == x;
+                    double axis = combined ? x - .25 : opening + .25;
+                    if (!combined) stroke(ink, axis, start, bottom, HEAVY);
                     stroke(ink, axis + REPEAT_DISTANCE, start, bottom, LIGHT);
                     dots(ink, axis + 1.35, center);
-                    if (!shared) continue;
+                    if (!shared(rule)) continue;
                 }
                 switch (rule) {
                     case SINGLE -> stroke(ink, x, start, bottom, LIGHT);
@@ -117,7 +142,7 @@ final class Barlines {
         boolean drawn = false;
         for (var span : form.endings()) {
             if (span.first() >= end || span.end() <= first) continue;
-            double left = positions[Math.max(first, span.first()) - first] + .12;
+            double left = openingX(Math.max(first, span.first()) - first) + .12;
             double right = positions[Math.min(end, span.end()) - first] - .24;
             ink.add(new Line(left, y, right, y, .13));
             if (span.first() >= first) {

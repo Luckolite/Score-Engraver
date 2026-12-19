@@ -91,7 +91,7 @@ public final class Layout {
 
     private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
                         Map<Time, Space> changes, Map<Column, Double> pauseInsets,
-                        double prefix, Space width, Time duration, Break before, Underlay words) {
+                        Signatures.Boundary prefix, Space width, Time duration, Break before, Underlay words) {
         Grid compact() {
             offsets.replaceAll((column, space) -> space.compact());
             changes.replaceAll((time, space) -> space.compact());
@@ -132,7 +132,7 @@ public final class Layout {
 
     private Grid grid(int bar) {
         if (rests.interior(bar))
-            return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), 0, new Space(0, 0), Time.ZERO, Break.AUTO, null);
+            return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), Signatures.Boundary.EMPTY, new Space(0, 0), Time.ZERO, Break.AUTO, null);
         var columns = new TreeMap<Column, Double>();
         var rolled = new java.util.HashSet<Column>();
         var trailing = new TreeMap<Column, Double>();
@@ -142,14 +142,14 @@ public final class Layout {
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
         Map<Column, Double> pauses = null;
-        double prefix = 0, stretch = 1, jumpWidth = 0;
+        var prefix = Signatures.Boundary.at(score, bar, false);
+        double stretch = 1, jumpWidth = 0;
         Break before = Break.AUTO;
         Time duration = Time.ZERO;
         for (var staff : score.staves()) {
             Bar measure = staff.get(bar);
             if (measure.stretch() != 1) stretch = measure.stretch();
             if (measure.before().compareTo(before) > 0) before = measure.before();
-            prefix = Math.max(prefix, Signatures.opening(staff, bar, false).width());
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
                 widths.merge(time, inline(measure, time).width(), Math::max);
@@ -382,15 +382,15 @@ public final class Layout {
     }
 
     private record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
-                              Signatures.Trailer trailer) {}
+                              Signatures.Boundary trailer) {}
 
     /** Minimize uneven density across a passage, respecting all written breaks. */
     private SystemPlan[] planSystems(List<Grid> grids, double width) {
         int count = grids.size();
         var plans = new SystemPlan[count];
         var costs = new double[count + 1];
-        var trailers = new Signatures.Trailer[count + 1];
-        for (int end = 1; end <= count; end++) trailers[end] = Signatures.Trailer.at(score, end);
+        var trailers = new Signatures.Boundary[count + 1];
+        for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
             if (rests.interior(first)) continue;
             double header = 0;
@@ -408,7 +408,7 @@ public final class Layout {
             for (int i = first; i < count; i++) {
                 Grid next = grids.get(i);
                 if (i != first && next.before != Break.AUTO) break;
-                fixed += next.width.fixed + (i == first ? 0 : next.prefix)
+                fixed += next.width.fixed + (i == first ? 0 : next.prefix.width())
                         + Barlines.opening(score.form(), i) + Barlines.closing(score.form(), i + 1);
                 rhythmic += next.width.rhythmic;
                 reserve += next.width.reserve;
@@ -501,13 +501,14 @@ public final class Layout {
         for (Direction d : bar.directions()) {
             double at = origin + grid.position(d.time(), scale, span);
             if (d.mark() == Mark.JUMP && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration) >= 0)) {
-                at = barlines.center(i + 1);
+                at = barlines.center(i + 1, false);
             } else if (d.mark() == Mark.SIGN && d.time().equals(Time.ZERO)) {
-                at = barlines.center(i);
+                at = barlines.center(i, true);
             } else if (d.mark() == Mark.BREATH) {
                 at = origin + grid.breath(Column.afterPause(bar, d), scale, span);
             } else if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
-                at = barlines.center(d.mark() == Mark.LEFT_FERMATA ? i : i + 1);
+                boolean opening = d.mark() == Mark.LEFT_FERMATA;
+                at = barlines.center(opening ? i : i + 1, opening);
             } else if (d.mark() == Mark.FERMATA && d.eventIndex() < 0) {
                 // Native fermatas precede the event at the cursor. A full rest
                 // has a printed centre independent of its playback column.
@@ -595,7 +596,7 @@ public final class Layout {
                     ink.add(new Line(left, line, staffEnd, line, .11));
                 }
                 Signatures.opening(bars, first, true).draw(ink, left, top);
-                plan.trailer.draw(ink, bars, end, right, top);
+                plan.trailer.warning(ink, bars, end, right, top);
                 int inkStart = ink.size();
                 Expressions marks = expressions.get(staff);
                 var tuplets = new TupletLayout();
@@ -603,11 +604,11 @@ public final class Layout {
                 double x = left + header;
                 for (int i = first; i < end; i++) {
                     Grid grid = grids.get(i);
-                    x += Barlines.opening(score.form(), i);
-                    if (i != first && grid.prefix > 0) {
-                        Signatures.opening(bars, i, false).draw(ink, x, top);
-                        x += grid.prefix;
+                    if (i != first && grid.prefix != Signatures.Boundary.EMPTY) {
+                        grid.prefix.interior(ink, bars, i, x, barlines.closingWidthAfterClef(i), top);
+                        x += grid.prefix.width();
                     }
+                    x += Barlines.opening(score.form(), i);
                     for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet())
                         inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
                     double origin = x;
@@ -617,7 +618,8 @@ public final class Layout {
                     int restCount = rests.count(i);
                     int next = i + Math.max(1, restCount);
                     x += span + Barlines.closing(score.form(), next);
-                    if (staff == leading) barlines.set(next, next == end ? ruleEnd : x);
+                    if (staff == leading) barlines.set(next, next == end ? ruleEnd : x,
+                            next == end ? Signatures.Boundary.EMPTY : grids.get(next).prefix);
                     if (restCount > 0) {
                         rests.draw(ink, anchors, bars, staff, i, origin, top, span);
                         for (Direction d : bars.get(i).directions()) marks.add(d, origin + 1.4);

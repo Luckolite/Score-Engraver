@@ -758,6 +758,7 @@ public final class Regression {
         signatures();
         meterForms();
         meterBreaks();
+        boundarySignatures();
         courtesySignatures();
         slurClearance();
         chordSymbols();
@@ -997,6 +998,37 @@ public final class Regression {
             }
             check((natural.x() > 60) == (mode == 0) && (clefs.get(0).scale() < 1) == (mode == 0),
                     "warning before the break or full header after it");
+        }
+    }
+
+    private static void boundarySignatures() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String clef = "<Clef><concertClefType>F</concertClefType><transposingClefType>F</transposingClefType></Clef>";
+        String change = "<KeySig><concertKey>1</concertKey></KeySig><TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>";
+        for (boolean back : new boolean[]{false, true}) for (boolean forward : new boolean[]{false, true}) {
+            String staff = "<Staff id='%d'><Measure><voice>" + chord.repeat(4) + "</voice>"
+                    + (back ? "<endRepeat>2</endRepeat>" : "") + "</Measure><Measure>"
+                    + (forward ? "<startRepeat/>" : "") + "<voice>%s" + change + chord.repeat(3)
+                    + "</voice></Measure></Staff>";
+            String xml = "<museScore><Score>" + staff.formatted(1, clef) + staff.formatted(2, "")
+                    + "</Score></museScore>";
+            var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.engrave(MuseScore.read(root, null), 110);
+            var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+            var keys = glyphs.stream().filter(g -> g.code() == 0xe262).toList();
+            var times = glyphs.stream().filter(g -> g.code() == 0xe083).toList();
+            double bass = glyphs.stream().filter(g -> g.code() == 0xe062).findFirst().orElseThrow().x();
+            check(keys.size() == 2 && times.size() == 2 && keys.get(0).x() == keys.get(1).x()
+                    && times.get(0).x() == times.get(1).x(), "align signatures when only one staff changes clef");
+            double key = keys.get(0).x(), meter = times.get(0).x();
+            check(bass < key && key < meter, "clef, key and meter order");
+            var rules = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.x() == l.endX() && l.thickness() >= .16 && l.x() > bass - 4 && l.x() < meter + 5)
+                    .map(Scene.Line::x).distinct().sorted().toList();
+            check(rules.size() == (back && forward ? 4 : back || forward ? 2 : 1), "separate repeat rules around changes");
+            if (!back && !forward) check(bass < rules.get(0) && rules.get(0) < key, "clef before ordinary rule");
+            if (back) check(rules.get(1) < bass, "end repeat before change");
+            if (forward) check(rules.get(rules.size() - 2) > meter, "start repeat after change");
         }
     }
 

@@ -151,9 +151,12 @@ and `Svg.render(scene, font)`.
   display labels must agree with the stored fraction to affect grouping.
   Mixed denominators and arbitrary replacement text remain unsupported.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
-  reserves shared columns and draws cancellations and compact changes. At a
-  system break, a small warning clef precedes the barline. The upcoming key
-  and meter follow it. Cancellation naturals appear once. MuseScore style
+  reserves shared columns and draws cancellations and compact changes.
+  Within a system the new clef precedes an ordinary barline. The key and
+  meter follow it, aligned across staves even when just one clef changes.
+  Closing repeats precede these changes and opening repeats follow them.
+  At a system break, the warning clef precedes the barline and the upcoming
+  key and meter follow it. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Layout fits the rhythmic grid to each verse using the space already
