@@ -11,6 +11,7 @@ import static org.scoreengraver.Score.Mark.*;
 
 /** Keeps horizontal placement tied to the score grid and stacks overlapping marks vertically. */
 final class Expressions {
+    static final double HEADER_PADDING = 2;
     private record Pin(boolean below, boolean growing, double x, boolean continuation) {}
     record Located(Direction direction, double x) {}
     record Range(double left, double right, double top, double bottom) {
@@ -159,8 +160,8 @@ final class Expressions {
         if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
         Skyline skyline = new Skyline(widthLimit, top, top + height);
-        skyline.include(0, left, top - 2, top + height + 2);
-        double min = top - 2, max = top + height + 2;
+        double min = top - HEADER_PADDING, max = top + height + HEADER_PADDING;
+        skyline.include(0, left, min, max);
         for (Range r : ranges) {
             skyline.include(r.left, r.right, r.top, r.bottom);
             min = Math.min(min, r.top);

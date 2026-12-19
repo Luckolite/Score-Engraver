@@ -6,9 +6,42 @@ import static org.scoreengraver.Xml.*;
 /** Page geometry in staff spaces. The physical scale is millimetres per space. */
 public record Paper(double width, double height, double left, double right,
                     double top, double bottom, double spaceMm, Margins even, VerticalSpacing spacing) {
+    /** Distances between the nearest rules of two staves in a system. */
+    public record StaffSpacing(double ordinary, double brace, double minimum, double clearance) {
+        public StaffSpacing {
+            if (!Double.isFinite(ordinary + brace + minimum + clearance) || ordinary < minimum || brace < minimum || minimum < 0 || clearance < 0)
+                throw new IllegalArgumentException("Invalid staff spacing");
+        }
+
+        static StaffSpacing read(Element style, boolean spread) {
+            if (text(style, spread ? "minSystemSpread" : "minSystemDistance").isEmpty()
+                    && text(style, "staffDistance").isEmpty() && text(style, "akkoladeDistance").isEmpty()
+                    && text(style, "minStaffSpread").isEmpty() && text(style, "maxStaffSpread").isEmpty()
+                    && text(style, "maxAkkoladeDistance").isEmpty() && text(style, "minVerticalDistance").isEmpty()) return null;
+            double minimum = spread ? decimal(style, "minStaffSpread", 3.5) : 0;
+            double maximum = spread ? decimal(style, "maxStaffSpread", 20) : Double.MAX_VALUE;
+            double pair = spread ? Math.min(maximum, decimal(style, "maxAkkoladeDistance", 6.5)) : maximum;
+            return new StaffSpacing(Math.max(minimum, Math.min(maximum, decimal(style, "staffDistance", 6))),
+                    Math.max(minimum, Math.min(pair, decimal(style, "akkoladeDistance", 6))), minimum,
+                    decimal(style, "minVerticalDistance", 2));
+        }
+
+        double gap(java.util.List<Score.Group> groups, int above, int below, double tighten) {
+            for (var group : groups)
+                if (group.join() == Score.Join.BRACE && group.first() <= above && group.last() >= below)
+                    return Math.max(minimum, brace - tighten);
+            return Math.max(minimum, ordinary - tighten);
+        }
+    }
+
     /** Page-edge insets and system spacing in staff spaces, measured between staff rules. */
     public record VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
-                                  double fill, double systemWeight) {
+                                  double fill, double systemWeight, StaffSpacing staves) {
+        public VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
+                               double fill, double systemWeight) {
+            this(upper, lower, systemGap, maxGap, fill, systemWeight, null);
+        }
+
         static final VerticalSpacing DEFAULT = new VerticalSpacing(7, 7, 8.5, 32, 6, 2.5);
 
         public VerticalSpacing {
@@ -24,7 +57,7 @@ public record Paper(double width, double height, double left, double right,
             return new VerticalSpacing(decimal(style, "staffUpperBorder", DEFAULT.upper),
                     decimal(style, "staffLowerBorder", DEFAULT.lower), gap, Math.max(max, gap),
                     spread ? decimal(style, "maxPageFillSpread", DEFAULT.fill) : 0,
-                    decimal(style, "spreadSystem", DEFAULT.systemWeight));
+                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread));
         }
     }
 

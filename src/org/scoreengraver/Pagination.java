@@ -22,7 +22,7 @@ public final class Pagination {
     // A written page can be just too tall even at the tightest system gaps.
     // Share the shortfall between staves and systems, using a second layout
     // pass only where the ink envelopes could plausibly absorb the difference.
-    static double[] compression(List<SystemBox> systems, Paper paper) {
+    static double[] compression(List<SystemBox> systems, Paper paper, double[] prior) {
         if (systems.stream().skip(1).noneMatch(SystemBox::pageBreak)) return null;
         double[] result = null;
         for (int i = 0, page = 0; i < systems.size(); page++) {
@@ -36,8 +36,13 @@ public final class Pagination {
             }
             double excess = used - paper.side(page % 2).capacity();
             if (gaps <= 0 || excess <= 0 || excess > 1.5 * gaps) continue;
-            if (result == null) result = new double[systems.size()];
-            double amount = Math.min(1.5, excess / gaps + .125);
+            // Some staves hit a clearance floor before absorbing their share.
+            // In a single correction pass, assign the residual to system gaps.
+            double previous = prior == null ? 0 : prior[start];
+            if (prior != null && (previous == 0 || previous >= 1.5)) continue;
+            int shares = prior == null ? gaps : Math.max(1, i - start - 1);
+            double amount = Math.min(1.5, previous + excess / shares + .125);
+            if (result == null) result = prior == null ? new double[systems.size()] : prior.clone();
             java.util.Arrays.fill(result, start, i, amount);
         }
         return result;
@@ -169,6 +174,15 @@ public final class Pagination {
             Double top = hints.at(rows.get(0).first).top();
             double upper = Math.max(0, (top == null ? spacing.upper() : top) - rows.get(0).above);
             double lower = Math.max(0, spacing.lower() - rows.get(rows.size() - 1).below);
+            // Use the page borders to protect a requested rule-to-rule gap.
+            // If even that cannot fit, preserve ink clearance and written turns.
+            if (spacing.staves() != null) {
+                for (int index = 1; index < rows.size(); index++) {
+                    var row = rows.get(index);
+                    double floor = rows.get(index - 1).below + row.above + row.minimumGap;
+                    minimum += Math.max(0, spacing.systemGap() - floor);
+                }
+            }
             double inset = upper + lower;
             double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum) / inset));
             double[] gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints);

@@ -38,8 +38,10 @@ public final class Layout {
     static Prepared prepare(Score score, Paper paper) {
         Layout layout = new Layout(score, 10, paper.systemArea());
         Scene scene = layout.systems(paper.width(), true, null);
-        double[] compression = Pagination.compression(layout.boxes, paper);
-        if (compression != null) {
+        double[] compression = null;
+        for (int pass = 0; pass < 2; pass++) {
+            compression = Pagination.compression(layout.boxes, paper, compression);
+            if (compression == null) break;
             layout = new Layout(score, 10, paper.systemArea());
             scene = layout.systems(paper.width(), true, compression);
         }
@@ -484,12 +486,21 @@ public final class Layout {
                 int rowStart = ink.size();
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
+                double clearance = 2 - tighten;
                 if (staff > leading && visible.get(staff)) {
                     Double gap = score.systemLayout().staffGap(first, staff);
+                    int above = visible.previousSetBit(staff - 1);
+                    var spacing = paper.spacing().staves();
+                    if (gap != null) gap -= tighten;
+                    else if (spacing != null) {
+                        gap = spacing.gap(score.groups(), above, staff, tighten);
+                        // The header reserves two spaces above and below each staff.
+                        // Narrow pairs can use this padding up to the ink clearance floor.
+                        clearance = Math.max(spacing.clearance(), Math.min(clearance, gap - 2 * Expressions.HEADER_PADDING));
+                    }
                     if (gap != null) {
-                        int above = visible.previousSetBit(staff - 1);
                         var prior = score.staves().get(above).get(first);
-                        top = bottoms[above] - prior.ruleInset() + gap - start.ruleInset() - tighten;
+                        top = bottoms[above] - prior.ruleInset() + gap - start.ruleInset();
                     }
                 }
                 int lines = start.lines();
@@ -567,7 +578,7 @@ public final class Layout {
                         minimumGap = Math.max(7 - tighten - padding, Math.max(.65, 1.5 - tighten) - extra);
                     }
                 }
-                double needed = staff == leading ? previousBottom + 4 - edge : 2 - tighten - previous.separation(skyline);
+                double needed = staff == leading ? previousBottom + 4 - edge : clearance - previous.separation(skyline);
                 // Move the complete staff, including anchors. Coarse rounding here
                 // accumulates across dense ensembles and can force a page turn.
                 needed = Math.max(needed, cross.clearance(staff, tops));

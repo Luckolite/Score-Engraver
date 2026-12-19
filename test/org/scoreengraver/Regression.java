@@ -36,6 +36,31 @@ public final class Regression {
         var page = Layout.pages(score, tight).get(0).scene();
         check(page.anchors().size() == 3 && Math.abs(page.anchors().get(2).top() + 4 + 11 - 60) < 1e-6,
                 "leave the lower border when music fits");
+
+        var narrow = new Paper(100, 48, 4, 4, 4, 4, 1.75, null, paper.spacing());
+        var compact = Layout.pages(score, narrow).get(0).scene().anchors();
+        check(compact.size() == 3 && compact.get(2).top() - compact.get(0).top() >= 24,
+                "relax borders before shrinking requested system distances");
+    }
+
+    private static void staffSpacing() throws Exception {
+        String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String style = "<staffDistance>9</staffDistance><akkoladeDistance>7</akkoladeDistance>"
+                + "<minStaffSpread>4</minStaffSpread><maxStaffSpread>8</maxStaffSpread>"
+                + "<maxAkkoladeDistance>6</maxAkkoladeDistance><minVerticalDistance>0.5</minVerticalDistance>";
+        String xml = "<museScore><Score><Style>" + style + "</Style>"
+                + "<Part><Staff id='1'/></Part><Part><Staff id='2'><bracket type='1' span='2'/></Staff>"
+                + "<Staff id='3'/></Part><Staff id='1'>" + bar + "</Staff><Staff id='2'>" + bar
+                + "</Staff><Staff id='3'>" + bar + "</Staff></Score></museScore>";
+        for (boolean spread : new boolean[] {true, false}) {
+            String input = spread ? xml : xml.replace("<Style>", "<Style><enableVerticalSpread>0</enableVerticalSpread>");
+            Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8))), null);
+            var a = Layout.pages(score, score.paper()).get(0).scene().anchors();
+            check(a.get(1).top() - a.get(0).top() == (spread ? 12 : 13), "ordinary staff distance");
+            check(a.get(2).top() - a.get(1).top() == (spread ? 10 : 11), "brace distance");
+            var distances = score.paper().spacing().staves();
+            check(distances.gap(score.groups(), 1, 2, 5) == (spread ? 4 : 2), "staff spread floor");
+        }
     }
 
     private static void verticalSpacing() throws Exception {
@@ -617,6 +642,7 @@ public final class Regression {
         rollsAndSlides();
         verticalSpacing();
         pageSpacing();
+        staffSpacing();
         writtenSpacing();
         finalSystemSpacing();
         automaticSystems();

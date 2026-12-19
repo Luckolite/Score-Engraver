@@ -227,7 +227,14 @@ and `Svg.render(scene, font)`.
   system clearance. The page planner can reduce whitespace before moving a
   system to the next page. On crowded written pages a second pass shares the
   shortfall across visible staves and system gaps, checking ink clearance
-  again without changing the paper size or music scale.
+  again without changing the paper size or music scale. If staff clearance
+  limits prevent some of that adjustment, one final pass distributes the
+  residual over the system gaps on the affected pages.
+* MuseScore page layout reads `staffDistance` and `akkoladeDistance` for
+  ordinary and braced pairs. Vertical spread bounds these preferences with
+  `minStaffSpread`, `maxStaffSpread` and `maxAkkoladeDistance`. Ink clearance
+  can widen a pair beyond its preferred gap. When space is tight, the planner
+  can reduce the upper and lower staff borders to preserve system spacing.
 * Layout shares horizontal positions across staves and balances system widths.
   SystemLayout reads MusicXML system margins, top and inter-system distances,
   and gaps between staves. A print override applies to the system beginning
