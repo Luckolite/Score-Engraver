@@ -21,7 +21,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <summary>🎹 &nbsp; Piano, violin &amp; ensembles</summary>
 
 - **Parts and staves** — Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts, including [reduced-size staves](examples/small-staff.musicxml). Follow MuseScore’s setting, preserve MusicXML [cutaway staves](examples/cutaway.musicxml) or [hide silent staves](examples/relay.musicxml) to save space.
-- **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks.
+- **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks, including [unequal staff sizes](examples/mixed-cross.musicxml).
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
 - **[Pitch and rhythm](examples/changes.musicxml)** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter, including [mixed denominators](examples/composite-meter.musicxml).

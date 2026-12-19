@@ -132,7 +132,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public TabNumber(double x, double y, int fret) { this(x, y, fret, false); }
         String text() { return parentheses ? "(" + fret + ")" : Integer.toString(fret); }
     }
-    public record Line(double x, double y, double endX, double endY, double thickness) implements Ink {}
+    public record Line(double x, double y, double endX, double endY, double thickness, boolean stem) implements Ink {
+        public Line(double x, double y, double endX, double endY, double thickness) {
+            this(x, y, endX, endY, thickness, false);
+        }
+    }
     public record Glyph(int code, double x, double y, double scale, boolean noteAccidental) implements Ink {
         public Glyph(int code, double x, double y, double scale) { this(code, x, y, scale, false); }
         boolean accidental() { return noteAccidental || code >= 0xe260 && code <= 0xe26d; }
@@ -187,14 +191,20 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     }
     /** Cubic centreline with independent shoulder heights and a tapered outline. */
     public record Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
-                        double leftLift, double rightLift, double thickness, StrokePattern stroke) implements Ink {
+                        double leftLift, double rightLift, double thickness, StrokePattern stroke,
+                        double explicitArm) implements Ink {
+        public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
+                     double leftLift, double rightLift, double thickness, StrokePattern stroke) {
+            this(kind, x, y, endX, endY, leftLift, rightLift, thickness, stroke, 0);
+        }
+
         public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                      double leftLift, double rightLift, double thickness) {
             this(kind, x, y, endX, endY, leftLift, rightLift, thickness, StrokePattern.SOLID);
         }
 
         Curve withStroke(StrokePattern pattern) {
-            return stroke.equals(pattern) ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift, thickness, pattern);
+            return stroke.equals(pattern) ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift, thickness, pattern, explicitArm);
         }
 
         // Shorter relative arms give long phrases a rounded entrance and exit.
@@ -203,6 +213,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
 
         public double arm() {
+            if (explicitArm > 0) return explicitArm;
             double span = endX - x;
             return span * (kind == Score.CurveKind.SLUR ? slurArmRatio(span)
                     : kind == Score.CurveKind.TIE ? .29 : .25);

@@ -58,7 +58,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     for (int i = 0; i < e.dots(); i++)
                         ink.add(new Glyph(0xe1e7, x + .65 + .55 * i, base + 1.4, 1));
                     if (e.value() == 2) {
-                        ink.add(new Line(x, base, x, base + 1.75, .12));
+                        ink.add(new Line(x, base, x, base + 1.75, .12, true));
                         continue;
                     }
                     Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e));
@@ -187,7 +187,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
             double x = s.axis(), y = baseline + slope * (x - start);
-            if (s.note.value() != 1) ink.add(new Line(x, s.edge(-sign), x, y, .12 * s.size));
+            if (s.note.value() != 1) ink.add(new Line(x, s.edge(-sign), x, y, .12 * s.size, true));
             if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
             if (group.size() == 1 && s.note.value() >= 8)
                 ink.add(new Glyph(0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3)
@@ -204,6 +204,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
 
     static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline) {
         int depth = group.stream().mapToInt(Notation::levels).max().orElseThrow();
+        // A beam is one graphical object even when it connects differently sized notes.
+        double beamSize = group.stream().mapToDouble(Stem::size).max().orElseThrow();
         for (int level = 0; level < depth; level++) {
             for (int i = 0; i < group.size(); i++) {
                 Stem s = group.get(i);
@@ -223,8 +225,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     i = j - 1;
                 }
                 int side = level == 0 ? sign : s.direction;
-                double edge = y + (side == sign ? 0 : sign * .5 * s.size) + side * level * .78 * s.size;
-                ink.add(new Beam(x, edge, end, edge + slope * (end - x), side * .5 * s.size));
+                double edge = y + (side == sign ? 0 : sign * .5 * beamSize) + side * level * .78 * beamSize;
+                ink.add(new Beam(x, edge, end, edge + slope * (end - x), side * .5 * beamSize));
             }
         }
     }

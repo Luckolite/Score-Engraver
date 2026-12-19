@@ -78,7 +78,7 @@ public final class SlurAudit {
         for (Ink op : ScaledObstacles.collect(scene.ink())) {
             if (op instanceof Glyph g && (Notehead.radius(g.code()) > 0
                     || counts.ties && (g.code() == 0xe1e7 || g.accidental()))
-                    || op instanceof Line l && (l.x() == l.endX() && l.thickness() <= .12
+                    || op instanceof Line l && (l.x() == l.endX() && (l.stem() || l.thickness() <= .12)
                     || counts.ties && l.thickness() == .11 && l.y() == l.endY())
                     || op instanceof Beam) obstacles.add(op);
         }

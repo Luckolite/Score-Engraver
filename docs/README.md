@@ -110,8 +110,13 @@ at 80%) matched all 16 noteheads against MuseScore 4.7.5 by staff and written
 height. Neither MuseScore 4.7.5 nor reference_converter 2.26 retained the 70% size in
 the separate MusicXML example. Scene consumers can inspect the
 `Scaled` ink group and its transform, or use `Scene.leaves` for a symbol
-inventory. Mid-measure size changes and optical spacing
-for dense mixed-scale cross-staff passages need further work.
+inventory. Cross-staff beams use consistent thickness and secondary spacing based on
+the largest note scale in the beam. Stems keep their own staff thickness,
+and cross-staff slurs inspect the transformed glyphs, stems and existing
+curves. The [mixed-scale piano example](../examples/mixed-cross.musicxml)
+has a 65% bass staff. Both that score and a 125% variant passed stem and
+slur clearance checks. Mid-measure size changes and broader visual
+comparison of mixed-scale scores remain to be addressed.
 
 ### Empty staves
 

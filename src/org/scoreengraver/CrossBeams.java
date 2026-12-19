@@ -13,9 +13,9 @@ final class CrossBeams {
     private record Key(int bar, Score.BeamLink link) {}
     private record Placed(int staff, double top, Stem stem) {}
 
-    private static double limit(Stem stem) {
+    private static double limit(Stem stem, double beamSize) {
         int side = stem.direction();
-        return stem.edge(side) - side * (2.35 + .78 * (Notation.levels(stem) - 1)) * stem.size();
+        return stem.edge(side) - side * (2.35 * stem.size() + .78 * (Notation.levels(stem) - 1) * beamSize);
     }
 
     private final Map<Key, List<Placed>> groups = new LinkedHashMap<>();
@@ -45,8 +45,9 @@ final class CrossBeams {
         double start = stems.get(0).axis();
         double slope = fitSlope(stems);
         double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
+        double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
         for (Stem s : stems) {
-            double intercept = limit(s) - slope * (s.axis() - start);
+            double intercept = limit(s, beamSize) - slope * (s.axis() - start);
             if (s.direction() < 0) above = Math.max(above, intercept);
             else below = Math.min(below, intercept);
         }
@@ -84,7 +85,8 @@ final class CrossBeams {
             }
             double center = (fit.above + fit.below) / 2;
             int first = ink.size();
-            Notation.drawBeams(ink, stems, 1, start, slope, center - .25 * stems.get(0).size());
+            double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
+            Notation.drawBeams(ink, stems, 1, start, slope, center - .25 * beamSize);
             int end = ink.size();
             for (Stem s : stems) {
                 double x = s.axis(), tip = center + slope * (x - start);
@@ -96,7 +98,7 @@ final class CrossBeams {
                     double mid = beam.yAt(x) + beam.thickness() / 2;
                     tip = s.direction() > 0 ? Math.min(tip, mid) : Math.max(tip, mid);
                 }
-                ink.add(new Line(x, s.edge(-s.direction()), x, tip, .12 * s.size()));
+                ink.add(new Line(x, s.edge(-s.direction()), x, tip, .12 * s.size(), true));
             }
         }
         groups.clear();

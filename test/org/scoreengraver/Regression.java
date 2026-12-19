@@ -958,6 +958,32 @@ public final class Regression {
                 - (hook.endY() - hook.y()) / (hook.endX() - hook.x())) < 1e-8, "parallel rising beam and hook");
         var separate = Layout.engrave(parse(bridge.replaceFirst("<voice>5", "<voice>6")), 96);
         check(separate.ink().stream().noneMatch(Scene.Beam.class::isInstance), "independent voices");
+        String phrased = bridge.replace("</attributes>", "<staff-details number='2'><staff-size>%d</staff-size>"
+                + "</staff-details></attributes>").replace("<beam>begin</beam></note>",
+                "<beam>begin</beam><notations><slur type='start' placement='above'/></notations></note>")
+                .replace("<beam number='2'>backward hook</beam></note>",
+                        "<beam number='2'>backward hook</beam><notations><slur type='stop'/></notations></note>");
+        for (int percent : new int[]{65, 125}) {
+            var mixed = Layout.engrave(parse(phrased.formatted(percent)), 96);
+            double factor = percent / 100.;
+            var strips = mixed.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
+            check(strips.size() == 2 && strips.stream().allMatch(b -> Math.abs(Math.abs(b.thickness())
+                    - .5 * Math.max(1, factor)) < 1e-8), "shared beam uses a consistent thickness");
+            var stems = mixed.ink().stream().filter(op -> op instanceof Scene.Line l && l.stem())
+                    .map(Scene.Line.class::cast).toList();
+            check(stems.size() == 2 && stems.stream().anyMatch(l -> Math.abs(l.thickness() - .12 * factor) < 1e-8),
+                    "mixed-scale stems retain their staff thickness");
+            check(SlurAudit.clear(mixed), "mixed-scale cross-staff slur clears both hands");
+        }
+        var original = new Scene.Curve(CurveKind.SLUR, 3, 4, 23, 6, -2, -3, .2);
+        var scaled = (Scene.Curve) ScaledObstacles.collect(java.util.List.of(
+                new Scene.Scaled(5, 7, .65, java.util.List.of(original)))).get(0);
+        for (int i = 0; i <= 8; i++) {
+            double t = i / 8.;
+            check(Math.abs(scaled.xAt(t) - (5 + .65 * original.xAt(t))) < 1e-8
+                    && Math.abs(scaled.yAt(t) - (7 + .65 * original.yAt(t))) < 1e-8,
+                    "scaled curve obstacle matches its rendered outline geometry");
+        }
     }
 
     public static void main(String[] files) throws Exception {

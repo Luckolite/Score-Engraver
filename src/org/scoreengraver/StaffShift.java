@@ -31,7 +31,7 @@ final class StaffShift {
         if (op instanceof Bracket b)
             return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy);
         if (op instanceof Line l)
-            return new Line(l.x() + dx, l.y() + dy, l.endX() + dx, l.endY() + dy, l.thickness());
+            return new Line(l.x() + dx, l.y() + dy, l.endX() + dx, l.endY() + dy, l.thickness(), l.stem());
         if (op instanceof Glyph g) return new Glyph(g.code(), g.x() + dx, g.y() + dy, g.scale(), g.noteAccidental());
         if (op instanceof Beam b)
             return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke());
@@ -39,7 +39,7 @@ final class StaffShift {
         if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,
-                    c.leftLift(), c.rightLift(), c.thickness(), c.stroke());
+                    c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm());
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), t.left() + dx, t.right() + dx, t.y() + dy, t.above(), t.bracket(),
                     t.label(), t.leftHook(), t.rightHook(), t.rise());

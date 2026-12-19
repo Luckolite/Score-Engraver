@@ -133,7 +133,7 @@ final class SlurFit {
     private void shape(SystemLine line) {
         left = right = natural;
         for (Ink op : line.obstacles()) {
-            if (op instanceof Line l && l.x() == l.endX() && l.thickness() <= .12) {
+            if (op instanceof Line l && l.x() == l.endX() && (l.stem() || l.thickness() <= .12)) {
                 clear(l.x(), Math.max(sign * l.y(), sign * l.endY()) + .38);
             } else if (op instanceof Beam b) {
                 double a = Math.max(x, Math.min(b.x(), b.endX()));
