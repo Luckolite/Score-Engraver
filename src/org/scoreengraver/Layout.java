@@ -367,11 +367,12 @@ public final class Layout {
     }
 
     /** Minimize uneven density across a passage, respecting all written breaks. */
-    private SystemPlan[] planSystems(List<Grid> grids, double width) {
+    private SystemPlan[] planSystems(List<Grid> grids, double width, List<Curves> curves) {
         int count = grids.size();
         var plans = new SystemPlan[count];
         var costs = new double[count + 1];
         var splitKeeps = new int[count + 1];
+        var crossings = Curves.crossings(curves, count);
         var trailers = new Signatures.Boundary[count + 1];
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
@@ -470,6 +471,9 @@ public final class Layout {
                         if (underlay == null) trim = next.finalTrim(scale, Barlines.closing(score.form(), end));
                     }
                 }
+                // When two lines fit similarly, prefer the end of a phrase. Cap the
+                // cost so tied chords in a large ensemble cannot dominate spacing.
+                if (!written) penalty += .01 * Math.min(3, crossings[end]);
                 double cost = 1 + penalty + costs[end];
                 // First minimize violations of explicit keeps. A run too wide for one
                 // system can still split at its best feasible boundary.
@@ -544,10 +548,10 @@ public final class Layout {
         // Automatic pagination uses the roomier clearance when costing page breaks.
         boolean fixedPages = paged && paper.spacing().staves() == null
                 && grids.stream().skip(1).anyMatch(grid -> grid.before == Break.PAGE);
-        SystemPlan[] plans = planSystems(grids, width);
+        var curves = score.staves().stream().map(Curves::new).toList();
+        SystemPlan[] plans = planSystems(grids, width, curves);
         var heading = new Heading(score.credits(), paper, width);
         var lyrics = score.staves().stream().map(LyricLayout::new).toList();
-        var curves = score.staves().stream().map(Curves::new).toList();
         double y = 10, previousBottom = 0, previousRule = 0;
         Skyline previous = null;
         int count = score.staves().size();

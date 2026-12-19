@@ -17,6 +17,21 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void phraseBreaks() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+        String bar = "<measure>" + note.repeat(4) + "</measure>";
+        String start = note.replace("</note>", "<notations><slur type='start'/></notations></note>");
+        String stop = note.replace("</note>", "<notations><slur type='stop'/></notations></note>");
+        String pair = "<measure>" + note.repeat(3) + start + "</measure><measure>" + stop + note.repeat(3) + "</measure>";
+        var paper = new Paper(72, 160, 4, 4, 6, 6, 1.75);
+        check(Layout.prepare(parse(bar.repeat(5)), paper).boxes().get(0).end() == 2, "density control");
+        String passage = bar + pair + bar.repeat(2);
+        var rows = Layout.prepare(parse(passage), paper).boxes();
+        check(rows.size() == 2 && rows.get(0).end() == 3, "prefer an intact slur between similar options");
+        var forced = parse(passage.replace("<measure>" + stop, "<measure><print new-system='yes'/>" + stop));
+        check(Layout.prepare(forced, paper).boxes().get(0).end() == 2, "written break wins over slur");
+    }
+
     private static void keepMeasures() throws Exception {
         String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
         String bar = "<Measure><voice>" + chord.repeat(4) + "</voice>%s</Measure>";
@@ -812,6 +827,7 @@ public final class Regression {
         gestures();
         rollsAndSlides();
         verticalSpacing();
+        phraseBreaks();
         keepMeasures();
         pageSpacing();
         staffSpacing();

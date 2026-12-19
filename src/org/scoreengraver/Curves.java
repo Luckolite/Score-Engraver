@@ -85,6 +85,20 @@ final class Curves {
         pending = new ArrayDeque<>(spans);
     }
 
+    /** Count paired curves over each barline before the systems consume the pending spans. */
+    static int[] crossings(List<Curves> staves, int count) {
+        int[] changes = new int[count + 1];
+        for (var staff : staves) {
+            for (Span span : staff.pending) {
+                if (span.from.bar == span.to.bar) continue;
+                changes[span.from.bar + 1]++;
+                changes[span.to.bar + 1]--;
+            }
+        }
+        for (int i = 1; i <= count; i++) changes[i] += changes[i - 1];
+        return changes;
+    }
+
     // A bend target still carries rhythm and a playback anchor. Only a full release reprints the fret.
     void tabNumber(List<Ink> ink, int bar, int event, double x, double y, int fret) {
         var link = bends.isEmpty() ? null : bends.get(new Point(bar, event));

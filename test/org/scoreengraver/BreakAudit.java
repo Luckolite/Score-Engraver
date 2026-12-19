@@ -26,7 +26,39 @@ public final class BreakAudit {
         }
     }
 
+    private static Score.Bar release(Score.Bar bar) {
+        if (!bar.before().forced()) return bar;
+        return new Score.Bar(bar.signatures(), Score.Break.AUTO, bar.tabLines(), bar.events(), bar.directions(),
+                bar.tuplets(), bar.lines(), bar.stretch(), bar.courtesy());
+    }
+
+    private static void reflow(Path paths) throws Exception {
+        int scores = 0, systems = 0, pages = 0, splits = 0, anchors = 0;
+        for (String path : Files.readAllLines(paths)) {
+            if (path.isBlank()) continue;
+            var s = ScoreFiles.read(Path.of(path));
+            var staves = s.staves().stream().map(st -> st.stream().map(BreakAudit::release).toList()).toList();
+            var score = new Score(staves, s.groups(), s.joinedBarlines(), s.paper(), s.form(), s.credits(),
+                    s.numbering(), s.names(), s.visibility(), s.spacingRatio(), s.lastSystemFillLimit(), s.systemLayout());
+            var prepared = Layout.prepare(score, score.paper());
+            var crossings = Curves.crossings(staves.stream().map(Curves::new).toList(), staves.get(0).size());
+            for (var row : prepared.boxes()) splits += crossings[row.first()];
+            systems += prepared.boxes().size();
+            for (var page : prepared.pages()) {
+                pages++;
+                anchors += page.scene().anchors().size();
+            }
+            scores++;
+        }
+        System.out.printf("%d scores, %d systems, %d pages, %d curve crossings, %d anchors%n",
+                scores, systems, pages, splits, anchors);
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && args[1].equals("--reflow")) {
+            reflow(Path.of(args[0]));
+            return;
+        }
         var lines = new Counts();
         var pages = new Counts();
         int keeps = 0, split = 0;
