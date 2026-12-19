@@ -56,7 +56,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(role, new StyledText(text), x, y, size, align);
         }
         public String text() { return content.value(); }
-        double halfWidth() { return content.width(size) / 2; }
+        double halfWidth() {
+            return role == Credits.Role.LYRIC ? Lyric.halfWidth(content) : content.width(size) / 2;
+        }
     }
     public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
     public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,

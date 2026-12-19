@@ -194,8 +194,9 @@ and `Svg.render(scene, font)`.
   systems. Layout fits the rhythmic grid to each verse using the space already
   available between attacks. A centered syllable can extend below the staff
   header or into unused space before a barline. Continuing hyphens, sustained
-  syllables and chord diagrams retain their clearance. TextMetrics provides
-  shared width estimates.
+  syllables and chord diagrams retain their clearance. TextMetrics estimates
+  Latin lyric advances by letter width. The same estimate positions hyphens,
+  starts extension lines and reserves vertical clearance for the staff below.
 * StyledText keeps changes of weight, italics and numeric point size within a
   syllable. MusicXML text and elision elements and MuseScore inline tags
   produce the same runs. SVG uses a single anchored text element with spans.

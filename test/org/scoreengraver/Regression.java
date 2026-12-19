@@ -1364,6 +1364,23 @@ public final class Regression {
             check(Math.abs(vocal.get(i).x() - instrumental.get(i).x()) < 1e-6,
                     "words may use empty space beneath the header and across a barline");
 
+        // Narrow lowercase letters fit beneath the unmodified pulse. Wide syllables
+        // must instead add room for their ink and a visible word separator.
+        String pair = "<measure>" + (note + "<lyric><text>%s</text></lyric></note>").repeat(2)
+                + (note + "</note>").repeat(2) + "</measure>";
+        var narrow = Layout.engrave(parse(pair.formatted("trill", "still")), 34);
+        var wide = Layout.engrave(parse(pair.formatted("warmth", "moon")), 34);
+        double tight = narrow.anchors().get(1).x() - narrow.anchors().get(0).x();
+        double loose = wide.anchors().get(1).x() - wide.anchors().get(0).x();
+        check(tight < loose, "syllable advances follow the printed letters");
+        for (var passage : List.of(narrow, wide)) {
+            var captions = passage.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            var a = captions.get(0);
+            var b = captions.get(1);
+            check(b.x() - a.x() >= a.halfWidth() + b.halfWidth() + .84, "word separator");
+        }
+
         String first = note + "<lyric number='1'><syllabic>begin</syllabic><text>Sil</text></lyric>"
                 + "<lyric number='2'><text>Sky</text><extend type='start'/></lyric>"
                 + "<lyric placement='above'><text>A &amp; B</text></lyric></note>";

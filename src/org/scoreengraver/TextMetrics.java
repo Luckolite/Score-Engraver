@@ -31,12 +31,28 @@ final class TextMetrics {
                 "italic".equals(item.getAttribute("font-style")), staffSize(item.getAttribute("font-size"), fallback));
     }
 
+    // Syllables are separated by an explicit gap. Avoid adding the more
+    // generous bearings used for isolated labels on every narrow letter.
+    static double lyricEms(String text) {
+        return text.codePoints().mapToDouble(c -> {
+            if ("ijl.,:;!'| ".indexOf(c) >= 0) return .29;
+            if ("frt".indexOf(c) >= 0) return .36;
+            if ("acesz".indexOf(c) >= 0) return .46;
+            if ("bdghknopquvxy".indexOf(c) >= 0) return .52;
+            if (c == 'm') return .82;
+            if (c == 'w') return .75;
+            return advance(c);
+        }).sum();
+    }
+
     // Conservative serif advances keep the layout independent of desktop font APIs.
     static double ems(String text) {
-        return text.codePoints().mapToDouble(c -> {
-            if ("ilj.,:;!'| ".indexOf(c) >= 0) return .34;
-            if ("MWmw@%".indexOf(c) >= 0 || c >= 0x2e80) return 1;
-            return Character.isUpperCase(c) ? .8 : .57;
-        }).sum();
+        return text.codePoints().mapToDouble(TextMetrics::advance).sum();
+    }
+
+    private static double advance(int c) {
+        if ("ilj.,:;!'| ".indexOf(c) >= 0) return .34;
+        if ("MWmw@%".indexOf(c) >= 0 || c >= 0x2e80) return 1;
+        return Character.isUpperCase(c) ? .8 : .57;
     }
 }

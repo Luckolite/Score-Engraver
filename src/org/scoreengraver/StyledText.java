@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Score.TextStyle;
 
 /** One aligned text block. An empty run list inherits the enclosing caption style. */
@@ -12,8 +13,10 @@ public record StyledText(String value, List<Run> runs) {
                 throw new IllegalArgumentException("Empty text or invalid size");
         }
 
-        double width() {
-            return TextMetrics.ems(text) * style.size() * (style.bold() ? 1.1 : 1);
+        double width() { return width(TextMetrics::ems); }
+
+        private double width(ToDoubleFunction<String> ems) {
+            return ems.applyAsDouble(text) * style.size() * (style.bold() ? 1.1 : 1);
         }
     }
 
@@ -36,9 +39,13 @@ public record StyledText(String value, List<Run> runs) {
     }
 
     double width(double fallback) {
-        if (runs.isEmpty()) return TextMetrics.ems(value) * fallback;
+        return width(fallback, TextMetrics::ems);
+    }
+
+    double width(double fallback, ToDoubleFunction<String> ems) {
+        if (runs.isEmpty()) return ems.applyAsDouble(value) * fallback;
         double width = 0;
-        for (Run run : runs) width += run.width();
+        for (Run run : runs) width += run.width(ems);
         return width;
     }
 

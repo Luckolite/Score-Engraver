@@ -119,6 +119,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | MuseScore accidentals | 184/184 scores matched | 2,432 note accidental paths across the library, excluding key signatures |
 | MuseScore page layout | 157/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
+| Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
 | MuseScore staff placement | 0.967 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |

@@ -21,7 +21,8 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
 
     private static final TextStyle PLAIN = new TextStyle(false, false, SIZE);
 
-    double halfWidth() { return content.width(SIZE) / 2; }
+    double halfWidth() { return halfWidth(content); }
+    static double halfWidth(StyledText text) { return text.width(SIZE, TextMetrics::lyricEms) / 2; }
     double size() { return content.height(SIZE); }
 
     static List<Lyric> musicXml(Element note) {
