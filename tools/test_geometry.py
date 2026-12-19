@@ -4,6 +4,7 @@ import io
 import unittest
 
 import geometry
+import slurs
 import tablature
 from reference_adapter import annotate
 
@@ -114,6 +115,39 @@ class GeometryTest(unittest.TestCase):
     def test_truncated_stream_fails(self):
         with self.assertRaises(EOFError):
             geometry.read_count(io.BytesIO(b"12"))
+
+
+class SlurTest(unittest.TestCase):
+    def test_scaled_outline(self):
+        svg = b"""<svg>
+          <polyline class="StaffLines" points="0,0 100,0"/>
+          <polyline class="StaffLines" points="0,2 100,2"/>
+          <path class="SlurSegment" stroke-width=".1" d="M0,0 C2,-2.2 6,-2.2 8,0 C6,-1.8 2,-1.8 0,0"/>
+        </svg>"""
+        shape, = slurs.shapes(io.BytesIO(svg))
+        self.assertEqual(shape.span, 4)
+        self.assertAlmostEqual(shape.lift, .75)
+        self.assertAlmostEqual(shape.angle, 45)
+        self.assertAlmostEqual(shape.middle, .2)
+        self.assertFalse(shape.reversal)
+
+    def test_vertical_chord_and_reference_renderer_join(self):
+        svg = b"""<svg><g class="Slur"><g>
+          <path stroke-width=".05" d="M0 0C1.1 1 1.1 3 0 4L0 4C.9 3 .9 1 0 0z"/>
+        </g></g></svg>"""
+        shape, = slurs.shapes(io.BytesIO(svg))
+        self.assertAlmostEqual(shape.angle, 45)
+        self.assertAlmostEqual(shape.middle, .2)
+        self.assertFalse(shape.reversal)
+
+    def test_bad_outline_and_empty_path(self):
+        svg = b"""<svg>
+          <path class="SLUR" d="M0 0C1 -2 3 1 4 0C3 .8 1 -1.8 0 0Z"/>
+          <path class="SLUR" d="M1 1"/>
+        </svg>"""
+        bad, empty = slurs.shapes(io.BytesIO(svg))
+        self.assertTrue(bad.reversal)
+        self.assertIsNone(empty)
 
 
 if __name__ == "__main__":

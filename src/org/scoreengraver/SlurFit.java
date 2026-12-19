@@ -7,7 +7,7 @@ import org.scoreengraver.Curves.SystemLine;
 /** Fit the two shoulders independently. In local coordinates, positive height is outwards. */
 final class SlurFit {
     private final int sign;
-    private final double x, endX, natural, limit;
+    private final double x, endX, natural, limit, armRatio, thickness;
     private double start, end, left, right, cost;
 
     static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic, boolean grace) {
@@ -18,7 +18,7 @@ final class SlurFit {
         }
         if (fit.x >= fit.endX) return null;
         return new Curve(CurveKind.SLUR, fit.x, fit.sign * fit.start, fit.endX, fit.sign * fit.end,
-                fit.sign * fit.left, fit.sign * fit.right, .19);
+                fit.sign * fit.left, fit.sign * fit.right, fit.thickness);
     }
 
     private SlurFit(SystemLine line, Anchor from, Anchor to, int direction, boolean grace) {
@@ -30,8 +30,11 @@ final class SlurFit {
         x = besideFlag ? from.headX() + 1.19 : from == null ? line.left() : tipX(from, direction, 1);
         endX = besideFlag ? to.headX() : to == null ? line.right() : tipX(to, direction, -1);
         double length = endX - x;
-        // Tight grace pairs need a shallow arc even when a flag crowds one tip.
-        natural = Math.min(.45 * length, Math.min(3, .34 + .37 * Math.sqrt(Math.max(0, length))));
+        armRatio = Curve.slurArmRatio(length);
+        thickness = .18 + .055 * Math.max(0, Math.min(1, (length - 1) / 5));
+        // Leave grace pairs light and let ordinary phrases open gradually.
+        double rise = .34 + .37 * Math.sqrt(Math.max(0, length)) - .025 * Math.max(0, 7 - length);
+        natural = Math.min(.38 * length, Math.min(3, rise));
         limit = Math.min(.64 * length, 2.5 * natural);
         if (length <= 0) {
             cost = Double.POSITIVE_INFINITY;
@@ -86,10 +89,10 @@ final class SlurFit {
                 }
             }
         }
-        // With quarter-span control arms, an outer lift over three times
-        // the opposite lift produces a curvature reversal near the weaker tip.
-        left = Math.max(left, right / 3);
-        right = Math.max(right, left / 3);
+        // Keep both control-polygon turns convex at the chosen arm length.
+        double ratio = armRatio / (1 - armRatio);
+        left = Math.max(left, right * ratio);
+        right = Math.max(right, left * ratio);
         if (grace) {
             double shift = Math.min(.45, Math.max(0, Math.abs(start - end) - .72 * length));
             if (start > end) end += shift;
@@ -102,7 +105,7 @@ final class SlurFit {
     // A near-horizontal crest disappears against a staff line. Lift only the
     // shoulders so attachments and all previously established clearances hold.
     private void clearStaffRule(SystemLine line) {
-        Curve arch = new Curve(CurveKind.SLUR, x, start, endX, end, left, right, .19);
+        Curve arch = new Curve(CurveKind.SLUR, x, start, endX, end, left, right, thickness);
         double peak = Math.max(start, end), t = 0;
         for (int i = 1; i < 24; i++) {
             double at = i / 24.0, y = arch.yAt(at);
@@ -172,7 +175,7 @@ final class SlurFit {
         double baseline = start + (end - start) * fraction;
         if (required <= baseline) return;
 
-        double t = Curve.parameter(fraction, .25);
+        double t = Curve.parameter(fraction, armRatio);
         double u = 1 - t;
         double a = 3 * t * u * u, b = 3 * t * t * u;
         double shortfall = required - baseline - a * left - b * right;

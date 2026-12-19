@@ -864,6 +864,18 @@ public final class Regression {
     }
 
     private static void slurClearance() throws Exception {
+        var line = new Curves.SystemLine(0, 80, 0, List.of(), List.of());
+        for (double span : new double[]{2, 8, 12, 20, 32, 54}) {
+            var a = new Scene.Anchor(0, 0, 0, 1, -1, 0, 1, -1);
+            var b = new Scene.Anchor(0, 0, 1, 1 + span, -1, 0, 1 + span, -1);
+            var arc = SlurFit.fit(line, a, b, 1, false, false);
+            double angle = Math.toDegrees(Math.atan2(Math.abs(arc.leftLift()), arc.arm()));
+            check(angle >= 22 && angle <= 58, "rounded slur shoulders");
+            for (int i = 1; i < 100; i++) {
+                double t = i / 100.0;
+                check(Math.abs(arc.yAtX(arc.xAt(t)) - arc.yAt(t)) < 1e-7, "slur clearance inversion");
+            }
+        }
         String first = "<note><pitch><step>C</step><octave>5</octave></pitch>"
                 + "<duration>1</duration><type>eighth</type><stem>down</stem>";
         String start = first + "<beam>begin</beam><notations><slur type='start'/></notations></note>";

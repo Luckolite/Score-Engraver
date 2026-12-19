@@ -70,11 +70,20 @@ abstract class Drawing {
             else if (op instanceof Line l) segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness());
             else if (op instanceof Curve c) {
                 double dx = c.arm();
-                double left = c.leftY() - c.thickness() / 2, right = c.rightY() - c.thickness() / 2;
-                begin(c.kind().name(), .045, true, false);
+                double ox = 0, oy = c.thickness() / 2;
+                boolean slur = c.kind() == Score.CurveKind.SLUR;
+                if (slur) {
+                    // Spread the two outlines normal to the chord, even on steep grace slurs.
+                    double span = c.endX() - c.x(), rise = c.endY() - c.y();
+                    double scale = oy / Math.hypot(span, rise);
+                    ox = Math.copySign(Math.min(dx * .75, Math.abs(rise * scale)), rise);
+                    oy = span * scale;
+                }
+                double left = c.x() + dx, right = c.endX() - dx;
+                begin(c.kind().name(), slur ? .06 : .045, true, false);
                 move(c.x(), c.y());
-                cubic(c.x() + dx, left, c.endX() - dx, right, c.endX(), c.endY());
-                cubic(c.endX() - dx, right + c.thickness(), c.x() + dx, left + c.thickness(), c.x(), c.y());
+                cubic(left + ox, c.leftY() - oy, right + ox, c.rightY() - oy, c.endX(), c.endY());
+                cubic(right - ox, c.rightY() + oy, left - ox, c.leftY() + oy, c.x(), c.y());
                 close();
                 end();
             } else if (op instanceof Beam b) {

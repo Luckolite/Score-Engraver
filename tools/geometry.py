@@ -19,7 +19,7 @@ class Head:
 
 
 def numbers(value):
-    return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", value)]
+    return [float(v) for v in re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", value)]
 
 
 def reference_head(item):
@@ -267,39 +267,50 @@ def read_count(stream):
     return count
 
 
-def batch(manifest, classpath, trace_staves=None, fill=None):
+def manifest_entries(manifest):
     with open(manifest, encoding="utf-8") as source:
         entries = [line.rstrip("\r\n").split("\t") for line in source if line.strip()]
     if not entries or any(len(entry) < 2 for entry in entries):
         raise ValueError("Expected one score and at least one reference page per row")
+    return entries
+
+
+def render_batch(manifest, entries, classpath, trace_staves=None, fill=None):
+    """Yield one score at a time, keeping the renderer and page buffers local."""
     auto = trace_staves == "auto"
-    traces = []
     mode = "--stream-roster" if auto else "--stream"
     command = ["java", "-cp", classpath, "org.scoreengraver.Reference", mode, manifest]
     if fill:
         command.append(fill.upper().replace("-", "_"))
-    compared = exact = aligned = matched = total = overlaps = 0
-    vertical = []
     with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
         for i, (_, *refs) in enumerate(entries, 1):
             roster = int.from_bytes(read_block(proc.stdout, 4), "big") if auto else trace_staves
             pages = [io.BytesIO(read_block(proc.stdout, read_count(proc.stdout)))
                      for _ in range(read_count(proc.stdout))]
-            print(f"Input {i}")
-            try:
-                result = measure(pages[0], refs[0], pages[1:], refs[1:], roster, traces=traces)
-            except (ValueError, ET.ParseError) as exc:
-                print(f"Cannot compare: {exc}")
-                continue
-            vertical.extend(result.vertical_errors)
-            compared += 1
-            exact += result.exact
-            aligned += not result.unmatched
-            matched += result.matched
-            total += result.total
-            overlaps += result.overlaps
+            yield i, pages, refs, roster
         if proc.stdout.read(1) or proc.wait():
             raise RuntimeError("Unexpected output or failure from Reference")
+
+
+def batch(manifest, classpath, trace_staves=None, fill=None):
+    entries = manifest_entries(manifest)
+    traces = []
+    compared = exact = aligned = matched = total = overlaps = 0
+    vertical = []
+    for i, pages, refs, roster in render_batch(manifest, entries, classpath, trace_staves, fill):
+        print(f"Input {i}")
+        try:
+            result = measure(pages[0], refs[0], pages[1:], refs[1:], roster, traces=traces)
+        except (ValueError, ET.ParseError) as exc:
+            print(f"Cannot compare: {exc}")
+            continue
+        vertical.extend(result.vertical_errors)
+        compared += 1
+        exact += result.exact
+        aligned += not result.unmatched
+        matched += result.matched
+        total += result.total
+        overlaps += result.overlaps
     print(f"{compared}/{len(entries)} comparable, {aligned} matched all heads, "
           f"{exact} passed including page turns and close pairs")
     print(f"{matched}/{total} output heads matched, {overlaps} close pairs")

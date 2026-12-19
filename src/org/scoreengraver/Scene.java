@@ -163,14 +163,24 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     /** Cubic centreline with independent shoulder heights and a tapered outline. */
     public record Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                         double leftLift, double rightLift, double thickness) implements Ink {
-        public double arm() { return (endX - x) * (kind == Score.CurveKind.TIE ? .29 : .25); }
+        // Shorter relative arms give long phrases a rounded entrance and exit.
+        static double slurArmRatio(double span) {
+            return span <= 8 ? .25 : Math.max(.125, Math.sqrt(.5 / span));
+        }
+
+        public double arm() {
+            double span = endX - x;
+            return span * (kind == Score.CurveKind.SLUR ? slurArmRatio(span)
+                    : kind == Score.CurveKind.TIE ? .29 : .25);
+        }
         public double leftY() { return y + (endY - y) * arm() / (endX - x) + leftLift; }
         public double rightY() { return endY - (endY - y) * arm() / (endX - x) + rightLift; }
         // Invert the increasing horizontal cubic for symmetric control arms.
         static double parameter(double fraction, double armRatio) {
             double t = fraction;
             double slope = 3 * armRatio, bend = 1 - slope;
-            for (int i = 0; i < 3; i++)
+            int steps = armRatio < .22 ? 5 : 3;
+            for (int i = 0; i < steps; i++)
                 t -= (t * (slope + bend * t * (3 - 2 * t)) - fraction) / (slope + 6 * bend * t * (1 - t));
             return t;
         }
