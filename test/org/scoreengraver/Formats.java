@@ -504,6 +504,7 @@ final class Formats {
             GuitarTest.run(file);
             MetronomeTest.run(file);
             AccidentalTest.run(file);
+            EnclosureTest.run(file);
             systemLayout(file);
             credits(file);
             FrameTest.run(file);

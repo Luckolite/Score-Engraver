@@ -256,7 +256,7 @@ public final class Reference {
             }
             if (ink instanceof BendStroke b && b.shape() == BendStroke.Shape.TAB && !b.label().isEmpty())
                 actual.merge("GuitarBendText", 1, Integer::sum);
-            if (ink instanceof Label l && l.mark() == Score.Mark.REHEARSAL) paths = 2; // frame and text
+            if (ink instanceof Label l && l.style().enclosure().visible()) paths = 2; // frame and text
             if (ink instanceof ExtensionLine line) {
                 // Each pedal notch joins two native segments. A trill sign
                 // leading a wave belongs to the spanner, not a standalone ornament.

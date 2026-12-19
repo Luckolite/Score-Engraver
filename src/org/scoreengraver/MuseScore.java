@@ -24,6 +24,7 @@ final class MuseScore {
         StaffMoves moves = new StaffMoves();
         Element styles = style == null ? score : style;
         var diagramDefaults = DiagramReader.Defaults.read(styles);
+        var rehearsal = Enclosure.rehearsalStyle(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         var courtesy = new Courtesy(true, true, true);
         for (Element s : children(styles, "Style"))
@@ -40,7 +41,7 @@ final class MuseScore {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
-            var scan = new Staff(moves, i, diagramDefaults);
+            var scan = new Staff(moves, i, diagramDefaults, rehearsal);
             scan.division = division;
             scan.recording = true;
             scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
@@ -48,7 +49,7 @@ final class MuseScore {
                 if (!has(measure, "multiMeasureRest")) scan.bar(measure);
         }
         for (Element staff : sources) {
-            var state = new Staff(moves, staves.size(), diagramDefaults);
+            var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal);
             state.division = division;
             state.track.defaults = courtesy;
             state.concert = concert;
@@ -122,8 +123,10 @@ final class MuseScore {
         private int barIndex;
 
         private final DiagramReader.Defaults diagramDefaults;
+        private final TextStyle rehearsal;
 
-        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults) {
+        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults, TextStyle rehearsal) {
+            this.rehearsal = rehearsal;
             this.diagramDefaults = diagramDefaults;
             this.moves = moves;
             this.staff = staff;
@@ -279,7 +282,7 @@ final class MuseScore {
             switch (item.getTagName()) {
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
                 case "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
-                        Directions.nativeItem(item, cursor, directions);
+                        Directions.nativeItem(item, cursor, directions, rehearsal);
                 case "Ottava" -> {
                     ottavas.add(item.getAttribute("id"));
                     Directions.nativeItem(item, cursor, directions);

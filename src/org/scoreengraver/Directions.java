@@ -30,7 +30,7 @@ final class Directions {
                     }
                     case "segno", "coda" -> result.add(Navigation.musicXml(item, time, placement.equals("below"), false));
                     case "words" -> {
-                        TextStyle style = TextMetrics.musicXmlStyle(item, 1.8);
+                        TextStyle style = Enclosure.musicXml(item, false);
                         Mark mark = Navigation.jumpWords(direction) ? JUMP
                                 : style.italic() && placement.equals("below") ? EXPRESSION : WORDS;
                         var words = new StyledText.Builder();
@@ -41,7 +41,8 @@ final class Directions {
                         }
                         addWords(result, time, mark, words.build(style), placement, style);
                     }
-                    case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
+                    case "rehearsal" -> addWords(result, time, REHEARSAL,
+                            new StyledText(item.getTextContent().strip()), placement, Enclosure.musicXml(item, true));
                     case "metronome" -> {
                         var rhythm = MetricModulation.read(item);
                         if (rhythm == null) continue;
@@ -120,6 +121,10 @@ final class Directions {
     }
 
     static void nativeItem(Element item, Time time, List<Direction> result) {
+        nativeItem(item, time, result, TextStyle.standard(REHEARSAL));
+    }
+
+    static void nativeItem(Element item, Time time, List<Direction> result, TextStyle rehearsal) {
         if ("0".equals(text(item, "visible"))) return;
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
@@ -149,7 +154,7 @@ final class Directions {
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
-                TextStyle base = TextStyle.standard(mark);
+                TextStyle base = Enclosure.nativeItem(item, TextStyle.standard(mark));
                 StyledText words = NativeText.read(item, base);
                 if (Navigation.hasSign(words.value())) mark = SIGN;
                 else if (Navigation.instruction(time, words.value())) mark = JUMP;
@@ -163,7 +168,10 @@ final class Directions {
                 }
                 add(result, time, TEMPO, richText(item), placement);
             }
-            case "RehearsalMark" -> add(result, time, REHEARSAL, richText(item), placement);
+            case "RehearsalMark" -> {
+                var base = Enclosure.nativeItem(item, rehearsal);
+                addWords(result, time, REHEARSAL, NativeText.read(item, base), placement, base);
+            }
             case "Ottava" -> {
                 String label = text(item, "subtype");
                 if (label.matches("(8v|15m|22m)[ab]"))
@@ -197,6 +205,7 @@ final class Directions {
 
     // Preserve separate labels unless a whitespace boundary indicates a phrase.
     private static boolean inlineWords(Element previous, Element next) {
+        if (previous.hasAttribute("enclosure") || next.hasAttribute("enclosure")) return false;
         if (!next.getTagName().equals("words") || "no".equals(next.getAttribute("print-object"))) return false;
         for (String attr : List.of("default-x", "default-y", "relative-x", "relative-y", "halign", "valign"))
             if (next.hasAttribute(attr)) return false;
@@ -209,9 +218,10 @@ final class Directions {
                                  String placement, TextStyle style) {
         if (words.value().isEmpty()) return;
         if (words.runs().size() == 1) {
-            style = words.runs().get(0).style();
+            style = words.runs().get(0).style().withEnclosure(style.enclosure());
             words = new StyledText(words.value());
         }
+        if (mark == JUMP || mark == SIGN) style = style.withEnclosure(Enclosure.NONE);
         result.add(new Direction(time, mark, words, below(mark, placement), style, -1, null));
     }
 

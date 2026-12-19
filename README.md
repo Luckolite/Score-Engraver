@@ -33,6 +33,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **Phrasing and dynamics** — Fit tapered slurs around notes and beams. Carry ties, hairpins and octave lines across systems.
 - **[Pedals, trills and text lines](examples/echoes.musicxml)** — Draw pedal changes, extend trills over their final note and continue instructions across page turns.
 - **[Metronome marks](examples/tempo.musicxml)** — Print dotted beats, parenthesized tempos and changes of pulse with a note value on each side of the equals sign.
+- **[Rehearsal marks](examples/rehearsals.musicxml)** — Frame rehearsal letters and staff instructions with all 15 MusicXML enclosure choices. Keep MuseScore frame overrides and unboxed labels.
 - **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, triplet brackets, ties and arrows without adding playback events.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
 - **Playing technique** — Show fingerings, bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
@@ -120,14 +121,14 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore staff placement | 0.966 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
+| MuseScore staff placement | 0.969 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 | reference_renderer 2.26 symbols | 93/99 scores matched | Total counts of six symbol types across 400 reference pages |
 | reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |
 | reference_renderer note order | 98/98 five-line scores matched | 71,655 noteheads by staff, written height and size class |
 | reference_renderer staff rows | 85/98 scores matched | Same row inventory and page turns, with no close notehead pairs |
-| reference_renderer staff placement | 4.108 staff spaces mean absolute difference | Default spacing across 2,890 staff rows in 85 aligned scores. Median 1.892 spaces |
-| reference_renderer with [balanced spacing](docs/README.md#page-fill) | 2.055 staff spaces mean absolute difference | Same rows with `--fill=balanced`. Median 1.695 spaces |
+| reference_renderer staff placement | 4.106 staff spaces mean absolute difference | Default spacing across 2,890 staff rows in 85 aligned scores. Median 1.892 spaces |
+| reference_renderer with [balanced spacing](docs/README.md#page-fill) | 2.053 staff spaces mean absolute difference | Same rows with `--fill=balanced`. Median 1.688 spaces |
 | reference_renderer guitar tablature | 695/695 frets matched | Three pages after correcting the converter’s tuning in the reference |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,

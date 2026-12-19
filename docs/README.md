@@ -420,6 +420,13 @@ and `Svg.render(scene, font)`.
   and other staff text, reserves space for each block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
   and leaves the narrow end open at a break.
+* Enclosure reads the MusicXML shape on rehearsal marks and ordinary words.
+  MuseScore rehearsal marks inherit the score's font and frame settings.
+  Individual marks and staff text can override the frame type, padding,
+  stroke width and corner rounding. TextFrame measures the whole block,
+  including styled lines, so layout, SVG and PDF share one outline.
+  [Rehearsal marks](../examples/rehearsals.musicxml) shows each enclosure
+  and an italic instruction below the staff.
 * DynamicGlyph shares 30 SMuFL symbols between layout and drawing. Rounded
   Bravura ink bounds include left overhangs and descenders. Hairpins leave
   0.9 staff spaces beside a dynamic at the same onset and align with its

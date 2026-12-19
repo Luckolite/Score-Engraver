@@ -254,6 +254,10 @@ abstract class Drawing {
     }
 
     private void label(Label label) {
+        if (label.mark() == Score.Mark.REHEARSAL || label.style().enclosure().visible()) {
+            TextFrame.measure(label.content(), label.style()).draw(this, label);
+            return;
+        }
         if (!label.content().runs().isEmpty()) {
             styled(label.content(), label.x(), label.y(), Align.LEFT);
             return;
@@ -271,26 +275,12 @@ abstract class Drawing {
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
             case HARMONY -> new Type(Face.SANS, 2.15, false, false);
-            case REHEARSAL -> new Type(2.3, true, false);
             case TEMPO -> new Type(1.85, true, false);
             case SIGN, JUMP, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };
-        Align align = Align.LEFT;
-        if (label.mark() == Score.Mark.REHEARSAL) {
-            double width = Expressions.rehearsalWidth(value);
-            begin("", .13, false, false);
-            move(x, y - 2.35);
-            line(x + width, y - 2.35);
-            line(x + width, y + .65);
-            line(x, y + .65);
-            close();
-            end();
-            x += width / 2;
-            align = Align.CENTER;
-        }
-        text(value, x, y, align, type, false);
+        text(value, x, y, Align.LEFT, type, false);
     }
 
     private void bracket(Bracket b) {

@@ -162,22 +162,36 @@ final class Expressions {
                         ranges.add(new Range(center - half, center + half, y, y + size));
                         continue;
                     }
-                    List<StyledText> lines = switch (d.mark()) {
+                    boolean framed = d.mark() == REHEARSAL || d.style().enclosure().visible();
+                    var frame = framed ? TextFrame.measure(d.content(), d.style()) : null;
+                    List<StyledText> lines = framed ? frame.lines() : switch (d.mark()) {
                         case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
                         default -> List.of(d.content());
                     };
                     double size = d.content().height(d.style().size());
-                    double width = 0;
-                    for (StyledText line : lines) width = Math.max(width, width(d, line));
+                    double width = framed ? frame.width() : width(d, lines);
                     double x = Math.max(left - 1, Math.min(item.x - .5, right - width));
                     if ((d.mark() == EXPRESSION || d.mark() == WORDS) && dynamic != null
                             && dynamic.right + .9 + width <= right) x = dynamic.right + .9;
-                    if (d.mark() == REHEARSAL)
-                        x = Math.max(1, Math.min(item.x - width - 1.15, right - width));
+                    if (d.mark() == REHEARSAL) {
+                        // Center over the bar. At system starts leave room for the first note.
+                        double anchor = item.x - 1.15;
+                        x = Math.max(1, Math.min(anchor - width / 2 < left ? anchor - width : anchor - width / 2,
+                                right - width));
+                    }
                     double edge = edge(ranges, x, x + width, d.below(), top, height);
-                    // Rehearsal frames may overhang the opening key signature.
                     if (d.mark() == REHEARSAL && x < left)
-                        edge = d.below() ? Math.max(edge, top + height + 2) : Math.min(edge, top - 2);
+                        edge = d.below() ? Math.max(edge, top + height + HEADER_PADDING)
+                                : Math.min(edge, top - HEADER_PADDING);
+                    if (framed) {
+                        double margin = d.style().enclosure().visible() ? d.style().enclosure().stroke() / 2 : 0;
+                        double gap = margin + .35;
+                        double start = d.below() ? edge + gap : edge - gap - frame.height();
+                        ink.add(new Label(d.mark(), d.content(), x, start + frame.ascent(), d.style()));
+                        ranges.add(new Range(x - margin, x + width + margin, start - margin,
+                                start + frame.height() + margin));
+                        continue;
+                    }
                     if (d.mark() == HARMONY)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
                     double beatHeight = Metronome.ascent(d.value());
@@ -190,7 +204,6 @@ final class Expressions {
                             ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style()));
                     double ascent = switch (d.mark()) {
                         case TEMPO -> 2.75;
-                        case REHEARSAL -> 2.55;
                         default -> Math.max(1.65, .8 * size);
                     };
                     ranges.add(new Range(x - .25, x + width + .25, y - Math.max(ascent, beatHeight), y + span + Math.max(.65, .25 * size)));
@@ -248,13 +261,16 @@ final class Expressions {
         ranges.add(new Range(x, x + width, y, y + size));
     }
 
-    static double rehearsalWidth(String value) { return 1.1 + 2.2 * TextMetrics.ems(value); }
+    private static double width(Direction d, List<StyledText> lines) {
+        double width = 0;
+        for (StyledText line : lines) width = Math.max(width, width(d, line));
+        return width;
+    }
 
     private static double width(Direction d, StyledText line) {
         if (!line.runs().isEmpty()) return line.width(d.style().size());
         int length = line.value().length();
         return switch (d.mark()) {
-            case REHEARSAL -> rehearsalWidth(d.value());
             case HARMONY -> 1.25 * length;
             case TEMPO -> 1.1 * length;
             case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * length;

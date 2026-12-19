@@ -119,8 +119,19 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
     /** Uniform staff text style, with type size expressed in staff spaces. */
-    public record TextStyle(boolean bold, boolean italic, double size) {
-        static TextStyle standard(Mark mark) { return new TextStyle(false, mark == Mark.EXPRESSION, 1.8); }
+    public record TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure) {
+        public TextStyle(boolean bold, boolean italic, double size) {
+            this(bold, italic, size, Enclosure.NONE);
+        }
+
+        public TextStyle withEnclosure(Enclosure frame) {
+            return new TextStyle(bold, italic, size, frame);
+        }
+
+        static TextStyle standard(Mark mark) {
+            return mark == Mark.REHEARSAL ? new TextStyle(true, false, 2.3, Enclosure.BOX)
+                    : new TextStyle(false, mark == Mark.EXPRESSION, 1.8);
+        }
     }
 
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
