@@ -66,6 +66,13 @@ public final class Svg extends Drawing {
             var style = run.style();
             out.append("<tspan style='font:");
             font(new Type(style.size(), style.bold(), style.italic()));
+            if (!style.families().isEmpty()) {
+                out.append(";font-family:");
+                for (String name : style.families()) {
+                    out.append(TextFonts.generic(name) ? name : "&quot;" + name + "&quot;").append(',');
+                }
+                out.append("serif");
+            }
             out.append("'>");
             inline(run.text());
             out.append("</tspan>");

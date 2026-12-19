@@ -16,7 +16,10 @@ public record StyledText(String value, List<Run> runs) {
         double width() { return width(TextMetrics::ems); }
 
         private double width(ToDoubleFunction<String> ems) {
-            return ems.applyAsDouble(text) * style.size() * (style.bold() ? 1.1 : 1);
+            var families = style.families();
+            double advance = !families.isEmpty() && families.get(0).equals("monospace")
+                    ? .65 * text.codePointCount(0, text.length()) : ems.applyAsDouble(text);
+            return advance * style.size() * (style.bold() ? 1.1 : 1);
         }
     }
 
@@ -53,7 +56,7 @@ public record StyledText(String value, List<Run> runs) {
         if (runs.isEmpty() || factor == 1) return this;
         return new StyledText(value, runs.stream().map(run -> {
             var s = run.style();
-            return new Run(run.text(), new TextStyle(s.bold(), s.italic(), s.size() * factor));
+            return new Run(run.text(), s.withSize(s.size() * factor));
         }).toList());
     }
 
@@ -165,7 +168,7 @@ public record StyledText(String value, List<Run> runs) {
         StyledText build(TextStyle base) {
             String raw = text.toString();
             String value = raw.strip();
-            if (value.isEmpty() || styles.size() == 1 && styles.get(0).equals(base))
+            if (value.isEmpty() || styles.size() == 1 && styles.get(0).equals(base) && base.families().isEmpty())
                 return new StyledText(value);
             return finish(value, raw.length() - raw.stripLeading().length());
         }

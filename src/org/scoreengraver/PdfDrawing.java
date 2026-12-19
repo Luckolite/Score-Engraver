@@ -169,13 +169,33 @@ final class PdfDrawing extends Drawing {
                 (t.bold() ? Font.BOLD : 0) | (t.italic() ? Font.ITALIC : 0), EM));
     }
 
+    private static class AvailableFonts {
+        private static final java.util.Set<String> NAMES = java.util.Arrays.stream(
+                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames())
+                .map(n -> n.toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    private static String resolveFamily(java.util.List<String> families) {
+        for (String name : families) {
+            switch (name) {
+                case "serif": return Font.SERIF;
+                case "sans-serif", "system-ui": return Font.SANS_SERIF;
+                case "monospace": return Font.MONOSPACED;
+                default:
+                    if (AvailableFonts.NAMES.contains(name.toLowerCase(java.util.Locale.ROOT))) return name;
+            }
+        }
+        return Font.SERIF;
+    }
+
     @Override void styled(StyledText content, double x, double y, Align align) {
         var value = new AttributedString(content.value());
         int start = 0;
         for (var run : content.runs()) {
             var style = run.style();
             int end = start + run.text().length();
-            Font face = font(new Type(style.size(), style.bold(), style.italic()));
+            Font face = style.families().isEmpty() ? font(new Type(style.size(), style.bold(), style.italic()))
+                    : new Font(resolveFamily(style.families()), (style.bold() ? Font.BOLD : 0) | (style.italic() ? Font.ITALIC : 0), EM);
             value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
             start = end;
         }

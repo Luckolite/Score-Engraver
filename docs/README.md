@@ -43,8 +43,11 @@ visibility and odd/even left, center and right fields.
 | `$:workTitle:` | Value of the named metadata tag |
 | `$$` | Literal dollar sign |
 
-Fields fit within the page margins. The renderer estimates serif text widths
-and uses browser fonts for SVG and Java logical fonts for PDF. Exact source fonts, mixed styles, arbitrary credit
+Fields fit within the page margins. The renderer estimates text widths
+and uses browser fonts for SVG and installed or Java logical fonts for PDF.
+MusicXML words, lyrics and credits retain explicit font-family lists, and
+MuseScore inline font face changes retain their effect across line breaks.
+Font widths are estimated independently of the installed fonts. Exact credit
 positions and other MuseScore macros remain unsupported.
 
 Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.

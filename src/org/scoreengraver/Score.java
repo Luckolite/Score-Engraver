@@ -134,13 +134,33 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
     /** Uniform staff text style, with type size expressed in staff spaces. */
-    public record TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure) {
+    public record TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure,
+                            java.util.List<String> families) {
+        public TextStyle {
+            families = families.stream().filter(TextFonts::valid).toList();
+        }
+
+        public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure) {
+            this(bold, italic, size, enclosure, java.util.List.of());
+        }
+
+        public TextStyle withFamilies(java.util.List<String> names) {
+            return new TextStyle(bold, italic, size, enclosure, names);
+        }
+
+        TextStyle withSize(double value) {
+            return new TextStyle(bold, italic, value, enclosure, families);
+        }
+
+        TextStyle withFlags(boolean b, boolean i) {
+            return new TextStyle(b, i, size, enclosure, families);
+        }
         public TextStyle(boolean bold, boolean italic, double size) {
             this(bold, italic, size, Enclosure.NONE);
         }
 
         public TextStyle withEnclosure(Enclosure frame) {
-            return new TextStyle(bold, italic, size, frame);
+            return new TextStyle(bold, italic, size, frame, families);
         }
 
         static TextStyle standard(Mark mark) {

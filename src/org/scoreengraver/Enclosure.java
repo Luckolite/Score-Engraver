@@ -48,7 +48,7 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
         }
         boolean bold = style.bold() || rehearsal && !item.hasAttribute("font-weight");
         return new TextStyle(bold, style.italic(), style.size(),
-                shape == Shape.NONE ? NONE : new Enclosure(shape, .45, .13, 0));
+                shape == Shape.NONE ? NONE : new Enclosure(shape, .45, .13, 0), style.families());
     }
 
     static TextStyle rehearsalStyle(Element styles) {

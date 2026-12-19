@@ -34,12 +34,13 @@ final class NativeText {
             } else if (n.getNodeName().equals("br")) words.append("\n", style);
             else if (n instanceof Element child) {
                 if (child.getTagName().equals("font")) {
-                    style = new TextStyle(style.bold(), style.italic(),
+                    style = style.withSize(
                             points ? TextMetrics.points(child.getAttribute("size"), style.size())
                                     : TextMetrics.staffSize(child.getAttribute("size"), style.size()));
+                    if (child.hasAttribute("face")) style = style.withFamilies(TextFonts.parse(child.getAttribute("face")));
                 }
-                append(child, new TextStyle(style.bold() || child.getTagName().equals("b"),
-                        style.italic() || child.getTagName().equals("i"), style.size()), words, points);
+                append(child, style.withFlags(style.bold() || child.getTagName().equals("b"),
+                        style.italic() || child.getTagName().equals("i")), words, points);
             } else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
                 words.append(n.getNodeValue(), style);
         }

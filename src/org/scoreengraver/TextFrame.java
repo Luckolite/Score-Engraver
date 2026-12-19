@@ -53,6 +53,8 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
         var type = new Drawing.Type(style.size(), style.bold(), style.italic());
         for (var line : lines) {
             if (!line.runs().isEmpty()) pen.styled(line, x, y, Align.CENTER);
+            else if (!line.value().isBlank() && !style.families().isEmpty())
+                pen.styled(new StyledText(line.value(), List.of(new StyledText.Run(line.value(), style))), x, y, Align.CENTER);
             else if (!line.value().isBlank()) pen.text(line.value(), x, y, Align.CENTER, type, false);
             y += leading;
         }

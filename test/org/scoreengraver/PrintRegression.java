@@ -40,7 +40,8 @@ public final class PrintRegression {
                 new Glyph(0xe0a4, 15, 34, 1), new Glyph(0xe0a4, 26, 35, .65),
                 new Caption(Credits.Role.LYRIC, new StyledText("Daylight", List.of(
                         new StyledText.Run("Day", new Score.TextStyle(true, false, 2)),
-                        new StyledText.Run("light", new Score.TextStyle(false, true, 3)))),
+                        new StyledText.Run("light", new Score.TextStyle(false, true, 3)
+                                .withFamilies(List.of("Unavailable test family", "monospace"))))),
                         26, 45, 3, Align.CENTER),
                 new Diagram(60, 80, "Dm", new FretDiagram(5, 4,
                         List.of(FretDiagram.Marker.OPEN, FretDiagram.Marker.NONE, FretDiagram.Marker.MUTED),

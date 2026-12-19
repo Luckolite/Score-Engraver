@@ -1117,6 +1117,7 @@ public final class Regression {
         lyricPlacement();
         styledLyrics();
         styledDirections();
+        textFamilies();
         expressions();
         rehearsalLabels();
         signatures();
@@ -1713,6 +1714,41 @@ public final class Regression {
         check(svg.contains("A &amp; B &lt; C") && !svg.contains("hidden"), "visible escaped words");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
                 && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
+    }
+
+    private static void textFamilies() throws Exception {
+        var xml = parse("""
+                <measure><direction><direction-type>
+                  <words font-family="Courier New, monospace">steady</words>
+                </direction-type></direction><direction><direction-type>
+                  <rehearsal font-family="sans-serif">A</rehearsal>
+                </direction-type></direction>
+                <note><rest/><duration>4</duration><type>whole</type></note></measure>
+                """);
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <StaffText><text><font face="Courier New, monospace"/>steady</text></StaffText>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8))), null);
+        for (var score : new Score[]{xml, nativeScore}) {
+            var page = Layout.pages(score, Paper.A4).get(0).scene();
+            var text = page.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(label -> label.value().equals("steady")).findFirst().orElseThrow();
+            var families = java.util.List.of("Courier New", "monospace");
+            check(text.content().runs().get(0).style().families().equals(families), "font family fallback order");
+            check(text.content().scaled(2).runs().get(0).style().families().equals(families),
+                    "font family preserved through scaling");
+            String svg = Svg.render(page, new byte[0]);
+            check(svg.contains("font-family:&quot;Courier New&quot;,monospace,serif"), "SVG font fallback");
+            if (score == xml) check(svg.contains("font-family:sans-serif,serif"), "framed text font retained");
+        }
+        check(TextFonts.parse("serif, malicious;fill:red, Sans-Serif").equals(java.util.List.of("serif", "sans-serif")),
+                "unsafe font names rejected");
+        var mono = new TextStyle(false, false, 2).withFamilies(java.util.List.of("monospace"));
+        check(new StyledText.Run("WWW", mono).width() == new StyledText.Run("iii", mono).width(),
+                "monospaced text reserves equal advances");
     }
 
     private static void styledDirections() throws Exception {

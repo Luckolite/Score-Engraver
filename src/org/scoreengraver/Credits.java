@@ -81,7 +81,7 @@ public final class Credits {
             for (Element run : runs) {
                 var style = new TextStyle("bold".equals(run.getAttribute("font-weight")),
                         "italic".equals(run.getAttribute("font-style")),
-                        TextMetrics.points(run.getAttribute("font-size"), size));
+                        TextMetrics.points(run.getAttribute("font-size"), size)).withFamilies(TextFonts.parse(run.getAttribute("font-family")));
                 text.append(run.getTextContent(), style);
             }
             printed.add(role, text.build(new TextStyle(false, false, size)), size);

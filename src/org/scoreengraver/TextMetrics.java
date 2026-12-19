@@ -28,7 +28,7 @@ final class TextMetrics {
 
     static Score.TextStyle musicXmlStyle(org.w3c.dom.Element item, double fallback) {
         return new Score.TextStyle("bold".equals(item.getAttribute("font-weight")),
-                "italic".equals(item.getAttribute("font-style")), staffSize(item.getAttribute("font-size"), fallback));
+                "italic".equals(item.getAttribute("font-style")), staffSize(item.getAttribute("font-size"), fallback)).withFamilies(TextFonts.parse(item.getAttribute("font-family")));
     }
 
     // Syllables are separated by an explicit gap. Avoid adding the more

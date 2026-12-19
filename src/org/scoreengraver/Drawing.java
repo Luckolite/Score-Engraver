@@ -299,6 +299,10 @@ abstract class Drawing {
             return;
         }
         String value = content.value();
+        if (!value.isEmpty() && !label.style().families().isEmpty()) {
+            styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, label.style()))), label.x(), y, Align.LEFT);
+            return;
+        }
         var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
         double x = label.x();
         if (glyph != null) {
