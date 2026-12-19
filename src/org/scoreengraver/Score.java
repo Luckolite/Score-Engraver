@@ -205,7 +205,10 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public enum MeterSymbol { NUMERIC, COMMON, CUT }
 
-    public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups) {
+    public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts) {
+        public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups) {
+            this(beats, unit, symbol, groups, List.of());
+        }
         public Meter(int beats, int unit) {
             this(beats, unit, MeterSymbol.NUMERIC, List.of());
         }
@@ -216,12 +219,40 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                     || symbol == MeterSymbol.CUT && (beats != 2 || unit != 2))
                 throw new IllegalArgumentException("Meter symbol disagrees with its fraction");
             groups = List.copyOf(groups);
+            parts = List.copyOf(parts);
+            if (!parts.isEmpty()) {
+                if (symbol != MeterSymbol.NUMERIC || parts.size() < 2)
+                    throw new IllegalArgumentException("Invalid composite meter");
+                var combined = new java.util.ArrayList<Integer>();
+                for (MeterPart part : parts) {
+                    if (unit % part.unit() != 0) throw new IllegalArgumentException("Incompatible meter denominator");
+                    combined.addAll(part.pulses(unit));
+                }
+                if (!groups.equals(combined)) throw new IllegalArgumentException("Composite meter groups disagree");
+            }
             if (!groups.isEmpty() && (symbol != MeterSymbol.NUMERIC
                     || groups.stream().anyMatch(n -> n < 1)
                     || groups.stream().mapToLong(Integer::longValue).sum() != beats))
                 throw new IllegalArgumentException("Invalid beat grouping");
         }
         Time duration() { return new Time(4L * beats, unit); }
+    }
+
+    /** A printed numerator and denominator within a composite signature. */
+    public record MeterPart(List<Integer> groups, int unit) {
+        public MeterPart {
+            groups = List.copyOf(groups);
+            if (unit < 1 || groups.isEmpty() || groups.stream().anyMatch(n -> n < 1))
+                throw new IllegalArgumentException("Invalid meter component");
+        }
+
+        List<Integer> pulses(int denominator) {
+            int scale = denominator / unit;
+            if (groups.size() > 1) return groups.stream().map(n -> Math.multiplyExact(n, scale)).toList();
+            int beats = groups.get(0);
+            int pulse = unit >= 8 && beats % 3 == 0 ? 3 : 1;
+            return java.util.Collections.nCopies(beats / pulse, Math.multiplyExact(pulse, scale));
+        }
     }
 
     public record Signature(Clef clef, int fifths, Meter meter) {

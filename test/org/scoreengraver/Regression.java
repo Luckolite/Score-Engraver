@@ -892,6 +892,7 @@ public final class Regression {
         rehearsalLabels();
         signatures();
         meterForms();
+        compositeMeter();
         meterBreaks();
         boundarySignatures();
         courtesySignatures();
@@ -1304,6 +1305,26 @@ public final class Regression {
             check(actual.equals(i < bars.size() ? bars.get(i).opening().meter() : new Meter(5, 8)),
                     "native meter form and custom label fallback");
         }
+    }
+
+    private static void compositeMeter() throws Exception {
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type></note>";
+        var score = parse("<measure><attributes><divisions>2</divisions><time>"
+                + "<beats>2</beats><beat-type>4</beat-type><beats>3</beats><beat-type>8</beat-type>"
+                + "</time></attributes>" + note.repeat(7) + "</measure>");
+        Meter meter = score.staves().get(0).get(0).opening().meter();
+        check(meter.duration().equals(new Time(7, 2)) && meter.groups().equals(java.util.List.of(2, 2, 3)),
+                "composite meter preserves both durations");
+        var scene = Layout.engrave(score, 110);
+        var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .map(Scene.Glyph::code).filter(c -> c >= 0xe080 && c <= 0xe08f).toList();
+        check(glyphs.equals(java.util.List.of(0xe082, 0xe084, 0xe08d, 0xe083, 0xe088)),
+                "two stacked fractions separated by plus");
+        var beams = scene.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
+        double split = (scene.anchors().get(3).headX() + scene.anchors().get(4).headX()) / 2;
+        check(beams.size() == 3 && beams.stream().noneMatch(b -> b.x() < split && b.endX() > split),
+                "composite beat group boundary");
     }
 
     private static void signatures() throws Exception {

@@ -11,6 +11,22 @@ final class MeterReader {
     private MeterReader() {}
 
     static Meter musicXml(Element time, Meter prior) {
+        var numerators = children(time, "beats");
+        var denominators = children(time, "beat-type");
+        if (numerators.size() > 1 && numerators.size() == denominators.size()) {
+            var parts = new ArrayList<MeterPart>();
+            int unit = 1;
+            for (int i = 0; i < numerators.size(); i++) {
+                int denominator = Integer.parseInt(denominators.get(i).getTextContent().strip());
+                var part = new MeterPart(groups(numerators.get(i).getTextContent()), denominator);
+                parts.add(part);
+                unit = Math.multiplyExact(unit / gcd(unit, denominator), denominator);
+            }
+            var pulses = new ArrayList<Integer>();
+            for (MeterPart part : parts)
+                pulses.addAll(part.pulses(unit));
+            return new Meter(pulses.stream().reduce(0, Math::addExact), unit, MeterSymbol.NUMERIC, pulses, parts);
+        }
         String numerator = text(time, "beats");
         int unit = number(time, "beat-type", prior.unit());
         if (numerator.isEmpty()) return prior;
@@ -37,6 +53,15 @@ final class MeterReader {
             }
         }
         return simple(beats, unit, text(time, "subtype"));
+    }
+
+    private static int gcd(int a, int b) {
+        while (b != 0) {
+            int next = a % b;
+            a = b;
+            b = next;
+        }
+        return a;
     }
 
     private static List<Integer> groups(String numerator) {

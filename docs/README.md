@@ -264,7 +264,14 @@ and `Svg.render(scene, font)`.
   A single additive numerator such as `3+2` over 8 controls the printed
   grouping and automatic beams. Written beams take precedence. MuseScore
   display labels must agree with the stored fraction to affect grouping.
-  Mixed denominators and arbitrary replacement text remain unsupported.
+  MusicXML can also combine fractions with distinct denominators. The
+  layout prints each fraction and uses their combined duration for rhythmic
+  spacing, with automatic beams following the component beats.
+  [Composite meter example](../examples/composite-meter.musicxml) renders
+  2/4 + 3/8 and 3/8 + 2/4. reference_renderer 2.26 preserved both fractions and its
+  automatic beams matched the example. MuseScore 4.7.5 imported only the
+  final fraction of each signature. Arbitrary native replacement text
+  remains unsupported.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
   Within a system the new clef precedes an ordinary barline. The key and

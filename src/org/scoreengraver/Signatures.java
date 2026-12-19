@@ -101,14 +101,18 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private double meterWidth() {
         if (!meter()) return 0;
         if (current.meter().symbol() != MeterSymbol.NUMERIC) return 1.4 + advance('4');
-        return 1.4 + Math.max(advance(numerator()), advance(Integer.toString(current.meter().unit())));
+        Meter value = current.meter();
+        if (value.parts().isEmpty())
+            return 1.4 + fractionWidth(numerator(value.beats(), value.groups()), value.unit());
+        double width = 1.4 + (value.parts().size() - 1) * (advance('+') + .6);
+        for (MeterPart part : value.parts()) width += fractionWidth(numerator(0, part.groups()), part.unit());
+        return width;
     }
 
-    private String numerator() {
-        Meter value = current.meter();
-        if (value.groups().isEmpty()) return Integer.toString(value.beats());
+    private static String numerator(int beats, List<Integer> groups) {
+        if (groups.isEmpty()) return Integer.toString(beats);
         var label = new java.util.StringJoiner("+");
-        for (int group : value.groups()) label.add(Integer.toString(group));
+        for (int group : groups) label.add(Integer.toString(group));
         return label.toString();
     }
 
@@ -154,8 +158,30 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             ink.add(new Glyph(value.symbol() == MeterSymbol.COMMON ? 0xe08a : 0xe08b, x + .6, middle, 1));
             return;
         }
-        String upper = numerator(), lower = Integer.toString(value.unit());
-        double center = x + .6 + Math.max(advance(upper), advance(lower)) / 2;
+        x += .6;
+        if (value.parts().isEmpty()) {
+            fraction(ink, numerator(value.beats(), value.groups()), value.unit(), x, middle);
+            return;
+        }
+        for (int i = 0; i < value.parts().size(); i++) {
+            if (i > 0) {
+                ink.add(new Glyph(0xe08d, x + .3, middle, 1));
+                x += advance('+') + .6;
+            }
+            MeterPart part = value.parts().get(i);
+            String upper = numerator(0, part.groups());
+            fraction(ink, upper, part.unit(), x, middle);
+            x += fractionWidth(upper, part.unit());
+        }
+    }
+
+    private static double fractionWidth(String upper, int unit) {
+        return Math.max(advance(upper), advance(Integer.toString(unit)));
+    }
+
+    private static void fraction(List<Ink> ink, String upper, int unit, double x, double middle) {
+        String lower = Integer.toString(unit);
+        double center = x + fractionWidth(upper, unit) / 2;
         number(ink, upper, center, middle - 1);
         number(ink, lower, center, middle + 1);
     }
