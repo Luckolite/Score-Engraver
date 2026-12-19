@@ -104,7 +104,7 @@ java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/
 
 | Option | Behavior |
 | --- | --- |
-| `--staves=source` | Default. Use MuseScore’s score-wide style or show all MusicXML staves |
+| `--staves=source` | Default. Use MuseScore’s score-wide style or MusicXML’s written staff visibility |
 | `--staves=all` | Print every staff |
 | `--staves=keep-first` | Print every staff on the first system, then hide empty staves |
 | `--staves=hide-empty` | Hide empty staves from the first system onward |
@@ -114,6 +114,18 @@ The layout keeps at least one staff on every system. Notes, directions,
 lyrics, continuing curves and mid-measure signature changes keep a staff
 visible. Rest anchors remain available for playback. The policy applies
 to individual staves, including each hand of a piano part.
+
+MusicXML `staff-details print-object="no"` can suppress a staff for a
+system. With `print-spacing="no"` the row collapses. With spacing enabled
+the rules, rests, signatures and names disappear while a blank row remains.
+A later `print-object="yes"` restores the staff. The
+[cutaway example](../examples/cutaway.musicxml) shows both styles and the
+return of a silent violin. MuseScore 4.7.5 collapsed both hidden rows in
+this example, while reference_renderer's MusicXML converter printed both. The
+all-staves override also restores the rows.
+The source policy evaluates whole systems. A staff with visibility changes
+inside a system stays visible for that system, and mid-measure visibility
+changes are not yet supported.
 
 ### Page turns
 

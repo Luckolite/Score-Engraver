@@ -8,7 +8,15 @@ import static org.scoreengraver.Xml.*;
 
 /** Layout hints in staff spaces. Frames are anchored before a zero-based measure. */
 public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
-                           Map<Integer, List<Frame>> frames) {
+                           Map<Integer, List<Frame>> frames,
+                           Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay) {
+    /** Authored visibility, independent of the score-wide empty-staff policy. */
+    public enum StaffDisplay { SHOW, HIDE, CUTAWAY }
+
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames) {
+        this(systems, gaps, frames, Map.of());
+    }
     /** Height and gaps follow staff size. Frame margins stay in millimetres. */
     public record Frame(double height, double topGap, double bottomGap, boolean autoSize,
                         Paper.Margins marginsMm, List<Credits.Entry> entries) {
@@ -56,6 +64,10 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             frames = Map.copyOf(copy);
         }
         gaps.values().forEach(SystemLayout::checkDistance);
+        var displays = new HashMap<Integer, java.util.NavigableMap<Integer, StaffDisplay>>();
+        staffDisplay.forEach((staff, changes) -> displays.put(staff,
+                java.util.Collections.unmodifiableNavigableMap(new java.util.TreeMap<>(changes))));
+        staffDisplay = Map.copyOf(displays);
     }
 
     private static void checkDistance(double value) {
@@ -73,9 +85,36 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         return gap == null ? gaps.get(new Position(DEFAULT, DEFAULT)) : gap;
     }
 
+    StaffDisplay display(int staff, int first, int end) {
+        var changes = staffDisplay.get(staff);
+        if (changes == null) return StaffDisplay.SHOW;
+        var initial = changes.floorEntry(first);
+        if (initial == null || initial.getValue() == StaffDisplay.SHOW) return StaffDisplay.SHOW;
+        StaffDisplay result = initial.getValue();
+        for (var setting : changes.subMap(first, false, end, false).values()) {
+            if (setting == StaffDisplay.SHOW) return setting;
+            if (setting == StaffDisplay.CUTAWAY) result = setting;
+        }
+        return result;
+    }
+
     static final class Reader {
         private final Map<Integer, Insets> systems = new HashMap<>();
         private final Map<Position, Double> gaps = new HashMap<>();
+        private final Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> displays = new HashMap<>();
+
+        void staffDetails(Element attributes, int measure, int firstStaff, int count) {
+            for (Element detail : children(attributes, "staff-details")) {
+                if (!detail.hasAttribute("print-object")) continue;
+                StaffDisplay display = !"no".equals(detail.getAttribute("print-object")) ? StaffDisplay.SHOW
+                        : !"no".equals(detail.getAttribute("print-spacing")) ? StaffDisplay.CUTAWAY : StaffDisplay.HIDE;
+                int number = attributeNumber(detail);
+                for (int staff = 0; staff < count; staff++) {
+                    if (number != 0 && number != staff + 1) continue;
+                    displays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, display);
+                }
+            }
+        }
 
         private static Double distance(Element element, String tag, Double fallback) {
             double tenths = decimal(element, tag, -1);
@@ -116,7 +155,8 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         }
 
         SystemLayout finish() {
-            return systems.isEmpty() && gaps.isEmpty() ? EMPTY : new SystemLayout(systems, gaps);
+            return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty()
+                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays);
         }
     }
 }

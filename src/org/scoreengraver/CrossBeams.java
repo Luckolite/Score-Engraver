@@ -48,18 +48,27 @@ final class CrossBeams {
         return new Fit(stems, slope, above, below);
     }
 
-    double clearance(int staff, double[] tops) {
+    private static List<Placed> visibleGroup(List<Placed> source, java.util.BitSet visible) {
+        if (source.stream().allMatch(p -> visible.get(p.staff))) return source;
+        return source.stream().filter(p -> visible.get(p.staff)).toList();
+    }
+
+    double clearance(int staff, double[] tops, java.util.BitSet visible) {
+        if (!visible.get(staff)) return 0;
         double extra = 0;
-        for (var group : groups.values()) {
-            if (group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff) continue;
+        for (var source : groups.values()) {
+            var group = visibleGroup(source, visible);
+            if (group.isEmpty() || group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff) continue;
             Fit fit = fit(group, tops, staff);
             extra = Math.max(extra, fit.above - fit.below);
         }
         return extra;
     }
 
-    void draw(List<Ink> ink, double[] tops) {
-        for (var group : groups.values()) {
+    void draw(List<Ink> ink, double[] tops, java.util.BitSet visible) {
+        for (var source : groups.values()) {
+            var group = visibleGroup(source, visible);
+            if (group.isEmpty()) continue;
             Fit fit = fit(group, tops, tops.length);
             List<Stem> stems = fit.stems;
             double start = stems.get(0).axis();

@@ -167,6 +167,35 @@ public final class Regression {
                 "no written page target leaves scale unchanged");
     }
 
+    private static void authoredStaffVisibility() throws Exception {
+        String part = "<part id='%s'>%s</part>";
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        String rest = "<note><rest measure='yes'/><duration>4</duration><type>whole</type></note>";
+        String measure = "<measure><print new-system='yes'/>%s%s</measure>";
+        String all = measure.formatted("", note).repeat(4);
+        String details = "<attributes><staff-details print-object='%s' print-spacing='%s'/></attributes>";
+        String middle = measure.formatted("", note) + measure.formatted(details.formatted("no", "no"), rest)
+                + measure.formatted(details.formatted("no", "yes"), rest) + measure.formatted(details.formatted("yes", "yes"), note);
+        var root = Xml.parse(new ByteArrayInputStream(("<score-partwise>" + part.formatted("P1", all)
+                + part.formatted("P2", middle) + part.formatted("P3", all) + "</score-partwise>")
+                .getBytes(StandardCharsets.UTF_8)));
+        var score = MusicXml.read(root);
+        var layout = Layout.prepare(score, score.paper());
+        check(layout.scene().anchors().size() == 12, "cutaway retains all timing anchors");
+        check(layout.boxes().stream().map(Pagination.SystemBox::visibleStaves).toList()
+                .equals(java.util.List.of(3, 2, 3, 3)), "cutaway retains blank staff height");
+        int[] rules = {15, 10, 10, 15};
+        for (int i = 0; i < rules.length; i++) {
+            var system = layout.boxes().get(i);
+            long lines = layout.scene().ink().subList(system.firstInk(), system.endInk()).stream()
+                    .filter(op -> op instanceof Scene.Line l && l.thickness() == .11).count();
+            check(lines == rules[i], "hidden staff rules omitted for each system");
+        }
+        var full = score.withStaffVisibility(StaffVisibility.ALL);
+        check(Layout.prepare(full, full.paper()).boxes().stream().allMatch(row -> row.visibleStaves() == 3),
+                "all-staves override restores authored hidden rows");
+    }
+
     private static void manualPlacement() throws Exception {
         String music = """
                 <museScore><Score><Staff id="1"><Measure><voice>
@@ -873,6 +902,7 @@ public final class Regression {
         gestures();
         rollsAndSlides();
         verticalSpacing();
+        authoredStaffVisibility();
         turnWindows();
         phraseBreaks();
         keepMeasures();

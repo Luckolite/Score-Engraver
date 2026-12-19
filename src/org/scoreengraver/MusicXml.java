@@ -54,6 +54,7 @@ public final class MusicXml {
                             int count = number(e, "staves", group.size());
                             if (count < 1 || count > 128) throw new SAXException("Invalid staff count");
                             while (group.size() < count) group.add(new Staff());
+                            if (cursor.equals(Time.ZERO)) layout.staffDetails(e, group.get(0).bars.size(), result.size(), group.size());
                             for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1, cursor);
                         }
                         case "backup", "forward" -> {
@@ -125,7 +126,7 @@ public final class MusicXml {
         }
         return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root),
                 form.finish(result.isEmpty() ? 0 : result.get(0).size()), Credits.musicXml(root), Numbering.musicXml(root),
-                groups.names(root), StaffVisibility.ALL, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL, layout.finish());
+                groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL, layout.finish());
     }
 
     private static final class Staff {

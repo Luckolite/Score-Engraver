@@ -7,7 +7,7 @@ import static org.scoreengraver.Xml.*;
 
 /** Score-level policy for hiding completely silent staves within a system. */
 public enum StaffVisibility {
-    ALL, HIDE_EMPTY, KEEP_FIRST_SYSTEM;
+    AUTHORED, ALL, HIDE_EMPTY, KEEP_FIRST_SYSTEM;
 
     static StaffVisibility nativeStyle(Element styles) {
         for (Element style : children(styles, "Style")) {
@@ -22,6 +22,12 @@ public enum StaffVisibility {
         int count = score.staves().size();
         BitSet visible = new BitSet(count);
         visible.set(0, count);
+        if (this == AUTHORED) {
+            for (int staff = 0; staff < count; staff++)
+                if (score.systemLayout().display(staff, first, end) != SystemLayout.StaffDisplay.SHOW)
+                    visible.clear(staff);
+            return visible;
+        }
         if (count == 1 || this == ALL || first == 0 && this == KEEP_FIRST_SYSTEM) return visible;
         for (int staff = 0; staff < count; staff++) {
             if (curves.get(staff).continues() || marks.get(staff).continues() || lyrics.get(staff).continues())

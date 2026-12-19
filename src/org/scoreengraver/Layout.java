@@ -579,22 +579,31 @@ public final class Layout {
             double scale = justify(grids, first, end, plan, header, lyrics);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
             bridges.show(visible, first, end);
-            int leading = visible.nextSetBit(0);
+            var occupied = (java.util.BitSet) visible.clone();
+            boolean authored = score.visibility() == StaffVisibility.AUTHORED;
+            if (authored) {
+                for (int staff = 0; staff < count; staff++) {
+                    if (score.systemLayout().display(staff, first, end) == SystemLayout.StaffDisplay.CUTAWAY)
+                        occupied.set(staff);
+                }
+            }
+            if (occupied.isEmpty()) occupied.set(0);
+            int leading = occupied.nextSetBit(0);
             double[] tops = new double[count], bottoms = new double[count];
             var barlines = new Barlines(score.form(), first, end, left + header, plan.trailer.doubleRule());
             double ruleEnd = plan.right + plan.trailer.before();
             double staffEnd = ruleEnd + plan.trailer.after();
             double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
-                double top = visible.get(staff) || staff < leading ? y : tops[visible.previousSetBit(staff)];
+                double top = occupied.get(staff) || staff < leading ? y : tops[occupied.previousSetBit(staff)];
                 int rowStart = ink.size();
                 bridges.startRow(staff, rowStart);
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
                 double clearance = 2 - tighten;
-                if (staff > leading && visible.get(staff)) {
+                if (staff > leading && occupied.get(staff)) {
                     Double gap = score.systemLayout().staffGap(first, staff);
-                    int above = visible.previousSetBit(staff - 1);
+                    int above = occupied.previousSetBit(staff - 1);
                     var spacing = paper.spacing().staves();
                     if (gap != null) gap -= tighten;
                     else if (spacing != null) {
@@ -648,7 +657,7 @@ public final class Layout {
                                 tuplets, barlines, curves.get(staff));
                     }
                 }
-                if (!visible.get(staff)) {
+                if (!visible.get(staff) && !authored) {
                     // Keep the timing grid and event identities of silent bars.
                     ink.subList(rowStart, ink.size()).clear();
                     continue;
@@ -667,6 +676,14 @@ public final class Layout {
                 }
                 var extent = marks.finish(ink, inkStart, left + header, right, top, start.height(), width);
                 extent = lyrics.get(staff).draw(ink, extent, left + header, right);
+                if (!visible.get(staff)) {
+                    ink.subList(rowStart, ink.size()).clear();
+                    if (!occupied.get(staff)) continue;
+                    // Cutaway staves occupy a blank row with the normal staff height.
+                    extent = new Expressions.Extent(top - Expressions.HEADER_PADDING,
+                            top + start.height() + Expressions.HEADER_PADDING,
+                            new Skyline(width, top, top + start.height()));
+                }
                 Skyline skyline = extent.skyline();
                 double edge = extent.top();
                 if (staff == leading) {
@@ -696,7 +713,7 @@ public final class Layout {
                 double needed = staff == leading ? previousBottom + 4 - edge : clearance - previous.separation(skyline);
                 // On compressed pages even sixteenth-space rounding can add a page.
                 // Keep exact clearance when moving the complete staff and its anchors.
-                needed = Math.max(needed, cross.clearance(staff, tops));
+                needed = Math.max(needed, cross.clearance(staff, tops, visible));
                 double shift = Math.max(0, tighten > 0 ? needed : Math.ceil(16 * needed) / 16);
                 if (shift > 0) {
                     StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(staff == leading ? firstAnchor : anchorStart, anchors.size()), shift);
@@ -714,7 +731,7 @@ public final class Layout {
                 y = top + staffDistance - tighten;
             }
             bridges.startRow(count, ink.size());
-            cross.draw(ink, tops);
+            cross.draw(ink, tops, visible);
             int beforeSlurs = ink.size();
             bridges.draw(score, first, end, left + header, plan.right, tops,
                     anchors.subList(firstAnchor, anchors.size()), ink);
@@ -726,7 +743,7 @@ public final class Layout {
                     previousBottom = Math.max(previousBottom, at + curve.thickness());
                 }
             }
-            arpeggios.draw(score, anchors.subList(firstAnchor, anchors.size()), first, end, ink);
+            arpeggios.draw(score, anchors.subList(firstAnchor, anchors.size()), first, end, ink, visible);
             // Keep the five-line coordinate grid for note placement, even on
             // reduced drum staves. Barline ends follow the visible rules.
             for (int staff = 0; staff < count; staff++) {
@@ -737,15 +754,27 @@ public final class Layout {
             barlines.draw(ink, tops, bottoms, score.joinedBarlines(), visible);
             score.names().draw(ink, first, left, left - paper.left(), tops, bottoms, visible);
             StaffGroups.draw(score.groups(), ink, left, tops, bottoms, visible);
-            ink.add(new Line(left, tops[leading], left, bottoms[visible.length() - 1], .16));
+            // A cutaway gap interrupts the opening rule. Collapsed staves
+            // occupy no slot, so the rule continues across their neighbors.
+            int run = -1, lastPrinted = -1;
+            for (int staff = occupied.nextSetBit(0); staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
+                if (visible.get(staff)) {
+                    if (run < 0) run = staff;
+                    lastPrinted = staff;
+                } else if (run >= 0) {
+                    ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], .16));
+                    run = -1;
+                }
+            }
+            if (run >= 0) ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], .16));
             if (end == grids.size()) {
                 previousBottom = Heading.trailing(ink, score.systemLayout().framesAt(end), previousBottom, paper, width);
                 if (!(paged && score.numbering().running().suppliesRights()))
                     previousBottom = heading.below(ink, previousBottom);
             }
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
-                    inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), visible.cardinality(),
-                    tops[leading] - inkTop, previousBottom - bottoms[visible.length() - 1]));
+                    inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), occupied.cardinality(),
+                    tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1]));
             previousRule = bottomLine;
             y = bottomLine + 16;
             first = end;
