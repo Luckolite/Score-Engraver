@@ -60,6 +60,18 @@ public final class Regression {
         var narrow = new Paper(64, 150, 4, 4, 6, 6, Paper.A4.spaceMm());
         check(Layout.prepare(rests, narrow).boxes().size() > 3, "split an infeasible written line");
 
+        String sustained = "<note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>4</duration><type>whole</type></note></measure>";
+        for (String ending : java.util.List.of(rest, sustained)) {
+            var score = parse("<measure>" + rest + "<measure><print new-system='yes'/>"
+                    + ending + "<measure>" + ending);
+            for (double width : new double[]{120, 160}) {
+                var line = Layout.engrave(score, width).anchors();
+                double gap = line.get(2).headX() - line.get(1).headX();
+                check(gap >= 8 && gap <= 11, "short ending leaves space without stretching sustained bars");
+            }
+        }
+
         String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
         String bar = "<Measure>%s<voice>" + chord.repeat(4) + "</voice></Measure>";
         for (String tag : new String[]{"stretch", "userStretch"}) {

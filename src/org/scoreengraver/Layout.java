@@ -295,6 +295,7 @@ public final class Layout {
             double available = width - left - paper.right() - header;
             double fixed = 0, rhythmic = 0, reserve = 0;
             boolean underlay = false;
+            boolean isolated = true;
             costs[first] = Double.POSITIVE_INFINITY;
             for (int i = first; i < count; i++) {
                 Grid next = grids.get(i);
@@ -304,6 +305,7 @@ public final class Layout {
                 rhythmic += next.width.rhythmic;
                 reserve += next.width.reserve;
                 underlay |= next.words != null;
+                isolated &= next.offsets.size() == 1 && rests.count(i) == 0;
                 if (fixed >= available) break;
                 int end = i + 1;
                 if (rests.interior(end)) continue;
@@ -323,7 +325,13 @@ public final class Layout {
                 // costs more than compressing even a long run of rests.
                 if (compact) penalty = Math.min(penalty, .95);
                 if (end == count && spare > 0) penalty *= .75;
-                if (end == count && spare > .7) scale = Math.min(scale, 1.6);
+                if (end == count && spare > .7) {
+                    // A lone attack or rest has no following onset to space against.
+                    // Limit its average tail to a half note on a ragged final line.
+                    if (isolated && !underlay)
+                        scale = Math.max(.68, Math.min(1, rhythm(2) * (end - first) / rhythmic));
+                    else scale = Math.min(scale, 1.6);
+                }
                 double cost = 1 + penalty + costs[end];
                 if (cost <= costs[first]) {
                     costs[first] = cost;
