@@ -318,7 +318,7 @@ public final class Layout {
             double header = 0;
             for (var staff : score.staves())
                 header = Math.max(header, Signatures.opening(staff, first, true).width());
-            double left = paper.left() + score.names().indent(first == 0, width - paper.left() - paper.right());
+            double left = paper.left() + score.names().indent(first, width - paper.left() - paper.right());
             double available = width - left - paper.right() - header;
             double fixed = 0, rhythmic = 0, reserve = 0;
             boolean underlay = false;
@@ -530,7 +530,7 @@ public final class Layout {
                 bottoms[staff] -= inset;
             }
             barlines.draw(ink, tops, bottoms, score.joinedBarlines(), visible);
-            score.names().draw(ink, first == 0, left, left - paper.left(), tops, bottoms, visible);
+            score.names().draw(ink, first, left, left - paper.left(), tops, bottoms, visible);
             StaffGroups.draw(score.groups(), ink, left, tops, bottoms, visible);
             ink.add(new Line(left, tops[leading], left, bottoms[visible.length() - 1], .16));
             if (end == grids.size() && !(paged && score.numbering().running().suppliesRights()))

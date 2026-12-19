@@ -44,7 +44,7 @@ final class Formats {
         require(score.credits().size() == 3);
         require(score.credits().get(0).equals(new Credits.Entry(Credits.Role.TITLE, "A & B", 21)));
         require(score.numbering().system(0).equals("71"));
-        require(score.names().indent(true, 100) == 0 && score.names().indent(false, 100) > 0);
+        require(score.names().indent(0, 100) == 0 && score.names().indent(1, 100) > 0);
         var page = Layout.pages(score, Paper.A4).get(0).scene();
         var captions = page.ink().stream().filter(Scene.Caption.class::isInstance)
                 .map(Scene.Caption.class::cast).toList();
@@ -60,7 +60,7 @@ final class Formats {
         var nativeScore = ScoreFiles.read(file);
         require(nativeScore.credits().get(0).equals(score.credits().get(0)));
         require(nativeScore.numbering().system(0).equals("71"));
-        require(nativeScore.names().indent(true, 100) > 0);
+        require(nativeScore.names().indent(0, 100) > 0);
     }
 
     private static java.util.List<String> margins(Scene scene) {
@@ -239,6 +239,33 @@ final class Formats {
         }
         Files.writeString(file, xml.replace("<actualKey>2</actualKey>", ""));
         require(ScoreFiles.read(file).staves().get(0).get(1).opening().fifths() == 0);
+
+        String named = xml.replace("<Instrument/></Part>",
+                        "<Instrument><longName>Flute</longName><shortName>Fl.</shortName></Instrument></Part>")
+                .replace("<transposeChromatic>", "<shortName>Clarinet</shortName><transposeChromatic>")
+                .replace("<Instrument/><text>To flute", "<Instrument><shortName>Fl.</shortName></Instrument><text>To flute")
+                .replace("</Measure>", "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>");
+        for (boolean concert : new boolean[]{false, true}) {
+            Files.writeString(file, concert ? named.replace("<Score>", "<Score><Style><concertPitch>1</concertPitch></Style>")
+                    : named);
+            var score = ScoreFiles.read(file);
+            var captions = Layout.engrave(score, 110).ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.INSTRUMENT).toList();
+            require(captions.stream().map(Scene.Caption::text).toList().equals(java.util.List.of("Flute", "Clarinet", "Fl.")));
+            require(captions.get(1).x() > captions.get(0).x() && captions.get(0).x() > captions.get(2).x());
+        }
+        Files.writeString(file, named.replace("<shortName>Clarinet</shortName>", ""));
+        require(ScoreFiles.read(file).names().indent(1, 100) == 0);
+
+        String respelled = "<museScore><Score><Staff><Measure><voice>"
+                + note.replace("</Note>", "<tpc2>16</tpc2></Note>")
+                + note.replace("</Note>", "<tpc2>26</tpc2></Note>")
+                + "</voice></Measure></Staff></Score></museScore>";
+        Files.writeString(file, respelled);
+        var notes = ScoreFiles.read(file).staves().get(0).get(0).events();
+        require(notes.get(0).step() == 29 && notes.get(1).step() == 27 && notes.get(1).alter() == 1);
+        Files.writeString(file, respelled.replace("<Score>", "<Score><Style><concertPitch>1</concertPitch></Style>"));
+        require(ScoreFiles.read(file).staves().get(0).get(0).events().stream().allMatch(e -> e.step() == 28));
     }
 
     private static void percussion(Path file) throws Exception {

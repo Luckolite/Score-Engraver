@@ -30,7 +30,7 @@ final class MuseScore {
         var changes = new IdentityHashMap<Element, InstrumentTrack>();
         // A change can follow the affected notes in file order (another voice or staff).
         // Only scan staves containing changes, using the regular rhythmic cursor.
-        if (!concert) for (int i = 0; i < sources.size(); i++) {
+        for (int i = 0; i < sources.size(); i++) {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
@@ -44,7 +44,8 @@ final class MuseScore {
         for (Element staff : sources) {
             var state = new Staff(moves, staves.size(), diagramDefaults);
             state.division = division;
-            state.changes = changes.get(staff);
+            state.concert = concert;
+            if (!concert) state.changes = changes.get(staff);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
                 String initial = text(definition, "defaultClef");
@@ -88,7 +89,7 @@ final class MuseScore {
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles), Credits.nativeScore(score),
                 Numbering.nativeScore(score, styles),
-                PartNames.nativeScore(score, styles, staves.size()), StaffVisibility.nativeStyle(styles),
+                PartNames.nativeScore(score, styles, staves.size(), changes), StaffVisibility.nativeStyle(styles),
                 spacingRatio(styles));
     }
 
@@ -116,7 +117,7 @@ final class MuseScore {
 
         Interval written = Interval.UNISON;
         InstrumentTrack changes;
-        boolean recording;
+        boolean recording, concert;
 
         Interval interval(Time time) {
             return changes == null ? written : changes.at(barIndex, time, written);
@@ -223,7 +224,7 @@ final class MuseScore {
                                     Directions.attach(directions, start, events.size());
                                 }
                                 DrumMap.Hit hit = drums == null ? null : drums.lookup(number(note, "pitch", -1));
-                                Pitch p = hit == null ? pitch(note, interval(cursor)) : new Pitch(hit.step(), 0);
+                                Pitch p = hit == null ? pitch(note, interval(cursor), concert) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,
@@ -292,19 +293,20 @@ final class MuseScore {
     private static final int[] DEFAULT_TPC = {14, 21, 16, 11, 18, 13, 20, 15, 10, 17, 12, 19};
 
     /** Native pitches are sounding MIDI. Written spelling uses the inverse instrument interval. */
-    private static Pitch pitch(Element note, Interval written) throws SAXException {
+    private static Pitch pitch(Element note, Interval written, boolean concert) throws SAXException {
         int midi = number(note, "pitch", -1);
         if (midi < 0 || midi > 127) throw new SAXException("Invalid MIDI pitch");
         int tpc = number(note, "tpc", DEFAULT_TPC[midi % 12]);
-        if (written.chromatic() != 0) {
-            midi -= written.chromatic();
-            tpc = number(note, "tpc2", tpc + written.fifths());
-        }
-        int degree = Harmony.degree(tpc);
-        int alter = Harmony.alteration(tpc);
+        int inferred = tpc + written.fifths();
+        int spelling = concert ? tpc : number(note, "tpc2", inferred);
+        midi -= written.chromatic();
+        int degree = Harmony.degree(spelling);
+        int alter = Harmony.alteration(spelling);
         int c = midi - alter - NATURAL[degree];
-        if (c % 12 != 0) throw new SAXException("Inconsistent tonal pitch class");
-        return new Pitch(7 * (c / 12 - 1) + degree, alter);
+        // A saved written spelling can survive moving an instrument change.
+        // Keep that note on its written line, using MIDI only to choose the nearest octave.
+        if (c % 12 != 0 && spelling == inferred) throw new SAXException("Inconsistent tonal pitch class");
+        return new Pitch(7 * (Math.floorDiv(c + 6, 12) - 1) + degree, alter);
     }
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit) throws SAXException {

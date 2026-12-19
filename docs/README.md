@@ -110,7 +110,11 @@ and `Svg.render(scene, font)`.
   Changes apply to every voice and staff in the part, even when the label
   is hidden or appears after affected notes in the XML. Written mode uses
   the instrument interval and the saved written spelling, clef and key.
-  Concert mode keeps sounding pitches. MusicXML already supplies written
+  Concert mode keeps sounding pitches. System labels in both modes use
+  the instrument active at the first beat. A change later in the bar
+  updates the next system's abbreviation and indentation. An omitted
+  abbreviation leaves that part unlabeled on subsequent systems.
+  MusicXML already supplies written
   notes, keys and printed directions, so its playback transposition does
   not shift those notes again.
 * Accidentals resolves written changes across voices in musical time.
@@ -302,8 +306,7 @@ can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
 
 MuseScore import covers written and concert pitches, including legacy direct measure
 events, and numbered tablature with explicit strings and frets.
-Pitched instrument changes do not yet replace staff names or switch drum
-maps. Overlapping native spans, some markings and legacy variants still need work.
+Instrument changes do not yet switch drum maps. Overlapping native spans, some markings and legacy variants still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 For an independent reference_renderer reference, convert a trusted MusicXML file locally

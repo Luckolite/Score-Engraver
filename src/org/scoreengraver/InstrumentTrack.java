@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.util.NavigableMap;
 import java.util.TreeMap;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.Time;
@@ -25,15 +26,27 @@ final class InstrumentTrack {
         }
     }
 
-    private final TreeMap<Position, Interval> changes = new TreeMap<>();
+    private record Change(Interval interval, PartNames.Names names) {}
+    private final TreeMap<Position, Change> changes = new TreeMap<>();
 
     void change(int bar, Time offset, Element item) {
         for (Element instrument : children(item, "Instrument"))
-            changes.put(new Position(bar, offset), Interval.read(instrument));
+            changes.put(new Position(bar, offset), new Change(Interval.read(instrument), PartNames.Names.read(instrument)));
     }
 
     Interval at(int bar, Time offset, Interval initial) {
         var entry = changes.floorEntry(new Position(bar, offset));
-        return entry == null ? initial : entry.getValue();
+        return entry == null ? initial : entry.getValue().interval;
+    }
+
+    // System headers sample the active instrument at the first beat. Later
+    // changes take effect at the next bar, with the latest change winning.
+    NavigableMap<Integer, PartNames.Names> names() {
+        var result = new TreeMap<Integer, PartNames.Names>();
+        changes.forEach((position, change) -> {
+            int first = position.bar + (position.offset.equals(Time.ZERO) ? 0 : 1);
+            result.put(first, change.names);
+        });
+        return result;
     }
 }

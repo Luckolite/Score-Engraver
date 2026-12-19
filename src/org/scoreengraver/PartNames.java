@@ -1,28 +1,57 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** Instrument captions are centered between the outside staff lines of each part. */
 public record PartNames(List<Part> parts) {
-    public record Part(int first, int last, String name, String abbreviation) {}
+    public record Names(String name, String abbreviation) {
+        static Names read(Element instrument) {
+            return new Names(text(instrument, "longName"), text(instrument, "shortName"));
+        }
+    }
+
+    public record Part(int first, int last, String name, String abbreviation, NavigableMap<Integer, Names> changes) {
+        public Part(int first, int last, String name, String abbreviation) {
+            this(first, last, name, abbreviation, Collections.emptyNavigableMap());
+        }
+
+        public Part {
+            changes = changes.isEmpty() ? Collections.emptyNavigableMap()
+                    : Collections.unmodifiableNavigableMap(new TreeMap<>(changes));
+        }
+
+        String label(int start) {
+            var entry = changes.floorEntry(start);
+            if (entry == null) return start == 0 ? name : abbreviation;
+            return start == 0 ? entry.getValue().name : entry.getValue().abbreviation;
+        }
+    }
+
     private static final double SIZE = 2;
     private static final double CLEARANCE = 3.2;
 
     public PartNames { parts = List.copyOf(parts); }
 
-    static PartNames nativeScore(Element score, Element styles, int count) {
+    static PartNames nativeScore(Element score, Element styles, int count, Map<Element, InstrumentTrack> tracks) {
         List<Part> parts = new ArrayList<>();
         int offset = 0;
         for (Element part : children(score, "Part")) {
             int end = offset + children(part, "Staff").size();
             if (end > count) break;
             for (Element instrument : children(part, "Instrument")) {
-                if (end > offset) parts.add(new Part(offset, end - 1, text(instrument, "longName"),
-                        text(instrument, "shortName")));
+                if (end > offset) {
+                    Names names = Names.read(instrument);
+                    InstrumentTrack track = tracks.get(part);
+                    parts.add(new Part(offset, end - 1, names.name, names.abbreviation,
+                            track == null ? Collections.emptyNavigableMap() : track.names()));
+                }
                 break;
             }
             offset = end;
@@ -54,20 +83,20 @@ public record PartNames(List<Part> parts) {
         return "";
     }
 
-    double indent(boolean first, double available) {
+    double indent(int first, double available) {
         double width = 0;
         for (Part part : parts) {
-            String text = first ? part.name : part.abbreviation;
+            String text = part.label(first);
             if (!text.isEmpty()) width = Math.max(width, TextMetrics.ems(text) * SIZE + CLEARANCE);
         }
         return Math.min(width, available * .27);
     }
 
-    void draw(List<Scene.Ink> ink, boolean first, double x, double indent, double[] tops, double[] bottoms,
+    void draw(List<Scene.Ink> ink, int first, double x, double indent, double[] tops, double[] bottoms,
               java.util.BitSet visible) {
         if (indent <= CLEARANCE) return;
         for (Part part : parts) {
-            String text = first ? part.name : part.abbreviation;
+            String text = part.label(first);
             if (text.isEmpty()) continue;
             double size = Math.min(SIZE, (indent - CLEARANCE) / TextMetrics.ems(text));
             int start = visible.nextSetBit(part.first), end = visible.previousSetBit(part.last);
