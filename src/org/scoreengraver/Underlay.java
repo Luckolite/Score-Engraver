@@ -1,0 +1,120 @@
+package org.scoreengraver;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+
+import static org.scoreengraver.Layout.Column;
+import static org.scoreengraver.Layout.Space;
+import static org.scoreengraver.Score.*;
+
+/** Syllables and chord diagrams share attack positions but only compete within their own row. */
+final class Underlay {
+    private record Row(int staff, LyricLayout.Lane lyric, boolean below) {}
+    private record Mark(double half, boolean extend) {
+        Mark merge(Mark other) { return new Mark(Math.max(half, other.half), extend || other.extend); }
+    }
+
+    static final class Builder {
+        private final Map<Column, Map<Row, Mark>> marks = new HashMap<>();
+
+        void lyric(Column column, int staff, String voice, Lyric lyric) {
+            if (lyric.text().isEmpty()) return;
+            boolean extend = switch (lyric.extension()) {
+                case START, SINGLE, TIMED -> true;
+                default -> false;
+            };
+            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false), lyric.halfWidth(), extend);
+        }
+
+        void diagram(Column column, int staff, Direction direction) {
+            add(column, new Row(staff, null, direction.below()), direction.diagram().halfWidth(direction.value()), false);
+        }
+
+        private void add(Column column, Row row, double half, boolean extend) {
+            marks.computeIfAbsent(column, ignored -> new HashMap<>()).merge(row, new Mark(half, extend), Mark::merge);
+        }
+
+        Underlay build(NavigableMap<Column, Space> offsets, Space width) {
+            return marks.isEmpty() ? null : new Underlay(marks, offsets, width);
+        }
+    }
+
+    /** Rightmost occupied positions, in system coordinates, for one justification pass. */
+    static final class Cursor {
+        private final Map<Row, Double> ends = new HashMap<>();
+        private final double header;
+        private final List<LyricLayout> lyrics;
+        private double origin;
+
+        Cursor(double header, List<LyricLayout> lyrics) {
+            this.header = header;
+            this.lyrics = lyrics;
+        }
+
+        void advance(double width) { origin += width; }
+
+        private double edge(Row row) {
+            Double end = ends.get(row);
+            // Diagrams stay inside their own measure, even over a free lyric row.
+            if (row.lyric == null) return end == null ? 0 : Math.max(0, end - origin);
+            if (end != null) return end - origin;
+            boolean continued = header > 0 && lyrics.get(row.staff).continues(row.lyric);
+            return -(continued ? 0 : header) - origin;
+        }
+    }
+
+    private final Map<Column, Map<Row, Mark>> marks;
+    private final NavigableMap<Column, Space> raw;
+    private final Space width;
+
+    private Underlay(Map<Column, Map<Row, Mark>> marks, NavigableMap<Column, Space> raw, Space width) {
+        this.marks = marks;
+        this.raw = raw;
+        this.width = width;
+    }
+
+    double fit(double scale, Cursor cursor, Map<Column, Space> result, Map<Time, Space> changes) {
+        double extra = 0, lastEdge = 0, extension = Double.NEGATIVE_INFINITY;
+        Time previous = null;
+        for (var entry : raw.entrySet()) {
+            Column column = entry.getKey();
+            Space pos = entry.getValue();
+            if (changes != null && !column.onset().equals(previous)) {
+                Space change = changes.get(column.onset());
+                if (change != null) changes.put(column.onset(), shift(change, extra));
+            }
+            double x = pos.at(scale);
+            extra = Math.max(extra, extension + .85 - x);
+            extension = Double.NEGATIVE_INFINITY;
+            var rows = marks.get(column);
+            if (rows != null) {
+                // Solve every constraint before publishing the shared note position.
+                for (var row : rows.entrySet())
+                    extra = Math.max(extra, cursor.edge(row.getKey()) + row.getValue().half + .85 - x);
+                for (var row : rows.entrySet()) {
+                    Mark mark = row.getValue();
+                    double end = x + extra + mark.half;
+                    lastEdge = Math.max(lastEdge, end);
+                    if (mark.extend) extension = Math.max(extension, end);
+                    cursor.ends.put(row.getKey(), cursor.origin + end);
+                }
+            }
+            if (result != null) result.put(column, shift(pos, extra));
+            previous = column.onset();
+        }
+        extra = Math.max(extra, Math.max(lastEdge + 1, extension + 2) - width.at(scale));
+        cursor.advance(width.at(scale) + extra);
+        // A final extender needs the barline clear for its continuation.
+        if (extension > 0) {
+            for (var row : marks.get(raw.lastKey()).entrySet())
+                if (row.getValue().extend) cursor.ends.put(row.getKey(), cursor.origin);
+        }
+        return extra;
+    }
+
+    private static Space shift(Space space, double extra) {
+        return new Space(space.fixed() + extra, space.rhythmic());
+    }
+}

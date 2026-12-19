@@ -1,0 +1,140 @@
+<score-partwise version="4.0">
+  <movement-title>Evening Song</movement-title>
+  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+      </attributes>
+      <harmony>
+        <root><root-step>C</root-step></root><kind>major</kind>
+        <frame>
+          <frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+          <frame-note><string>1</string><fret>0</fret></frame-note>
+          <frame-note><string>2</string><fret>1</fret></frame-note>
+          <frame-note><string>3</string><fret>0</fret></frame-note>
+          <frame-note><string>4</string><fret>2</fret></frame-note>
+          <frame-note><string>5</string><fret>3</fret></frame-note>
+        </frame>
+      </harmony>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>Sum</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>I</text></lyric>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>mer</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>can</text></lyric>
+      </note>
+      <note>
+        <pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>in</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>hear</text></lyric>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>the</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>the</text></lyric>
+      </note>
+    </measure>
+    <measure number="2">
+      <harmony>
+        <root><root-step>F</root-step></root><kind>major</kind>
+        <frame>
+          <frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+          <frame-note><string>1</string><fret>1</fret></frame-note>
+          <frame-note><string>2</string><fret>1</fret></frame-note>
+          <frame-note><string>3</string><fret>2</fret></frame-note>
+          <frame-note><string>4</string><fret>3</fret></frame-note>
+        </frame>
+      </harmony>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>val</text></lyric>
+        <lyric number="2"><syllabic>begin</syllabic><text>stead</text></lyric>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ley</text></lyric>
+        <lyric number="2"><syllabic>end</syllabic><text>y</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>fades</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>beat</text></lyric>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>to</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>of</text></lyric>
+      </note>
+    </measure>
+    <measure number="3">
+      <harmony>
+        <root><root-step>D</root-step></root><kind>minor</kind>
+        <frame>
+          <frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+          <frame-note><string>1</string><fret>1</fret></frame-note>
+          <frame-note><string>2</string><fret>3</fret></frame-note>
+          <frame-note><string>3</string><fret>2</fret></frame-note>
+          <frame-note><string>4</string><fret>0</fret></frame-note>
+        </frame>
+      </harmony>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>gold</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>rain</text></lyric>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>as</text></lyric>
+        <lyric number="2"><syllabic>begin</syllabic><text>up</text></lyric>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>begin</syllabic><text>eve</text></lyric>
+        <lyric number="2"><syllabic>end</syllabic><text>on</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>end</syllabic><text>ning</text></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>the</text></lyric>
+      </note>
+    </measure>
+    <measure number="4">
+      <harmony>
+        <root><root-step>C</root-step></root><kind>major</kind>
+        <frame>
+          <frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+          <frame-note><string>1</string><fret>0</fret></frame-note>
+          <frame-note><string>2</string><fret>1</fret></frame-note>
+          <frame-note><string>3</string><fret>0</fret></frame-note>
+          <frame-note><string>4</string><fret>2</fret></frame-note>
+          <frame-note><string>5</string><fret>3</fret></frame-note>
+        </frame>
+      </harmony>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>fills</text></lyric>
+        <lyric number="2"><syllabic>begin</syllabic><text>win</text></lyric>
+      </note>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>the</text></lyric>
+        <lyric number="2"><syllabic>end</syllabic><text>dow</text></lyric>
+      </note>
+      <note>
+        <pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><syllabic>single</syllabic><text>sky.</text><extend type="start"/></lyric>
+        <lyric number="2"><syllabic>single</syllabic><text>pane.</text><extend type="start"/></lyric>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+        <lyric number="1"><extend type="stop"/></lyric>
+        <lyric number="2"><extend type="stop"/></lyric>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

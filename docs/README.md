@@ -191,8 +191,11 @@ and `Svg.render(scene, font)`.
   key and meter follow it. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
-  systems. Layout fits the rhythmic grid to each verse using the space already
-  available between attacks. A centered syllable can extend below the staff
+  systems. Underlay tracks each staff, voice, verse and side of the staff
+  separately. Chord diagrams have their own rows. During line breaking and
+  justification, only labels in the same row need to clear one another.
+  The [two-verse example](../examples/verses.musicxml) shows how the rows
+  share note positions. A centered syllable can extend below the staff
   header or into unused space before a barline. Continuing hyphens, sustained
   syllables and chord diagrams retain their clearance. TextMetrics estimates
   Latin lyric advances by letter width. The same estimate positions hyphens,

@@ -10,7 +10,9 @@ import static org.scoreengraver.Score.*;
 
 /** One state machine per staff. An open word or melisma survives system and page turns. */
 final class LyricLayout {
-    private record Lane(String verse, String voice, boolean above) {
+    record Lane(String verse, String voice, boolean above) {
+        Lane(String voice, Lyric lyric) { this(lyric.verse(), voice, lyric.above()); }
+
         int number() {
             try { return Integer.parseInt(verse); }
             catch (NumberFormatException e) { return Integer.MAX_VALUE; }
@@ -29,6 +31,8 @@ final class LyricLayout {
     private Time start = Time.ZERO;
 
     boolean continues() { return !links.isEmpty(); }
+
+    boolean continues(Lane lane) { return links.containsKey(lane); }
 
     void measure(Bar bar, List<Anchor> notes, Time duration) {
         if (!active) return;
@@ -49,7 +53,7 @@ final class LyricLayout {
         Map<Lane, Double> lanes = new LinkedHashMap<>();
         for (Lane lane : links.keySet()) lanes.put(lane, Lyric.SIZE);
         for (var item : items)
-            if (item.lyric != null) lanes.merge(new Lane(item.lyric.verse(), item.voice, item.lyric.above()),
+            if (item.lyric != null) lanes.merge(new Lane(item.voice, item.lyric),
                     item.lyric.size(), Math::max);
         if (lanes.isEmpty()) {
             items.clear();

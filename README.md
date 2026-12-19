@@ -50,7 +50,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Guitar bends](examples/bends.mscx)** — Follow MuseScore bends through partial and full releases on tablature and standard staves.
 - **Chord symbols** — Place chord names, extensions and inversions above the music.
 - **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, fret numbers, fingerings and barres.
-- **Lyrics** — Center mixed bold, italic and regular text on notes, stack verses and carry hyphens and sustained syllables across page turns.
+- **[Lyrics](examples/verses.musicxml)** — Space each verse independently, center styled syllables on notes and carry hyphens and sustained syllables across page turns.
 
 [Notation coverage and limitations](docs/README.md#coverage-and-limitations)
 
