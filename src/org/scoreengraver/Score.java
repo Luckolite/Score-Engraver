@@ -52,6 +52,10 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             denominator /= a;
         }
 
+        Time scaled(int factor, int divisor) {
+            return new Time(Math.multiplyExact(numerator, factor), Math.multiplyExact(denominator, divisor));
+        }
+
         public Time plus(Time t) {
             return new Time(Math.addExact(Math.multiplyExact(numerator, t.denominator),
                     Math.multiplyExact(t.numerator, denominator)), Math.multiplyExact(denominator, t.denominator));

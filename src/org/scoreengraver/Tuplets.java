@@ -83,8 +83,7 @@ final class Tuplets {
         var stack = stacks.get(voice);
         if (stack != null) {
             for (Group g : stack)
-                duration = new Time(Math.multiplyExact(duration.numerator(), g.normal),
-                        Math.multiplyExact(duration.denominator(), g.actual));
+                duration = duration.scaled(g.normal, g.actual);
         }
         return duration;
     }

@@ -108,7 +108,10 @@ and `Svg.render(scene, font)`.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Layout fits the rhythmic grid to each verse using the space already
   available between attacks. TextMetrics provides shared width estimates.
-* RestGroups checks silent spans against all staves, explicit breaks, signatures
+* When MuseScore requests counted rests without storing display measures,
+  RestGroups finds runs of full-measure silence and applies the minimum
+  length and manual rest breaks. Explicit rest groups take priority.
+  RestGroups checks silent spans against all staves, explicit breaks, signatures
   and repeat boundaries before folding them. MuseScore display measures do not
   advance the timeline. Each real measure retains its playback anchors.
 * StaffMoves transfers native chords, rests and their attached marks between
@@ -172,7 +175,9 @@ and `Svg.render(scene, font)`.
 * Layout shares horizontal positions across staves and balances system widths.
 * Pagination balances whole systems between explicit page breaks, preserving
   slur continuations, brackets and playback coordinates.
-* MusicXml respects the exporter's beam declaration. When it is absent,
+* Missing MusicXML note types can be recovered from an exact duration,
+  including dots and tuplet ratios. Timing stays in the original divisions.
+  MusicXml respects the exporter's beam declaration. When it is absent,
   a complete primary beam marks that voice as explicitly beamed throughout
   the part. Untagged short notes in that voice retain individual flags.
   Grace groups and other voices can still use automatic beaming.
@@ -213,6 +218,16 @@ The checker pairs opposing strokes with a shared span when MuseScore
 exports an open hairpin as two lines. It counts lyric text separately from notes. Append `--pages` for
 strict page count and per-page comparisons in the supplied order. Matching
 counts do not establish placement, appearance or exact extender lengths.
+
+Use `java -cp build org.scoreengraver.Reference --batch build/references.tsv`
+to run both comparisons across a library. Each UTF-8 row contains the input
+path followed by its SVG page paths in page order, separated by tabs. Give
+paths relative to the working directory or use absolute paths. The checker
+reports differences by one-based input number and returns a failure if any
+file differs on any page. Aggregate counts can still agree when a different
+page turn moves symbols between pages. Importers can also disagree about
+the contents of the source. One MusicXML file has 33 written slides, of
+which the MuseScore reference retains 29. Score Engraver retains all 33.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
 list of input paths, one per line. This checks parsing, event anchors, bounds and

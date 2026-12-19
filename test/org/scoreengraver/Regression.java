@@ -73,6 +73,32 @@ public final class Regression {
         }
     }
 
+    private static void inferredNotation() throws Exception {
+        String note = "<note><pitch><step>D</step><octave>4</octave></pitch><duration>%d</duration>%s</note>";
+        String ratio = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+        var notes = parse("<measure><attributes><divisions>12</divisions></attributes>"
+                + note.formatted(9, "") + note.formatted(4, ratio) + note.formatted(6, "<type>quarter</type>")
+                + "<note><rest/><duration>3</duration></note></measure>").staves().get(0).get(0).events();
+        check(notes.get(0).value() == 8 && notes.get(0).dots() == 1 && notes.get(1).value() == 8
+                && notes.get(1).duration().equals(new Time(1, 3)) && notes.get(2).value() == 4
+                && notes.get(3).value() == 16, "infer absent types while preserving timing and explicit values");
+
+        String bar = "<Measure>%s<voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String xml = "<museScore><Score><Style><createMultiMeasureRests>1</createMultiMeasureRests>"
+                + "<minEmptyMeasures>2</minEmptyMeasures></Style><Staff id='1'>" + bar.formatted("").repeat(2)
+                + bar.formatted("<breakMultiMeasureRest>1</breakMultiMeasureRest>") + bar.formatted("").repeat(2)
+                + "<Measure><voice><Fermata><subtype>fermataAbove</subtype></Fermata>"
+                + "<Fermata><subtype>fermataAbove</subtype></Fermata>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        check(score.form().multipleRests().equals(java.util.Map.of(0, 2, 2, 3)), "native counted rest breaks");
+        check(score.staves().get(0).get(5).directions().size() == 1, "duplicate native fermata");
+        var scene = Layout.engrave(score, 100);
+        check(scene.anchors().size() == 6 && scene.ink().stream().filter(Scene.MultiRest.class::isInstance).count() == 2,
+                "automatic rests keep playback positions");
+    }
+
     private static void multipleRests() throws Exception {
         String rest = "<note><rest measure='yes'/><duration>4</duration></note>";
         String grouped = "<measure><attributes><measure-style><multiple-rest>3</multiple-rest>"
@@ -396,6 +422,7 @@ public final class Regression {
         rollsAndSlides();
         verticalSpacing();
         writtenSpacing();
+        inferredNotation();
         multipleRests();
         repeatBoundaries();
         lyricPlacement();

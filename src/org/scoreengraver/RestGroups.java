@@ -22,24 +22,53 @@ final class RestGroups {
         }
     }
 
-    private static boolean safe(Score score, int first, int end) {
-        Form form = score.form();
-        for (int i = first + 1; i < end; i++) {
-            if (form.at(i) != Form.Rule.SINGLE || form.forwards().contains(i)) return false;
-            for (Form.Ending ending : form.endings())
-                if (ending.first() == i || ending.end() == i) return false;
+    /** Derive display runs only when every staff has a complete measure of silence. */
+    static Form infer(List<List<Bar>> staves, Form form, int minimum, java.util.Set<Integer> breaks) {
+        int size = staves.get(0).size();
+        if (staves.stream().anyMatch(staff -> staff.size() != size)) return form;
+        var groups = new TreeMap<Integer, Integer>();
+        int first = 0;
+        for (int i = 0; i <= size; i++) {
+            boolean silent = i < size && eligible(staves, i, true);
+            if (silent && (i == first || !breaks.contains(i) && joins(staves, form, i))) continue;
+            if (i - first >= minimum) groups.put(first, i - first);
+            first = silent ? i : i + 1;
         }
-        for (var staff : score.staves()) {
-            for (int i = first; i < end; i++) {
-                Bar bar = staff.get(i);
-                if (bar.tab() || !bar.tuplets().isEmpty() || bar.signatures().size() != 1) return false;
-                if (i > first && (bar.before() != Break.AUTO || !bar.directions().isEmpty()
-                        || !bar.opening().equals(staff.get(first).opening()))) return false;
-                for (Direction d : bar.directions())
-                    if (!d.time().equals(Time.ZERO) || d.eventIndex() >= 0) return false;
-                for (Event e : bar.events())
-                    if (e.step() != null || !e.style().lyrics().isEmpty() || !e.style().endpoints().isEmpty())
-                        return false;
+        return new Form(form.rules(), form.forwards(), form.endings(), groups);
+    }
+
+    private static boolean safe(Score score, int first, int end) {
+        for (int i = first; i < end; i++) {
+            if (!eligible(score.staves(), i, false)) return false;
+            if (i > first && !joins(score.staves(), score.form(), i)) return false;
+        }
+        return true;
+    }
+
+    private static boolean joins(List<List<Bar>> staves, Form form, int i) {
+        if (form.at(i) != Form.Rule.SINGLE || form.forwards().contains(i)) return false;
+        for (Form.Ending ending : form.endings())
+            if (ending.first() == i || ending.end() == i) return false;
+        for (var staff : staves) {
+            Bar bar = staff.get(i);
+            if (bar.before() != Break.AUTO || !bar.directions().isEmpty()
+                    || !bar.opening().equals(staff.get(i - 1).opening())) return false;
+        }
+        return true;
+    }
+
+    private static boolean eligible(List<List<Bar>> staves, int i, boolean automatic) {
+        for (var staff : staves) {
+            Bar bar = staff.get(i);
+            if (bar.tab() || !bar.tuplets().isEmpty() || bar.signatures().size() != 1) return false;
+            for (Direction d : bar.directions())
+                if (!d.time().equals(Time.ZERO) || d.eventIndex() >= 0) return false;
+            if (automatic && bar.events().isEmpty()) return false;
+            for (Event e : bar.events()) {
+                if (e.step() != null || !e.style().lyrics().isEmpty() || !e.style().endpoints().isEmpty()
+                        || !e.marks().isEmpty()) return false;
+                if (automatic && (!e.onset().equals(Time.ZERO) || !e.duration().equals(bar.opening().meter().duration())))
+                    return false;
             }
         }
         return true;

@@ -1,6 +1,23 @@
 package org.scoreengraver;
 
+import org.scoreengraver.Score.Time;
+
 final class Durations {
+    record Written(int value, int dots) {}
+
+    static Time length(int value, int dots) {
+        return new Time(4 * ((2L << dots) - 1), (long) value << dots);
+    }
+
+    private static final java.util.Map<Time, Written> WRITTEN = new java.util.HashMap<>();
+    static {
+        for (int value = 1; value <= 128; value *= 2)
+            for (int dots = 0; dots <= 4; dots++)
+                WRITTEN.put(length(value, dots), new Written(value, dots));
+    }
+
+    static Written infer(Time duration) { return WRITTEN.get(duration); }
+
     private Durations() {}
 
     static int value(String type) {

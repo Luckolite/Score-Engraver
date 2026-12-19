@@ -34,6 +34,7 @@ public final class Reference {
         if (ink instanceof Ottava) return "OttavaSegment";
         if (ink instanceof Hairpin) return "HairpinSegment";
         if (ink instanceof Bracket) return "Bracket";
+        if (ink instanceof TabNumber) return "Note";
         if (ink instanceof Beam) return "Beam";
         if (ink instanceof Line l && l.x() != l.endX() && l.y() != l.endY()) return "StemSlash";
         if (ink instanceof Glyph g) {
@@ -50,54 +51,86 @@ public final class Reference {
         return "";
     }
 
+    private record Result(int pages, int referencePages, int pageErrors, int scoreErrors) {
+        boolean exact() { return pages == referencePages && pageErrors == 0; }
+    }
+
     public static void main(String[] args) throws Exception {
-        if (args.length < 2) throw new IllegalArgumentException("Input score followed by reference SVG pages");
-        boolean strict = args[args.length - 1].equals("--pages");
-        int last = args.length - (strict ? 1 : 0);
+        if (args.length == 2 && args[0].equals("--batch")) {
+            int total = 0, exact = 0, aggregate = 0, references = 0;
+            for (String row : Files.readAllLines(Path.of(args[1]))) {
+                if (row.isBlank()) continue;
+                String[] files = row.split("\t");
+                Result result = compare(files, files.length, true, "Input " + ++total + " ");
+                references += result.referencePages;
+                if (result.exact()) exact++;
+                if (result.scoreErrors == 0) aggregate++;
+            }
+            System.out.printf("%d/%d exact, %d/%d aggregate across %d reference pages%n",
+                    exact, total, aggregate, total, references);
+            if (total == 0 || exact != total) throw new AssertionError("Incomplete reference match");
+            return;
+        }
+        boolean strict = args.length > 0 && args[args.length - 1].equals("--pages");
+        Result result = compare(args, args.length - (strict ? 1 : 0), strict, "");
+        if (strict ? !result.exact() : result.scoreErrors > 0) throw new AssertionError("Reference mismatch");
+        System.out.println(result.pages + " pages matched" + (strict ? " individually" : " in aggregate"));
+    }
+
+    private static Result compare(String[] args, int last, boolean strict, String label) throws Exception {
+        if (last < 2) throw new IllegalArgumentException("Input score followed by reference SVG pages");
         var score = ScoreFiles.read(Path.of(args[0]));
         var pages = Layout.pages(score, score.paper());
-        if (strict && pages.size() != last - 1) throw new AssertionError("Page count " + pages.size());
-        Map<String, Integer> reference = new TreeMap<>(), actual = new TreeMap<>();
-        int errors = 0;
+        boolean aligned = pages.size() == last - 1;
+        if (strict && !aligned)
+            System.err.printf("%sPages %d, reference %d%n", label, pages.size(), last - 1);
+        Map<String, Integer> expected = new TreeMap<>(), observed = new TreeMap<>();
+        int pageErrors = 0;
         for (int i = 1; i < last; i++) {
-            try (var input = Files.newInputStream(Path.of(args[i]))) {
-                var nodes = Xml.parse(input).getElementsByTagName("*");
-                var rolls = new RollPaths();
-                var wedges = new WedgePaths();
-                for (int j = 0; j < nodes.getLength(); j++) {
-                    var tag = nodes.item(j).getAttributes().getNamedItem("class");
-                    if (tag != null && tag.getNodeValue().equals("OttavaSegment")
-                            && !nodes.item(j).getNodeName().equals("path")) continue;
-                    if (tag == null) continue;
-                    String name = tag.getNodeValue();
-                    if (name.equals("Tuplet") && nodes.item(j).getNodeName().equals("polyline"))
-                        name = "TupletBracket";
-                    if (name.equals("Tempo") && nodes.item(j) instanceof org.w3c.dom.Element tempo
-                            && "#ffffff".equalsIgnoreCase(tempo.getAttribute("fill"))) continue;
-                    // Unfinished legacy slurs may export as a single move with no drawn segment.
-                    if (name.equals("SlurSegment") && nodes.item(j) instanceof org.w3c.dom.Element path
-                            && path.getAttribute("d").matches("[Mm][-0-9.eE+, ]+")) continue;
-                    if (name.equals("HairpinSegment") && wedges.secondArm((org.w3c.dom.Element) nodes.item(j))) continue;
-                    if (name.equals("Arpeggio") && rolls.continues((org.w3c.dom.Element) nodes.item(j))) continue;
-                    // Transparent reference_renderer grobs keep their class but draw no paths.
-                    if (nodes.item(j) instanceof org.w3c.dom.Element group && group.getNodeName().equals("g")
-                            && group.getElementsByTagName("*").getLength() == 0) continue;
-                    reference.merge(name.equals("MultiMeasureRest") ? "Rest" : name, 1, Integer::sum);
-                }
-            }
-            if (strict) {
+            Map<String, Integer> reference = new TreeMap<>();
+            readPage(Path.of(args[i]), reference);
+            reference.forEach((key, n) -> expected.merge(key, n, Integer::sum));
+            if (strict && aligned) {
+                Map<String, Integer> actual = new TreeMap<>();
                 count(pages.get(i - 1).scene(), actual);
-                errors += differences(reference, actual, "Page " + i);
-                reference.clear();
-                actual.clear();
+                actual.forEach((key, n) -> observed.merge(key, n, Integer::sum));
+                pageErrors += differences(reference, actual, label + "Page " + i);
             }
         }
-        if (!strict) {
-            for (var page : pages) count(page.scene(), actual);
-            errors = differences(reference, actual, "Score");
+        if (!strict || !aligned) for (var page : pages) count(page.scene(), observed);
+        return new Result(pages.size(), last - 1, pageErrors, differences(expected, observed, label + "Score"));
+    }
+
+    private static void readPage(Path pathName, Map<String, Integer> reference) throws Exception {
+        try (var input = Files.newInputStream(pathName)) {
+            var nodes = Xml.parse(input).getElementsByTagName("*");
+            var rolls = new RollPaths();
+            var wedges = new WedgePaths();
+            for (int j = 0; j < nodes.getLength(); j++) {
+                var tag = nodes.item(j).getAttributes().getNamedItem("class");
+                if (tag != null && tag.getNodeValue().equals("OttavaSegment")
+                        && !nodes.item(j).getNodeName().equals("path")) continue;
+                if (tag == null) continue;
+                String name = tag.getNodeValue();
+                // MuseScore associates the round augmentation dot under TAB with its stem.
+                if (name.equals("Stem") && nodes.item(j) instanceof org.w3c.dom.Element stem
+                        && stem.getNodeName().equals("path") && stem.getAttribute("d").matches(
+                        "M0,0( C[-0-9.eE+, ]+){4}0,0")) name = "NoteDot";
+                if (name.equals("Tuplet") && nodes.item(j).getNodeName().equals("polyline"))
+                    name = "TupletBracket";
+                if (name.equals("Tempo") && nodes.item(j) instanceof org.w3c.dom.Element tempo
+                        && "#ffffff".equalsIgnoreCase(tempo.getAttribute("fill"))) continue;
+                // Unfinished legacy slurs may export as a single move with no drawn segment.
+                if (name.equals("SlurSegment") && nodes.item(j) instanceof org.w3c.dom.Element path
+                        && path.getAttribute("d").matches("[Mm][-0-9.eE+, ]+")) continue;
+                if (name.equals("HairpinSegment") && wedges.secondArm((org.w3c.dom.Element) nodes.item(j))) continue;
+                if (name.equals("Arpeggio") && rolls.continues((org.w3c.dom.Element) nodes.item(j))) continue;
+                // Transparent reference_renderer grobs keep their class but draw no paths.
+                if (nodes.item(j) instanceof org.w3c.dom.Element group && group.getNodeName().equals("g")
+                        && group.getElementsByTagName("*").getLength() == 0) continue;
+                reference.merge(name.equals("MultiMeasureRest") ? "Rest" : name, 1, Integer::sum);
+            }
         }
-        if (errors != 0) throw new AssertionError(errors + " category differences");
-        System.out.println(pages.size() + " pages matched" + (strict ? " individually" : " in aggregate"));
     }
 
     /** A wedge open at both ends exports as two opposed lines with one horizontal span. */

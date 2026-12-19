@@ -66,7 +66,7 @@ final class MuseScore {
         moves.apply(staves);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style),
-                form.finish(staves.isEmpty() ? 0 : staves.get(0).size()), Credits.nativeScore(score),
+                form.nativeForm(staves, styles), Credits.nativeScore(score),
                 Numbering.nativeScore(score, style == null ? score : style),
                 PartNames.nativeScore(score, styles, staves.size()), StaffVisibility.nativeStyle(styles));
     }
@@ -169,7 +169,7 @@ final class MuseScore {
                         int value = Durations.value(type);
                         int dots = number(item, "dots", 0);
                         if (dots < 0 || dots > 4) throw new SAXException("Invalid dots");
-                        Time duration = new Time(4 * ((2L << dots) - 1), (long) value << dots);
+                        Time duration = Durations.length(value, dots);
                         if (type.equals("measure"))
                             duration = length.isEmpty() ? track.openingMeter().duration() : fraction(length);
                         for (Element encoded : children(item, "duration")) {

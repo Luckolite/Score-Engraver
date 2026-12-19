@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -18,6 +19,7 @@ final class FormReader {
     }
 
     private final Map<Integer, Rule> rules = new HashMap<>();
+    private final Set<Integer> restBreaks = new HashSet<>();
     private final Set<Integer> forwards = new HashSet<>();
     private final Map<Integer, Ending> endings = new TreeMap<>();
     private record Start(int bar, String label) {}
@@ -25,6 +27,18 @@ final class FormReader {
     Form finish(int count) {
         rules.putIfAbsent(count, Rule.FINAL);
         return new Form(rules, forwards, endings.values().stream().toList(), rests);
+    }
+
+    Form nativeForm(List<List<Score.Bar>> staves, Element styles) {
+        Form form = finish(staves.isEmpty() ? 0 : staves.get(0).size());
+        // Older documents include display measures with explicit counts.
+        if (staves.isEmpty() || !rests.isEmpty()) return form;
+        for (Element style : children(styles, "Style")) {
+            if (number(style, "createMultiMeasureRests", 0) == 0) continue;
+            int minimum = Math.max(1, number(style, "minEmptyMeasures", 2));
+            return RestGroups.infer(staves, form, minimum, restBreaks);
+        }
+        return form;
     }
 
     void musicXml(Element part) {
@@ -73,6 +87,7 @@ final class FormReader {
     }
 
     void nativeMeasure(Element measure, int bar) {
+        if (number(measure, "breakMultiMeasureRest", 0) != 0) restBreaks.add(bar);
         if (has(measure, "startRepeat")) forwards.add(bar);
         if (has(measure, "endRepeat")) rules.put(bar + 1, Rule.BACKWARD);
         nativeLayer(measure, bar);

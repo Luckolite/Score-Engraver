@@ -213,7 +213,24 @@ public final class MusicXml {
             step = 7 * number(pitch, "octave", 4) + degree;
             alter = number(pitch, "alter", 0);
         }
-        int value = Durations.value(text(e, "type"));
+        String typeName = text(e, "type");
+        int value = Durations.value(typeName);
+        int dots = children(e, "dot").size();
+        if (typeName.isEmpty() && !has(e, "grace")
+                && children(e, "rest").stream().noneMatch(r -> "yes".equals(r.getAttribute("measure")))) {
+            Time written = duration;
+            for (Element ratio : children(e, "time-modification")) {
+                int actual = number(ratio, "actual-notes", 1);
+                int normal = number(ratio, "normal-notes", 1);
+                if (actual > 0 && normal > 0)
+                    written = duration.scaled(actual, normal);
+            }
+            Durations.Written inferred = Durations.infer(written);
+            if (inferred != null) {
+                value = inferred.value();
+                if (dots == 0) dots = inferred.dots();
+            }
+        }
         int stem = switch (text(e, "stem")) { case "up" -> 1; case "down" -> -1; default -> 0; };
         Roll roll = null;
         List<String> marks = new ArrayList<>();
@@ -277,7 +294,7 @@ public final class MusicXml {
         List<String> beams = children(e, "beam").stream().map(Node::getTextContent).toList();
         BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
         return new Event(onset, duration, voice, step, alter, text(e, "accidental"),
-                value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
+                value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll, null,
                         Notehead.musicXml(text(e, "notehead")), unpitched));

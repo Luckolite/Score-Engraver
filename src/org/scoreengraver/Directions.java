@@ -103,9 +103,10 @@ final class Directions {
             case "Fingering" -> add(result, time, FINGERING, richText(item), placement);
             case "Fermata", "Articulation" -> {
                 String subtype = text(item, "subtype");
-                if (subtype.startsWith("fermata"))
-                    result.add(new Direction(time, FERMATA, "", subtype.endsWith("Below") || placement.equals("below")));
-                else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
+                if (subtype.startsWith("fermata")) {
+                    Direction hold = new Direction(time, FERMATA, "", subtype.endsWith("Below") || placement.equals("below"));
+                    if (!result.contains(hold)) result.add(hold);
+                } else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
                     add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
             }
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
