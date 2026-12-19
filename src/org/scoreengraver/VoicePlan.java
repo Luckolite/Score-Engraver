@@ -41,13 +41,17 @@ final class VoicePlan {
     void resolve(Bar bar, List<Chord> chords) {
         if (sides.isEmpty()) return;
         Map<Time, List<Integer>> simultaneous = new HashMap<>();
+        Map<Time, List<Integer>> rests = new HashMap<>();
         for (int i = 0; i < chords.size(); i++) {
             Chord chord = chords.get(i);
             Event event = chord.event();
             if (!event.visible() || event.grace()) continue;
-            if (event.step() == null) chords.set(i, rest(chord, chords));
-            else simultaneous.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
+            if (event.step() == null) {
+                chords.set(i, rest(chord, chords));
+                rests.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
+            } else simultaneous.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
         }
+        for (var column : rests.values()) if (column.size() > 1) separateRests(chords, column);
         for (var column : simultaneous.values()) {
             if (column.size() < 2) continue;
             // Respect the engraved left/right order before separating adjacent voices.
@@ -99,8 +103,43 @@ final class VoicePlan {
         }
     }
 
+    private static boolean positioned(Event e) {
+        var placement = e.style().placement();
+        return placement.restStep() != null || placement.head().y() != 0;
+    }
+
+    private static double reach(Chord chord, int side) {
+        int value = chord.event().value();
+        if (value <= 2) return (value == 1) == (side > 0) ? .55 : 0;
+        return new Scene.Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), 0, 0, chord.size()).reach(side);
+    }
+
+    private static void separateRests(List<Chord> chords, List<Integer> column) {
+        // Place fixed positions first, retaining voice order for the automatic rows.
+        column.sort(Comparator.comparing(i -> !positioned(chords.get(i).event())));
+        for (int i = 1; i < column.size(); i++) {
+            int index = column.get(i);
+            Chord chord = chords.get(index);
+            if (positioned(chord.event())) continue;
+            int side = chord.direction();
+            double y = chord.high();
+            // Walk outwards. Each move permanently clears at least one occupied row.
+            for (int j = 0; j < i; j++) {
+                Chord other = chords.get(column.get(j));
+                double row = other.high() + other.event().style().placement().head().y();
+                double above = row - reach(other, -1) - reach(chord, 1) - .2;
+                double below = row + reach(other, 1) + reach(chord, -1) + .2;
+                if (y <= above || y >= below) continue;
+                y = side > 0 ? Math.floor(above) : Math.ceil(below);
+                j = -1;
+            }
+            if (y != chord.high()) chords.set(index, chord.moveRest(y));
+        }
+    }
+
     private static Chord rest(Chord rest, List<Chord> chords) {
         Event event = rest.event();
+        if (event.style().placement().restStep() != null) return rest;
         int side = rest.direction();
         double y = switch (event.value()) {
             case 1 -> side > 0 ? 0 : 4;
@@ -108,10 +147,7 @@ final class VoicePlan {
             default -> 2 - side;
         };
         double clearance = event.value() == 4 ? 2.25 : 1.5;
-        if (event.value() >= 16) {
-            var glyph = new Scene.Glyph(0xe4e3 + Integer.numberOfTrailingZeros(event.value()), 0, 0, rest.size());
-            clearance = Math.max(clearance, glyph.reach(side) + .75);
-        }
+        if (event.value() >= 16) clearance = Math.max(clearance, reach(rest, side) + .75);
         for (Chord other : chords) {
             if (other.event().step() == null || !other.event().visible() || other.event().grace()) continue;
             if (!event.onset().equals(other.event().onset()) && event.value() != 1) continue;

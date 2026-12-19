@@ -720,6 +720,42 @@ public final class Regression {
                 && l.value().equals("2") && l.y() > top + 4), "lower fingering");
     }
 
+    private static void restPlacement() throws Exception {
+        String measure = """
+                <measure><attributes><clef><sign>%s</sign><line>%d</line></clef></attributes>
+                  <note><rest><display-step>C</display-step><display-octave>4</display-octave></rest>
+                  <duration>1</duration><type>quarter</type></note></measure>
+                """;
+        var scene = Layout.engrave(parse(measure.formatted("G", 2) + measure.formatted("F", 4)), 100);
+        var first = scene.anchors().get(0);
+        var last = scene.anchors().get(1);
+        check(first.y() - first.top() == 5 && last.y() - last.top() == -1, "rest follows active clef");
+        var voices = Layout.engrave(ScoreFiles.read(Path.of("examples/rest-voices.musicxml")), 100);
+        var pinned = voices.anchors().get(0);
+        check(pinned.y() - pinned.top() == -1, "authored rest survives automatic voice placement");
+        var rests = voices.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.rest())
+                .map(Scene.Glyph.class::cast).toList();
+        check(rests.size() == 16, "four rests in each column");
+        for (var a : rests) for (var b : rests) {
+            if (a == b || a.x() != b.x() || a.y() > b.y()) continue;
+            check(a.y() + a.reach(1) < b.y() - b.reach(-1), "automatic rests clear neighboring voices");
+        }
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <Rest><durationType>quarter</durationType><dots>1</dots><offset x="1" y="-2"/>
+                    <NoteDot><offset x=".3" y=".25"/></NoteDot></Rest>
+                  <Rest><durationType>quarter</durationType><pos x="0" y="2"/></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8))), null);
+        var shifted = Layout.engrave(nativeScore, 100);
+        var a = shifted.anchors().get(0);
+        var b = shifted.anchors().get(1);
+        check(a.y() == a.top() && b.y() == b.top() + 4 && a.headX() == a.x() + 1, "native rest offsets");
+        check(shifted.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe1e7
+                && Math.abs(g.x() - a.headX() - 1.25) < .001 && g.y() == a.y() - .25), "native rest dot");
+    }
+
     private static void verticalSpace() throws Exception {
         var beam = new Scene.Beam(1, 5, 8, 4.5, -.5);
         check(beam.top() == 4 && beam.bottom() == 5, "beam extends towards heads");
@@ -1099,6 +1135,9 @@ public final class Regression {
         voices();
         tieClearance();
         verticalSpace();
+        restPlacement();
+        DrumMapTest.main(new String[0]);
+        HarmonyTest.main(new String[0]);
         technique();
         chordMarks();
         gestures();

@@ -135,8 +135,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 throw new IllegalArgumentException("Missing or out-of-range TAB string");
             return (fret.string() - 1) * bar.ruleSpacing();
         }
-        if (note.step() == null) return note.value() == 1 ? 1 : 2;
-        return 4 - .5 * (note.step() - bar.at(note.onset()).clef().bottomStep());
+        Integer step = note.step() == null ? note.style().placement().restStep() : note.step();
+        if (step == null) return note.value() == 1 ? 1 : 2;
+        return 4 - .5 * (step - bar.at(note.onset()).clef().bottomStep());
     }
 
     static boolean splitUnison(Event a, Event b) {

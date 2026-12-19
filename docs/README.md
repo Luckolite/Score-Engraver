@@ -468,11 +468,21 @@ and `Svg.render(scene, font)`.
   hooks open at line breaks. Brackets follow a shared beam on the stem side
   or the outside notes of the group. Labels stay level. Open fragments and
   groups with a rest at either end use horizontal brackets. [Nested example](../examples/tuplets.musicxml)
+* [Four-voice rests](../examples/rest-voices.musicxml) shows how simultaneous
+  rests occupy separate rows. MusicXML rest display steps follow the current
+  clef. Native rest offsets, legacy positions and dot offsets move the printed
+  symbols while retaining their rhythmic anchors.
+* Harmony displays MusicXML chord kinds, symbols, degree modifications and
+  inversions. An explicit bass takes precedence over an inferred bass.
+  Multiple chord groups appear side by side, with degrees on the same baseline.
 * DrumMap reads staff positions, stem directions and notehead shapes from
   MuseScore instrument definitions. Kit changes use the active map across all
   voices, with line positions relative to each staff. Clefs follow explicit
   clef changes in the file. MusicXML unpitched display steps use the
-  same centered grid. Unmapped native hits default to the center line.
+  same centered grid. A native drumset without an instrument map uses
+  standard positions for MIDI pitches 27 through 87. Some specialty heads
+  use approximate shapes. Explicit maps take precedence, with unspecified
+  hits on the center line.
   The display step on an unpitched event does not identify its MIDI sound.
 * Notehead selects duration-specific normal, X, circled X, plus, diamond,
   square and upright or inverted triangle glyphs. The slur fitter and geometry
@@ -829,6 +839,6 @@ without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, additional
-spanners, automatic drum selection for missing maps, advanced tablature and Android
+spanners, specialty percussion heads, advanced tablature and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore on representative scores.

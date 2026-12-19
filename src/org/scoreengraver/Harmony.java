@@ -1,12 +1,17 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
+import java.util.TreeMap;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
 
 /** Convert chord spellings and inversions to display text independently of playback pitches. */
 final class Harmony {
+    private static final int[] NATURAL = {0, 2, 4, 5, 7, 9, 11};
+
     private Harmony() {}
 
     // MuseScore tonal pitch classes ascend by fifths, starting at F natural for 13.
@@ -29,10 +34,31 @@ final class Harmony {
         return tpc < 0 ? "" : "CDEFGAB".charAt(degree(tpc)) + accidental(alteration(tpc));
     }
 
-    private static String xmlPitch(Element item, String name) {
-        for (Element pitch : children(item, name))
-            return text(pitch, name + "-step") + accidental(number(pitch, name + "-alter", 0));
-        return "";
+    private static String display(Element element, String fallback) {
+        return element.hasAttribute("text") ? element.getAttribute("text") : fallback;
+    }
+
+    private static String alteration(double value, boolean plusMinus) {
+        if (value == 0) return "";
+        if (plusMinus && Math.abs(value) == 1) return value > 0 ? "+" : "-";
+        if (Math.abs(value) <= 2 && value == Math.rint(value)) return accidental((int) value);
+        return "(" + (value > 0 ? "+" : "") + value + ")";
+    }
+
+    private static String xmlPitch(Element pitch) {
+        String name = pitch.getTagName();
+        if (name.equals("function")) return pitch.getTextContent().strip();
+        boolean numeral = name.equals("numeral");
+        String label = "";
+        for (Element step : children(pitch, name + (numeral ? "-root" : "-step")))
+            label = display(step, step.getTextContent().strip());
+        for (Element alter : children(pitch, name + "-alter")) {
+            if ("no".equals(alter.getAttribute("print-object"))) continue;
+            String sign = alteration(decimal(pitch, name + "-alter", 0), false);
+            String location = alter.getAttribute("location");
+            return location.equals("left") || location.isEmpty() && numeral ? sign + label : label + sign;
+        }
+        return label;
     }
 
     static void nativeItem(Element item, Time time, List<Direction> result, DiagramReader.Defaults defaults) {
@@ -57,28 +83,148 @@ final class Harmony {
     static void musicXml(Element item, Time cursor, int divisions, List<Direction> result) {
         if ("no".equals(item.getAttribute("print-object"))) return;
         Time time = cursor.plus(new Time(number(item, "offset", 0), divisions));
-        String root = xmlPitch(item, "root");
-        StringBuilder suffix = new StringBuilder();
-        for (Element kind : children(item, "kind")) {
-            String explicit = kind.getAttribute("text");
-            String type = kind.getTextContent().strip();
-            if (type.equals("none")) root = "";
-            suffix.append(explicit.isEmpty() ? quality(type) : explicit);
-        }
-        for (Element degree : children(item, "degree")) {
-            if ("no".equals(degree.getAttribute("print-object"))) continue;
-            suffix.append(switch (text(degree, "degree-type")) {
-                case "add" -> "add";
-                case "subtract" -> "no";
-                default -> "";
-            });
-            suffix.append(accidental(number(degree, "degree-alter", 0))).append(text(degree, "degree-value"));
+        // Each root starts a separate harmony-chord group with its own degrees and bass.
+        var groups = new StringJoiner(" | ");
+        var items = children(item, null);
+        int start = 0;
+        for (int i = 1; i <= items.size(); i++) {
+            if (i == items.size() || switch (items.get(i).getTagName()) {
+                case "root", "numeral", "function" -> true;
+                default -> false;
+            }) {
+                groups.add(chord(items.subList(start, i)));
+                start = i;
+            }
         }
         var frames = children(item, "frame");
         FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
                 ? null : DiagramReader.musicXml(frames.get(0));
-        add(result, time, root, suffix.toString(), xmlPitch(item, "bass"),
-                "below".equals(item.getAttribute("placement")), diagram);
+        add(result, time, groups.toString(), "", "", "below".equals(item.getAttribute("placement")), diagram);
+    }
+
+    private static String chord(List<Element> group) {
+        Element root = group.get(0), kind = null, inversion = null, bass = null;
+        var degrees = new ArrayList<Element>();
+        for (Element item : group) {
+            switch (item.getTagName()) {
+                case "kind" -> kind = item;
+                case "inversion" -> inversion = item;
+                case "bass" -> bass = item;
+                case "degree" -> degrees.add(item);
+            }
+        }
+        if (kind == null) return xmlPitch(root);
+        String type = kind.getTextContent().strip();
+        if (type.equals("none")) return display(kind, "N.C.");
+        StringBuilder label = new StringBuilder(xmlPitch(root)).append(quality(kind, type));
+        boolean round = "yes".equals(kind.getAttribute("parentheses-degrees"));
+        boolean square = "yes".equals(kind.getAttribute("bracket-degrees"));
+        var marks = new StringJoiner(round || square ? "," : "");
+        for (Element degree : degrees)
+            if (!"no".equals(degree.getAttribute("print-object"))) marks.add(degreeLabel(degree));
+        if (marks.length() > 0) {
+            if (round) label.append('(').append(marks).append(')');
+            else if (square) label.append('[').append(marks).append(']');
+            else label.append(marks);
+        }
+        if (inversion != null && inversion.hasAttribute("text")) label.append(inversion.getAttribute("text"));
+        if (bass != null) {
+            String pitch = xmlPitch(bass);
+            var separators = children(bass, "bass-separator");
+            if (!pitch.isEmpty()) label.append(separators.isEmpty() ? "/" : separators.get(0).getTextContent()).append(pitch);
+        } else if (inversion != null && !inversion.hasAttribute("text") && root.getTagName().equals("root")) {
+            label.append(invertedBass(root, type, degrees, Integer.parseInt(inversion.getTextContent().strip())));
+        }
+        return label.toString();
+    }
+
+    private static String degreeLabel(Element degree) {
+        String prefix = "", sign = "", value = "";
+        for (Element part : children(degree, null)) {
+            String content = part.getTextContent().strip();
+            switch (part.getTagName()) {
+                case "degree-type" -> prefix = display(part, switch (content) {
+                    case "add" -> "add";
+                    case "subtract" -> "no";
+                    default -> "";
+                });
+                case "degree-alter" -> sign = alteration(decimal(degree, "degree-alter", 0),
+                        "yes".equals(part.getAttribute("plus-minus")));
+                case "degree-value" -> value = symbol(part.getAttribute("symbol")) + display(part, content);
+            }
+        }
+        return prefix + sign + value;
+    }
+
+    // Keep scale degrees separate from chromatic offsets so an inverted C# major spells its third E#.
+    private static String invertedBass(Element root, String type, List<Element> degrees, int index) {
+        if (index <= 0) return "";
+        int[] tones = switch (type) {
+            case "major", "minor", "diminished", "augmented" -> new int[]{3, 5};
+            case "major-sixth", "minor-sixth" -> new int[]{3, 5, 6};
+            case "dominant", "major-seventh", "minor-seventh", "diminished-seventh", "augmented-seventh",
+                    "half-diminished", "major-minor" -> new int[]{3, 5, 7};
+            case "major-ninth", "minor-ninth", "dominant-ninth" -> new int[]{3, 5, 7, 9};
+            case "major-11th", "minor-11th", "dominant-11th" -> new int[]{3, 5, 7, 9, 11};
+            case "major-13th", "minor-13th", "dominant-13th" -> new int[]{3, 5, 7, 9, 11, 13};
+            case "suspended-second" -> new int[]{2, 5};
+            case "suspended-fourth" -> new int[]{4, 5};
+            case "power" -> new int[]{5};
+            default -> new int[0];
+        };
+        var intervals = new TreeMap<Integer, Double>();
+        boolean diminished = type.contains("diminished");
+        for (int tone : tones) {
+            double delta = switch (tone) {
+                case 3 -> diminished || type.startsWith("minor") || type.equals("major-minor") ? -1 : 0;
+                case 5 -> diminished ? -1 : type.startsWith("augmented") ? 1 : 0;
+                case 7 -> type.equals("diminished-seventh") ? -2 : type.startsWith("major") ? 0 : -1;
+                default -> 0;
+            };
+            intervals.put(tone, delta);
+        }
+        for (Element degree : degrees) {
+            int tone = number(degree, "degree-value", 0);
+            if (tone <= 1) continue;
+            double delta = decimal(degree, "degree-alter", 0);
+            switch (text(degree, "degree-type")) {
+                case "subtract" -> intervals.remove(tone);
+                case "add" -> intervals.put(tone, delta - (tone == 7 ? 1 : 0));
+                case "alter" -> intervals.merge(tone, delta, Double::sum);
+            }
+        }
+        String steps = "CDEFGAB";
+        int first = steps.indexOf(text(root, "root-step"));
+        if (first < 0 || index > intervals.size()) return "";
+        var interval = intervals.entrySet().stream().skip(index - 1).findFirst().orElseThrow();
+        int offset = (interval.getKey() - 1) % 7;
+        int target = (first + offset) % 7;
+        int chromatic = Math.floorMod(NATURAL[target] - NATURAL[first], 12);
+        double alter = decimal(root, "root-alter", 0) + NATURAL[offset] - chromatic + interval.getValue();
+        return "/" + steps.charAt(target) + alteration(alter, false);
+    }
+
+    private static String symbol(String type) {
+        return switch (type) {
+            case "major" -> "△";
+            case "minor", "major-minor" -> "-";
+            case "augmented" -> "+";
+            case "diminished" -> "°";
+            case "half-diminished" -> "ø";
+            default -> "";
+        };
+    }
+
+    private static String quality(Element kind, String type) {
+        if (!"yes".equals(kind.getAttribute("use-symbols"))) return display(kind, quality(type));
+        String base = type.equals("major-minor") || type.equals("half-diminished") ? type : type.split("-", 2)[0];
+        String symbol = symbol(base);
+        if (symbol.isEmpty()) return display(kind, quality(type));
+        String extension = switch (type) {
+            case "major", "minor", "augmented", "diminished", "half-diminished", "major-minor" -> "";
+            default -> quality(type).replaceFirst("^[a-z]+", "");
+        };
+        return symbol + display(kind, extension);
     }
 
     private static void add(List<Direction> result, Time time, String root, String suffix,
@@ -114,6 +260,12 @@ final class Harmony {
             case "minor-13th" -> "m13";
             case "suspended-second" -> "sus2";
             case "suspended-fourth" -> "sus4";
+            case "Neapolitan" -> "N6";
+            case "Italian" -> "It+6";
+            case "French" -> "Fr+6";
+            case "German" -> "Ger+6";
+            case "pedal" -> " pedal";
+            case "Tristan" -> " Tristan";
             case "power" -> "5";
             case "none" -> "N.C.";
             default -> kind;

@@ -1,0 +1,42 @@
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Voices</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1" implicit="yes">
+      <attributes><divisions>8</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><rest><display-step>A</display-step><display-octave>5</display-octave></rest><duration>8</duration><voice>1</voice><type>quarter</type></note>
+      <backup><duration>8</duration></backup>
+      <note><rest/><duration>8</duration><voice>2</voice><type>quarter</type></note>
+      <backup><duration>8</duration></backup>
+      <note><rest/><duration>8</duration><voice>3</voice><type>quarter</type></note>
+      <backup><duration>8</duration></backup>
+      <note><rest/><duration>8</duration><voice>4</voice><type>quarter</type></note>
+    </measure>
+    <measure number="2" implicit="yes">
+      <note><rest/><duration>4</duration><voice>1</voice><type>eighth</type></note>
+      <backup><duration>4</duration></backup>
+      <note><rest/><duration>4</duration><voice>2</voice><type>eighth</type></note>
+      <backup><duration>4</duration></backup>
+      <note><rest/><duration>4</duration><voice>3</voice><type>eighth</type></note>
+      <backup><duration>4</duration></backup>
+      <note><rest/><duration>4</duration><voice>4</voice><type>eighth</type></note>
+    </measure>
+    <measure number="3" implicit="yes">
+      <note><rest/><duration>2</duration><voice>1</voice><type>16th</type></note>
+      <backup><duration>2</duration></backup>
+      <note><rest/><duration>2</duration><voice>2</voice><type>16th</type></note>
+      <backup><duration>2</duration></backup>
+      <note><rest/><duration>2</duration><voice>3</voice><type>16th</type></note>
+      <backup><duration>2</duration></backup>
+      <note><rest/><duration>2</duration><voice>4</voice><type>16th</type></note>
+    </measure>
+    <measure number="4" implicit="yes">
+      <note><rest/><duration>1</duration><voice>1</voice><type>32nd</type></note>
+      <backup><duration>1</duration></backup>
+      <note><rest/><duration>1</duration><voice>2</voice><type>32nd</type></note>
+      <backup><duration>1</duration></backup>
+      <note><rest/><duration>1</duration><voice>3</voice><type>32nd</type></note>
+      <backup><duration>1</duration></backup>
+      <note><rest/><duration>1</duration><voice>4</voice><type>32nd</type></note>
+    </measure>
+  </part>
+</score-partwise>

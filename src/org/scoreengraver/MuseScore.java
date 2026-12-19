@@ -251,8 +251,12 @@ final class MuseScore {
                                 ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         int direction = direction(text(item, "StemDirection"));
                         if (item.getTagName().equals("Rest")) {
+                            Placement placed = notePlacement(item, Placement.DEFAULT, dots);
+                            Style rest = placed == Placement.DEFAULT ? Style.DEFAULT
+                                    : new Style(BeamMode.AUTO, false, List.of(), null, List.of(), null,
+                                            null, Notehead.NORMAL, false, placed);
                             events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,
-                                    direction, false, 0, visible(item), List.of(), List.of(), Style.DEFAULT));
+                                    direction, false, 0, visible(item), List.of(), List.of(), rest));
                         } else {
                             boolean first = true;
                             var marks = marks(item);
@@ -395,9 +399,7 @@ final class MuseScore {
         return new Placement(group, Offset.ZERO, stem, roll, List.of(), HeadSide.AUTO, DotSide.AUTO, extension);
     }
 
-    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
-                               Placement placement, int dotCount, Tremolo tremolo,
-                               List<Endpoint> endpoints) throws SAXException {
+    private static Placement notePlacement(Element note, Placement placement, int dotCount) {
         Offset position = offset(note);
         List<Offset> dots = dotCount == 0 ? List.of()
                 : children(note, "NoteDot").stream().limit(dotCount).map(MuseScore::offset).toList();
@@ -411,7 +413,13 @@ final class MuseScore {
             case "down" -> DotSide.BELOW;
             default -> DotSide.AUTO;
         };
-        placement = placement.note(position, dots, side, dotSide);
+        return placement.note(position, dots, side, dotSide);
+    }
+
+    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
+                               Placement placement, int dotCount, Tremolo tremolo,
+                               List<Endpoint> endpoints) throws SAXException {
+        placement = notePlacement(note, placement, dotCount);
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;

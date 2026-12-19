@@ -259,16 +259,20 @@ public final class MusicXml {
         return true;
     }
 
+    private static Integer displayStep(Element display) {
+        String name = text(display, "display-step");
+        int degree = name.length() == 1 ? "CDEFGAB".indexOf(name) : -1;
+        return degree < 0 ? null : 7 * number(display, "display-octave", 4) + degree;
+    }
+
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
                               boolean explicitBeams, int part, MusicXmlSlurs slurs, int divisions) {
         Integer step = null;
         double alter = 0;
         boolean unpitched = has(e, "unpitched");
         if (unpitched) {
-            Element display = children(e, "unpitched").get(0);
-            String name = text(display, "display-step");
-            int degree = name.length() == 1 ? "CDEFGAB".indexOf(name) : -1;
-            step = degree < 0 ? DrumMap.CENTER : 7 * number(display, "display-octave", 4) + degree;
+            step = displayStep(children(e, "unpitched").get(0));
+            if (step == null) step = DrumMap.CENTER;
         } else if (!has(e, "rest")) {
             Element pitch = children(e, "pitch").get(0);
             int degree = "CDEFGAB".indexOf(text(pitch, "step"));
@@ -285,6 +289,10 @@ public final class MusicXml {
             default -> DotSide.AUTO;
         };
         Placement placement = Placement.DEFAULT.note(Offset.ZERO, List.of(), HeadSide.AUTO, dotSide);
+        if (step == null) {
+            Integer position = displayStep(children(e, "rest").get(0));
+            if (position != null) placement = placement.withRestStep(position);
+        }
         if (typeName.isEmpty() && !has(e, "grace")
                 && children(e, "rest").stream().noneMatch(r -> "yes".equals(r.getAttribute("measure")))) {
             Time written = duration;

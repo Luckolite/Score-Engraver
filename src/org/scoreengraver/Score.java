@@ -451,7 +451,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     /** Explicit sides are independent of stem direction. Positive extension lengthens a free stem. */
     public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
-                            HeadSide headSide, DotSide dotSide, double stemExtension) {
+                            HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
+                         HeadSide headSide, DotSide dotSide, double stemExtension) {
+            this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, null);
+        }
+
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots) {
             this(chord, head, stem, roll, dots, HeadSide.AUTO, DotSide.AUTO, 0);
         }
@@ -469,7 +474,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement note(Offset head, List<Offset> dots, HeadSide headSide, DotSide dotSide) {
             if (head == Offset.ZERO && dots.isEmpty() && headSide == HeadSide.AUTO && dotSide == DotSide.AUTO)
                 return this;
-            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension);
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep);
+        }
+
+        Placement withRestStep(int step) {
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step);
         }
 
         Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
