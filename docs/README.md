@@ -647,8 +647,8 @@ when encountered. Use SpanAudit to detect omitted segments.
 
 In the 184-score run, all 4,390 output slur outlines passed. MuseScore supplied
 4,390 measurable curves and seven empty paths. Of the 2,298 printed slurs
-at least four spaces wide, 16 had a mean tip angle above 50° relative to
-the chord. The first pass with larger heads produced 21. Small outward tip adjustments reduced the count to 16. This measurement in `SlurAudit --pages` flags candidates for visual review.
+at least four spaces wide, 6 had a mean tip angle above 50° relative to
+the chord. The first pass with larger heads produced 21. Small outward tip adjustments reduced the count to six. This measurement in `SlurAudit --pages` flags candidates for visual review.
 A high arch can be necessary to clear intervening notes.
 
 For spans of at least 40 staff

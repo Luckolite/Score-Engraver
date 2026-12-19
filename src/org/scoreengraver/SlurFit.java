@@ -77,9 +77,9 @@ final class SlurFit {
             end = b;
             left = priorLeft;
             right = priorRight;
-            return;
+        } else {
+            clearStaffRule(line, true);
         }
-        clearStaffRule(line, true);
         // A small outward tip shift can replace excessive handle rise.
         // Retry the obstacle fit at fixed candidate tips and retain a
         // candidate only if both tips stay clear and the shoulder rise falls.
