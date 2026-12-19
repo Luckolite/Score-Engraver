@@ -21,7 +21,7 @@ final class StaffShift {
         if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame());
         if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx, r.centerY() + dy);
         if (op instanceof BendStroke b)
-            return new BendStroke(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.label());
+            return new BendStroke(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.label(), b.shape());
         if (op instanceof Slide s) return new Slide(s.x() + dx, s.y() + dy, s.endX() + dx, s.endY() + dy, s.style());
         if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy, a.style());
         if (op instanceof Caption c)
@@ -33,7 +33,7 @@ final class StaffShift {
         if (op instanceof Glyph g) return new Glyph(g.code(), g.x() + dx, g.y() + dy, g.scale());
         if (op instanceof Beam b)
             return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke());
-        if (op instanceof TabNumber t) return new TabNumber(t.x() + dx, t.y() + dy, t.fret());
+        if (op instanceof TabNumber t) return new TabNumber(t.x() + dx, t.y() + dy, t.fret(), t.parentheses());
         if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,

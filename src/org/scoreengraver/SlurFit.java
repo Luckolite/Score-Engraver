@@ -65,7 +65,9 @@ final class SlurFit {
                 clear(tab.x(), sign * tab.y() + .83);
             } else if (op instanceof BendStroke bend) {
                 clear(bend.x(), sign * bend.y() + .35);
-                clear(bend.endX(), sign * bend.endY() + (sign < 0 && !bend.label().isEmpty() ? 2 : .35));
+                if (bend.angled()) clear((bend.x() + bend.endX()) / 2, sign * bend.corner() + .35);
+                double outsideBend = sign < 0 ? -bend.top() : bend.bottom();
+                clear(bend.endX(), outsideBend + .35);
             } else if (op instanceof Glyph g) {
                 glyph(g);
             } else if (op instanceof TupletMark t) {

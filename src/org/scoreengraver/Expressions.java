@@ -73,7 +73,7 @@ final class Expressions {
             } else if (op instanceof BendStroke b) {
                 double half = Math.max(.3, .75 * TextMetrics.ems(b.label()));
                 ranges.add(new Range(Math.min(b.x(), b.endX() - half), b.endX() + half,
-                        Math.min(b.y(), b.endY()) - (b.label().isEmpty() ? .1 : 1.65), Math.max(b.y(), b.endY()) + .1));
+                        b.top(), b.bottom()));
             } else if (op instanceof Slide s) {
                 double pad = s.clearance();
                 double label = s.labelSize() > 0 ? s.labelSize() + .45 : 0;

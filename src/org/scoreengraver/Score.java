@@ -259,7 +259,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public enum CurveKind {
-        SLUR, TIE, SLIDE, GLISSANDO, HAMMER_ON, PULL_OFF;
+        SLUR, TIE, SLIDE, GLISSANDO, HAMMER_ON, PULL_OFF, BEND;
         boolean legato() { return this == HAMMER_ON || this == PULL_OFF; }
         boolean connectsHeads() { return this == SLIDE || this == GLISSANDO; }
     }
@@ -269,7 +269,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         boolean wavy() { return line == SlideLine.WAVY; }
     }
     public record Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide,
-                           String technique) {
+                           String technique, GuitarBend bend) {
+        public Endpoint {
+            if ((kind == CurveKind.BEND) != (bend != null))
+                throw new IllegalArgumentException("Expected bend data only for bend endpoints");
+        }
+        public Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide, String technique) {
+            this(kind, start, number, direction, slide, technique, null);
+        }
         public Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide) {
             this(kind, start, number, direction, slide, "");
         }

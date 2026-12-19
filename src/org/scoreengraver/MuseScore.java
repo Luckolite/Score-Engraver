@@ -426,6 +426,10 @@ final class MuseScore {
         }
         for (Element span : children(parent, "Spanner")) {
             String name = span.getAttribute("type");
+            if (name.equals("GuitarBend")) {
+                GuitarBend.read(parent, span, result);
+                continue;
+            }
             CurveKind type = switch (name) {
                 case "Slur" -> CurveKind.SLUR;
                 case "Tie" -> CurveKind.TIE;

@@ -12,7 +12,7 @@ import static org.scoreengraver.Score.*;
 
 /** Compare imported spans with printed fragments, allowing for different system breaks. */
 public final class SpanAudit {
-    private enum Kind { SLUR, TIE, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL }
+    private enum Kind { BEND, SLUR, TIE, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL }
     private record Key(Kind kind, String voice, String number, Integer pitch) {}
     private record Start(int system, int bar, int event) {}
 
@@ -50,6 +50,7 @@ public final class SpanAudit {
                             Kind kind = switch (end.kind()) {
                                 case SLUR, HAMMER_ON, PULL_OFF -> Kind.SLUR;
                                 case TIE -> Kind.TIE;
+                                case BEND -> Kind.BEND;
                                 case GLISSANDO, SLIDE -> Kind.SLIDE;
                             };
                             var key = new Key(kind, event.voice(), end.kind() + "/" + end.number(),
@@ -108,6 +109,7 @@ public final class SpanAudit {
             for (Ink ink : layout.scene().ink().subList(box.firstInk(), box.endInk())) {
                 Kind kind;
                 if (ink instanceof Curve c) kind = c.kind() == CurveKind.TIE ? Kind.TIE : Kind.SLUR;
+                else if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) kind = Kind.BEND;
                 else if (ink instanceof Slide) kind = Kind.SLIDE;
                 else if (ink instanceof Hairpin) kind = Kind.HAIRPIN;
                 else if (ink instanceof Ottava) kind = Kind.OCTAVE;

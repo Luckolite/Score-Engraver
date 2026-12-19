@@ -53,7 +53,7 @@ abstract class Drawing {
                 }
                 end();
             } else if (op instanceof TabNumber t) {
-                text(Integer.toString(t.fret()), t.x(), t.y() + .53, Align.CENTER,
+                text(t.text(), t.x(), t.y() + .53, Align.CENTER,
                         new Type(Face.SANS, 1.48, false, false), true);
             } else if (op instanceof MultiRest r) multiRest(r);
             else if (op instanceof Arpeggio a) arpeggio(a);

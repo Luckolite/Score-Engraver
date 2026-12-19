@@ -182,6 +182,11 @@ public final class Layout {
                     if (note.style().bend() != null)
                         trailing.merge(column, chord.after() + BendLayout.reserve(note, measure.tab()), Math::max);
                     for (Endpoint endpoint : note.style().endpoints()) {
+                        if (endpoint.kind() == CurveKind.BEND) {
+                            if (endpoint.start()) trailing.merge(column, chord.after() + 1.65, Math::max);
+                            else if (note.onset().equals(Time.ZERO)) columns.merge(column, 1.5, Math::max);
+                            continue;
+                        }
                         if (!endpoint.kind().connectsHeads()) continue;
                         if (!endpoint.start()) {
                             if (note.onset().equals(Time.ZERO) && !note.grace())
@@ -478,9 +483,9 @@ public final class Layout {
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span,
                          int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets,
-                         Barlines barlines) {
+                         Barlines barlines, Curves curves) {
         int noteStart = anchors.size();
-        new Notation(ink, anchors, staff, i, top, cross, tuplets).draw(bar, grid.chords.get(staff),
+        new Notation(ink, anchors, staff, i, top, cross, tuplets, curves).draw(bar, grid.chords.get(staff),
                 origin + span / 2,
                 event -> origin + grid.offsets.get(new Column(event)).at(scale));
         var notes = anchors.subList(noteStart, anchors.size());
@@ -611,7 +616,7 @@ public final class Layout {
                         i += restCount - 1;
                     } else {
                         measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks,
-                                tuplets, barlines);
+                                tuplets, barlines, curves.get(staff));
                     }
                 }
                 if (!visible.get(staff)) {

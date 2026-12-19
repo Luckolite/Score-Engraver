@@ -17,10 +17,14 @@ public final class Reference {
         };
         if (ink instanceof Diagram d) return d.name().isBlank() ? "" : "Harmony";
         if (ink instanceof Arpeggio) return "Arpeggio";
+        if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) return "GuitarBendSegment";
         if (ink instanceof Slide) return "GlissandoSegment";
         if (ink instanceof Curve c) return c.kind() == Score.CurveKind.TIE ? "TieSegment" : "SlurSegment";
         if (ink instanceof Label label) return switch (label.mark()) {
             case FINGERING -> "Fingering";
+            case SIGN -> "Marker";
+            case JUMP -> "Jump";
+            case LEGATO -> "Legato";
             case HARMONY -> "Harmony";
             case TEMPO -> "Tempo";
             case DYNAMIC -> "Dynamic";
@@ -57,7 +61,7 @@ public final class Reference {
             if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
             if (code >= 0xe4ce && code <= 0xe4d5) return "Breath";
             if (code >= 0xe4c0 && code <= 0xe4cd || code == 0xe4d6) return "Fermata";
-            if (code == 0xe610 || code == 0xe612) return "Articulation";
+            if (code == 0xe610 || code == 0xe612 || code == 0xe614) return "Articulation";
             if (code == 0xe1e7) return "NoteDot";
             if (code == 0xe650 || code == 0xe655) return "PedalSegment";
             if (code >= 0xe566 && code <= 0xe56e) return "Ornament";
@@ -153,6 +157,9 @@ public final class Reference {
                         && !nodes.item(j).getNodeName().equals("path")) continue;
                 if (tag == null) continue;
                 String name = tag.getNodeValue();
+                // A TAB bend exports an unfilled curve and a separate filled arrowhead.
+                if (name.equals("GuitarBendSegment") && nodes.item(j) instanceof org.w3c.dom.Element path
+                        && !"none".equals(path.getAttribute("fill"))) continue;
                 // A single-chord path can contain several disconnected strokes.
                 if ((name.equals("TremoloSingleChord") || name.equals("TremoloTwoChord"))
                         && nodes.item(j) instanceof org.w3c.dom.Element path) {
@@ -235,6 +242,8 @@ public final class Reference {
             int paths = ink instanceof Label l && l.mark() == Score.Mark.TEMPO
                     && l.value().length() > 1 && Character.getType(l.value().charAt(0)) == Character.PRIVATE_USE
                     ? 2 : 1;
+            if (ink instanceof BendStroke b && b.shape() == BendStroke.Shape.TAB && !b.label().isEmpty())
+                actual.merge("GuitarBendText", 1, Integer::sum);
             if (ink instanceof Label l && l.mark() == Score.Mark.REHEARSAL) paths = 2; // frame and text
             if (ink instanceof ExtensionLine line) {
                 // Each pedal notch joins two native segments. A trill sign
@@ -263,7 +272,7 @@ public final class Reference {
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
+                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = lily ? switch (key) {
                 case "Note" -> "NoteHead";

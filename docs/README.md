@@ -189,8 +189,12 @@ and `Svg.render(scene, font)`.
   `Bend` points in hundredths of a whole tone. BendLayout leaves room beside
   the fret for the arrow, hold or release and prints the amount in whole
   tones. Consecutive equal points share one level. This covers the printed
-  shape only. Native `GuitarBend` spanners, vibrato and exact point timing
-  are outside this reader.
+  shape only. Vibrato and exact point timing remain outside this reader.
+* GuitarBend pairs native MuseScore spanners by voice and string. Each
+  chain uses the original pitch to label partial releases. Tablature keeps
+  the rhythm stems, hides intermediate frets and shows the returning fret
+  in parentheses. Standard staves use angled lines between noteheads.
+  [Bend and release example](../examples/bends.mscx)
   [String technique example](../examples/strings.musicxml)
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
   VoiceMarks puts accidentals from simultaneous voices into common columns,

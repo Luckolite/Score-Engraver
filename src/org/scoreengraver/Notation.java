@@ -9,7 +9,7 @@ import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
-record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets) {
+record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
         double axis() { return axis(x, direction, size); }
@@ -45,7 +45,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     marks.addAll(note.marks());
                 }
                 if (measure.tab() && note.step() != null)
-                    ink.add(new TabNumber(origin, y, note.style().fret().number()));
+                    curves.tabNumber(ink, bar, h.index(), origin, y, note.style().fret().number());
                 else head(note, chord, h, origin, y);
                 if (note.style().bend() != null)
                     BendLayout.place(ink, note, measure.tab(), origin + h.offset(), y, top);

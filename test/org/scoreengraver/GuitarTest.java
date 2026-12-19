@@ -67,5 +67,48 @@ final class GuitarTest {
         if (strokes.size() != 2 || !strokes.get(0).label().equals("1/2")
                 || strokes.get(0).x() != strokes.get(0).endX() || strokes.get(1).y() != strokes.get(1).endY())
             throw new AssertionError("Pre-bend and hold");
+        nativeBends(file);
+    }
+
+    private static void nativeBends(Path file) throws Exception {
+        String score = """
+                <museScore version="4.70"><Score><Part><Staff id="1"><StaffType group="tablature">
+                <lines>6</lines></StaffType></Staff></Part><Staff id="1"><Measure><voice>
+                %s%s%s%s</voice></Measure></Staff></Score></museScore>
+                """;
+        String note = """
+                <Chord><durationType>quarter</durationType><Note><pitch>%d</pitch>
+                <string>0</string><fret>3</fret>%s</Note></Chord>
+                """;
+        String start = "<Spanner type='GuitarBend'><GuitarBend><guitarBendType>0</guitarBendType>"
+                + "</GuitarBend><next><location/></next></Spanner>";
+        String stop = "<Spanner type='GuitarBend'><prev><location/></prev></Spanner>";
+        String first = note.formatted(67, start);
+        String peak = note.formatted(69, stop + start);
+        String partial = note.formatted(68, stop + start);
+        String last = note.formatted(67, stop);
+        Scene tab = render(file, score.formatted(first, peak, partial, last));
+        var bends = find(tab, BendStroke.class);
+        if (tab.anchors().size() != 4 || !find(tab, TabNumber.class).stream().map(TabNumber::text)
+                .toList().equals(List.of("3", "(3)"))
+                || !bends.stream().map(BendStroke::label).toList().equals(List.of("1", "1/2", ""))
+                || bends.get(0).endY() != bends.get(1).y() || bends.get(1).endY() != bends.get(2).y()
+                || bends.get(1).endY() - bends.get(1).y() < 2)
+            throw new AssertionError("Partial and full releases must preserve rhythm and share bend levels");
+        Scene standard = render(file, score.replace("tablature", "pitched").replace("6", "5")
+                .formatted(first, peak, partial, last));
+        var angles = find(standard, BendStroke.class);
+        if (angles.size() != 3 || !angles.stream().allMatch(BendStroke::angled))
+            throw new AssertionError("Standard staff bend segments");
+        String split = "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>";
+        Scene wrapped = render(file, score.formatted(first, peak + split, partial, last));
+        if (find(wrapped, BendStroke.class).size() != 4)
+            throw new AssertionError("Bend crossing a system break");
+        String hidden = "<visible>0</visible>" + start.replace(">0<", ">1<");
+        Scene pre = render(file, score.formatted(note.formatted(67, hidden), peak, "", last));
+        var arrow = find(pre, BendStroke.class).get(0);
+        if (arrow.x() != arrow.endX() || arrow.x() != pre.anchors().get(1).x()
+                || find(pre, TabNumber.class).size() != 2)
+            throw new AssertionError("Pre-bend on the visible target");
     }
 }

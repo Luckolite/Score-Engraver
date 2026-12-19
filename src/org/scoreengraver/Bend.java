@@ -51,8 +51,8 @@ public record Bend(List<Double> levels) {
         return values.isEmpty() || values.size() == 1 && values.get(0) == 0 ? null : new Bend(values);
     }
 
-    static String label(double semitones) {
-        if (semitones == 2) return "full";
+    static String label(double semitones, boolean compact) {
+        if (semitones == 2) return compact ? "1" : "full";
         double quarters = semitones * 2;
         if (quarters != Math.rint(quarters)) return Double.toString(semitones / 2);
         int n = (int) quarters;
@@ -60,6 +60,12 @@ public record Bend(List<Double> levels) {
             case 1 -> "1/4";
             case 2 -> "1/2";
             case 3 -> "3/4";
+            default -> "";
+        };
+        if (compact && n >= 4) return (n / 4) + switch (n % 4) {
+            case 1 -> "¼";
+            case 2 -> "½";
+            case 3 -> "¾";
             default -> "";
         };
         return n < 4 ? fraction : (n / 4) + (fraction.isEmpty() ? "" : " " + fraction);

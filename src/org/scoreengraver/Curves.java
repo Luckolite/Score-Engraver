@@ -26,6 +26,7 @@ final class Curves {
         double nearestRule(double relative) { return Math.rint(relative / spacing) * spacing; }
     }
 
+    private final Map<Point, GuitarBend.Link> bends = new HashMap<>();
     private final List<Bar> bars;
     private final ArrayDeque<Span> pending;
     private final List<Continuation> active = new ArrayList<>();
@@ -55,6 +56,11 @@ final class Curves {
                     } else if (!starts.isEmpty()) {
                         Start start = starts.pop();
                         var span = new Span(start.point, point, start.mark, start.direction);
+                        if (end.kind() == CurveKind.BEND) {
+                            var source = bars.get(start.point.bar).events().get(start.point.event);
+                            bends.put(point, GuitarBend.Link.join(bends.get(start.point), start.mark.bend(),
+                                    end.bend(), source));
+                        }
                         spans.add(span);
                         if (end.kind().legato()) techniques.put(new Pair(start.point, point), span);
                     }
@@ -79,6 +85,14 @@ final class Curves {
         pending = new ArrayDeque<>(spans);
     }
 
+    // A bend target still carries rhythm and a playback anchor. Only a full release reprints the fret.
+    void tabNumber(List<Ink> ink, int bar, int event, double x, double y, int fret) {
+        var link = bends.isEmpty() ? null : bends.get(new Point(bar, event));
+        if (link == null) ink.add(new TabNumber(x, y, fret));
+        else if (link.targetPreBend()) ink.add(new TabNumber(x, y, link.fret()));
+        else if (link.end() == 0) ink.add(new TabNumber(x, y, link.fret(), true));
+    }
+
     boolean continues() { return !active.isEmpty(); }
 
     void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks) {
@@ -95,6 +109,19 @@ final class Curves {
             Span span = item.span;
             Anchor from = span.from.bar < first ? null : notes.get(span.from);
             Anchor to = span.to.bar >= end ? null : notes.get(span.to);
+            if (span.mark.kind() == CurveKind.BEND) {
+                var bend = bends.get(span.to);
+                var stroke = bend.fragment(line, from, to, bars.get(first).tab(), span.direction);
+                ink.add(stroke);
+                line.obstacles.add(stroke);
+                if (stroke.shape() == BendStroke.Shape.TAB && bend.kind() == GuitarBend.Kind.PRE_BEND
+                        && to != null && to.headX() > stroke.endX()) {
+                    var hold = new BendStroke(stroke.endX(), stroke.endY(), to.headX(), stroke.endY(), "");
+                    ink.add(hold);
+                    line.obstacles.add(hold);
+                }
+                continue;
+            }
             if (span.mark.kind().connectsHeads()) {
                 Slide slide = slide(line, from, to, item);
                 if (slide != null) ink.add(slide);
