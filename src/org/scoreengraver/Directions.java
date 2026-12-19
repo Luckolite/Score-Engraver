@@ -88,7 +88,7 @@ final class Directions {
                 ExtensionReader.ornaments(ornaments, time, result);
             for (Element fermata : children(notation, "fermata")) {
                 if (!"no".equals(fermata.getAttribute("print-object")))
-                    result.add(new Direction(time, FERMATA, "", "inverted".equals(fermata.getAttribute("type"))));
+                    result.add(Fermata.musicXml(fermata, time, FERMATA));
             }
             for (Element group : children(notation, "technical")) {
                 for (Element mark : children(group, null)) {
@@ -114,8 +114,8 @@ final class Directions {
                 String subtype = text(item, "subtype");
                 if (subtype.equals("ornamentTrill")) {
                     ExtensionReader.trill(time, below(EXTENSION, placement), result);
-                } else if (subtype.startsWith("fermata")) {
-                    Direction hold = new Direction(time, FERMATA, "", subtype.endsWith("Below") || placement.equals("below"));
+                } else if (subtype.startsWith("fermata") || item.getTagName().equals("Fermata")) {
+                    Direction hold = Fermata.nativeMark(item, subtype, placement, time);
                     if (!result.contains(hold)) result.add(hold);
                 } else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
                     add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);

@@ -6,7 +6,7 @@ import static org.scoreengraver.Form.Rule;
 
 /** Barline positions are shared by all staves, including the gaps in piano systems. */
 final class Barlines {
-    private static final double LIGHT = .16, HEAVY = .5;
+    private static final double LIGHT = .16, HEAVY = .5, SEPARATION = .37, REPEAT_DISTANCE = .7;
     static final double DOUBLE_SPACE = .55;
     private final Form form;
     private final boolean doubleEnd;
@@ -40,23 +40,49 @@ final class Barlines {
         positions[boundary - first] = x;
     }
 
+    private Rule rule(int index) {
+        if (index == 0) return Rule.NONE;
+        if (doubleEnd && index == positions.length - 1) return Rule.DOUBLE;
+        return form.at(first + index);
+    }
+
+    /** Centre over the rule itself, excluding repeat dots. */
+    double center(int boundary) {
+        int index = boundary - first;
+        double x = positions[index];
+        Rule rule = rule(index);
+        if (forward(index)) return shared(rule) ? x - HEAVY / 2 : x + (HEAVY / 2 + REPEAT_DISTANCE + LIGHT / 2) / 2;
+        return x - switch (rule) {
+            case SINGLE, NONE -> 0;
+            case HEAVY -> HEAVY / 2;
+            case DOUBLE -> LIGHT + SEPARATION / 2;
+            case HEAVY_DOUBLE -> HEAVY + SEPARATION / 2;
+            default -> (LIGHT + SEPARATION + HEAVY) / 2;
+        };
+    }
+
+    private boolean forward(int index) {
+        return index + 1 < positions.length && form.forwards().contains(first + index);
+    }
+
+    private static boolean shared(Rule rule) { return rule == Rule.BACKWARD || rule == Rule.FINAL; }
+
     void draw(List<Ink> ink, double[] tops, double[] bottoms, java.util.Set<Integer> joins,
               java.util.BitSet visible) {
         for (int i = 0; i < positions.length; i++) {
             double x = positions[i];
             if (Double.isNaN(x)) continue; // Inside a multi-measure rest.
-            boolean forward = i + 1 < positions.length && form.forwards().contains(first + i);
-            Rule rule = i == 0 ? Rule.NONE : form.at(first + i);
-            if (doubleEnd && i == positions.length - 1) rule = Rule.DOUBLE;
+            boolean forward = forward(i);
+            Rule rule = rule(i);
             for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1)) {
                 double top = tops[staff], bottom = bottoms[staff];
                 double start = joins.contains(staff - 1) && visible.get(staff - 1) ? bottoms[staff - 1] : top;
                 double center = (top + bottom) / 2;
                 if (forward) {
-                    boolean shared = rule == Rule.BACKWARD || rule == Rule.FINAL;
+                    boolean shared = shared(rule);
                     double axis = shared ? x - .25 : x + .25;
                     if (!shared) stroke(ink, axis, start, bottom, HEAVY);
-                    stroke(ink, axis + .7, start, bottom, LIGHT);
+                    stroke(ink, axis + REPEAT_DISTANCE, start, bottom, LIGHT);
                     dots(ink, axis + 1.35, center);
                     if (!shared) continue;
                 }
@@ -67,7 +93,7 @@ final class Barlines {
                         double left = rule == Rule.REVERSE || rule == Rule.HEAVY_DOUBLE ? HEAVY : LIGHT;
                         double right = rule == Rule.DOUBLE || rule == Rule.REVERSE ? LIGHT : HEAVY;
                         stroke(ink, x - right / 2, start, bottom, right);
-                        stroke(ink, x - right - .37 - left / 2, start, bottom, left);
+                        stroke(ink, x - right - SEPARATION - left / 2, start, bottom, left);
                         if (rule == Rule.BACKWARD) dots(ink, x - 1.6, center);
                     }
                     case NONE -> { }

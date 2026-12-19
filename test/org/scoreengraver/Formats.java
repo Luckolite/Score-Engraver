@@ -497,6 +497,7 @@ final class Formats {
             dotOffsets(file);
             ExtensionsTest.run(file);
             TremoloTest.run(file);
+            FermataTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

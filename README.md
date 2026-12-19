@@ -105,12 +105,12 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
 | Tie geometry | 4,508/4,508 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 708 pages |
-| MuseScore across the library | 181/184 files matched | Total counts of checked symbols across 744 reference pages |
-| MuseScore page layout | 157/184 files matched | Page count and checked symbol counts on every page |
+| MuseScore across the library | 180/184 files matched | Total counts of checked symbols across 744 reference pages |
+| MuseScore page layout | 156/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,258/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore staff placement | 1.07 staff spaces mean absolute difference | 6,120 staff rows across 147 aligned scores |
+| MuseScore staff placement | 1.02 staff spaces mean absolute difference | 6,120 staff rows across 147 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 | reference_renderer 2.26 symbols | 93/99 scores matched | Total counts of six symbol types across 400 reference pages |
 | reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |
@@ -118,9 +118,12 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | reference_renderer staff rows | 85/98 scores matched | Same row inventory and page turns, with no close notehead pairs |
 | reference_renderer guitar tablature | 695/695 frets matched | Three pages after correcting the converter’s tuning in the reference |
 
-Three scores differ in overall symbol counts. MuseScore added line breaks in two,
+Four scores differ in overall symbol counts. MuseScore added line breaks in two,
 splitting brackets and hairpins. Its MusicXML import omitted four grace-note
 slides in the third. Score Engraver keeps all 33 slides in that file.
+In the fourth, two notes in a chord specify the same fermata. MuseScore
+exports two identical paths at the same position. Score Engraver draws
+one sign. The comparison counts both reference paths.
 
 Of the 158 files with comparable staff rows, 157 matched every notehead and 147 also matched
 page turns. One piano score has the same number of systems with different measures on each line.

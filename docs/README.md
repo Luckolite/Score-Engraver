@@ -172,6 +172,10 @@ and `Svg.render(scene, font)`.
   leaves space for flags and beams and draws strokes as filled polygons,
   including on stemless whole notes. Buzz rolls use the SMuFL buzz glyph.
   Alternating tremolos across staves or barlines are unsupported.
+* Fermata maps eight shapes across MusicXML and MuseScore, including the
+  two Henze variants and the curlew. Holds follow their note or rest, or
+  centre over a barline excluding repeat dots. Matching holds at the same
+  position on one side of a chord share a single printed sign.
 * Articulations fits marks after the measure’s voices have drawn their
   stems and beams. Simultaneous voices place articulations on the stem
   side unless the score specifies a side. Supported ornaments include

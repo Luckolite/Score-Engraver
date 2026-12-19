@@ -423,7 +423,8 @@ public final class Layout {
     }
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span,
-                         int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets) {
+                         int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets,
+                         Barlines barlines) {
         int noteStart = anchors.size();
         new Notation(ink, anchors, staff, i, top, cross, tuplets).draw(bar, grid.chords.get(staff),
                 origin + span / 2,
@@ -432,7 +433,19 @@ public final class Layout {
         lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
             double at = origin + grid.position(d.time(), scale, span);
-            if (d.eventIndex() >= 0 && d.extension() != null && d.extension().action() == Extension.Action.END) {
+            if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
+                at = barlines.center(d.mark() == Mark.LEFT_FERMATA ? i : i + 1);
+            } else if (d.mark() == Mark.FERMATA && d.eventIndex() < 0) {
+                // Native fermatas precede the event at the cursor. A full rest
+                // has a printed centre independent of its playback column.
+                for (Anchor anchor : notes) {
+                    Event event = bar.events().get(anchor.index());
+                    if (event.visible() && !event.grace() && event.onset().equals(d.time())) {
+                        at = anchor.headX();
+                        break;
+                    }
+                }
+            } else if (d.eventIndex() >= 0 && d.extension() != null && d.extension().action() == Extension.Action.END) {
                 // A MusicXML wavy-line stop includes the note it is attached to.
                 var event = bar.events().get(d.eventIndex());
                 at = origin + grid.position(event.onset().plus(event.duration()), scale, span);
@@ -529,15 +542,17 @@ public final class Layout {
                     if (i + 1 == end)
                         span = right - x - Barlines.closing(score.form(), end);
                     int restCount = rests.count(i);
+                    int next = i + Math.max(1, restCount);
+                    x += span + Barlines.closing(score.form(), next);
+                    if (staff == leading) barlines.set(next, next == end ? ruleEnd : x);
                     if (restCount > 0) {
                         rests.draw(ink, anchors, bars, staff, i, origin, top, span);
                         for (Direction d : bars.get(i).directions()) marks.add(d, origin + 1.4);
                         i += restCount - 1;
                     } else {
-                        measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks, tuplets);
+                        measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks,
+                                tuplets, barlines);
                     }
-                    x += span + Barlines.closing(score.form(), i + 1);
-                    if (staff == leading) barlines.set(i + 1, i + 1 == end ? ruleEnd : x);
                 }
                 if (!visible.get(staff)) {
                     // Keep the timing grid and event identities of silent bars.

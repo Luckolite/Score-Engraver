@@ -62,6 +62,18 @@ public final class MusicXml {
                             if (cursor.numerator() < 0) throw new SAXException("Backup before measure");
                             graceIndex = 0;
                         }
+                        case "barline" -> {
+                            Mark mark = switch (e.getAttribute("location")) {
+                                case "left" -> Mark.LEFT_FERMATA;
+                                case "middle" -> Mark.FERMATA;
+                                default -> Mark.RIGHT_FERMATA;
+                            };
+                            for (Element item : children(e, "fermata")) {
+                                if ("no".equals(item.getAttribute("print-object"))) continue;
+                                Direction hold = Fermata.musicXml(item, cursor, mark);
+                                group.get(hold.below() ? group.size() - 1 : 0).directions.add(hold);
+                            }
+                        }
                         case "harmony" -> Harmony.musicXml(e, cursor, divisions,
                                 group.get(number(e, "staff", 1) - 1).directions);
                         case "direction" -> Directions.musicXml(e, cursor, divisions,

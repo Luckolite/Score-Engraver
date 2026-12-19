@@ -44,6 +44,11 @@ final class Expressions {
 
     void add(Direction direction, double x) {
         if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
+        if (Fermata.isHold(direction.mark())) {
+            for (Located old : items)
+                if (old.x == x && Fermata.isHold(old.direction.mark()) && old.direction.below() == direction.below()
+                        && old.direction.value().equals(direction.value())) return;
+        }
         items.add(new Located(direction, x));
     }
 
@@ -89,7 +94,7 @@ final class Expressions {
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
         for (Located item : items) {
             Mark mark = item.direction.mark();
-            if (mark == FINGERING || mark == BOW || mark == FERMATA)
+            if (mark == FINGERING || mark == BOW || Fermata.isHold(mark))
                 technique(ink, ranges, item, top, height);
         }
         // Octave lines hug the notes. Chord names and other text sit outside them.
@@ -118,7 +123,7 @@ final class Expressions {
                     if (d.below()) below = sign;
                     else above = sign;
                 }
-                case FINGERING, BOW, FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
+                case FINGERING, BOW, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));
                 }
@@ -208,18 +213,16 @@ final class Expressions {
     private static void technique(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {
         Direction d = item.direction;
         boolean finger = d.mark() == FINGERING;
-        boolean hold = d.mark() == FERMATA;
+        Fermata hold = Fermata.isHold(d.mark()) ? Fermata.shape(d.value()) : null;
         boolean up = d.value().equals("up-bow");
-        double width = finger ? d.value().length() * .92 : hold ? 2.42 : up ? 1 : 1.25;
+        double width = finger ? d.value().length() * .92 : hold != null ? hold.width : up ? 1 : 1.25;
         double x = item.x - width / 2;
-        double size = finger ? 1.48 : hold ? 1.34 : up ? 2 : 1.28;
+        double size = finger ? 1.48 : hold != null ? hold.height : up ? 2 : 1.28;
         double limit = edge(ranges, x, x + width, d.below(), top, height);
         double y = d.below() ? limit + .42 : limit - .42 - size;
         if (finger) ink.add(new Label(FINGERING, d.value(), x, y + 1.25));
-        else {
-            int code = hold ? (d.below() ? 0xe4c1 : 0xe4c0) : (up ? 0xe612 : 0xe610);
-            ink.add(new Glyph(code, x, hold && d.below() ? y : y + size, 1));
-        }
+        else if (hold != null) ink.add(hold.glyph(x, y, d.below()));
+        else ink.add(new Glyph(up ? 0xe612 : 0xe610, x, y + size, 1));
         ranges.add(new Range(x, x + width, y, y + size));
     }
 

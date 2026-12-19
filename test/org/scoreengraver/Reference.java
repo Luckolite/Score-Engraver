@@ -55,7 +55,7 @@ public final class Reference {
             if (Notehead.radius(code) > 0) return "Note";
             if (code >= 0xe4e3 && code <= 0xe4ea) return "Rest";
             if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
-            if (code == 0xe4c0 || code == 0xe4c1) return "Fermata";
+            if (code >= 0xe4c0 && code <= 0xe4cd || code == 0xe4d6) return "Fermata";
             if (code == 0xe610 || code == 0xe612) return "Articulation";
             if (code == 0xe1e7) return "NoteDot";
             if (code == 0xe650 || code == 0xe655) return "PedalSegment";
