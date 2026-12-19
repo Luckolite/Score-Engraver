@@ -782,8 +782,18 @@ differs from MuseScore's. If offsets reverse the endpoints or controls in
 a new layout, the engraver keeps the curve left to right.
 In a controlled MuseScore 4.7.5 SVG comparison, a one-space offset to the
 left control point and a one-space translation each produced the same
-relative coordinate changes in both engines. MusicXML Bézier coordinates
-still need import support.
+relative coordinate changes in both engines. [MusicXML authored slurs](../examples/xml-slur-coordinates.musicxml)
+sample absolute and relative tip positions, separate incoming and outgoing
+Bézier controls, orientation, and an intermediate point inside a system.
+The same coordinate model applies to ties. Controls use tenths relative
+to their respective tips, with positive MusicXML y directed upward.
+An explicit intermediate point joins adjacent curves and inherits the
+preceding line style when unspecified. Plain continuation tags retain the
+logical slur without adding a point.
+
+MusicXML deprecated division-based Bézier offsets and mapping an explicitly
+positioned continuation point to both sides of a newly chosen system
+break remain to be addressed.
 NativeSpanners matches modern slur endpoints using the saved voice and
 measure offsets, fractional time and grace note index. This lets two slurs
 cross, start together or share a destination. When location data is absent,

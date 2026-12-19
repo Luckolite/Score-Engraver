@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <movement-title>Drawn Phrases</movement-title>
+  <part-list><score-part id="P1"><part-name>Violin</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="start" orientation="over" bezier-x="80" bezier-y="55" relative-y="10"/></notations></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="stop" bezier-x="-70" bezier-y="55" relative-y="10"/></notations></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="start" orientation="over" default-x="12" default-y="-5" bezier-x="65" bezier-y="40"/></notations></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="stop" default-x="0" default-y="12" bezier-x="-65" bezier-y="35"/></notations></note>
+    </measure>
+    <measure number="3">
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="start" orientation="over" line-type="dashed" default-y="2" bezier-x="35" bezier-y="30"/></notations></note>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="continue" default-x="6.4" default-y="15" bezier-x="-30" bezier-y="10" bezier-x2="20" bezier-y2="20"/></notations></note>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><slur type="stop" default-y="15" bezier-x="-15" bezier-y="20"/></notations></note>
+    </measure>
+  </part>
+</score-partwise>

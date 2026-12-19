@@ -267,6 +267,57 @@ public final class Regression {
         check(Math.abs(nativeScore.systemLayout().staffSize(0, 0) - .56) < 1e-8, "native size and small-staff multiplier");
     }
 
+    private static void xmlCurveCoordinates() throws Exception {
+        String note = "<note><pitch><step>%s</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type>%s</note>";
+        String start = "<notations><slur type='start' orientation='over' default-x='12' default-y='-5'"
+                + " relative-x='2' relative-y='3' bezier-x='65' bezier-y='40'/></notations>";
+        String stop = "<notations><slur type='stop' default-x='0' default-y='12'"
+                + " bezier-x='-55' bezier-y='35'/></notations>";
+        var score = parse("<measure>" + note.formatted("E", start) + note.formatted("F", "")
+                + note.formatted("G", "") + note.formatted("A", stop) + "</measure>");
+        var scene = Layout.engrave(score.withLastSystemFillLimit(0), 110);
+        var curve = scene.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                .findFirst().orElseThrow();
+        var a = scene.anchors().get(0);
+        var b = scene.anchors().get(3);
+        double radius = Notehead.NORMAL.printedRadius(4);
+        check(Math.abs(curve.x() - (a.headX() - radius + 1.4)) < 1e-7
+                && Math.abs(curve.y() - (a.top() + .2)) < 1e-7
+                && Math.abs(curve.endX() - (b.headX() - radius)) < 1e-7
+                && Math.abs(curve.endY() - (b.top() - 1.2)) < 1e-7,
+                "MusicXML default and relative slur coordinates");
+        check(Math.abs(curve.arm() - 6.5) < 1e-7 && Math.abs(curve.rightArm() - 5.5) < 1e-7
+                && Math.abs(curve.leftY() - curve.y() + 4) < 1e-7
+                && Math.abs(curve.rightY() - curve.endY() + 3.5) < 1e-7,
+                "MusicXML independent controls relative to the tips");
+        check(SlurAudit.clear(scene), "authored MusicXML slur clears notes and stems");
+        String first = "<notations><slur type='start' orientation='over' line-type='dashed' bezier-x='35' bezier-y='35'/></notations>";
+        String waypoint = "<notations><slur type='continue' default-x='6.4' default-y='15'"
+                + " bezier-x='-30' bezier-y='10' bezier-x2='45' bezier-y2='20'/></notations>";
+        String last = "<notations><slur type='stop' bezier-x='-35' bezier-y='35'/></notations>";
+        var multi = parse("<measure>" + note.formatted("E", first) + note.formatted("F", "")
+                + note.formatted("G", waypoint) + note.formatted("A", last) + "</measure>");
+        var connected = Layout.engrave(multi.withLastSystemFillLimit(0), 110);
+        var segments = connected.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+        check(segments.size() == 2 && Math.abs(segments.get(0).endX() - segments.get(1).x()) < 1e-7
+                && Math.abs(segments.get(0).endY() - segments.get(1).y()) < 1e-7,
+                "explicit continue joins two cubic segments at the same point");
+        check(!segments.get(0).stroke().solid() && segments.get(0).stroke().equals(segments.get(1).stroke())
+                && Math.abs(segments.get(0).rightY() - segments.get(0).endY() + 1) < 1e-7
+                && Math.abs(segments.get(1).leftY() - segments.get(1).y() + 2) < 1e-7,
+                "continue inherits stroke and reads both control handles");
+        String tieStart = "<notations><tied type='start' orientation='under' bezier-x='20' bezier-y='-8'/></notations>";
+        String tieEnd = "<notations><tied type='stop' bezier-x='-20' bezier-y='-9'/></notations>";
+        var tied = Layout.engrave(parse("<measure>" + note.formatted("E", tieStart) + note.formatted("E", tieEnd)
+                + note.formatted("F", "") + note.formatted("G", "") + "</measure>"), 110);
+        var tie = tied.ink().stream().filter(op -> op instanceof Scene.Curve c && c.kind() == CurveKind.TIE)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(Math.abs(tie.leftY() - tie.y() - .8) < 1e-7 && Math.abs(tie.rightY() - tie.endY() - .9) < 1e-7,
+                "MusicXML tie controls remain independently editable");
+    }
+
     private static void manualPlacement() throws Exception {
         String music = """
                 <museScore><Score><Staff id="1"><Measure><voice>
@@ -1000,6 +1051,7 @@ public final class Regression {
         rollsAndSlides();
         verticalSpacing();
         authoredStaffVisibility();
+        xmlCurveCoordinates();
         staffSizes();
         turnWindows();
         phraseBreaks();

@@ -35,6 +35,7 @@ public final class MusicXml {
             List<Staff> group = new ArrayList<>();
             group.add(new Staff());
             var placement = new PartPlacement();
+            var slurs = new MusicXmlSlurs();
             int divisions = 1;
             for (Element measure : children(part, "measure")) {
                 var links = new BeamLinks();
@@ -95,7 +96,7 @@ public final class MusicXml {
                             }
                             String voice = text(e, "voice");
                             boolean explicit = beamSupport.orElse(false) || !grace && written.contains(voice);
-                            Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size());
+                            Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs);
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
                             // Display steps are relative to the bottom rule. Normalize reduced
@@ -217,9 +218,12 @@ public final class MusicXml {
         return voices;
     }
 
-    private static boolean endpoint(Element item, List<Endpoint> endpoints, int part) {
+    private static boolean endpoint(Element item, List<Endpoint> endpoints, int part, String voice, MusicXmlSlurs slurs) {
+        if (item.getTagName().equals("slur")) {
+            slurs.read(item, voice, part, endpoints);
+            return true;
+        }
         CurveKind kind = switch (item.getTagName()) {
-            case "slur" -> CurveKind.SLUR;
             case "tied" -> CurveKind.TIE;
             case "slide" -> CurveKind.SLIDE;
             case "glissando" -> CurveKind.GLISSANDO;
@@ -232,11 +236,7 @@ public final class MusicXml {
         if (!start && !item.getAttribute("type").equals("stop")) return true;
         if ("no".equals(item.getAttribute("print-object"))) return true;
         String number = item.getAttribute("number");
-        int direction = switch (item.getAttribute("placement")) {
-            case "above" -> 1;
-            case "below" -> -1;
-            default -> 0;
-        };
+        int direction = MusicXmlSlurs.direction(item);
         SlideStyle slide = SlideStyle.PLAIN;
         String technique = "";
         if (start && kind.connectsHeads()) {
@@ -253,13 +253,14 @@ public final class MusicXml {
             if (technique.isEmpty()) technique = kind == CurveKind.HAMMER_ON ? "H" : "P";
         }
         endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
-                direction, slide, technique, null, start && (kind == CurveKind.SLUR || kind == CurveKind.TIE)
-                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID, kind == CurveKind.SLUR ? part : 0));
+                direction, slide, technique, null, start && kind == CurveKind.TIE
+                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID, 0,
+                kind == CurveKind.TIE ? SlurPlacement.musicXml(item) : SlurPlacement.NONE));
         return true;
     }
 
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
-                              boolean explicitBeams, int part) {
+                              boolean explicitBeams, int part, MusicXmlSlurs slurs) {
         Integer step = null;
         double alter = 0;
         boolean unpitched = has(e, "unpitched");
@@ -321,12 +322,12 @@ public final class MusicXml {
                     roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0, shape);
                     continue;
                 }
-                if (endpoint(group, endpoints, part)) continue;
+                if (endpoint(group, endpoints, part, voice, slurs)) continue;
                 if (group.getTagName().equals("technical")) {
                     if (has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
                     if (has(group, "bend")) bend = Bend.musicXml(group);
-                    for (var technique : children(group, null)) endpoint(technique, endpoints, part);
+                    for (var technique : children(group, null)) endpoint(technique, endpoints, part, voice, slurs);
                     continue;
                 }
                 for (Element mark : children(group, null)) {

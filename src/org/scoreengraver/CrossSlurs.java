@@ -109,6 +109,12 @@ final class CrossSlurs {
         }
     }
 
+    private static SlurPlacement.Tip xmlTip(Score score, Anchor anchor) {
+        if (anchor == null) return null;
+        Bar bar = score.staves().get(anchor.staff()).get(anchor.bar());
+        return new SlurPlacement.Tip(anchor, bar.events().get(anchor.index()), bar);
+    }
+
     void draw(Score score, int first, int end, double left, double right, double[] tops,
               List<Anchor> notes, List<Ink> ink) {
         for (var span : spans) {
@@ -140,8 +146,11 @@ final class CrossSlurs {
             int fragment = fragments.getOrDefault(span, 0);
             if (curve != null) {
                 double sourceScale = score.systemLayout().staffSize(span.from.staff, first);
-                ink.add(span.from.mark.slurPlacement().apply(curve.withStroke(span.from.mark.stroke()),
-                        fragment, sourceScale));
+                curve = span.from.mark.slurPlacement().apply(curve.withStroke(span.from.mark.stroke()), fragment, sourceScale);
+                if (span.from.mark.slurPlacement().musicXml().specified() || span.to.mark.slurPlacement().musicXml().specified())
+                    curve = SlurPlacement.applyMusicXml(curve, span.from.mark.slurPlacement(), xmlTip(score, a),
+                            span.to.mark.slurPlacement(), xmlTip(score, b));
+                ink.add(curve);
             }
             if (!span.from.mark.slurPlacement().segments().isEmpty()) {
                 if (span.to.bar >= end) fragments.put(span, fragment + 1);

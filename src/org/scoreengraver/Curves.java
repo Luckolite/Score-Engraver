@@ -14,7 +14,7 @@ final class Curves {
     private record Key(String voice, CurveKind kind, int number, Integer pitch) {}
     private record Point(int bar, int event) {}
     private record Start(Point point, int direction, Endpoint mark) {}
-    private record Span(Point from, Point to, Endpoint mark, int direction) {}
+    private record Span(Point from, Point to, Endpoint mark, Endpoint stop, int direction) {}
     private record Pair(Point from, Point to) {}
     private record Continuation(Span span, int direction, double height, int fragment) {}
     record SystemLine(double left, double right, double top, double height, double spacing,
@@ -89,7 +89,7 @@ final class Curves {
                         starts.push(new Start(point, direction, end));
                     } else if (!starts.isEmpty()) {
                         Start start = takeStart(starts, event);
-                        var span = new Span(start.point, point, start.mark, start.direction);
+                        var span = new Span(start.point, point, start.mark, end, start.direction);
                         if (end.kind() == CurveKind.BEND) {
                             var source = bars.get(start.point.bar).events().get(start.point.event);
                             bends.put(point, GuitarBend.Link.join(bends.get(start.point), start.mark.bend(),
@@ -109,7 +109,7 @@ final class Curves {
                 Span technique = techniques.get(pair);
                 if (technique == null) return false;
                 if (technique.mark.direction() == 0 && span.mark.direction() != 0)
-                    techniques.put(pair, new Span(span.from, span.to, technique.mark, span.direction));
+                    techniques.put(pair, new Span(span.from, span.to, technique.mark, span.stop, span.direction));
                 return true;
             });
             spans.replaceAll(span -> span.mark.kind().legato()
@@ -181,6 +181,9 @@ final class Curves {
                             from != null && bars.get(from.bar()).events().get(from.index()).grace());
             if (curve != null) {
                 curve = span.mark.slurPlacement().apply(curve.withStroke(span.mark.stroke()), item.fragment, 1);
+                if (span.mark.slurPlacement().musicXml().specified() || span.stop.slurPlacement().musicXml().specified())
+                    curve = SlurPlacement.applyMusicXml(curve, span.mark.slurPlacement(), tip(from),
+                            span.stop.slurPlacement(), tip(to));
                 ink.add(curve);
                 line.obstacles.add(curve);
                 if (from != null && span.mark.kind().legato()) {
@@ -193,6 +196,12 @@ final class Curves {
         active.removeIf(item -> item.span.to.bar < end);
         active.replaceAll(item -> item.span.mark.slurPlacement().segments().isEmpty() ? item
                 : new Continuation(item.span, item.direction, item.height, item.fragment + 1));
+    }
+
+    private SlurPlacement.Tip tip(Anchor anchor) {
+        if (anchor == null) return null;
+        Bar bar = bars.get(anchor.bar());
+        return new SlurPlacement.Tip(anchor, bar.events().get(anchor.index()), bar);
     }
 
     private Slide slide(SystemLine line, Anchor from, Anchor to, Continuation item) {

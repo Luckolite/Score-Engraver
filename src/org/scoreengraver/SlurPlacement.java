@@ -8,13 +8,73 @@ import static org.scoreengraver.Scene.Curve;
 import static org.scoreengraver.Xml.*;
 
 /** User offsets of the four cubic points of a native slur fragment, in staff spaces. */
-public record SlurPlacement(Map<Integer, Segment> segments) {
-    public static final SlurPlacement NONE = new SlurPlacement(Map.of());
+public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicXml) {
+    public static final SlurPlacement NONE = new SlurPlacement(Map.of(), MusicXmlPoint.NONE);
+
+    public SlurPlacement(Map<Integer, Segment> segments) {
+        this(segments, MusicXmlPoint.NONE);
+    }
+
+    /** Nullable coordinates preserve the distinction between omitted values and zero. */
+    public record MusicXmlPoint(Double x, Double y, double dx, double dy, Double controlX, Double controlY,
+                                boolean waypoint, int direction) {
+        static final MusicXmlPoint NONE = new MusicXmlPoint(null, null, 0, 0, null, null, false, 0);
+
+        boolean specified() { return !equals(NONE); }
+
+        double positionX(Tip tip, double fallback) {
+            if (tip == null) return fallback;
+            double origin = fallback;
+            if (x != null) origin = tip.left() + x * tip.size();
+            else if (waypoint) origin = tip.anchor.headX();
+            return origin + dx * tip.size();
+        }
+
+        double positionY(Tip tip, double fallback) {
+            if (tip == null) return fallback;
+            double origin = fallback;
+            if (y != null) origin = tip.top() - y * tip.size();
+            else if (waypoint) origin = waypointY(this, tip);
+            return origin - dy * tip.size();
+        }
+    }
+
+    record Tip(Scene.Anchor anchor, Score.Event event, Score.Bar bar) {
+        double size() { return anchor.staffScale(); }
+        double left() {
+            double radius = bar.tab() ? .8 : event.style().head().printedRadius(event.value());
+            return anchor.headX() - radius * (event.grace() ? .68 : 1) * size();
+        }
+        double top() { return anchor.top() + bar.ruleInset() * size(); }
+    }
 
     public record Segment(Offset start, Offset left, Offset right, Offset end, Offset shift) {}
 
     public SlurPlacement {
         segments = Map.copyOf(segments);
+        java.util.Objects.requireNonNull(musicXml);
+    }
+
+    static SlurPlacement musicXml(Element mark) {
+        return musicXml(mark, false, false, 0);
+    }
+
+    static SlurPlacement musicXml(Element mark, boolean continuation, boolean outgoing, int direction) {
+        Double x = tenths(mark, "default-x"), y = tenths(mark, "default-y");
+        Double dx = tenths(mark, "relative-x"), dy = tenths(mark, "relative-y");
+        String suffix = continuation && outgoing ? "2" : "";
+        Double controlX = tenths(mark, "bezier-x" + suffix), controlY = tenths(mark, "bezier-y" + suffix);
+        var point = new MusicXmlPoint(x, y, dx == null ? 0 : dx, dy == null ? 0 : dy, controlX, controlY,
+                continuation, continuation ? direction : 0);
+        return point.specified() ? new SlurPlacement(Map.of(), point) : NONE;
+    }
+
+    private static Double tenths(Element mark, String name) {
+        String raw = mark.getAttribute(name);
+        if (raw.isBlank()) return null;
+        double value = Double.parseDouble(raw) / 10;
+        if (!Double.isFinite(value)) throw new IllegalArgumentException("Invalid slur coordinate");
+        return value;
     }
 
     static SlurPlacement nativeScore(Element definition, boolean legacy) {
@@ -55,19 +115,56 @@ public record SlurPlacement(Map<Integer, Segment> segments) {
         double span = endX - x;
         double arm = curve.arm() * span / (curve.endX() - curve.x());
         double rightArm = curve.rightArm() * span / (curve.endX() - curve.x());
-        double a = Math.max(span * .01, arm + scale * placement.left.x());
-        double b = Math.max(span * .01, rightArm - scale * placement.right.x());
-        double limit = span * .98;
-        if (a + b > limit) {
-            double ratio = limit / (a + b);
-            a *= ratio;
-            b *= ratio;
-        }
+        Arms controls = arms(span, arm + scale * placement.left.x(), rightArm - scale * placement.right.x());
+        double a = controls.left, b = controls.right;
         // The user edits the control point itself, independently of the line between tips.
         double leftLift = curve.leftLift() + scale * placement.left.y() + (endY - y) * (arm - a) / span;
         double rightLift = curve.rightLift() + scale * placement.right.y() + (endY - y) * (b - rightArm) / span;
         double dx = scale * placement.shift.x(), dy = scale * placement.shift.y();
         return new Curve(curve.kind(), x + dx, y + dy, endX + dx, endY + dy, leftLift, rightLift,
                 curve.thickness(), curve.stroke(), a, b);
+    }
+
+    private record Arms(double left, double right) {}
+
+    private static Arms arms(double span, double left, double right) {
+        double a = Math.max(span * .01, left);
+        double b = Math.max(span * .01, right);
+        double limit = span * .98;
+        if (a + b > limit) {
+            double factor = limit / (a + b);
+            a *= factor;
+            b *= factor;
+        }
+        return new Arms(a, b);
+    }
+
+    private static double waypointY(MusicXmlPoint point, Tip tip) {
+        int direction = point.direction == 0 ? -tip.anchor.stem() : point.direction;
+        return tip.anchor.y() - .83 * direction * tip.size();
+    }
+
+    /** MusicXML controls are coordinates relative to each tip, not deltas from the automatic handles. */
+    static Curve applyMusicXml(Curve curve, SlurPlacement begin, Tip from, SlurPlacement finish, Tip to) {
+        MusicXmlPoint a = from == null ? MusicXmlPoint.NONE : begin.musicXml;
+        MusicXmlPoint b = to == null ? MusicXmlPoint.NONE : finish.musicXml;
+        if (!a.specified() && !b.specified()) return curve;
+        double startScale = from == null ? 1 : from.size(), endScale = to == null ? 1 : to.size();
+        double x = a.positionX(from, curve.x()), y = a.positionY(from, curve.y());
+        double endX = b.positionX(to, curve.endX()), endY = b.positionY(to, curve.endY());
+        if (endX <= x + .1) {
+            x = curve.x();
+            endX = curve.endX();
+        }
+        double span = endX - x, rise = endY - y;
+        double autoLeft = curve.arm() * span / (curve.endX() - curve.x());
+        double autoRight = curve.rightArm() * span / (curve.endX() - curve.x());
+        var handles = arms(span, a.controlX == null ? autoLeft : a.controlX * startScale,
+                b.controlX == null ? autoRight : -b.controlX * endScale);
+        double leftY = a.controlY == null ? y + rise * autoLeft / span + curve.leftLift() : y - a.controlY * startScale;
+        double rightY = b.controlY == null ? endY - rise * autoRight / span + curve.rightLift() : endY - b.controlY * endScale;
+        return new Curve(curve.kind(), x, y, endX, endY, leftY - y - rise * handles.left / span,
+                rightY - endY + rise * handles.right / span, curve.thickness(), curve.stroke(),
+                handles.left, handles.right);
     }
 }

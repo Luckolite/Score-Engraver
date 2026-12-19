@@ -1,0 +1,82 @@
+package org.scoreengraver;
+
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.w3c.dom.Element;
+import static org.scoreengraver.Score.*;
+
+/** Read part-scoped slur marks, including intermediate cubic segments. */
+final class MusicXmlSlurs {
+    private record Appearance(String voice, int direction, StrokePattern stroke) {}
+    private final Map<Integer, ArrayDeque<Appearance>> active = new HashMap<>();
+
+    static int direction(Element mark) {
+        return switch (mark.getAttribute("placement")) {
+            case "above" -> 1;
+            case "below" -> -1;
+            default -> switch (mark.getAttribute("orientation")) {
+                case "over" -> 1;
+                case "under" -> -1;
+                default -> 0;
+            };
+        };
+    }
+
+    private Appearance take(int number, String voice) {
+        var starts = active.get(number);
+        if (starts == null || starts.isEmpty()) return null;
+        for (var it = starts.iterator(); it.hasNext();) {
+            Appearance style = it.next();
+            if (style.voice.equals(voice)) {
+                it.remove();
+                return style;
+            }
+        }
+        return starts.pop();
+    }
+
+    void read(Element mark, String voice, int part, List<Endpoint> result) {
+        if ("no".equals(mark.getAttribute("print-object"))) return;
+        String type = mark.getAttribute("type");
+        String raw = mark.getAttribute("number");
+        int number = raw.isBlank() ? 1 : Integer.parseInt(raw);
+        int direction = direction(mark);
+        StrokePattern stroke = StrokePattern.musicXml(mark);
+        if (type.equals("continue")) {
+            Appearance previous = take(number, voice);
+            if (previous != null) {
+                if (direction == 0) direction = previous.direction;
+                if (!mark.hasAttribute("line-type")) stroke = previous.stroke;
+            }
+            var incoming = SlurPlacement.musicXml(mark, true, false, direction);
+            var outgoing = SlurPlacement.musicXml(mark, true, true, direction);
+            // A plain continuation does not create a new control point.
+            if (geometry(mark)) {
+                result.add(endpoint(false, number, direction, stroke, part, incoming));
+                result.add(endpoint(true, number, direction, stroke, part, outgoing));
+            }
+            active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke));
+        } else if (type.equals("start")) {
+            active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke));
+            result.add(endpoint(true, number, direction, stroke, part, SlurPlacement.musicXml(mark)));
+        } else if (type.equals("stop")) {
+            take(number, voice);
+            result.add(endpoint(false, number, direction, stroke, part, SlurPlacement.musicXml(mark)));
+        }
+    }
+
+    private static boolean geometry(Element mark) {
+        for (String attribute : List.of("default-x", "default-y", "relative-x", "relative-y",
+                "bezier-x", "bezier-y", "bezier-x2", "bezier-y2", "line-type", "placement", "orientation"))
+            if (mark.hasAttribute(attribute)) return true;
+        return false;
+    }
+
+    private static Endpoint endpoint(boolean start, int number, int direction, StrokePattern stroke,
+                                     int part, SlurPlacement placement) {
+        return new Endpoint(CurveKind.SLUR, start, number, direction, SlideStyle.PLAIN, "", null,
+                stroke, part, placement);
+    }
+}
