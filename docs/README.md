@@ -180,7 +180,9 @@ and `Svg.render(scene, font)`.
   or the outside notes of the group. Labels stay level. Open fragments and
   groups with a rest at either end use horizontal brackets. [Nested example](../examples/tuplets.musicxml)
 * DrumMap reads staff positions, stem directions and notehead shapes from
-  MuseScore instrument definitions. MusicXML unpitched display steps use the
+  MuseScore instrument definitions. Kit changes use the active map across all
+  voices, with line positions relative to each staff. Clefs follow explicit
+  clef changes in the file. MusicXML unpitched display steps use the
   same centered grid. Unmapped native hits default to the center line.
   The display step on an unpitched event does not identify its MIDI sound.
 * Notehead selects duration-specific normal, X, circled X, plus, diamond,
@@ -347,7 +349,7 @@ can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
 
 MuseScore import covers written and concert pitches, including legacy direct measure
 events, and numbered tablature with explicit strings and frets.
-Instrument changes do not yet switch drum maps. Overlapping native spans, some markings and legacy variants still need work.
+Overlapping native spans, some markings and legacy variants still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 For an independent reference_renderer reference, convert a trusted MusicXML file locally

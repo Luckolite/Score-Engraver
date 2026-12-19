@@ -268,6 +268,41 @@ final class Formats {
         require(ScoreFiles.read(file).staves().get(0).get(0).events().stream().allMatch(e -> e.step() == 28));
     }
 
+    private static void kitChanges(Path file) throws Exception {
+        String hit = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String kit = """
+                <Instrument><useDrumset>1</useDrumset><Drum pitch="60">
+                <head>cross</head><line>0</line><stem>up</stem></Drum></Instrument>
+                """;
+        String switches = "<voice><location><fractions>1/4</fractions></location><InstrumentChange>"
+                + kit.replace("<line>0", "<line>3").replace(">up<", ">down<")
+                + "</InstrumentChange><location><fractions>1/4</fractions></location>"
+                + "<InstrumentChange><Instrument><transposeChromatic>-2</transposeChromatic>"
+                + "<transposeDiatonic>-1</transposeDiatonic></Instrument></InstrumentChange>"
+                + "<location><fractions>1/4</fractions></location><InstrumentChange>" + kit
+                + "</InstrumentChange></voice>";
+        String notes = "<Staff><Measure><voice>" + hit.repeat(2)
+                + "<Clef><concertClefType>G</concertClefType></Clef>" + hit
+                + "<Clef><concertClefType>PERC</concertClefType></Clef>" + hit + "</voice>";
+        for (int concert : new int[]{0, 1}) {
+            Files.writeString(file, "<museScore version='4.0'><Score><Style><concertPitch>" + concert
+                    + "</concertPitch></Style><Part><Staff/><Staff><StaffType group='percussion'>"
+                    + "<lines>3</lines></StaffType></Staff>" + kit + "</Part>" + notes + "</Measure></Staff>"
+                    + notes + switches + "</Measure></Staff></Score></museScore>");
+            var score = ScoreFiles.read(file);
+            for (int i = 0; i < 2; i++) {
+                var events = score.staves().get(i).get(0).events();
+                int top = DrumMap.CENTER + (i == 0 ? 4 : 2);
+                require(events.stream().map(Score.Event::step).toList().equals(
+                        java.util.List.of(top, top - 3, concert == 1 ? 28 : 29, top)));
+                require(events.get(1).stem() == -1 && events.get(1).style().head() == Notehead.CROSS);
+                require(!events.get(2).style().unpitched() && events.get(3).style().unpitched());
+            }
+            var scene = Layout.engrave(score, 110);
+            require(scene.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe0a9).count() == 6);
+        }
+    }
+
     private static void percussion(Path file) throws Exception {
         String nativeKit = """
                 <museScore version="4.00"><Score><Part><Staff><StaffType group="percussion">
@@ -374,6 +409,7 @@ final class Formats {
             staffChanges(file);
             runningText(file);
             instrumentChanges(file);
+            kitChanges(file);
             percussion(file);
             diagrams(file);
             nestedRhythm(file);

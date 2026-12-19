@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import org.scoreengraver.InstrumentTrack.Interval;
+import org.scoreengraver.InstrumentTrack.Instrument;
 import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
 import static org.scoreengraver.Score.*;
@@ -50,7 +51,7 @@ final class MuseScore {
             state.division = division;
             state.track.defaults = courtesy;
             state.concert = concert;
-            if (!concert) state.changes = changes.get(staff);
+            state.changes = changes.get(staff);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
                 String initial = text(definition, "defaultClef");
@@ -68,13 +69,9 @@ final class MuseScore {
                 var part = (Element) definition.getParentNode();
                 var instruments = children(part, "Instrument");
                 Element instrument = instruments.isEmpty() ? part : instruments.get(0);
-                if (percussion || number(instrument, "useDrumset", 0) != 0) {
-                    state.drums = new DrumMap(instrument, state.staffLines == 0 ? 5 : state.staffLines);
-                    state.track.clef(Time.ZERO, clef("PERC"));
-                } else if (!concert) {
-                    state.written = Interval.read(instrument);
-                    state.changes = changes.get(part);
-                }
+                state.initialInstrument = Instrument.read(instrument, percussion);
+                state.changes = changes.get(part);
+                if (state.initialInstrument.drums() != null) state.track.clef(Time.ZERO, clef("PERC"));
             }
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, "Measure")) {
@@ -121,17 +118,20 @@ final class MuseScore {
             this.staff = staff;
         }
 
-        Interval written = Interval.UNISON;
+        Instrument initialInstrument = Instrument.DEFAULT;
         InstrumentTrack changes;
         boolean recording, concert;
 
+        Instrument instrument(Time time) {
+            return changes == null ? initialInstrument : changes.at(barIndex, time, initialInstrument);
+        }
+
         Interval interval(Time time) {
-            return changes == null ? written : changes.at(barIndex, time, written);
+            return instrument(time).displayed(concert);
         }
 
         final SignatureTrack track = new SignatureTrack();
         int staffLines, division;
-        DrumMap drums;
         Time measureStart = Time.ZERO;
         final Tuplets tuplets = new Tuplets();
         final List<Direction> directions = new ArrayList<>();
@@ -225,6 +225,8 @@ final class MuseScore {
                             boolean first = true;
                             var marks = marks(item);
                             Placement placement = placement(item);
+                            var active = instrument(cursor);
+                            var drums = active.drums();
                             for (Element note : children(item, "Note")) {
                                 if (visible(item) && visible(note)) {
                                     int start = directions.size();
@@ -232,8 +234,9 @@ final class MuseScore {
                                         Directions.nativeItem(finger, cursor, directions);
                                     Directions.attach(directions, start, events.size());
                                 }
-                                DrumMap.Hit hit = drums == null ? null : drums.lookup(number(note, "pitch", -1));
-                                Pitch p = hit == null ? pitch(note, interval(cursor), concert) : new Pitch(hit.step(), 0);
+                                DrumMap.Hit hit = drums == null ? null :
+                                        drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines);
+                                Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,

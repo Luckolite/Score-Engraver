@@ -26,17 +26,30 @@ final class InstrumentTrack {
         }
     }
 
-    private record Change(Interval interval, PartNames.Names names) {}
+    record Instrument(Interval interval, DrumMap drums) {
+        static final Instrument DEFAULT = new Instrument(Interval.UNISON, null);
+
+        static Instrument read(Element instrument, boolean percussion) {
+            if (percussion || number(instrument, "useDrumset", 0) != 0)
+                return new Instrument(Interval.UNISON, new DrumMap(instrument));
+            return new Instrument(Interval.read(instrument), null);
+        }
+
+        Interval displayed(boolean concert) { return concert ? Interval.UNISON : interval; }
+    }
+
+    private record Change(Instrument instrument, PartNames.Names names) {}
     private final TreeMap<Position, Change> changes = new TreeMap<>();
 
     void change(int bar, Time offset, Element item) {
         for (Element instrument : children(item, "Instrument"))
-            changes.put(new Position(bar, offset), new Change(Interval.read(instrument), PartNames.Names.read(instrument)));
+            changes.put(new Position(bar, offset), new Change(
+                    Instrument.read(instrument, false), PartNames.Names.read(instrument)));
     }
 
-    Interval at(int bar, Time offset, Interval initial) {
+    Instrument at(int bar, Time offset, Instrument initial) {
         var entry = changes.floorEntry(new Position(bar, offset));
-        return entry == null ? initial : entry.getValue().interval;
+        return entry == null ? initial : entry.getValue().instrument;
     }
 
     // System headers sample the active instrument at the first beat. Later
