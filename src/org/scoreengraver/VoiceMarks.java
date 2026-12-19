@@ -73,7 +73,8 @@ final class VoiceMarks {
                     double x = chord.shift() + p.headX() + h.dotX(chord, 0);
                     if (p.dots().isEmpty()) {
                         dx = Math.max(0, dotColumn - x);
-                        while (occupied(dots, x + dx, y + p.headY(), note.dots())) y -= chord.direction();
+                        while (occupied(dots, x + dx, y + p.headY(), note.dots()))
+                            y += p.dotSide().step(chord.direction());
                     }
                     for (int dot = 0; dot < note.dots(); dot++)
                         dots.add(new Dot(x + dx + .55 * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));

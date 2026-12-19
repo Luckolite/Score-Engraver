@@ -500,6 +500,7 @@ final class Formats {
             FermataTest.run(file);
             BreathTest.run(file);
             NavigationTest.run(file);
+            StemTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

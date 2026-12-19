@@ -22,7 +22,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     double origin(double column) { return column + shift + event.style().placement().chord().x(); }
 
     Chord moveRest(double y) {
-        var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, 0, y - .5, false)).toList();
+        double dotY = event.style().placement().dotSide().row(y);
+        var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, 0, dotY, false)).toList();
         return new Chord(event, moved, group, direction, size, y, y, left, right, before, after, shift);
     }
 
@@ -79,7 +80,10 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             high = Math.min(y, high);
             low = Math.max(y, low);
         }
-        int preferred = voices.direction(first, first.grace() || high + low >= 4 ? 1 : -1);
+        // At the middle line an isolated half or quarter note takes a down stem.
+        boolean middleNote = high == 2 && low == 2 && (first.value() == 2 || first.value() == 4) && !bar.tab();
+        boolean up = first.grace() || !middleNote && high + low >= 4;
+        int preferred = voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
         int direction = member.direction();
         double size = first.grace() ? .68 : 1;
@@ -98,17 +102,25 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 heads.add(new Head(i, 0, y, 0, 0, y, false));
                 continue;
             }
+            Placement placement = note.style().placement();
+            // An explicit side moves only this head, leaving adjacent seconds in their own lanes.
             shifted = !shifted && Math.abs(y - previous) == .5;
+            boolean opposite = switch (placement.headSide()) {
+                case AUTO -> shifted;
+                case LEFT -> direction < 0;
+                case RIGHT -> direction > 0;
+            };
             previous = y;
-            double offset = shifted ? direction * SECOND_GAP * size : 0;
+            double offset = opposite ? direction * SECOND_GAP * size : 0;
             left = Math.min(left, offset);
             right = Math.max(right, offset);
             double sign = bar.tab() || note.accidental().isEmpty() ? 0 : lanes.place(y) * size;
-            double dotY = y % 1 == 0 ? y - .5 : y;
+            double dotY = placement.dotSide().row(y);
             if (note.dots() > 0) {
-                while (!dots.add(dotY)) dotY -= direction;
+                int step = placement.dotSide().step(direction);
+                while (!dots.add(dotY)) dotY += step;
                 for (int dot = 0; dot < note.dots(); dot++)
-                    after = Math.max(after, size * .55 * (dot + 1) + note.style().placement().dot(dot).x());
+                    after = Math.max(after, size * .55 * (dot + 1) + placement.dot(dot).x());
             }
             heads.add(new Head(i, offset, y, sign, 0, dotY, false));
         }

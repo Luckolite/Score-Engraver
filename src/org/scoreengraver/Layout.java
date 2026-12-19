@@ -652,10 +652,10 @@ public final class Layout {
                     }
                 }
                 double needed = staff == leading ? previousBottom + 4 - edge : clearance - previous.separation(skyline);
-                // Move the complete staff, including anchors. Coarse rounding here
-                // accumulates across dense ensembles and can force a page turn.
+                // On compressed pages even sixteenth-space rounding can add a page.
+                // Keep exact clearance when moving the complete staff and its anchors.
                 needed = Math.max(needed, cross.clearance(staff, tops));
-                double shift = Math.max(0, Math.ceil(16 * needed) / 16);
+                double shift = Math.max(0, tighten > 0 ? needed : Math.ceil(16 * needed) / 16);
                 if (shift > 0) {
                     StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(staff == leading ? firstAnchor : anchorStart, anchors.size()), shift);
                     top += shift;

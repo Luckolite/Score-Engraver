@@ -297,12 +297,39 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots) {
+    public enum HeadSide { AUTO, LEFT, RIGHT }
+    public enum DotSide {
+        AUTO, ABOVE, BELOW;
+
+        int step(int stem) { return this == AUTO ? -stem : this == ABOVE ? -1 : 1; }
+
+        double row(double y) {
+            return y % 1 != 0 ? y : y + (this == BELOW ? .5 : -.5);
+        }
+    }
+
+    /** Explicit sides are independent of stem direction. Positive extension lengthens a free stem. */
+    public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
+                            HeadSide headSide, DotSide dotSide, double stemExtension) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots) {
+            this(chord, head, stem, roll, dots, HeadSide.AUTO, DotSide.AUTO, 0);
+        }
+
         public Placement(Offset chord, Offset head, Offset stem, Offset roll) {
             this(chord, head, stem, roll, List.of());
         }
 
-        public Placement { dots = List.copyOf(dots); }
+        public Placement {
+            dots = List.copyOf(dots);
+            if (headSide == null || dotSide == null || !Double.isFinite(stemExtension))
+                throw new IllegalArgumentException("Invalid engraving override");
+        }
+
+        Placement note(Offset head, List<Offset> dots, HeadSide headSide, DotSide dotSide) {
+            if (head == Offset.ZERO && dots.isEmpty() && headSide == HeadSide.AUTO && dotSide == DotSide.AUTO)
+                return this;
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension);
+        }
 
         Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
 

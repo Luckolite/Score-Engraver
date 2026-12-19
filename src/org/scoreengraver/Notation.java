@@ -150,11 +150,21 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     private static double stemLength(Stem stem, boolean beamed, double top) {
         int sign = stem.direction;
         double outward = sign * (top + 2 - stem.edge(sign));
-        double length = 3.4 - Math.min(1.05, Math.max(0, outward) * .55);
         int flags = levels(stem);
-        if (beamed) length = Math.max(length, 2.35 + .75 * (flags - 1));
-        else if (flags > 0) length = Math.max(length, 3.4 + .75 * Math.max(0, flags - 2));
-        return length * stem.size;
+        double length;
+        if (beamed || stem.note.grace() || stem.note.style().fret() != null) {
+            length = 3.4 - Math.min(1.05, Math.max(0, outward) * .55);
+            if (beamed) return Math.max(length, 2.35 + .75 * (flags - 1)) * stem.size;
+            if (flags > 0) length = Math.max(length, 3.4 + .75 * Math.max(0, flags - 2));
+        } else {
+            // Free stems shorten by a quarter space per step around the middle line.
+            // Ledger notes pointing inward must reach at least that line.
+            double minimum = flags > 0 ? 3.25 : 2.5;
+            length = Math.max(-outward, Math.min(3.5, Math.max(minimum, 3 - .5 * outward)));
+            length += .75 * Math.max(0, flags - 2);
+        }
+        // Keep the base attached to the note. The flag follows the adjusted tip.
+        return Math.max(.5 * stem.size, length * stem.size + stem.note.style().placement().stemExtension());
     }
 
     static void flush(List<Ink> ink, List<Stem> group, double top) {

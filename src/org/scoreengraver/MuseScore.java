@@ -350,15 +350,20 @@ final class MuseScore {
 
     private static Placement placement(Element chord) {
         Offset group = offset(chord), stem = Offset.ZERO, roll = Offset.ZERO;
+        double extension = 0;
         for (var node = chord.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (!(node instanceof Element child)) continue;
             switch (child.getTagName()) {
-                case "Stem" -> stem = offset(child);
+                case "Stem" -> {
+                    stem = offset(child);
+                    extension = decimal(child, "userLen", 0);
+                }
                 case "Arpeggio" -> roll = offset(child);
             }
         }
-        if (group == Offset.ZERO && stem == Offset.ZERO && roll == Offset.ZERO) return Placement.DEFAULT;
-        return new Placement(group, Offset.ZERO, stem, roll);
+        if (group == Offset.ZERO && stem == Offset.ZERO && roll == Offset.ZERO && extension == 0)
+            return Placement.DEFAULT;
+        return new Placement(group, Offset.ZERO, stem, roll, List.of(), HeadSide.AUTO, DotSide.AUTO, extension);
     }
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
@@ -366,8 +371,17 @@ final class MuseScore {
         Offset position = offset(note);
         List<Offset> dots = dotCount == 0 ? List.of()
                 : children(note, "NoteDot").stream().limit(dotCount).map(MuseScore::offset).toList();
-        if (position != Offset.ZERO || !dots.isEmpty())
-            placement = new Placement(placement.chord(), position, placement.stem(), placement.roll(), dots);
+        HeadSide side = switch (text(note, "mirror")) {
+            case "left" -> HeadSide.LEFT;
+            case "right" -> HeadSide.RIGHT;
+            default -> HeadSide.AUTO;
+        };
+        DotSide dotSide = dotCount == 0 ? DotSide.AUTO : switch (text(note, "dotPosition")) {
+            case "up" -> DotSide.ABOVE;
+            case "down" -> DotSide.BELOW;
+            default -> DotSide.AUTO;
+        };
+        placement = placement.note(position, dots, side, dotSide);
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;

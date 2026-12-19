@@ -234,7 +234,14 @@ public final class MusicXml {
         }
         String typeName = text(e, "type");
         int value = Durations.value(typeName);
-        int dots = children(e, "dot").size();
+        var dotElements = children(e, "dot");
+        int dots = dotElements.size();
+        DotSide dotSide = dots == 0 ? DotSide.AUTO : switch (dotElements.get(0).getAttribute("placement")) {
+            case "above" -> DotSide.ABOVE;
+            case "below" -> DotSide.BELOW;
+            default -> DotSide.AUTO;
+        };
+        Placement placement = Placement.DEFAULT.note(Offset.ZERO, List.of(), HeadSide.AUTO, dotSide);
         if (typeName.isEmpty() && !has(e, "grace")
                 && children(e, "rest").stream().noneMatch(r -> "yes".equals(r.getAttribute("measure")))) {
             Time written = duration;
@@ -330,6 +337,6 @@ public final class MusicXml {
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll, null,
-                        Notehead.musicXml(text(e, "notehead")), unpitched, Placement.DEFAULT, tremolo));
+                        Notehead.musicXml(text(e, "notehead")), unpitched, placement, tremolo));
     }
 }

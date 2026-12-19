@@ -188,11 +188,18 @@ and `Svg.render(scene, font)`.
   MuseScore chord, notehead, dot, stem and arpeggio positions accept both `offset`
   and legacy `pos` coordinates in staff spaces. Manual shifts move the printed
   symbols and note anchors while preserving pitch and the shared onset grid.
+  Native `mirror` chooses a notehead side independently of stem direction.
+  MuseScore `dotPosition` and MusicXML dot placement choose the space above
+  or below a staff line. A dot on a space note stays in that space.
   Adjacent voices retain their horizontal order with minimum head clearance.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
   In 4/4, an attack sustained across beat three can complete a group of
   eighth notes on either side. Notation collects articulations across the
   visible notes of a chord and prints shared marks once.
+* Free stems shorten near the middle line. Inward stems from distant ledger
+  notes reach at least the middle line. Extra flags lengthen the stem.
+  MuseScore `userLen` moves a free tip and its flag together. A shared beam
+  determines its own stem tips.
 * Tremolo stores the stroke count separately from note duration. BeamPlan
   pairs consecutive attacks in the same voice and measure. MuseScore marks
   the first chord of a pair. MusicXML supplies both endpoints. TremoloLayout
