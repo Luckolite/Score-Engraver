@@ -32,10 +32,16 @@ public final class Compare {
             if (a.size() != b.size()) throw new AssertionError("Measure count");
             for (int j = 0; j < a.size(); j++) {
                 Bar x = a.get(j), y = b.get(j);
+                if (!harmonies(x).equals(harmonies(y)))
+                    throw new AssertionError("Chord symbols at staff " + i + ", measure " + j);
                 if (!x.signatures().equals(y.signatures()) || x.tabLines() != y.tabLines())
                     throw new AssertionError("Signature mismatch at staff " + i + ", measure " + j);
             }
         }
+    }
+
+    private static java.util.List<Direction> harmonies(Bar bar) {
+        return bar.directions().stream().filter(d -> d.mark() == Mark.HARMONY).toList();
     }
 
     public static void main(String[] paths) throws Exception {
@@ -45,6 +51,7 @@ public final class Compare {
         for (int i = 1; i < paths.length; i++) {
             Score candidate = ScoreFiles.read(Path.of(paths[i]));
             compareSignatures(reference, candidate);
+            if (!reference.groups().equals(candidate.groups())) throw new AssertionError("Staff groups");
             var actual = sounds(candidate);
             if (!actual.equals(expected)) {
                 expected.forEach((key, count) -> actual.merge(key, -count, Integer::sum));

@@ -2,85 +2,82 @@ package org.scoreengraver;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
 
-/** Resolve spans after line breaking so a single musical connection can cross systems. */
+/** Pair logical endpoints once, then fit each system fragment before positioning text. */
 final class Curves {
-    private record Key(int staff, String voice, CurveKind kind, int number, Integer pitch) {}
-    private record Start(Anchor anchor, int direction, int system) {}
-    record SystemLine(double left, double right, double top, List<Anchor> notes) {}
+    private record Key(String voice, CurveKind kind, int number, Integer pitch) {}
+    private record Point(int bar, int event) {}
+    private record Start(Point point, int direction) {}
+    private record Span(Point from, Point to, CurveKind kind, int direction) {}
+    private record Continuation(Span span, int direction, double height) {}
+    record SystemLine(double left, double right, double top, List<Anchor> notes, List<Ink> obstacles) {}
 
-    private final Map<Key, ArrayDeque<Start>> pending = new HashMap<>();
-    private final Map<Integer, List<SystemLine>> lines = new HashMap<>();
-    private final List<Ink> ink;
+    private final ArrayDeque<Span> pending;
+    private final List<Continuation> active = new ArrayList<>();
 
-    Curves(List<Ink> ink) { this.ink = ink; }
-
-    void add(int staff, double left, double right, double top, List<Anchor> anchors) {
-        lines.computeIfAbsent(staff, k -> new ArrayList<>()).add(new SystemLine(left, right, top, List.copyOf(anchors)));
-    }
-
-    void draw(Score score) {
-        for (int staff = 0; staff < score.staves().size(); staff++) {
-            List<SystemLine> systems = lines.get(staff);
-            for (int i = 0; i < systems.size(); i++) {
-                for (Anchor a : systems.get(i).notes) {
-                    Event event = score.staves().get(staff).get(a.bar()).events().get(a.index());
-                    for (Endpoint end : event.style().endpoints()) {
-                        boolean tie = end.kind() == CurveKind.TIE;
-                        Key key = new Key(staff, event.voice(), end.kind(), end.number(), tie ? event.step() : null);
-                        var starts = pending.computeIfAbsent(key, k -> new ArrayDeque<>());
-                        if (end.start()) {
-                            int dir = end.direction() != 0 ? end.direction()
-                                    : event.stem() != 0 ? -event.stem() : a.y() < a.top() + 2 ? 1 : -1;
-                            starts.push(new Start(a, dir, i));
-                        } else if (!starts.isEmpty()) {
-                            connect(systems, starts.pop(), a, i, end.kind());
-                        }
+    Curves(List<Bar> bars) {
+        Map<Key, ArrayDeque<Start>> open = new HashMap<>();
+        List<Span> spans = new ArrayList<>();
+        for (int bar = 0; bar < bars.size(); bar++) {
+            List<Event> events = bars.get(bar).events();
+            for (int i = 0; i < events.size(); i++) {
+                Event event = events.get(i);
+                for (Endpoint end : event.style().endpoints()) {
+                    Integer pitch = end.kind() == CurveKind.TIE ? event.step() : null;
+                    Key key = new Key(event.voice(), end.kind(), end.number(), pitch);
+                    var starts = open.computeIfAbsent(key, k -> new ArrayDeque<>());
+                    Point point = new Point(bar, i);
+                    if (end.start()) {
+                        starts.push(new Start(point, end.direction()));
+                    } else if (!starts.isEmpty()) {
+                        Start start = starts.pop();
+                        spans.add(new Span(start.point, point, end.kind(), start.direction));
                     }
                 }
             }
         }
+        spans.sort(Comparator.comparingInt(span -> span.from.bar));
+        pending = new ArrayDeque<>(spans);
     }
 
-    private void connect(List<SystemLine> systems, Start start, Anchor end, int last, CurveKind kind) {
-        boolean tie = kind == CurveKind.TIE;
-        double pad = tie ? .68 : .22;
-        int dir = start.direction;
-        for (int i = start.system; i <= last; i++) {
-            SystemLine line = systems.get(i);
-            double x = i == start.system ? start.anchor.headX() + pad : line.left;
-            double right = i == last ? end.headX() - pad : line.right;
-            if (right <= x) continue;
-            double outer = dir > 0 ? -.6 : 4.6;
-            double y = i == start.system ? endpoint(line, start.anchor, dir, tie)
-                    : line.top + (tie ? start.anchor.y() - start.anchor.top() : outer);
-            double bottom = i == last ? endpoint(line, end, dir, tie)
-                    : line.top + (tie ? end.y() - end.top() : outer);
-            double lift = Math.min(tie ? 1.25 : 2.6, .48 + Math.sqrt(right - x) * .44);
-            if (!tie) {
-                for (Anchor obstacle : line.notes) {
-                    double t = (obstacle.headX() - x) / (right - x);
-                    if (obstacle.x() == start.anchor.x() && i == start.system
-                            || obstacle.x() == end.x() && i == last || t <= 0 || t >= 1) continue;
-                    double gap = dir * (y + (bottom - y) * t - obstacle.y()) + .9;
-                    lift = Math.max(lift, Math.min(5.5, gap / (3 * t * (1 - t))));
-                }
+    void draw(SystemLine line, int first, int end, List<Ink> ink) {
+        if (active.isEmpty() && (pending.isEmpty() || pending.peek().from.bar >= end)) return;
+        Map<Point, Anchor> notes = new HashMap<>();
+        for (Anchor a : line.notes) notes.put(new Point(a.bar(), a.index()), a);
+        while (!pending.isEmpty() && pending.peek().from.bar < end) {
+            Span span = pending.remove();
+            Anchor a = notes.get(span.from);
+            int direction = span.direction == 0 ? -a.stem() : span.direction;
+            active.add(new Continuation(span, direction, a.y() - line.top));
+        }
+        for (Continuation item : active) {
+            Span span = item.span;
+            Anchor from = span.from.bar < first ? null : notes.get(span.from);
+            Anchor to = span.to.bar >= end ? null : notes.get(span.to);
+            Curve curve = span.kind == CurveKind.TIE
+                    ? tie(line, from, to, item)
+                    : SlurFit.fit(line, from, to, item.direction, span.direction == 0 && from != null && to != null);
+            if (curve != null) {
+                ink.add(curve);
+                line.obstacles.add(curve);
             }
-            ink.add(new Curve(kind, x, y, right, bottom, -dir * lift, dir * (tie ? .16 : .21)));
         }
+        active.removeIf(item -> item.span.to.bar < end);
     }
 
-    private static double endpoint(SystemLine line, Anchor anchor, int dir, boolean tie) {
-        double y = anchor.y();
-        if (!tie) {
-            for (Anchor other : line.notes)
-                if (other.x() == anchor.x()) y = dir > 0 ? Math.min(y, other.y()) : Math.max(y, other.y());
-        }
-        return y - dir * (tie ? .32 : .82);
+    private static Curve tie(SystemLine line, Anchor from, Anchor to, Continuation item) {
+        double x = from == null ? line.left : from.headX() + .68;
+        double right = to == null ? line.right : to.headX() - .68;
+        if (right <= x) return null;
+        double y = line.top + item.height - item.direction * .32;
+        double endY = to == null ? y : to.y() - item.direction * .32;
+        double lift = -item.direction * Math.min(1.2, .36 + Math.sqrt(right - x) * .36);
+        return new Curve(CurveKind.TIE, x, y, right, endY, lift, lift, .155);
     }
 }

@@ -94,7 +94,7 @@ public final class Layout {
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
                 if (last.grace > 0) fixed += 2.05;
-                else rhythmic += 1.35 + 1.65 * Math.sqrt(span);
+                else rhythmic += rhythm(span);
             }
             Double change = widths.remove(current.onset);
             if (change != null) {
@@ -106,7 +106,13 @@ public final class Layout {
             fixed += trailing.getOrDefault(current, 0.0);
             last = current;
         }
-        return new Grid(offsets, plans, changes, prefix, new Space(fixed + 1, rhythmic + 1.25), duration, lineBreak);
+        double tail = last == null ? 1.25 : Math.max(1.2, rhythm(duration.quarters() - last.onset.quarters()) - 1);
+        return new Grid(offsets, plans, changes, prefix, new Space(fixed + 1, rhythmic + tail), duration, lineBreak);
+    }
+
+    private static double rhythm(double quarters) {
+        // A duration doubling gives roughly 50% more space. Keep short notes legible.
+        return Math.max(1.7, 2.15 * Math.pow(quarters * 4, .58));
     }
 
     private static Signatures inline(Bar bar, Time time) {
@@ -117,7 +123,7 @@ public final class Layout {
     private Scene systems(double width) {
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
-        Curves curves = new Curves(ink);
+        var curves = score.staves().stream().map(Curves::new).toList();
         double y = 10, previousBottom = 0;
         int count = score.staves().size();
         List<Expressions> expressions = new ArrayList<>();
@@ -140,10 +146,11 @@ public final class Layout {
                 end++;
             }
             if (fixed >= available) throw new IllegalArgumentException("Measure too wide for page");
-            double scale = Math.min((available - fixed) / rhythmic,
-                    end == grids.size() ? 1.6 : Double.POSITIVE_INFINITY);
+            boolean shortFinal = end == grids.size() && fixed + rhythmic < available * .3;
+            double scale = Math.min((available - fixed) / rhythmic, shortFinal ? 1.6 : Double.POSITIVE_INFINITY);
 
             double right = MARGIN + header + fixed + rhythmic * scale;
+            double[] tops = new double[count], bottoms = new double[count];
             double systemTop = y;
             double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
@@ -177,6 +184,9 @@ public final class Layout {
                     x += grid.width.at(scale);
                     ink.add(new Line(x, top, x, top + start.height(), .16));
                 }
+                var line = new Curves.SystemLine(MARGIN + header, right, top,
+                        anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())));
+                curves.get(staff).draw(line, first, end, ink);
                 var extent = marks.finish(ink, inkStart, MARGIN + header, right, top, start.height());
                 double gap = staff == 0 ? 4 : 2;
                 // Round to half spaces to preserve the staff grid after moving the row.
@@ -187,15 +197,16 @@ public final class Layout {
                 }
                 if (staff == 0) systemTop = top;
                 bottomLine = top + start.height();
+                tops[staff] = top;
+                bottoms[staff] = bottomLine;
                 previousBottom = extent.bottom() + shift;
                 y = top + STAFF_DISTANCE;
-                curves.add(staff, MARGIN + header, right, top, anchors.subList(anchorStart, anchors.size()));
             }
+            StaffGroups.draw(score.groups(), ink, MARGIN, tops, bottoms);
             ink.add(new Line(MARGIN, systemTop, MARGIN, bottomLine, .16));
             y = bottomLine + STAFF_DISTANCE;
             first = end;
         }
-        curves.draw(score);
         return new Scene(width, Math.max(y - 6, previousBottom + MARGIN), ink, anchors);
     }
 

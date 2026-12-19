@@ -11,6 +11,7 @@ public final class Reference {
     private static String category(Ink ink) {
         if (ink instanceof Curve c) return c.kind() == Score.CurveKind.TIE ? "TieSegment" : "SlurSegment";
         if (ink instanceof Label label) return switch (label.mark()) {
+            case HARMONY -> "Harmony";
             case TEMPO -> "Tempo";
             case DYNAMIC -> "Dynamic";
             case EXPRESSION -> "Expression";
@@ -21,6 +22,7 @@ public final class Reference {
         if (ink instanceof TupletMark) return "Tuplet";
         if (ink instanceof Ottava) return "OttavaSegment";
         if (ink instanceof Hairpin) return "HairpinSegment";
+        if (ink instanceof Bracket) return "Bracket";
         if (ink instanceof Beam) return "Beam";
         if (ink instanceof Line l && l.x() != l.endX() && l.y() != l.endY()) return "StemSlash";
         if (ink instanceof Glyph g) {
@@ -60,7 +62,7 @@ public final class Reference {
         int errors = 0;
         for (String key : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment"}) {
+                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket"}) {
             int count = actual.getOrDefault(key, 0), target = reference.getOrDefault(key, 0);
             if (count != target) {
                 System.err.printf("%s %d, reference %d%n", key, count, target);

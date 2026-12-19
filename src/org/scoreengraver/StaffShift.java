@@ -10,7 +10,7 @@ final class StaffShift {
     static void move(List<Ink> ink, List<Anchor> anchors, double dy) {
         ink.replaceAll(op -> shift(op, dy));
         anchors.replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(), a.x(), a.y() + dy,
-                a.top() + dy, a.headX()));
+                a.top() + dy, a.headX(), a.stem()));
     }
 
     private static Ink shift(Ink op, double dy) {
@@ -21,6 +21,9 @@ final class StaffShift {
             return new Beam(b.x(), b.y() + dy, b.endX(), b.endY() + dy, b.thickness());
         if (op instanceof TabNumber t) return new TabNumber(t.x(), t.y() + dy, t.fret());
         if (op instanceof Label l) return new Label(l.mark(), l.value(), l.x(), l.y() + dy);
+        if (op instanceof Curve c)
+            return new Curve(c.kind(), c.x(), c.y() + dy, c.endX(), c.endY() + dy,
+                    c.leftLift(), c.rightLift(), c.thickness());
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), t.left(), t.right(), t.y() + dy, t.above(), t.bracket());
         if (op instanceof Ottava o)

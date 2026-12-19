@@ -6,8 +6,17 @@ import java.util.NavigableMap;
 import java.util.TreeMap;
 
 /** Sounding time and written duration are independent, particularly for tuplets. */
-public record Score(List<List<Bar>> staves) {
+public record Score(List<List<Bar>> staves, List<Group> groups) {
+    public enum Join { BRACE, BRACKET, LINE }
+    public record Group(int first, int last, Join join) {}
+
+    public Score(List<List<Bar>> staves) { this(staves, List.of()); }
+
     public Score {
+        groups = List.copyOf(groups);
+        for (Group group : groups)
+            if (group.first() < 0 || group.first() > group.last() || group.last() >= staves.size())
+                throw new IllegalArgumentException("Invalid staff group");
         staves = staves.stream().map(List::copyOf).toList();
         if (staves.isEmpty() || staves.get(0).isEmpty()
                 || staves.stream().mapToInt(List::size).distinct().count() != 1)
@@ -42,7 +51,7 @@ public record Score(List<List<Bar>> staves) {
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
+    public enum Mark { HARMONY, DYNAMIC, WORDS, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END }
     public record Direction(Time time, Mark mark, String value, boolean below) {}
 
     public record Clef(int bottomStep, int glyph, int line) {

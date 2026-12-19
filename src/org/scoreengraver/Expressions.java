@@ -35,6 +35,12 @@ final class Expressions {
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
                 ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - .8, g.y() + .8));
+            } else if (op instanceof Curve c) {
+                for (int j = 0; j < 8; j++) {
+                    double a = j / 8.0, b = (j + 1) / 8.0;
+                    ranges.add(new Range(c.xAt(a), c.xAt(b), Math.min(c.yAt(a), c.yAt(b)) - .2,
+                            Math.max(c.yAt(a), c.yAt(b)) + .2));
+                }
             } else if (op instanceof TupletMark t) {
                 ranges.add(new Range(t.left(), t.right(), t.y() - .9, t.y() + .9));
             } else if (op instanceof TabNumber t) {
@@ -46,6 +52,8 @@ final class Expressions {
         }
         if (octave != null) octave = new Shift(left, octave.label, octave.below);
         items.sort(Comparator.comparingDouble(Located::x));
+        double harmonyTop = edge(ranges, left, right, false, top, height);
+        double harmonyBottom = edge(ranges, left, right, true, top, height);
         open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true));
         for (Located item : items) {
             Direction d = item.direction;
@@ -66,6 +74,8 @@ final class Expressions {
                     double x = Math.max(left - 1, Math.min(item.x - (d.mark() == DYNAMIC ? width / 2 : .5),
                             right - width));
                     double edge = edge(ranges, x, x + width, d.below(), top, height);
+                    if (d.mark() == HARMONY)
+                        edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
                     double y = d.below() ? edge + 2.15 : edge - 1.45;
                     ink.add(new Label(d.mark(), d.value(), x, y));
                     double ascent = d.mark() == TEMPO ? 2.75 : 1.65;
@@ -86,6 +96,7 @@ final class Expressions {
 
     private static double width(Direction d) {
         return switch (d.mark()) {
+            case HARMONY -> 1.25 * d.value().length();
             case DYNAMIC -> 1.5 * d.value().length();
             case TEMPO -> 1.1 * d.value().length();
             default -> .86 * d.value().length();

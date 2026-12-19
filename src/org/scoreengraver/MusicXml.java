@@ -23,6 +23,7 @@ public final class MusicXml {
                 .flatMap(i -> children(i, "encoding").stream())
                 .flatMap(e -> children(e, "supports").stream())
                 .anyMatch(s -> "beam".equals(s.getAttribute("element")) && "yes".equals(s.getAttribute("type")));
+        StaffGroups groups = new StaffGroups();
         List<List<Bar>> result = new ArrayList<>();
         for (Element part : children(root, "part")) {
             List<Staff> group = new ArrayList<>();
@@ -49,6 +50,8 @@ public final class MusicXml {
                             if (cursor.numerator() < 0) throw new SAXException("Backup before measure");
                             graceIndex = 0;
                         }
+                        case "harmony" -> Harmony.musicXml(e, cursor, divisions,
+                                group.get(number(e, "staff", 1) - 1).directions);
                         case "direction" -> Directions.musicXml(e, cursor, divisions,
                                 group.get(number(e, "staff", 1) - 1).directions);
                         case "note" -> {
@@ -68,9 +71,10 @@ public final class MusicXml {
                 }
                 for (Staff staff : group) staff.finish(newSystem);
             }
+            groups.part(part, result.size(), group.size());
             for (Staff staff : group) result.add(staff.bars);
         }
-        return new Score(result);
+        return new Score(result, groups.finish(root));
     }
 
     private static final class Staff {

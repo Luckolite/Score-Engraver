@@ -9,7 +9,6 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top) {
-    private record BeamLane(String voice, Time graceOnset) {}
     private record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
         double axis(int sign) { return x + sign * .53 * size; }
@@ -17,7 +16,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
 
     void draw(Bar measure, List<Chord> chords, ToDoubleFunction<Event> position) {
         int inkStart = ink.size();
-        Map<BeamLane, List<Stem>> groups = new LinkedHashMap<>();
+        Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
         for (Chord chord : chords) {
             Event e = chord.event();
             double x = position.applyAsDouble(e);
@@ -26,17 +25,14 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 double y = top + h.y();
-                anchors.add(new Anchor(staff, bar, h.index(), x, y, top, x + h.offset()));
+                anchors.add(new Anchor(staff, bar, h.index(), x, y, top, x + h.offset(), chord.direction()));
                 if (!note.visible()) continue;
                 if (measure.tab() && note.step() != null)
                     ink.add(new TabNumber(x, y, note.style().fret().number()));
                 else head(note, chord, h, x);
             }
-            var lane = new BeamLane(e.voice(), e.grace() ? e.onset() : null);
-            var group = groups.computeIfAbsent(lane, k -> new ArrayList<>());
-            if (e.step() == null || e.value() < 8) flush(group);
-            if (e.step() == null) continue;
-            if (!Double.isFinite(high)) continue;
+            if (e.step() == null || !Double.isFinite(high)) continue;
+            var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
             if (measure.tab()) {
                 if (e.value() > 1) {
                     double base = top + measure.height() + .75;
@@ -47,7 +43,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         continue;
                     }
                     Stem rhythm = new Stem(x + .53, base, base, -1, 1, e, Tuplets.division(measure, e));
-                    append(group, rhythm, measure);
+                    group.add(rhythm);
                 }
                 continue;
             }
@@ -58,19 +54,10 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             int direction = chord.direction();
             marks(e, x, high, low, direction);
             if (e.value() == 1) continue;
-            append(group, new Stem(x, high, low, direction, size, e, Tuplets.division(measure, e)), measure);
+            group.add(new Stem(x, high, low, direction, size, e, Tuplets.division(measure, e)));
         }
         groups.values().forEach(this::flush);
         Tuplets.draw(measure, chords, position, ink, inkStart, top);
-    }
-
-    private void append(List<Stem> group, Stem stem, Bar measure) {
-        Event e = stem.note;
-        String beam = e.beams().isEmpty() ? "" : e.beams().get(0);
-        if (beam.equals("begin") || (!group.isEmpty()
-                && !compatible(group.get(group.size() - 1).note, e, measure))) flush(group);
-        group.add(stem);
-        if (beam.equals("end") || e.value() < 8) flush(group);
     }
 
     private void head(Event note, Chord chord, Chord.Head h, double origin) {
@@ -114,44 +101,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     ornament ? Math.min(high, top) - 1.8 : y, 1));
             y += sign;
         }
-    }
-
-    private static boolean compatible(Event a, Event b, Bar bar) {
-        if (a.style().mode() == BeamMode.SINGLE) return false;
-        switch (b.style().mode()) {
-            case START, SINGLE -> { return false; }
-            case JOIN, BREAK_SECONDARY, BREAK_TERTIARY -> { return true; }
-            default -> { }
-        }
-        if (a.style().mode() != BeamMode.AUTO) return true;
-        if (!a.beams().isEmpty() || !b.beams().isEmpty())
-            return !a.beams().isEmpty() && !b.beams().isEmpty();
-        if (!a.onset().plus(a.duration()).equals(b.onset())) return false;
-        Meter meter = bar.at(a.onset()).meter();
-        if (!meter.equals(bar.at(b.onset()).meter())) return false;
-        if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.value() == 8
-                && b.onset().denominator() == 1 && b.onset().numerator() % 2 == 1
-                && regularEighths(bar, b)) return true;
-        int pulse = meter.beats() > 3 && meter.beats() % 3 == 0 && meter.unit() >= 8 ? 3 : 1;
-        return beat(a.onset(), meter.unit(), pulse) == beat(b.onset(), meter.unit(), pulse);
-    }
-
-    // Four plain eighths may share a beam within either half of a common-time bar.
-    private static boolean regularEighths(Bar bar, Event middle) {
-        Time start = middle.onset().plus(new Time(-1, 1));
-        Time half = new Time(1, 2);
-        int found = 0;
-        for (Event e : bar.events()) {
-            if (!e.voice().equals(middle.voice()) || e.step() == null || e.grace() || e.value() != 8
-                    || e.style().mode() != BeamMode.AUTO || !e.beams().isEmpty() || !e.duration().equals(half)) continue;
-            for (int i = 0; i < 4; i++)
-                if (e.onset().equals(start.plus(new Time(i, 2)))) found |= 1 << i;
-        }
-        return found == 15;
-    }
-
-    private static long beat(Time time, int unit, int pulse) {
-        return Math.multiplyExact(time.numerator(), unit) / Math.multiplyExact(time.denominator(), 4L * pulse);
     }
 
     private static int levels(Stem stem) {

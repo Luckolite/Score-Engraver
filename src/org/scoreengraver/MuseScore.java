@@ -31,7 +31,7 @@ final class MuseScore {
             for (Element measure : children(staff, "Measure")) bars.add(state.bar(measure));
             staves.add(bars);
         }
-        return new Score(staves);
+        return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()));
     }
 
     private static final class Staff {
@@ -65,6 +65,7 @@ final class MuseScore {
             var starts = new ArrayDeque<Tuplets.Start>();
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
+                    case "Harmony" -> Harmony.nativeItem(item, cursor, directions);
                     case "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                             Directions.nativeItem(item, cursor, directions);
                     case "tick" -> {
@@ -163,10 +164,9 @@ final class MuseScore {
     private static Pitch pitch(Element note) throws SAXException {
         int midi = number(note, "pitch", -1);
         if (midi < 0 || midi > 127) throw new SAXException("Invalid MIDI pitch");
-        // Tonal pitch classes ascend by fifths. F natural starts the naturals at 13.
         int tpc = number(note, "tpc", DEFAULT_TPC[midi % 12]);
-        int degree = Math.floorMod((tpc - 14) * 4, 7);
-        int alter = Math.floorDiv(tpc - 13, 7);
+        int degree = Harmony.degree(tpc);
+        int alter = Harmony.alteration(tpc);
         int c = midi - alter - NATURAL[degree];
         if (c % 12 != 0) throw new SAXException("Inconsistent tonal pitch class");
         return new Pitch(7 * (c / 12 - 1) + degree, alter);

@@ -19,6 +19,8 @@ public final class Svg {
                         .append(g.code()).append(";</text>");
             } else if (op instanceof Label l) {
                 label(out, l);
+            } else if (op instanceof Bracket b) {
+                bracket(out, b);
             } else if (op instanceof TupletMark t) {
                 double center = (t.left() + t.right()) / 2;
                 if (t.bracket()) {
@@ -61,10 +63,10 @@ public final class Svg {
                         .append("' d='M").append(l.x()).append(' ').append(l.y())
                         .append('L').append(l.endX()).append(' ').append(l.endY()).append("'/>");
             } else if (op instanceof Curve c) {
-                double dx = (c.endX() - c.x()) / 3;
-                double dy = (c.endY() - c.y()) / 3;
-                double left = c.y() + dy + c.lift(), right = c.endY() - dy + c.lift();
-                out.append("<path class='").append(c.kind()).append("' d='M")
+                double dx = c.arm();
+                double left = c.leftY() - c.thickness() / 2, right = c.rightY() - c.thickness() / 2;
+                out.append("<path stroke='black' stroke-width='.045' stroke-linejoin='round' class='")
+                        .append(c.kind()).append("' d='M")
                         .append(c.x()).append(' ').append(c.y())
                         .append('C').append(c.x() + dx).append(' ').append(left).append(' ')
                         .append(c.endX() - dx).append(' ').append(right).append(' ')
@@ -87,6 +89,7 @@ public final class Svg {
         int code = label.mark() == Score.Mark.DYNAMIC ? dynamic(value) : 0;
         String font = switch (label.mark()) {
             case DYNAMIC -> code == 0 ? "bold italic 2px serif" : "4px music";
+            case HARMONY -> "2.15px sans-serif";
             case REHEARSAL -> "bold 2.1px sans-serif";
             case TEMPO -> "bold 1.85px serif";
             default -> "italic 1.8px serif";
@@ -102,6 +105,30 @@ public final class Svg {
             out.append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
         }
         out.append("</text>");
+    }
+
+    private static void bracket(StringBuilder out, Bracket b) {
+        double height = b.bottom() - b.top();
+        out.append("<g transform='translate(").append(b.x()).append(' ').append(b.top()).append(")'>");
+        if (b.join() == Score.Join.BRACE) {
+            // Reflect a single tapered half at the staff group's midpoint.
+            out.append("<g transform='scale(1 ").append(height / 2).append(")'>");
+            for (int sign : new int[]{1, -1}) {
+                out.append("<path transform='translate(0 1) scale(1 ").append(sign)
+                        .append(")' d='M0 -1 C-1.95 -.72 .75 -.28 -1.6 0 L-1.23 0 ")
+                        .append("C1.1 -.25 -1.25 -.73 0 -1Z'/>");
+            }
+            out.append("</g>");
+        } else {
+            boolean hooks = b.join() == Score.Join.BRACKET;
+            out.append("<path fill='none' stroke='black' stroke-width='").append(hooks ? .46 : .13)
+                    .append("' d='M0 0V").append(height).append("'/>");
+            if (hooks) {
+                out.append("<path d='M-.23 0Q.4 -.12 1.15 -.8Q.8 .05 .23 .4Z M-.23 ")
+                        .append(height).append("q.63 .12 1.38 .8q-.35 -.85 -.92 -1.2Z'/>");
+            }
+        }
+        out.append("</g>");
     }
 
     private static int dynamic(String value) {

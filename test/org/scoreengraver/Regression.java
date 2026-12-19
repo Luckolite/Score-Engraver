@@ -20,6 +20,8 @@ public final class Regression {
         Formats.run();
         expressions();
         signatures();
+        slurClearance();
+        chordSymbols();
         octavesAndTuplets();
         String pitch = "<pitch><step>C</step><octave>4</octave></pitch>";
         String note = "<note>" + pitch + "<duration>1</duration><type>16th</type></note>";
@@ -74,6 +76,39 @@ public final class Regression {
             verify(ScoreFiles.read(Path.of(file)));
         }
         System.out.println("Passed");
+    }
+
+    private static void slurClearance() throws Exception {
+        String first = "<note><pitch><step>C</step><octave>5</octave></pitch>"
+                + "<duration>1</duration><type>eighth</type><stem>down</stem>";
+        String start = first + "<beam>begin</beam><notations><slur type='start'/></notations></note>";
+        String middle = first.replace("<step>C", "<step>A").replace(">5<", ">4<")
+                .replace("<stem>down</stem>", "") + "<beam>continue</beam></note>";
+        String stop = first + "<beam>end</beam><notations><slur type='stop'/></notations></note>";
+        String prefix = "<measure><attributes><divisions>2</divisions></attributes>";
+        for (boolean force : new boolean[]{false, true}) {
+            String opening = force ? start.replace("type='start'", "type='start' placement='below'") : start;
+            Scene scene = Layout.engrave(parse(prefix + opening + middle + stop + "</measure>"), 70);
+            check(scene.anchors().stream().allMatch(a -> a.stem() == -1), "shared beam direction");
+            check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Curve c
+                    && (c.leftLift() > 0) == force), "slur placement");
+            check(SlurAudit.clear(scene), "slur crossed notes, beams or stems");
+        }
+    }
+
+    private static void chordSymbols() throws Exception {
+        var score = parse("""
+                <measure><attributes><staves>2</staves></attributes>
+                <harmony><root><root-step>B</root-step><root-alter>-1</root-alter></root>
+                  <kind>minor-seventh</kind><bass><bass-step>D</bass-step></bass></harmony>
+                <note><rest/><duration>1</duration><type>quarter</type></note>
+                </measure>
+                """);
+        var scene = Layout.engrave(score, 70);
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
+                && l.mark() == Mark.HARMONY && l.value().equals("B♭m7/D")), "slash chord");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Bracket b
+                && b.join() == Join.BRACE && b.bottom() - b.top() > 16), "grand staff brace");
     }
 
     private static void octavesAndTuplets() throws Exception {

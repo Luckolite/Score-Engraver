@@ -1,0 +1,153 @@
+package org.scoreengraver;
+
+import static org.scoreengraver.Scene.*;
+import static org.scoreengraver.Score.CurveKind;
+import org.scoreengraver.Curves.SystemLine;
+
+/** Fit the two shoulders independently. In local coordinates, positive height is outwards. */
+final class SlurFit {
+    private final int sign;
+    private final double x, endX, natural;
+    private double start, end, left, right, cost;
+
+    static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic) {
+        SlurFit fit = new SlurFit(line, from, to, direction);
+        if (automatic && fit.cost > .5) {
+            SlurFit other = new SlurFit(line, from, to, -direction);
+            if (other.cost < fit.cost) fit = other;
+        }
+        if (fit.x >= fit.endX) return null;
+        return new Curve(CurveKind.SLUR, fit.x, fit.sign * fit.start, fit.endX, fit.sign * fit.end,
+                fit.sign * fit.left, fit.sign * fit.right, .19);
+    }
+
+    private SlurFit(SystemLine line, Anchor from, Anchor to, int direction) {
+        sign = -direction;
+        x = from == null ? line.left() : tipX(from, direction, 1);
+        endX = to == null ? line.right() : tipX(to, direction, -1);
+        double length = endX - x;
+        natural = Math.min(3, .34 + .37 * Math.sqrt(Math.max(0, length)));
+        if (length <= 0) {
+            cost = Double.POSITIVE_INFINITY;
+            return;
+        }
+        double outside = sign * (line.top() + 2) + 2.8;
+        start = from == null ? outside : attachment(line, from);
+        end = to == null ? outside : attachment(line, to);
+        left = right = natural;
+        if (from != null && from.stem() == direction) cost += .85;
+        if (to != null && to.stem() == direction) cost += .65;
+        double original = start + end;
+
+        for (Ink op : line.obstacles()) {
+            if (op instanceof Line l && l.x() == l.endX() && l.thickness() <= .12) {
+                clear(l.x(), Math.max(sign * l.y(), sign * l.endY()) + .38);
+            } else if (op instanceof Beam b) {
+                double a = Math.max(x, Math.min(b.x(), b.endX()));
+                double z = Math.min(endX, Math.max(b.x(), b.endX()));
+                if (z < a || b.x() == b.endX()) continue;
+                clearBeam(b, a);
+                clearBeam(b, z);
+            } else if (op instanceof Curve inner && inner.x() >= x && inner.endX() <= endX
+                    && sign * inner.leftLift() > 0) {
+                for (int i = 0; i <= 8; i++) {
+                    double t = i / 8.0;
+                    clear(inner.xAt(t), sign * inner.yAt(t) + .55);
+                }
+            } else if (op instanceof Glyph g) {
+                glyph(g);
+            } else if (op instanceof TupletMark t) {
+                double center = (t.left() + t.right()) / 2;
+                clear(center - .48, sign * t.y() + 1);
+                clear(center + .48, sign * t.y() + 1);
+            }
+        }
+        clearStaffRule(line.top());
+        cost += 2 * (start + end - original) + left + right - 2 * natural;
+    }
+
+    // A near-horizontal crest disappears against a staff line. Lift only the
+    // shoulders so attachments and all previously established clearances hold.
+    private void clearStaffRule(double top) {
+        Curve arch = new Curve(CurveKind.SLUR, x, start, endX, end, left, right, .19);
+        double peak = Math.max(start, end), t = 0;
+        for (int i = 1; i < 24; i++) {
+            double at = i / 24.0, y = arch.yAt(at);
+            if (y > peak) {
+                peak = y;
+                t = at;
+            }
+        }
+        if (t < .2 || t > .8) return;
+        double rule = Math.rint(sign * peak - top);
+        double distance = peak - sign * (top + rule);
+        if (rule < 0 || rule > 4 || Math.abs(distance) >= .2) return;
+        double lift = (.26 - distance) / (3 * t * (1 - t));
+        left += lift;
+        right += lift;
+    }
+
+    private static double tipX(Anchor anchor, int direction, int inward) {
+        boolean insideStem = anchor.stem() == direction && direction == inward;
+        return insideStem ? anchor.x() + inward * .87 : anchor.headX() + inward * .12;
+    }
+
+    private double attachment(SystemLine line, Anchor tip) {
+        double height = sign * tip.y();
+        for (Anchor other : line.notes())
+            if (other.x() == tip.x()) height = Math.max(height, sign * other.y());
+        height += .83;
+        // Avoid losing a tapered end on a staff rule.
+        double relative = sign * height - line.top();
+        if (relative > -.12 && relative < 4.12 && Math.abs(relative - Math.rint(relative)) < .14)
+            height += .17;
+        return height;
+    }
+
+    private void clearBeam(Beam b, double at) {
+        double y = b.y() + (at - b.x()) * (b.endY() - b.y()) / (b.endX() - b.x());
+        clear(at, sign * y + Math.max(0, sign * b.thickness()) + .38);
+    }
+
+    private void glyph(Glyph g) {
+        if (g.x() > endX || g.x() + 2.5 < x) return;
+        int code = g.code();
+        double y = sign * g.y();
+        if (code >= 0xe0a2 && code <= 0xe0a4) {
+            double radius = (code == 0xe0a2 ? .85 : .59) * g.scale();
+            for (int i = -1; i <= 1; i++)
+                clear(g.x() + radius * (1 + .7 * i), y + (i == 0 ? .8 : .64) * g.scale());
+        } else if (code >= 0xe260 && code <= 0xe264) {
+            clear(g.x() + .45 * g.scale(), y + 1.65 * g.scale());
+        } else if (code >= 0xe4a0 && code <= 0xe4bf) {
+            clear(g.x() + (code == 0xe4a2 || code == 0xe4a3 ? .2 : .6), y + .65);
+        } else if (code == 0xe56c) {
+            clear(g.x() + 1, y + 1);
+        }
+    }
+
+    private void clear(double at, double required) {
+        if (at < x || at > endX) return;
+        double fraction = (at - x) / (endX - x);
+        double baseline = start + (end - start) * fraction;
+        if (required <= baseline) return;
+
+        // Invert the increasing cubic x coordinate for quarter-length control arms.
+        double t = fraction;
+        for (int i = 0; i < 3; i++)
+            t -= (t * (.75 + t * (.75 - .5 * t)) - fraction) / (.75 + 1.5 * t * (1 - t));
+        double u = 1 - t;
+        double a = 3 * t * u * u, b = 3 * t * t * u;
+        double shortfall = required - baseline - a * left - b * right;
+        if (shortfall <= 0) return;
+
+        // Minimise handle motion. Near an endpoint a small tip adjustment avoids a steep arch.
+        double weight = .055;
+        double l = 1 - fraction, r = fraction;
+        double factor = shortfall / (a * a + b * b + weight * (l * l + r * r));
+        left += factor * a;
+        right += factor * b;
+        start += weight * factor * l;
+        end += weight * factor * r;
+    }
+}

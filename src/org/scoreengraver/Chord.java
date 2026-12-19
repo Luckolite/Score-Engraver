@@ -9,7 +9,7 @@ import java.util.Map;
 import static org.scoreengraver.Score.*;
 
 /** One written attack. Coordinates are relative to the rhythmic column and staff top. */
-record Chord(Event event, List<Head> heads, int direction, double size, double high, double low,
+record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
              double left, double right, double before, double after) {
     private record Attack(String voice, Time onset, int grace) {}
     record Head(int index, double offset, double y, double accidental, double dotY) {}
@@ -22,7 +22,8 @@ record Chord(Event event, List<Head> heads, int direction, double size, double h
             groups.computeIfAbsent(attack, k -> new ArrayList<>()).add(i);
         }
         List<Chord> result = new ArrayList<>();
-        for (var indices : groups.values()) result.add(place(bar, indices));
+        var plan = new BeamPlan();
+        for (var indices : groups.values()) result.add(place(bar, indices, plan));
         return result;
     }
 
@@ -38,7 +39,7 @@ record Chord(Event event, List<Head> heads, int direction, double size, double h
         return 4 - .5 * (note.step() - bar.at(note.onset()).clef().bottomStep());
     }
 
-    private static Chord place(Bar bar, List<Integer> indices) {
+    private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan) {
         List<Event> notes = bar.events();
         Event first = notes.get(indices.get(0));
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
@@ -50,7 +51,9 @@ record Chord(Event event, List<Head> heads, int direction, double size, double h
             high = Math.min(y, high);
             low = Math.max(y, low);
         }
-        int direction = first.stem() != 0 ? first.stem() : first.grace() || high + low >= 4 ? 1 : -1;
+        int preferred = first.stem() != 0 ? first.stem() : first.grace() || high + low >= 4 ? 1 : -1;
+        BeamPlan.Member member = plan.add(first, preferred, bar);
+        int direction = member.direction();
         double size = first.grace() ? .68 : 1;
         // Start at the stem base and alternate sides for each run of seconds.
         if (indices.size() > 1)
@@ -86,6 +89,6 @@ record Chord(Event event, List<Head> heads, int direction, double size, double h
             heads.add(new Head(i, offset, y, -(1.88 + 1.18 * lane) * size, dotY));
         }
         double before = -left + (lanes.isEmpty() ? 0 : (1.4 + 1.18 * (lanes.size() - 1)) * size);
-        return new Chord(first, heads, direction, size, high, low, left, right, before, right + after);
+        return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after);
     }
 }

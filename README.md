@@ -24,6 +24,9 @@ with distributed copies. No fonts or third-party scores are included here.
 * Accidentals resolves written changes across voices in musical time.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
+* BeamPlan resolves shared stem direction before Chord places heads and marks.
+* Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
+  clear noteheads, stems, beams, articulations and nested spans.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Layout shares horizontal positions across staves and respects requested system starts.
 * Notation draws staff-relative symbols and groups beams by voice.
@@ -44,17 +47,22 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
 to compare staff signatures, written pitches, onset times, durations and grace order.
-This checks musical data independently of layout, voice numbering and note order.
+This also checks chord names, chord offsets and staff grouping independently of
+layout, voice numbering and note order.
 
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments,
-dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets and octave labels.
+dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets, staff brackets and octave labels.
 Matching counts do not establish placement or appearance.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
 list of input paths, one per line. This checks parsing, event anchors, bounds and
 simultaneous timing. It does not check all notation or compare to a reference.
+
+Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur
+centrelines against notehead ellipses, stem shafts and beam polygons. This is
+a collision check. It cannot establish optical quality or verify missing spans.
 
 For single pages with five-line staves, run
 `python tools/geometry.py build/score.svg build/reference.svg` with Python 3.10+.
@@ -77,7 +85,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes voice collision handling, transposition, additional
-spanners, lyrics, chord symbols, rich text, nested and cross-bar tuplets,
+spanners, lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
 percussion, advanced tablature, page breaking, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.
