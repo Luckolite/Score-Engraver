@@ -15,6 +15,7 @@ public final class Reference {
             case MEASURE -> "MeasureNumber";
             default -> "";
         };
+        if (ink instanceof Diagram d) return d.name().isBlank() ? "" : "Harmony";
         if (ink instanceof Arpeggio) return "Arpeggio";
         if (ink instanceof Slide) return "GlissandoSegment";
         if (ink instanceof Curve c) return c.kind() == Score.CurveKind.TIE ? "TieSegment" : "SlurSegment";

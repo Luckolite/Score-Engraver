@@ -18,7 +18,7 @@ abstract class Drawing {
     abstract void close();
     abstract void end();
 
-    private void segment(double x, double y, double x2, double y2, double stroke) {
+    final void segment(double x, double y, double x2, double y2, double stroke) {
         begin("", stroke, false, false);
         move(x, y);
         line(x2, y2);
@@ -36,6 +36,7 @@ abstract class Drawing {
                 text(c.text(), c.x(), c.y(), c.align(),
                         new Type(c.size(), c.role() == Credits.Role.TITLE, c.role() == Credits.Role.MEASURE), false);
             else if (op instanceof Label l) label(l);
+            else if (op instanceof Diagram d) DiagramPainter.draw(this, d);
             else if (op instanceof Bracket b) bracket(b);
             else if (op instanceof TupletMark t) tuplet(t);
             else if (op instanceof Ottava o) octave(o);

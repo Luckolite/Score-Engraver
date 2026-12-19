@@ -66,7 +66,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         static TextStyle standard(Mark mark) { return new TextStyle(false, mark == Mark.EXPRESSION, 1.8); }
     }
 
-    public record Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
+    public record Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex,
+                            FretDiagram diagram) {
+        Direction attached(int index) {
+            return new Direction(time, mark, value, below, style, index, diagram);
+        }
+        public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
+            this(time, mark, value, below, style, eventIndex, null);
+        }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style) {
             this(time, mark, value, below, style, -1);
         }

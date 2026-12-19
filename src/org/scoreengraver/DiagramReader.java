@@ -1,0 +1,95 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.w3c.dom.Element;
+import static org.scoreengraver.FretDiagram.*;
+import static org.scoreengraver.Xml.*;
+
+/** Normalize MusicXML absolute frets and MSCX relative dots to a single printed grid. */
+final class DiagramReader {
+    private final int first, rows;
+    private final List<Marker> markers;
+    private final List<Dot> dots = new ArrayList<>();
+    private final List<Barre> barres = new ArrayList<>();
+
+    private DiagramReader(int strings, int rows, int first, Marker unused) {
+        if (strings < 2 || strings > 24) throw new IllegalArgumentException("Invalid string count");
+        this.first = first;
+        this.rows = rows;
+        markers = new ArrayList<>(Collections.nCopies(strings, unused));
+    }
+
+    static FretDiagram musicXml(Element frame) {
+        int strings = number(frame, "frame-strings", 6);
+        var reader = new DiagramReader(strings, number(frame, "frame-frets", 4), number(frame, "first-fret", 1),
+                frame.hasAttribute("unplayed") && frame.getAttribute("unplayed").isBlank() ? Marker.NONE : Marker.MUTED);
+        Map<Integer, Integer> ends = new HashMap<>();
+        for (Element note : children(frame, "frame-note")) {
+            int index = strings - number(note, "string", 0);
+            int fret = number(note, "fret", 0);
+            reader.marker(index, fret == 0 ? Marker.OPEN : Marker.NONE);
+            if (fret == 0) continue;
+            int row = fret - reader.first + 1;
+            reader.dots.add(new Dot(index, row, text(note, "fingering")));
+            if (has(note, "barre")) {
+                Integer other = ends.remove(row);
+                if (other == null) ends.put(row, index);
+                else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
+            }
+        }
+        return reader.finish();
+    }
+
+    record Defaults(int strings, int rows) {
+        static Defaults read(Element root) {
+            for (Element style : children(root, "Style"))
+                return new Defaults(number(style, "fretStrings", 6), number(style, "fretFrets", 4));
+            return new Defaults(6, 4);
+        }
+    }
+
+    static FretDiagram nativeItem(Element item, Defaults defaults) {
+        int strings = number(item, "strings", defaults.strings);
+        var reader = new DiagramReader(strings, number(item, "frets", defaults.rows), number(item, "fretOffset", 0) + 1, Marker.NONE);
+        var nested = children(item, "fretDiagram");
+        Element grid = nested.isEmpty() ? item : nested.get(0);
+        for (Element string : children(grid, "string")) {
+            int index = Integer.parseInt(string.getAttribute("no"));
+            reader.marker(index, switch (text(string, "marker")) {
+                case "circle", "79" -> Marker.OPEN;
+                case "cross", "88" -> Marker.MUTED;
+                default -> Marker.NONE;
+            });
+            for (Element dot : children(string, "dot")) {
+                String value = dot.hasAttribute("fret") ? dot.getAttribute("fret") : dot.getTextContent().strip();
+                reader.dots.add(new Dot(index, Integer.parseInt(value), text(string, "fingering")));
+            }
+        }
+        for (Element barre : children(grid, "barre")) {
+            if (!barre.hasAttribute("start")) continue;
+            int left = Integer.parseInt(barre.getAttribute("start"));
+            int right = Integer.parseInt(barre.getAttribute("end"));
+            reader.barres.add(new Barre(left, right == -1 ? strings - 1 : right,
+                    Integer.parseInt(barre.getTextContent().strip())));
+        }
+        return reader.finish();
+    }
+
+    private void marker(int index, Marker value) {
+        if (index < 0 || index >= markers.size()) throw new IllegalArgumentException("Invalid diagram string");
+        markers.set(index, value);
+    }
+
+    private FretDiagram finish() {
+        for (Barre b : barres) {
+            dots.removeIf(d -> d.fret() == b.fret() && d.string() >= b.left() && d.string() <= b.right()
+                    && d.finger().isBlank());
+            for (int i = b.left(); i <= b.right() && i < markers.size(); i++) marker(i, Marker.NONE);
+        }
+        return new FretDiagram(first, rows, markers, dots, barres);
+    }
+}

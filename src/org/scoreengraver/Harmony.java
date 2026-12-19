@@ -35,12 +35,23 @@ final class Harmony {
         return "";
     }
 
-    static void nativeItem(Element item, Time time, List<Direction> result) {
+    static void nativeItem(Element item, Time time, List<Direction> result, DiagramReader.Defaults defaults) {
         if ("0".equals(text(item, "visible"))) return;
+        FretDiagram diagram = null;
+        boolean below = "below".equals(text(item, "placement"));
+        if (item.getTagName().equals("FretDiagram")) {
+            diagram = DiagramReader.nativeItem(item, defaults);
+            var chords = children(item, "Harmony");
+            if (chords.isEmpty() || "0".equals(text(chords.get(0), "visible"))) {
+                add(result, time, "", "", "", below, diagram);
+                return;
+            }
+            item = chords.get(0);
+        }
         var nested = children(item, "harmonyInfo");
         Element info = nested.isEmpty() ? item : nested.get(0);
         add(result, time, nativePitch(info, "root"), text(info, "name"), nativePitch(info, "bass"),
-                "below".equals(text(item, "placement")));
+                below, diagram);
     }
 
     static void musicXml(Element item, Time cursor, int divisions, List<Direction> result) {
@@ -63,14 +74,18 @@ final class Harmony {
             });
             suffix.append(accidental(number(degree, "degree-alter", 0))).append(text(degree, "degree-value"));
         }
+        var frames = children(item, "frame");
+        FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
+                ? null : DiagramReader.musicXml(frames.get(0));
         add(result, time, root, suffix.toString(), xmlPitch(item, "bass"),
-                "below".equals(item.getAttribute("placement")));
+                "below".equals(item.getAttribute("placement")), diagram);
     }
 
     private static void add(List<Direction> result, Time time, String root, String suffix,
-                            String bass, boolean below) {
+                            String bass, boolean below, FretDiagram diagram) {
         String value = root + suffix + (bass.isEmpty() ? "" : "/" + bass);
-        if (!value.isBlank()) result.add(new Direction(time, Mark.HARMONY, value, below));
+        if (!value.isBlank() || diagram != null)
+            result.add(new Direction(time, Mark.HARMONY, value, below, TextStyle.standard(Mark.HARMONY), -1, diagram));
     }
 
     private static String quality(String kind) {

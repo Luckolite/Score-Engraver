@@ -121,6 +121,11 @@ and `Svg.render(scene, font)`.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans.
+* DiagramReader converts MusicXML frames and MuseScore fret diagrams into
+  a common string order and fret range. The layout shares lyric spacing
+  constraints with diagrams and reserves vertical space for each chord box.
+  DiagramPainter draws string markers, fingering dots, barres and first fret
+  numbers in SVG and PDF. See [the four-chord example](../examples/frames.musicxml).
 * DrumMap reads staff positions, stem directions and notehead shapes from
   MuseScore instrument definitions. MusicXML unpitched display steps use the
   same centered grid. Unmapped native hits default to the center line.
@@ -169,7 +174,7 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
 to compare staff signatures, written pitches, notehead shapes, onset times, durations and grace order.
 This also checks lyric text and onset, barlines, repeats, endings, chord names,
-chord offsets and staff grouping independently of layout, voice numbering and
+chord offsets, fret diagrams and staff grouping independently of layout, voice numbering and
 note order.
 
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
@@ -224,7 +229,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, sloped cross-staff beams, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
+spanners, sloped cross-staff beams, mixed-style lyrics, horizontal chord diagrams, rich text, nested and cross-bar tuplets,
 automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

@@ -105,6 +105,13 @@ public final class Layout {
                 widths.merge(time, inline(measure, time).width(), Math::max);
                 columns.putIfAbsent(new Column(time, 0), 0.0);
             }
+            // Chord boxes share the same centered spacing constraints as syllables.
+            for (Direction d : measure.directions()) {
+                if (d.diagram() == null) continue;
+                Column column = new Column(d.time(), 0);
+                columns.putIfAbsent(column, 0.0);
+                syllables.merge(column, d.diagram().halfWidth(d.value()), Math::max);
+            }
             var chords = Chord.plan(measure);
             plans.add(chords);
             for (Chord chord : chords) {
@@ -176,7 +183,7 @@ public final class Layout {
                 duration, before, words);
     }
 
-    /** Reserve only the extra width a syllable needs beyond the available rhythmic gap. */
+    /** Reserve only the extra width a lyric or diagram needs beyond the available rhythmic gap. */
     private record Underlay(NavigableMap<Column, Space> raw, Map<Column, Double> syllables,
                             java.util.Set<Column> extensions, Space width) {
         double padding(double scale, Map<Column, Space> result, Map<Time, Space> changes) {
@@ -224,7 +231,7 @@ public final class Layout {
             if (used > target) high = scale;
             else low = scale;
         }
-        if (low == 0) throw new IllegalArgumentException("Lyrics exceed system width");
+        if (low == 0) throw new IllegalArgumentException("Lyrics or chord diagrams exceed system width");
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
             if (grid.words == null) continue;

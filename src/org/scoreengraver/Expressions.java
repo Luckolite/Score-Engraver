@@ -95,6 +95,17 @@ final class Expressions {
                     if (pin != null) wedge(ink, ranges, pin, item.x, false, top, height);
                 }
                 default -> {
+                    if (d.diagram() != null) {
+                        double half = d.diagram().halfWidth(d.value());
+                        double center = Math.max(left + half, Math.min(item.x, right - half));
+                        double limit = edge(ranges, center - half, center + half, d.below(), top, height);
+                        double size = d.diagram().height(d.value());
+                        double y = d.below() ? Math.max(limit, harmonyBottom) + .8
+                                : Math.min(limit, harmonyTop) - .8 - size;
+                        ink.add(new Diagram(center, y, d.value(), d.diagram()));
+                        ranges.add(new Range(center - half, center + half, y, y + size));
+                        continue;
+                    }
                     double width = width(d);
                     double x = Math.max(left - 1, Math.min(item.x - (d.mark() == DYNAMIC ? width / 2 : .5),
                             right - width));

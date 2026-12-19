@@ -70,7 +70,7 @@ final class Directions {
     static void attach(List<Direction> result, int start, int eventIndex) {
         for (int i = start; i < result.size(); i++) {
             Direction d = result.get(i);
-            result.set(i, new Direction(d.time(), d.mark(), d.value(), d.below(), d.style(), eventIndex));
+            result.set(i, d.attached(eventIndex));
         }
     }
 

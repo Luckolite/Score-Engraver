@@ -109,6 +109,52 @@ final class Formats {
         require(margins(pages.get(1).scene()).equals(java.util.List.of("Study $P", "iv")));
     }
 
+    private static void diagrams(Path file) throws Exception {
+        String harmony = """
+                <harmony><root><root-step>A</root-step></root><kind>minor</kind><frame>
+                <frame-strings>4</frame-strings><frame-frets>5</frame-frets><first-fret>5</first-fret>
+                <frame-note><string>1</string><fret>5</fret><barre type="stop"/></frame-note>
+                <frame-note><string>2</string><fret>7</fret><fingering>3</fingering></frame-note>
+                <frame-note><string>3</string><fret>5</fret><barre type="start"/></frame-note>
+                <frame-note><string>4</string><fret>0</fret></frame-note></frame></harmony>
+                """;
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type></note>";
+        String part = "<score-partwise><part><measure>";
+        String end = "</measure></part></score-partwise>";
+        Files.writeString(file, part + (harmony + note).repeat(4) + end);
+        Score score = ScoreFiles.read(file);
+        Regression.verifyPages(score);
+        Scene scene = Layout.pages(score, 48, 60).get(0).scene();
+        var boxes = scene.ink().stream().filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast).toList();
+        require(boxes.size() == 4 && boxes.get(0).name().equals("Am"));
+        FretDiagram frame = boxes.get(0).frame();
+        require(frame.markers().get(0) == FretDiagram.Marker.OPEN && frame.firstFret() == 5 && frame.rows() == 5);
+        require(frame.dots().equals(java.util.List.of(new FretDiagram.Dot(2, 3, "3"))));
+        require(frame.barres().equals(java.util.List.of(new FretDiagram.Barre(1, 3, 1))));
+        for (int i = 0; i < boxes.size(); i++) {
+            var box = boxes.get(i);
+            require(box.top() == boxes.get(0).top() && Math.abs(box.x() - scene.anchors().get(i).x()) < 1e-6);
+            if (i > 0) require(box.x() - boxes.get(i - 1).x() > 2 * frame.halfWidth(box.name()));
+        }
+        require(Svg.render(scene, new byte[0]).contains("class='FretDiagram'"));
+        Files.writeString(file, part + harmony.replace("<harmony>", "<harmony print-frame='no'>") + note + end);
+        var hidden = ScoreFiles.read(file).staves().get(0).get(0).directions().get(0);
+        require(hidden.diagram() == null && hidden.value().equals("Am"));
+
+        Files.writeString(file, """
+                <museScore version="4.00"><Score><Style><fretStrings>4</fretStrings><fretFrets>5</fretFrets></Style>
+                <Staff><Measure><voice><FretDiagram><fretOffset>4</fretOffset>
+                <Harmony><harmonyInfo><root>17</root><name>m</name></harmonyInfo></Harmony>
+                <fretDiagram><string no="0"><marker>circle</marker></string>
+                <string no="2"><dot fret="3">normal</dot><fingering>3</fingering></string>
+                <barre start="1" end="-1">1</barre></fretDiagram></FretDiagram>
+                <Rest><durationType>quarter</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """);
+        var chord = ScoreFiles.read(file).staves().get(0).get(0).directions().get(0);
+        require(chord.diagram().equals(frame) && chord.value().equals("Am"));
+    }
+
     private static void percussion(Path file) throws Exception {
         String nativeKit = """
                 <museScore version="4.00"><Score><Part><Staff><StaffType group="percussion">
@@ -215,6 +261,7 @@ final class Formats {
             staffChanges(file);
             runningText(file);
             percussion(file);
+            diagrams(file);
             String empty = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
             Files.writeString(file, "<museScore version='4.00'><Score><Staff>" + empty
                     + empty.replace("<Measure>", "<Measure><multiMeasureRest>2</multiMeasureRest>")

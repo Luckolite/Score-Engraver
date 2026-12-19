@@ -20,10 +20,11 @@ final class MuseScore {
         FormReader form = new FormReader();
         StaffMoves moves = new StaffMoves();
         Element styles = style == null ? score : style;
+        var diagramDefaults = DiagramReader.Defaults.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         for (Element staff : children(score, "Staff")) {
-            var state = new Staff(moves, staves.size());
+            var state = new Staff(moves, staves.size(), diagramDefaults);
             state.division = number(score, "Division", 480);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
@@ -76,7 +77,10 @@ final class MuseScore {
         private final java.util.Set<String> ottavas = new java.util.HashSet<>();
         private int barIndex;
 
-        Staff(StaffMoves moves, int staff) {
+        private final DiagramReader.Defaults diagramDefaults;
+
+        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults) {
+            this.diagramDefaults = diagramDefaults;
             this.moves = moves;
             this.staff = staff;
         }
@@ -119,7 +123,7 @@ final class MuseScore {
             var starts = new ArrayDeque<Tuplets.Start>();
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
-                    case "Harmony" -> Harmony.nativeItem(item, cursor, directions);
+                    case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
                     case "Fermata", "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                             Directions.nativeItem(item, cursor, directions);
                     case "Ottava" -> {

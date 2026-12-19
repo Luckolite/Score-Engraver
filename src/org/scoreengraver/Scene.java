@@ -9,7 +9,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, TupletMark, Bracket {}
+    public sealed interface Ink permits Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, TupletMark, Bracket {}
+    public record Diagram(double x, double top, String name, FretDiagram frame) implements Ink {}
     public record MultiRest(int count, double left, double right, double centerY) implements Ink {}
     public record Slide(double x, double y, double endX, double endY, Score.SlideStyle style) implements Ink {
         public Slide(double x, double y, double endX, double endY) {

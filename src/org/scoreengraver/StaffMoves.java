@@ -54,8 +54,7 @@ final class StaffMoves {
                 for (Direction d : source.directions()) {
                     int i = d.eventIndex();
                     if (i < 0) marks.get(staff).add(d);
-                    else marks.get(target[i]).add(new Direction(d.time(), d.mark(), d.value(), d.below(),
-                            d.style(), indices[i]));
+                    else marks.get(target[i]).add(d.attached(indices[i]));
                 }
             }
             for (int staff : ordered) {
