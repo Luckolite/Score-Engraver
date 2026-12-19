@@ -503,6 +503,7 @@ final class Formats {
             StemTest.run(file);
             GuitarTest.run(file);
             MetronomeTest.run(file);
+            AccidentalTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

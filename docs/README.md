@@ -291,6 +291,11 @@ and `Svg.render(scene, font)`.
 * Slides and glissandi keep their direction across system breaks. Labels follow
   the line on its first segment when there is space. The [gesture example](../examples/gestures.musicxml)
   shows the MusicXML forms. Dashed and dotted slides fit whole marks between the noteheads.
+* Accidentals resolves automatic signs on the destination staff after staff moves.
+  A tie into a new bar carries the pitch without repeating an automatic sign.
+  The next attack restates the alteration or cancels it with a natural.
+  Explicit reminders retain their parentheses or brackets. Chord spacing
+  accounts for the enclosure, ledger lines and wide whole-note heads.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Credits and Heading select first-page titles and bylines, with catalogue
   metadata as a fallback. MusicXML credit words and MuseScore title blocks
@@ -407,7 +412,7 @@ Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, breath marks, caesuras, fingerings,
 slides, arpeggios,
-dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplet labels and bracket strokes, staff brackets and octave labels.
+note accidentals (including enclosure paths), dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplet labels and bracket strokes, staff brackets and octave labels.
 The checker counts individual tremolo strokes, including multiple subpaths
 in a single MuseScore path. It pairs opposing strokes with a shared span when MuseScore
 exports an open hairpin as two lines. It counts lyric text separately from notes. Append `--pages` for

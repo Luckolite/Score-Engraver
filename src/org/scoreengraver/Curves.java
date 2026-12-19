@@ -157,7 +157,7 @@ final class Curves {
         }
         if (to != null) {
             Event note = bars.get(to.bar()).events().get(to.index());
-            rightInset = (note.value() == 1 ? 1.1 : .85) + (note.accidental().isEmpty() ? 0 : 1.25);
+            rightInset = (note.value() == 1 ? 1.1 : .85) + (note.accidental().isEmpty() ? 0 : 1.25 + note.sign().extra());
         }
         if (right - x <= leftInset + rightInset) return null;
         // Broken slides retain their direction at both system edges. Limit the

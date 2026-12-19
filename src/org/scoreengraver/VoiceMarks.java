@@ -42,14 +42,15 @@ final class VoiceMarks {
         var signs = new HashSet<Sign>();
         var lanes = new Accidentals.Columns();
         var offsets = new HashMap<Integer, Double>();
-        notes.sort(Comparator.comparingDouble(Positioned::y));
+        // Prefer a written enclosure when voices share the same sign.
+        notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().extra()));
         for (var n : notes) {
             if (n.note.accidental().isEmpty()) continue;
             var sign = new Sign(n.y, n.note.accidental());
             // The glyph origin is relative to its own chord. All voices use
             // a common left edge, including a displaced second in a chord.
             double origin = n.x - n.head.offset() + n.chord.left();
-            double dx = signs.add(sign) ? left + lanes.place(n.y) - origin : 0;
+            double dx = signs.add(sign) ? left + lanes.place(n.y, n.note.sign(), Chord.signClearance(n.note, n.y, bar)) - origin : 0;
             offsets.put(n.head.index(), dx);
         }
 
@@ -78,7 +79,7 @@ final class VoiceMarks {
                     }
                     for (int dot = 0; dot < note.dots(); dot++)
                         dots.add(new Dot(x + dx + .55 * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
-                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + dx + .55 * note.dots());
+                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + dx + Chord.extraRadius(note) + .55 * note.dots());
                 }
                 heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
                         dx, y, h.shared()));

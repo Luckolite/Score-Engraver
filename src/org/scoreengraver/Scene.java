@@ -108,12 +108,21 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         String text() { return parentheses ? "(" + fret + ")" : Integer.toString(fret); }
     }
     public record Line(double x, double y, double endX, double endY, double thickness) implements Ink {}
-    public record Glyph(int code, double x, double y, double scale) implements Ink {
+    public record Glyph(int code, double x, double y, double scale, boolean noteAccidental) implements Ink {
+        public Glyph(int code, double x, double y, double scale) { this(code, x, y, scale, false); }
         boolean flag() { return code >= 0xe240 && code <= 0xe24f; }
 
         boolean rest() { return code >= 0xe4e3 && code <= 0xe4ec; }
 
         double reach(int side) {
+            if (noteAccidental) return scale * switch (code) {
+                case 0xe260, 0xe264, 0xe266 -> side < 0 ? 1.76 : .71;
+                case 0xe263 -> .51;
+                case 0xe267, 0xe268 -> side < 0 ? 1.76 : 1.4;
+                case 0xe26a, 0xe26b -> 1;
+                case 0xe26c, 0xe26d -> .76;
+                default -> 1.4;
+            };
             var ornament = Articulations.ornament(code);
             if (ornament != null) return (side < 0 ? ornament.ascent() : ornament.descent()) * scale;
             if (rest()) {

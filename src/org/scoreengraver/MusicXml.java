@@ -349,7 +349,7 @@ public final class MusicXml {
             }
         List<String> beams = children(e, "beam").stream().map(Node::getTextContent).toList();
         BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
-        return new Event(onset, duration, voice, step, alter, text(e, "accidental"),
+        return new Event(onset, duration, voice, step, alter, Accidental.musicXml(e),
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll, null,

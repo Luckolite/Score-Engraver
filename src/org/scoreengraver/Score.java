@@ -393,8 +393,17 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     /** Step is diatonic from C0, or the display position for unpitched notes. A null step denotes a rest. */
     public record Event(Time onset, Time duration, String voice, Integer step, int alter,
-                        String accidental, int value, int dots, int stem, boolean grace,
+                        Accidental sign, int value, int dots, int stem, boolean grace,
                         int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
+        public Event(Time onset, Time duration, String voice, Integer step, int alter,
+                     String accidental, int value, int dots, int stem, boolean grace,
+                     int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
+            this(onset, duration, voice, step, alter, Accidental.explicit(accidental), value, dots, stem,
+                    grace, graceIndex, visible, beams, marks, style);
+        }
+
+        public String accidental() { return sign.name(); }
+
         Event linked(BeamLink bridge, int side) {
             return withStrokes(bridge, side, style.tremolo);
         }
@@ -406,12 +415,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         private Event withStrokes(BeamLink bridge, int side, Tremolo tremolo) {
             Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
                     bridge, style.head, style.unpitched, style.placement, tremolo, style.bend);
-            return new Event(onset, duration, voice, step, alter, accidental, value, dots, side, grace,
+            return new Event(onset, duration, voice, step, alter, sign, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }
 
-        Event spelled(int writtenStep, String sign) {
-            return new Event(onset, duration, voice, writtenStep, alter, sign, value, dots, stem,
+        Event spelled(int writtenStep, String name) {
+            Accidental written = name.equals(sign.name()) ? sign : name.isEmpty()
+                    ? Accidental.NONE : new Accidental(name, Accidental.Display.AUTO);
+            return new Event(onset, duration, voice, writtenStep, alter, written, value, dots, stem,
                     grace, graceIndex, visible, beams, marks, style);
         }
 

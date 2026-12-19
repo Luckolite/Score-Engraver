@@ -153,7 +153,7 @@ final class SlurFit {
         } else if (g.flag()) {
             for (int i = 0; i < 3; i++)
                 clear(g.x() + (.1 + .5 * i) * g.scale(), y + g.reach(sign) + .25);
-        } else if (code >= 0xe260 && code <= 0xe264) {
+        } else if (code >= 0xe260 && code <= 0xe26d) {
             clear(g.x() + .45 * g.scale(), y + 1.65 * g.scale());
         } else if (code >= 0xe4a0 && code <= 0xe4bf) {
             clear(g.x() + (code == 0xe4a2 || code == 0xe4a3 ? .2 : .6), y + .65);

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Violin</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <note>
+        <pitch><step>C</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental parentheses="yes">sharp</accidental>
+      </note>
+      <note>
+        <pitch><step>C</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental bracket="yes" editorial="yes">sharp</accidental>
+      </note>
+      <note>
+        <pitch><step>C</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental cautionary="yes">natural</accidental>
+      </note>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><tie type="start"/><type>quarter</type>
+        <accidental >sharp</accidental>
+        <notations><tied type="start"/></notations>
+      </note>
+    </measure>
+    <measure number="2">
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><tie type="stop"/><type>quarter</type>
+        <notations><tied type="stop"/></notations>
+      </note>
+      <note>
+        <pitch><step>F</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+      </note>
+      <note>
+        <pitch><step>F</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+      </note>
+      <note>
+        <pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental editorial="yes">flat</accidental>
+      </note>
+    </measure>
+    <measure number="3">
+      <note>
+        <pitch><step>E</step><alter>-1</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental parentheses="yes">flat</accidental>
+      </note>
+      <note>
+        <pitch><step>A</step><alter>-2</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental bracket="yes">flat-flat</accidental>
+      </note>
+      <note>
+        <pitch><step>D</step><alter>2</alter><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental parentheses="yes">double-sharp</accidental>
+      </note>
+      <note>
+        <pitch><step>G</step><octave>4</octave></pitch>
+        <duration>1</duration><type>quarter</type>
+        <accidental bracket="yes">natural</accidental>
+      </note>
+    </measure>
+    <measure number="4">
+      <note>
+        <pitch><step>C</step><alter>1</alter><octave>4</octave></pitch>
+        <duration>4</duration><type>whole</type>
+        <accidental parentheses="yes">sharp</accidental>
+      </note>
+      <note><chord/>
+        <pitch><step>D</step><alter>-1</alter><octave>4</octave></pitch>
+        <duration>4</duration><type>whole</type>
+        <accidental bracket="yes">flat</accidental>
+      </note>
+      <note><chord/>
+        <pitch><step>G</step><alter>-2</alter><octave>4</octave></pitch>
+        <duration>4</duration><type>whole</type>
+        <accidental parentheses="yes">flat-flat</accidental>
+      </note>
+      <note><chord/>
+        <pitch><step>B</step><octave>4</octave></pitch>
+        <duration>4</duration><type>whole</type>
+        <accidental bracket="yes">natural</accidental>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

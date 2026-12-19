@@ -12,10 +12,20 @@ import static org.scoreengraver.Score.*;
 record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
              double left, double right, double before, double after, double shift) {
     static final double SECOND_GAP = 1.06;
+    private static final double STANDARD_RADIUS = .59;
+
+    static double extraRadius(Event e) {
+        return Math.max(0, Notehead.radius(e.style().head().glyph(e.value())) - STANDARD_RADIUS);
+    }
+
+    static double signClearance(Event e, double y, Bar bar) {
+        boolean ledger = y <= bar.ruleInset() - 1 || y >= 5 - bar.ruleInset();
+        return extraRadius(e) + (ledger ? .2 : 0);
+    }
     private record Attack(String voice, Time onset, int grace) {}
     record Head(int index, double offset, double y, double accidental, double dotShift, double dotY, boolean shared) {
         double dotX(Chord chord, int number) {
-            return chord.right + dotShift + (.95 + number * .55) * chord.size;
+            return chord.right + dotShift + (.95 + extraRadius(chord.event) + number * .55) * chord.size;
         }
     }
 
@@ -111,16 +121,18 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 case RIGHT -> direction > 0;
             };
             previous = y;
-            double offset = opposite ? direction * SECOND_GAP * size : 0;
+            // Whole notes have no shared stem and need the full head width.
+            double separation = note.value() == 1 ? 1.24 + 2 * extraRadius(note) : SECOND_GAP;
+            double offset = opposite ? direction * separation * size : 0;
             left = Math.min(left, offset);
             right = Math.max(right, offset);
-            double sign = bar.tab() || note.accidental().isEmpty() ? 0 : lanes.place(y) * size;
+            double sign = bar.tab() || note.accidental().isEmpty() ? 0 : lanes.place(y, note.sign(), signClearance(note, y, bar)) * size;
             double dotY = placement.dotSide().row(y);
             if (note.dots() > 0) {
                 int step = placement.dotSide().step(direction);
                 while (!dots.add(dotY)) dotY += step;
                 for (int dot = 0; dot < note.dots(); dot++)
-                    after = Math.max(after, size * .55 * (dot + 1) + placement.dot(dot).x());
+                    after = Math.max(after, size * (extraRadius(note) + .55 * (dot + 1)) + placement.dot(dot).x());
             }
             heads.add(new Head(i, offset, y, sign, 0, dotY, false));
         }

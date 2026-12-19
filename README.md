@@ -25,6 +25,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
 - **Pitch and rhythm** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
+- **[Accidentals](examples/accidentals.musicxml)** — Keep reminders in parentheses or brackets, space stacked signs beside chords and follow ties across barlines.
 - **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
 - **Phrasing and dynamics** — Fit tapered slurs around notes and beams. Carry ties, hairpins and octave lines across systems.
@@ -111,6 +112,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Tie geometry | 4,508/4,508 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 709 pages |
 | MuseScore across the library | 180/184 files matched | Total counts of checked symbols across 744 reference pages |
+| MuseScore accidentals | 184/184 scores matched | 2,432 note accidental paths across the library, excluding key signatures |
 | MuseScore page layout | 156/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
@@ -121,6 +123,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |
 | reference_renderer note order | 98/98 five-line scores matched | 71,655 noteheads by staff, written height and size class |
 | reference_renderer staff rows | 85/98 scores matched | Same row inventory and page turns, with no close notehead pairs |
+| reference_renderer staff placement | 1.92 staff spaces median absolute difference | 2,890 staff rows across 85 aligned scores, with a mean difference of 4.17 staff spaces |
 | reference_renderer guitar tablature | 695/695 frets matched | Three pages after correcting the converter’s tuning in the reference |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,

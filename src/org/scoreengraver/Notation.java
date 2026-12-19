@@ -66,7 +66,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 }
                 continue;
             }
-            double left = x + chord.left() - .92 * size, right = x + chord.right() + .92 * size;
+            double reach = (.92 + Chord.extraRadius(e)) * size;
+            double left = x + chord.left() - reach, right = x + chord.right() + reach;
             for (double y = baseY + measure.ruleInset() - 1; y >= high; y--)
                 ink.add(new Line(left, y, right, y, .16));
             for (double y = baseY + 5 - measure.ruleInset(); y <= low; y++)
@@ -95,15 +96,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         } else {
             int glyph = note.style().head().glyph(value);
             if (!h.shared()) ink.add(new Glyph(glyph, x - Notehead.radius(glyph) * size, y, size));
-            int accidental = switch (note.accidental()) {
-                case "sharp" -> 0xe262;
-                case "flat" -> 0xe260;
-                case "natural" -> 0xe261;
-                case "double-sharp" -> 0xe263;
-                case "flat-flat" -> 0xe264;
-                default -> 0;
-            };
-            if (accidental != 0 && h.accidental() != 0) ink.add(new Glyph(accidental, origin + chord.left() + h.accidental(), y, size));
+            if (h.accidental() != 0)
+                note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size);
         }
         if (h.shared()) return;
         for (int i = 0; i < note.dots(); i++) {

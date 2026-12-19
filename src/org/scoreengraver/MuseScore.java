@@ -247,7 +247,7 @@ final class MuseScore {
                                 Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
-                                        hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,
+                                        hit == null ? Accidental.nativeNote(note) : Accidental.NONE, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement, dots, tremolo)));
                                 first = false;
                             }
@@ -490,19 +490,5 @@ final class MuseScore {
             if (mark != null) result.add(Articulations.placed(mark, text(item, "direction")));
         }
         return result;
-    }
-
-    private static String accidental(Element note) {
-        for (var accidental : children(note, "Accidental")) {
-            return switch (text(accidental, "subtype")) {
-                case "accidentalSharp", "sharp" -> "sharp";
-                case "accidentalFlat", "flat" -> "flat";
-                case "accidentalNatural", "natural" -> "natural";
-                case "accidentalDoubleSharp", "double sharp" -> "double-sharp";
-                case "accidentalDoubleFlat", "double flat" -> "flat-flat";
-                default -> "";
-            };
-        }
-        return "";
     }
 }

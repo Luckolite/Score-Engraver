@@ -13,19 +13,27 @@ import static org.scoreengraver.Score.*;
 final class Accidentals {
     private Accidentals() {}
 
-    /** Feed signs in vertical order so only the last pitch in each lane can conflict. */
+    /** Signs arrive in vertical order. Reuse horizontal space once earlier signs clear. */
     static final class Columns {
-        private final List<Double> last = new ArrayList<>();
+        private record Slot(double y, double near, double far) {}
+        private final List<Slot> active = new ArrayList<>();
+        private double width;
 
-        double place(double y) {
-            int lane = 0;
-            while (lane < last.size() && Math.abs(y - last.get(lane)) < 3) lane++;
-            if (lane == last.size()) last.add(y);
-            else last.set(lane, y);
-            return -1.88 - 1.18 * lane;
+        double place(double y, Accidental sign, double clearance) {
+            // Keep the occupied intervals sorted outward from the head. A newly
+            // available gap may fit a natural but not a parenthesized double flat.
+            active.removeIf(slot -> Math.abs(y - slot.y) >= 3);
+            double near = clearance, size = 1.18 + sign.extra();
+            int i = 0;
+            while (i < active.size() && near + size > active.get(i).near + 1e-9)
+                near = Math.max(near, active.get(i++).far);
+            double far = near + size;
+            active.add(i, new Slot(y, near, far));
+            width = Math.max(width, far + .22);
+            return -.7 - far;
         }
 
-        double width() { return last.isEmpty() ? 0 : 1.4 + 1.18 * (last.size() - 1); }
+        double width() { return width; }
     }
 
     static List<Event> resolve(List<Event> events, NavigableMap<Time, Signature> signatures) {
@@ -53,15 +61,26 @@ final class Accidentals {
                 }
                 next = timeline.hasNext() ? timeline.next() : null;
             }
-            int previous = changes.getOrDefault(e.step(), defaults[Math.floorMod(e.step(), 7)]);
-            changes.put(e.step(), e.alter());
-            if (previous == e.alter() || !e.accidental().isEmpty()) continue;
+            int key = defaults[Math.floorMod(e.step(), 7)];
+            int previous = changes.getOrDefault(e.step(), key);
+            boolean continuation = e.onset().equals(Time.ZERO) && !e.grace() && e.style().endpoints().stream()
+                    .anyMatch(end -> end.kind() == CurveKind.TIE && !end.start());
+            // An altered pitch carried over the barline does not decide the
+            // spelling of the next attack. Show its sign even if it returns to the key.
+            changes.put(e.step(), continuation && e.alter() != key ? Integer.MIN_VALUE : e.alter());
+            if (e.sign().display() != Accidental.Display.AUTO) continue;
+            if (previous == e.alter() || continuation) {
+                if (!e.accidental().isEmpty()) ordered[index] = e.spelled(e.step(), "");
+                continue;
+            }
             String sign = switch (e.alter()) {
+                case -3 -> "triple-flat";
                 case -2 -> "flat-flat";
                 case -1 -> "flat";
                 case 0 -> "natural";
                 case 1 -> "sharp";
                 case 2 -> "double-sharp";
+                case 3 -> "triple-sharp";
                 default -> throw new IllegalArgumentException("Unsupported alteration " + e.alter());
             };
             ordered[index] = e.spelled(e.step(), sign);
