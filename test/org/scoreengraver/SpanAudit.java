@@ -1,0 +1,108 @@
+package org.scoreengraver;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import static org.scoreengraver.Scene.*;
+import static org.scoreengraver.Score.*;
+
+/** Compare imported spans with printed fragments, allowing for different system breaks. */
+public final class SpanAudit {
+    private enum Kind { SLUR, TIE, SLIDE, HAIRPIN, OCTAVE }
+    private record Key(Kind kind, String voice, String number, Integer pitch) {}
+    private record Start(int system, int bar) {}
+
+    private final Map<Kind, Integer> totals = new EnumMap<>(Kind.class);
+    private int dangling;
+
+    public static void main(String[] args) throws Exception {
+        var audit = new SpanAudit();
+        int inputs = 0;
+        for (String path : Files.readAllLines(Path.of(args[0]))) {
+            if (path.isBlank()) continue;
+            audit.check(ScoreFiles.read(Path.of(path)), ++inputs);
+        }
+        System.out.printf("%d scores, fragments %s, %d unclosed final-bar ties%n",
+                inputs, audit.totals, audit.dangling);
+    }
+
+    private void check(Score score, int input) {
+        var layout = Layout.prepare(score, score.paper());
+        var systems = layout.boxes();
+        var expected = systems.stream().map(s -> new EnumMap<Kind, Integer>(Kind.class)).toList();
+        for (var staff : score.staves()) {
+            var open = new HashMap<Key, ArrayDeque<Start>>();
+            for (int row = 0; row < systems.size(); row++) {
+                var system = systems.get(row);
+                for (int i = system.first(); i < system.end(); i++) {
+                    Bar bar = staff.get(i);
+                    for (Event event : bar.events()) {
+                        for (Endpoint end : event.style().endpoints()) {
+                            Kind kind = switch (end.kind()) {
+                                case SLUR -> Kind.SLUR;
+                                case TIE -> Kind.TIE;
+                                case GLISSANDO, SLIDE -> Kind.SLIDE;
+                            };
+                            var key = new Key(kind, event.voice(), end.kind() + "/" + end.number(),
+                                    kind == Kind.TIE ? event.step() : null);
+                            record(open, expected, key, end.start(), row, i, input);
+                        }
+                    }
+                    for (Direction d : bar.directions()) {
+                        Kind kind = switch (d.mark()) {
+                            case CRESCENDO, DIMINUENDO, STOP -> Kind.HAIRPIN;
+                            case OCTAVE, OCTAVE_END -> Kind.OCTAVE;
+                            default -> null;
+                        };
+                        if (kind == null) continue;
+                        var key = new Key(kind, "", kind == Kind.OCTAVE ? "" : d.value(), null);
+                        boolean start = d.mark() != Mark.STOP && d.mark() != Mark.OCTAVE_END;
+                        // A stop at the next downbeat closes on the preceding system.
+                        boolean atBreak = !start && i == system.first() && d.time().equals(Time.ZERO);
+                        record(open, expected, key, start, atBreak ? row - 1 : row, i, input);
+                    }
+                }
+            }
+            for (var entry : open.entrySet()) {
+                for (Start start : entry.getValue()) {
+                    if (entry.getKey().kind != Kind.TIE || start.bar != staff.size() - 1)
+                        throw new AssertionError("Input " + input + " unclosed " + entry.getKey());
+                    dangling++;
+                }
+            }
+        }
+        for (int i = 0; i < systems.size(); i++) {
+            var box = systems.get(i);
+            var actual = new EnumMap<Kind, Integer>(Kind.class);
+            for (Ink ink : layout.scene().ink().subList(box.firstInk(), box.endInk())) {
+                Kind kind;
+                if (ink instanceof Curve c) kind = c.kind() == CurveKind.TIE ? Kind.TIE : Kind.SLUR;
+                else if (ink instanceof Slide) kind = Kind.SLIDE;
+                else if (ink instanceof Hairpin) kind = Kind.HAIRPIN;
+                else if (ink instanceof Ottava) kind = Kind.OCTAVE;
+                else continue;
+                actual.merge(kind, 1, Integer::sum);
+            }
+            if (!actual.equals(expected.get(i)))
+                throw new AssertionError("Input " + input + " system " + (i + 1) + " expected "
+                        + expected.get(i) + " drew " + actual);
+            actual.forEach((kind, n) -> totals.merge(kind, n, Integer::sum));
+        }
+    }
+
+    private static void record(Map<Key, ArrayDeque<Start>> open, List<EnumMap<Kind, Integer>> expected,
+                               Key key, boolean start, int row, int bar, int input) {
+        var stack = open.computeIfAbsent(key, k -> new ArrayDeque<>());
+        if (start) stack.push(new Start(row, bar));
+        else {
+            if (stack.isEmpty() || stack.peek().system > row)
+                throw new AssertionError("Input " + input + " unmatched " + key + " at measure " + (bar + 1));
+            for (int i = stack.pop().system; i <= row; i++)
+                expected.get(i).merge(key.kind, 1, Integer::sum);
+        }
+    }
+}

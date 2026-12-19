@@ -84,8 +84,10 @@ final class Expressions {
         double dynamicAt = Double.NaN, afterDynamic = 0;
         boolean dynamicBelow = false;
         open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true));
-        for (Located item : items) {
+        for (int index = 0; index < items.size(); index++) {
+            Located item = items.get(index);
             Direction d = item.direction;
+            if (d.mark() == WORDS && repeatsRehearsal(index)) continue;
             switch (d.mark()) {
                 case FINGERING, BOW, FERMATA, OCTAVE, OCTAVE_END -> { }
                 case CRESCENDO, DIMINUENDO -> {
@@ -160,6 +162,21 @@ final class Expressions {
             max = Math.max(max, r.bottom);
         }
         return new Extent(min, max, skyline);
+    }
+
+    // Some exports repeat a rehearsal label as staff words. Keep both source
+    // directions, but reserve ink only once at the same staff, side and onset.
+    private boolean repeatsRehearsal(int index) {
+        Located words = items.get(index);
+        int first = index;
+        while (first > 0 && items.get(first - 1).x == words.x) first--;
+        for (int j = first; j < items.size() && items.get(j).x == words.x; j++) {
+            Direction mark = items.get(j).direction;
+            if (mark.mark() == REHEARSAL && mark.below() == words.direction.below()
+                    && mark.time().equals(words.direction.time()) && mark.value().equals(words.direction.value()))
+                return true;
+        }
+        return false;
     }
 
     private static void technique(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {

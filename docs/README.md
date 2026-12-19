@@ -292,6 +292,14 @@ system and page starts with the imported measure boundaries. Each check
 excludes scores with no explicit breaks of that kind. Additional breaks
 can be necessary when the music exceeds the available space.
 
+Run `java -cp build org.scoreengraver.SpanAudit build/paths.txt` to count
+fragments independently for each system. The check pairs imported endpoints
+and includes continuations across line breaks. Hairpins and octave lines
+ending at the next downbeat close on the preceding system. The library
+check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
+fragments. An unclosed tie from the final bar of one excerpt is reported
+separately. Counts alone cannot verify the shape or location of each span.
+
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur
 centrelines against notehead ellipses, stem shafts and beam polygons. The audit also
 checks for curvature reversals and flags an arch if the midpoint deviates

@@ -559,6 +559,7 @@ public final class Regression {
         styledLyrics();
         styledDirections();
         expressions();
+        rehearsalLabels();
         signatures();
         meterForms();
         courtesySignatures();
@@ -865,6 +866,23 @@ public final class Regression {
         var closing = parse("<measure>" + note + change + "</measure><measure>" + note + "</measure>");
         check(closing.staves().get(0).get(0).closing().clef().bottomStep() == 30
                 && closing.staves().get(0).get(1).opening().clef().bottomStep() == 18, "closing clef");
+    }
+
+    private static void rehearsalLabels() throws Exception {
+        String direction = "<direction placement='%s'><direction-type>%s</direction-type></direction>";
+        String rehearsal = direction.formatted("above", "<rehearsal>B</rehearsal>");
+        String words = direction.formatted("above", "<words font-weight='bold'>B</words>");
+        String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        for (String pair : new String[]{words + rehearsal, rehearsal + words}) {
+            Score score = parse("<measure>" + pair + words.replace("above", "below")
+                    + words.replace(">B<", ">B7<") + rest + words + rest + "</measure>");
+            check(score.staves().get(0).get(0).directions().size() == 5, "retain original directions");
+            var labels = Layout.engrave(score, 110).ink().stream().filter(Scene.Label.class::isInstance)
+                    .map(Scene.Label.class::cast).toList();
+            check(labels.size() == 4 && labels.stream().filter(l -> l.mark() == Mark.REHEARSAL).count() == 1
+                    && labels.stream().filter(l -> l.mark() == Mark.WORDS && l.value().equals("B")).count() == 2
+                    && labels.stream().anyMatch(l -> l.value().equals("B7")), "merge only coincident rehearsal text");
+        }
     }
 
     private static void expressions() throws Exception {
