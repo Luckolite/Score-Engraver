@@ -179,6 +179,29 @@ final class Formats {
                 """);
         var chord = ScoreFiles.read(file).staves().get(0).get(0).directions().get(0);
         require(chord.diagram().equals(frame) && chord.value().equals("Am"));
+
+        String nativeGrid = Files.readString(file);
+        String horizontal = nativeGrid.replace("</Style>", "<fretOrientation>1</fretOrientation></Style>");
+        Files.writeString(file, horizontal);
+        var rotated = ScoreFiles.read(file);
+        var page = Layout.pages(rotated, Paper.A4).get(0).scene();
+        var box = page.ink().stream().filter(Scene.Diagram.class::isInstance)
+                .map(Scene.Diagram.class::cast).findFirst().orElseThrow();
+        var across = box.frame();
+        require(across.horizontal() && across.gridWidth() == frame.gridHeight()
+                && across.gridHeight() == frame.gridWidth() && across.barres().equals(frame.barres()));
+        require(across.halfWidth(box.name()) >= across.gridWidth() / 2 + 1
+                && box.top() >= 0 && box.top() + across.height(box.name()) < page.anchors().get(0).top());
+        String svg = Svg.render(page, new byte[0]);
+        int rotation = svg.indexOf("rotate(-90.0)");
+        int endGrid = svg.indexOf("</g>", rotation);
+        require(rotation >= 0 && endGrid > rotation && svg.substring(rotation, endGrid).contains("class='FretDiagram'")
+                && !svg.substring(rotation, endGrid).contains("<text") && svg.indexOf(">3</text>", endGrid) >= 0
+                && svg.indexOf(">5</text>", endGrid) >= 0);
+        Files.writeString(file, horizontal.replace("<FretDiagram>", "<FretDiagram><orientation>vertical</orientation>"));
+        require(ScoreFiles.read(file).staves().get(0).get(0).directions().get(0).diagram().equals(frame));
+        Files.writeString(file, nativeGrid.replace("<FretDiagram>", "<FretDiagram><orientation>horizontal</orientation>"));
+        require(ScoreFiles.read(file).staves().get(0).get(0).directions().get(0).diagram().equals(across));
     }
 
     private static void percussion(Path file) throws Exception {

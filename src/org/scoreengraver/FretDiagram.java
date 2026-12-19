@@ -2,8 +2,13 @@ package org.scoreengraver;
 
 import java.util.List;
 
-/** Strings are indexed from the left of the printed grid, frets from one at its top. */
-public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres) {
+/** String zero is leftmost on vertical grids and bottommost on horizontal grids. */
+public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
+                          boolean horizontal) {
+    public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres) {
+        this(firstFret, rows, markers, dots, barres, false);
+    }
+
     public enum Marker { NONE, OPEN, MUTED }
     public record Dot(int string, int fret, String finger) {}
     public record Barre(int left, int right, int fret) {}
@@ -24,13 +29,25 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
 
     static final double STRING = .78, FRET = .91;
-    double gridWidth() { return STRING * (markers.size() - 1); }
-    double halfWidth(String name) {
-        double bearing = firstFret == 1 ? .45 : .65 + Integer.toString(firstFret).length() * .83;
-        return Math.max(gridWidth() / 2 + bearing, TextMetrics.ems(name) * 1.1);
+    double stringSpan() { return STRING * (markers.size() - 1); }
+    double fretSpan() { return rows * FRET; }
+    double gridWidth() { return horizontal ? fretSpan() : stringSpan(); }
+    double gridHeight() { return horizontal ? stringSpan() : fretSpan(); }
+    private boolean fingered() { return dots.stream().anyMatch(d -> !d.finger.isBlank()); }
+
+    private double sideBearing() {
+        if (!horizontal) return firstFret == 1 ? .45 : .65 + Integer.toString(firstFret).length() * .83;
+        double markers = fingered() ? 1.2 : 1;
+        double number = firstFret == 1 ? 0 : TextMetrics.ems(Integer.toString(firstFret)) * .6;
+        return Math.max(markers, number);
     }
-    double gridTop(String name) { return (name.isBlank() ? 0 : 2.5) + 1.2; }
+
+    double halfWidth(String name) {
+        return Math.max(gridWidth() / 2 + sideBearing(), TextMetrics.ems(name) * 1.1);
+    }
+    double gridTop(String name) { return (name.isBlank() ? 0 : 2.5) + (horizontal ? .5 : 1.2); }
     double height(String name) {
-        return gridTop(name) + rows * FRET + (dots.stream().anyMatch(d -> !d.finger.isBlank()) ? 1.2 : .15);
+        double below = horizontal ? (firstFret > 1 ? 1.65 : .5) : (fingered() ? 1.2 : .15);
+        return gridTop(name) + gridHeight() + below;
     }
 }

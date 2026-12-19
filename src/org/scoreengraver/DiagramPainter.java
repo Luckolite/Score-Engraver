@@ -13,12 +13,32 @@ final class DiagramPainter {
         double left = box.x() - frame.gridWidth() / 2;
         double right = left + frame.gridWidth();
         double top = box.top() + frame.gridTop(box.name());
-        double bottom = top + frame.rows() * FRET;
+        double bottom = top + frame.gridHeight();
         if (!box.name().isBlank())
             pen.text(box.name(), box.x(), box.top() + 1.8, Align.CENTER, new Type(Face.SANS, 2.15, false, false), false);
-        if (frame.firstFret() > 1)
-            pen.text(Integer.toString(frame.firstFret()), left - .4, top + .82, Align.RIGHT,
-                    new Type(1.17, false, false), false);
+        // Rotate only the fretboard. Chord names, position numbers and fingers stay upright.
+        if (frame.horizontal()) {
+            pen.rotate(left, bottom, -Math.PI / 2);
+            grid(pen, frame, 0, 0);
+            pen.restore();
+        } else grid(pen, frame, left, top);
+        if (frame.firstFret() > 1) {
+            String number = Integer.toString(frame.firstFret());
+            Type type = new Type(1.17, false, false);
+            if (frame.horizontal()) pen.text(number, left + FRET / 2, bottom + 1.32, Align.CENTER, type, false);
+            else pen.text(number, left - .4, top + .82, Align.RIGHT, type, false);
+        }
+        for (Dot d : frame.dots()) {
+            if (d.finger().isBlank()) continue;
+            double size = Math.min(.95, .72 / TextMetrics.ems(d.finger()));
+            double x = frame.horizontal() ? right + .65 : left + d.string() * STRING;
+            double y = frame.horizontal() ? bottom - d.string() * STRING + .32 * size : bottom + .94;
+            pen.text(d.finger(), x, y, Align.CENTER, new Type(size, false, false), false);
+        }
+    }
+
+    private static void grid(Drawing pen, FretDiagram frame, double left, double top) {
+        double right = left + frame.stringSpan(), bottom = top + frame.fretSpan();
         for (int row = 0; row <= frame.rows(); row++) {
             double y = top + row * FRET;
             pen.segment(left - .04, y, right + .04, y, row == 0 && frame.firstFret() == 1 ? .27 : .08);
@@ -40,10 +60,6 @@ final class DiagramPainter {
         for (Dot d : frame.dots()) {
             double x = left + d.string() * STRING;
             capsule(pen, x, x, top + (d.fret() - .5) * FRET, .29, true);
-            if (!d.finger().isBlank()) {
-                double size = Math.min(.95, .72 / TextMetrics.ems(d.finger()));
-                pen.text(d.finger(), x, bottom + .94, Align.CENTER, new Type(size, false, false), false);
-            }
         }
     }
 

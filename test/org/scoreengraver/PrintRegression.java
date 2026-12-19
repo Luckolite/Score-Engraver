@@ -25,6 +25,9 @@ public final class PrintRegression {
                         new StyledText.Run("Day", new Score.TextStyle(true, false, 2)),
                         new StyledText.Run("light", new Score.TextStyle(false, true, 3)))),
                         26, 45, 3, Align.CENTER),
+                new Diagram(60, 80, "Dm", new FretDiagram(5, 4,
+                        List.of(FretDiagram.Marker.OPEN, FretDiagram.Marker.NONE, FretDiagram.Marker.MUTED),
+                        List.of(new FretDiagram.Dot(1, 2, "3")), List.of(), true)),
                 new Caption(Credits.Role.TITLE, "Étude (I)", 60, 9, 4, Align.CENTER),
                 new Curve(Score.CurveKind.SLUR, 15, 33, 26, 34, -2, -2, .2),
                 new TabNumber(30, 70, 12), new Ottava("8va", 31, 48, 20, false, true)), List.of());
@@ -52,6 +55,7 @@ public final class PrintRegression {
                 String operators = new String(zip.readAllBytes(), StandardCharsets.US_ASCII);
                 if (operators.contains(" Do ")) {
                     check(operators.split(" Do ").length == 3);
+                    check(operators.contains("q 0 -1 1 0 "));
                     check(operators.contains(" c ") && operators.contains("1 G .28 w") && operators.contains("] 0 d"));
                 }
             }

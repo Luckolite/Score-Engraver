@@ -37,7 +37,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 
 - **Tablature** — Show fret numbers on the strings specified in the score.
 - **Chord symbols** — Place chord names, extensions and inversions above the music.
-- **[Chord diagrams](examples/frames.musicxml)** — Draw open and muted strings, fret numbers, fingerings and full or partial barres.
+- **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, fret numbers, fingerings and barres.
 - **Lyrics** — Center mixed bold, italic and regular text on notes, stack verses and carry hyphens and sustained syllables across page turns.
 
 [Notation coverage and limitations](docs/README.md#coverage-and-limitations)

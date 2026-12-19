@@ -41,14 +41,23 @@ final class DiagramReader {
                 else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
             }
         }
-        return reader.finish();
+        return reader.finish(false);
     }
 
-    record Defaults(int strings, int rows) {
+    private static boolean horizontal(String value, boolean fallback) {
+        return switch (value) {
+            case "horizontal", "1" -> true;
+            case "vertical", "0" -> false;
+            default -> fallback;
+        };
+    }
+
+    record Defaults(int strings, int rows, boolean horizontal) {
         static Defaults read(Element root) {
             for (Element style : children(root, "Style"))
-                return new Defaults(number(style, "fretStrings", 6), number(style, "fretFrets", 4));
-            return new Defaults(6, 4);
+                return new Defaults(number(style, "fretStrings", 6), number(style, "fretFrets", 4),
+                        DiagramReader.horizontal(text(style, "fretOrientation"), false));
+            return new Defaults(6, 4, false);
         }
     }
 
@@ -76,7 +85,7 @@ final class DiagramReader {
             reader.barres.add(new Barre(left, right == -1 ? strings - 1 : right,
                     Integer.parseInt(barre.getTextContent().strip())));
         }
-        return reader.finish();
+        return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal));
     }
 
     private void marker(int index, Marker value) {
@@ -84,12 +93,12 @@ final class DiagramReader {
         markers.set(index, value);
     }
 
-    private FretDiagram finish() {
+    private FretDiagram finish(boolean horizontal) {
         for (Barre b : barres) {
             dots.removeIf(d -> d.fret() == b.fret() && d.string() >= b.left() && d.string() <= b.right()
                     && d.finger().isBlank());
             for (int i = b.left(); i <= b.right() && i < markers.size(); i++) marker(i, Marker.NONE);
         }
-        return new FretDiagram(first, rows, markers, dots, barres);
+        return new FretDiagram(first, rows, markers, dots, barres, horizontal);
     }
 }

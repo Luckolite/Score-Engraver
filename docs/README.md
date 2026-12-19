@@ -142,7 +142,10 @@ and `Svg.render(scene, font)`.
   a common string order and fret range. The layout shares lyric spacing
   constraints with diagrams and reserves vertical space for each chord box.
   DiagramPainter draws string markers, fingering dots, barres and first fret
-  numbers in SVG and PDF. See [the four-chord example](../examples/frames.musicxml).
+  numbers in SVG and PDF. MuseScore diagrams inherit the score's
+  `fretOrientation` unless a diagram specifies its own `orientation`.
+  Horizontal grids place the nut on the left and keep labels upright.
+  See [the four-chord example](../examples/frames.musicxml).
 * Tuplets keeps MusicXML sounding durations separate from printed ratios and
   scales native notes by each enclosing group's ratio. TupletLayout joins
   same-system fragments, stacks inner brackets first and leaves continuation
@@ -310,7 +313,7 @@ without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, horizontal chord diagrams, mixed-style staff directions,
+spanners, mixed-style staff directions,
 automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.
