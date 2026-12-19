@@ -12,7 +12,23 @@ import static org.scoreengraver.Score.Mark.*;
 /** Keeps horizontal placement tied to the score grid and stacks overlapping marks vertically. */
 final class Expressions {
     static final double HEADER_PADDING = 2;
-    private record Pin(boolean below, boolean growing, double x, boolean continuation) {}
+    private record Dynamic(double at, double left, double right, double baseline) {
+        static Dynamic place(Located item, List<Ink> ink, List<Range> ranges,
+                             double left, double right, double top, double height) {
+            Direction d = item.direction;
+            var glyph = DynamicGlyph.find(d.value());
+            double width = glyph == null ? TextMetrics.ems(d.value()) * 2.2 : glyph.width();
+            double x = Math.max(left - 1, Math.min(item.x - width / 2, right - width));
+            double edge = edge(ranges, x, x + width, d.below(), top, height);
+            double ascent = glyph == null ? 1.65 : glyph.ascent;
+            double descent = glyph == null ? .65 : glyph.descent;
+            double y = d.below() ? edge + Math.max(2.05, ascent + .4) : edge - Math.max(1, descent + .4);
+            ink.add(new Label(DYNAMIC, d.content(), glyph == null ? x : x - glyph.left, y, d.style()));
+            ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + descent));
+            return new Dynamic(item.x, x, x + width, y);
+        }
+    }
+    private record Pin(boolean below, boolean growing, double x, boolean continuation, Dynamic start) {}
     record Located(Direction direction, double x) {}
     record Range(double left, double right, double top, double bottom) {
         boolean intersects(double start, double end) { return start < right && end > left; }
@@ -86,22 +102,31 @@ final class Expressions {
         if (octave != null) ottava(ink, ranges, right, false, top, height);
         double harmonyTop = edge(ranges, left, right, false, top, height);
         double harmonyBottom = edge(ranges, left, right, true, top, height);
-        double dynamicAt = Double.NaN, afterDynamic = 0;
-        boolean dynamicBelow = false;
-        open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true));
+        Dynamic above = null, below = null;
+        open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true, null));
         for (int index = 0; index < items.size(); index++) {
             Located item = items.get(index);
             Direction d = item.direction;
             if (d.mark() == WORDS && repeatsRehearsal(index)) continue;
+            Dynamic dynamic = d.below() ? below : above;
+            if (dynamic != null && dynamic.at != item.x) dynamic = null;
             switch (d.mark()) {
+                case DYNAMIC -> {
+                    var sign = Dynamic.place(item, ink, ranges, left, right, top, height);
+                    if (d.below()) below = sign;
+                    else above = sign;
+                }
                 case FINGERING, BOW, FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
-                    double start = item.x == dynamicAt && d.below() == dynamicBelow ? afterDynamic : item.x;
-                    open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, start, false));
+                    open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));
                 }
                 case STOP -> {
                     Pin pin = open.remove(d.value());
-                    if (pin != null) wedge(ink, ranges, pin, item.x, false, top, height);
+                    if (pin != null) {
+                        Dynamic target = pin.below ? below : above;
+                        if (target != null && target.at != item.x) target = null;
+                        wedge(ink, ranges, pin, item.x, target, false, top, height);
+                    }
                 }
                 default -> {
                     if (d.diagram() != null) {
@@ -122,16 +147,9 @@ final class Expressions {
                     double size = d.content().height(d.style().size());
                     double width = 0;
                     for (StyledText line : lines) width = Math.max(width, width(d, line));
-                    double x = Math.max(left - 1, Math.min(item.x - (d.mark() == DYNAMIC ? width / 2 : .5),
-                            right - width));
-                    if (d.mark() == DYNAMIC) {
-                        dynamicAt = item.x;
-                        dynamicBelow = d.below();
-                        afterDynamic = x + width + .9;
-                    } else if ((d.mark() == EXPRESSION || d.mark() == WORDS) && item.x == dynamicAt
-                            && d.below() == dynamicBelow && afterDynamic + width <= right) {
-                        x = afterDynamic;
-                    }
+                    double x = Math.max(left - 1, Math.min(item.x - .5, right - width));
+                    if ((d.mark() == EXPRESSION || d.mark() == WORDS) && dynamic != null
+                            && dynamic.right + .9 + width <= right) x = dynamic.right + .9;
                     if (d.mark() == REHEARSAL)
                         x = Math.max(1, Math.min(item.x - width - 1.15, right - width));
                     double edge = edge(ranges, x, x + width, d.below(), top, height);
@@ -156,7 +174,7 @@ final class Expressions {
                 }
             }
         }
-        for (Pin pin : open.values()) wedge(ink, ranges, pin, right, true, top, height);
+        for (Pin pin : open.values()) wedge(ink, ranges, pin, right, null, true, top, height);
         if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
         Skyline skyline = new Skyline(widthLimit, top, top + height);
@@ -211,7 +229,6 @@ final class Expressions {
         return switch (d.mark()) {
             case REHEARSAL -> rehearsalWidth(d.value());
             case HARMONY -> 1.25 * length;
-            case DYNAMIC -> 1.5 * length;
             case TEMPO -> 1.1 * length;
             case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * length;
             default -> .86 * length;
@@ -239,14 +256,28 @@ final class Expressions {
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,
-                              boolean continues, double top, double height) {
-        if (end - pin.x < .25) return;
-        double y = edge(ranges, pin.x, end, pin.below, top, height) + (pin.below ? 1.7 : -1.7);
+                              Dynamic target, boolean continues, double top, double height) {
+        double start = pin.start == null ? pin.x : pin.start.right + .9;
+        double stop = target == null ? end : target.left - .9;
+        // Keep very short wedges on a separate row if the two signs leave no room.
+        if (stop - start < .75) {
+            start = pin.x;
+            stop = end;
+        }
+        if (stop - start < .25) return;
+        double limit = edge(ranges, start, stop, pin.below, top, height);
+        Dynamic adjacent = target == null ? pin.start : target;
+        double y = limit + (pin.below ? 1.7 : -1.7);
+        if (adjacent != null) {
+            // Align with the centre of the lowercase letters, ignoring tails.
+            double axis = adjacent.baseline - .55;
+            y = pin.below ? Math.max(axis, limit + 1) : Math.min(axis, limit - 1);
+        }
         // Keep the wide end open on every system. Only a continued
         // narrow end has a small gap instead of a closed point.
         double left = pin.growing ? (pin.continuation ? .25 : 0) : .6;
         double right = pin.growing ? .6 : (continues ? .25 : 0);
-        ink.add(new Hairpin(pin.x, end, y, left, right));
-        ranges.add(new Range(pin.x, end, y - .6, y + .6));
+        ink.add(new Hairpin(start, stop, y, left, right));
+        ranges.add(new Range(start, stop, y - .6, y + .6));
     }
 }

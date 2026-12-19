@@ -246,10 +246,10 @@ abstract class Drawing {
             return;
         }
         String value = label.value();
-        int code = label.mark() == Score.Mark.DYNAMIC ? dynamic(value) : 0;
+        var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
         double x = label.x(), y = label.y();
-        if (code != 0) {
-            music(code, x, y, 4);
+        if (glyph != null) {
+            music(glyph.code, x, y, 4);
             return;
         }
         Type type = switch (label.mark()) {
@@ -314,21 +314,5 @@ abstract class Drawing {
 
     static boolean tempoGlyph(String value) {
         return !value.isEmpty() && value.charAt(0) >= 0xeca2 && value.charAt(0) <= 0xecab;
-    }
-
-    private static int dynamic(String value) {
-        return switch (value) {
-            case "p" -> 0xe520;
-            case "f" -> 0xe522;
-            case "ppp" -> 0xe52a;
-            case "pp" -> 0xe52b;
-            case "mp" -> 0xe52c;
-            case "mf" -> 0xe52d;
-            case "pf" -> 0xe52e;
-            case "ff" -> 0xe52f;
-            case "fff" -> 0xe530;
-            case "ffff" -> 0xe531;
-            default -> 0;
-        };
     }
 }

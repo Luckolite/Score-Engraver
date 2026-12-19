@@ -274,7 +274,14 @@ and `Svg.render(scene, font)`.
   retain bold, italic and size changes. Expressions preserves line breaks in spoken instructions
   and other staff text, reserves space for each block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
-  and leaves the narrow end open at a break. StaffShift moves notation
+  and leaves the narrow end open at a break.
+* DynamicGlyph shares 30 SMuFL symbols between layout and drawing. Rounded
+  Bravura ink bounds include left overhangs and descenders. Hairpins leave
+  0.9 staff spaces beside a dynamic at the same onset and align with its
+  lowercase letters when the notes allow. A short wedge can move to a
+  separate row to keep both signs legible. Other fonts may need different
+  bounds. Unrecognized dynamics use bold italic text.
+* StaffShift moves notation
   and anchors together for vertical clearance.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
 * Drawing converts a scene into paths and styled text shared by Svg and PdfDrawing.

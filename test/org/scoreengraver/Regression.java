@@ -1015,6 +1015,33 @@ public final class Regression {
         check(wedges.get(0).leftGap() == 0 && wedges.get(0).rightGap() == wedges.get(1).rightGap()
                 && wedges.get(1).leftGap() > 0 && wedges.get(1).rightGap() > wedges.get(1).leftGap(),
                 "hairpin opening");
+        String crescendo = """
+                <measure>
+                  <direction><direction-type><dynamics><mp/></dynamics><wedge type="crescendo"/></direction-type></direction>
+                  <note><rest/><duration>1</duration><type>quarter</type></note>
+                  %s
+                  <direction><direction-type><wedge type="stop"/><dynamics><sfz/></dynamics></direction-type></direction>
+                  <direction placement="above"><direction-type><dynamics><fp/></dynamics></direction-type></direction>
+                  <note><rest/><duration>1</duration><type>quarter</type></note>
+                </measure>
+                """;
+        var shortWedge = Layout.engrave(parse(crescendo.formatted("")), 100);
+        var shortPin = shortWedge.ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).findFirst().orElseThrow();
+        check(shortWedge.ink().stream().noneMatch(op -> op instanceof Scene.Label l
+                && l.mark() == Mark.DYNAMIC && shortPin.y() - l.y() < 1.6), "short wedge on separate row");
+        var linked = Layout.engrave(parse(crescendo.formatted(
+                "<note><rest/><duration>1</duration><type>quarter</type></note>")), 100);
+        var wedge = linked.ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).findFirst().orElseThrow();
+        var signs = linked.ink().stream().filter(Scene.Label.class::isInstance)
+                .map(Scene.Label.class::cast).filter(l -> l.mark() == Mark.DYNAMIC).toList();
+        check(signs.size() == 3 && signs.get(1).value().equals("sfz"), "simultaneous dynamics on both sides");
+        check(wedge.x() - signs.get(0).x() - DynamicGlyph.MP.right > .89
+                && signs.get(1).x() + DynamicGlyph.SFZ.left - wedge.endX() > .89, "hairpin clears both signs");
+        check(Math.abs(wedge.y() - signs.get(1).y() + .55) < 1e-6, "hairpin meets dynamic axis");
+        String linkedSvg = Svg.render(linked, new byte[0]);
+        check(linkedSvg.contains("&#" + 0xe539 + ";") && linkedSvg.contains("&#" + 0xe534 + ";"), "engraved sfz and fp");
         String stacked = "<direction placement='above'><direction-type><words>espr.</words>"
                 + "</direction-type></direction>";
         String nativeText = "<museScore version='4.0'><Score><Staff id='1'><Measure><voice>"
