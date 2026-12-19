@@ -24,7 +24,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
-- **Pitch and rhythm** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
+- **[Pitch and rhythm](examples/changes.musicxml)** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
 - **[Accidentals](examples/accidentals.musicxml)** — Keep reminders in parentheses or brackets, space stacked signs beside chords and follow ties across barlines.
 - **[Unisons in two voices](examples/unisons.musicxml)** — Share a head for matching notes and separate conflicting spellings such as F and F♯ at the same beat.
 - **[Quarter tones](examples/microtones.musicxml)** — Engrave quarter-tone and three-quarter-tone sharps and flats in MusicXML and MuseScore scores.
@@ -143,7 +143,7 @@ All 158 files with comparable staff rows matched every notehead by row,
 written height and size class. Page turns also matched in 148 files.
 In a six-page piano score with changing meters, all 27 systems and page
 turns matched. The median horizontal difference across its 1,651 noteheads
-was 1.39% of the staff width.
+was 1.09% of the staff width. The largest difference was 5.87%.
 
 The ten remaining page-turn differences cover five pairs of editions. Two
 files have automatic turns throughout. The other eight retain all written

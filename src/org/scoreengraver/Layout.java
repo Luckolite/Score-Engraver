@@ -344,6 +344,28 @@ public final class Layout {
     private record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
                               double padding, Signatures.Boundary trailer) {}
 
+    // The final attack on another staff may sit under a warning clef. Protect
+    // each changed staff's last column and keep the common barline fixed.
+    private double warningScale(Grid grid, int end, Signatures.Boundary trailer, double scale, double rhythmic) {
+        double limit = scale + trailer.clefSpace() / rhythmic;
+        Space last = grid.offsets.lastEntry().getValue();
+        double minimum = grid.width.reserve - last.reserve;
+        for (int staff = 0; staff < grid.chords.size(); staff++) {
+            if (!trailer.warnsClef(score.staves().get(staff), end)) continue;
+            for (Chord chord : grid.chords.get(staff)) {
+                var pos = grid.offsets.get(new Column(chord.event()));
+                double tail = grid.width.rhythmic - pos.rhythmic;
+                if (tail >= rhythmic) continue;
+                // Fixed bearings after this chord and intervening attacks already
+                // contribute to the gap between its ink and the warning.
+                double bearing = Math.max(0, last.fixed - pos.fixed - chord.after());
+                double available = scale * rhythmic + bearing - minimum;
+                limit = Math.min(limit, available / (rhythmic - tail));
+            }
+        }
+        return Math.max(scale, limit);
+    }
+
     /** Minimize uneven density across a passage, respecting all written breaks. */
     private SystemPlan[] planSystems(List<Grid> grids, double width) {
         int count = grids.size();
@@ -450,17 +472,9 @@ public final class Layout {
                 if (cost <= costs[first]) {
                     costs[first] = cost;
                     double right = left + header + fixed + rhythmic * scale - trim;
-                    // A warning clef can use excess whitespace after the last onset.
-                    // Preserve the minimum tail, including space for flags and dots.
-                    if (scale > 1 && trailer.before() > 0 && underlay == null && !next.offsets.isEmpty()
-                            && rests.count(i) == 0 && !rests.interior(i)) {
-                        Space last = next.offsets.lastEntry().getValue();
-                        double tail = next.width.rhythmic - last.rhythmic;
-                        double minimum = next.width.reserve - last.reserve;
-                        double full = scale + trailer.before() / rhythmic;
-                        if (tail >= rhythmic || tail * full - minimum >= trailer.before()) scale = full;
-                        else scale = (available - fixed - minimum) / (rhythmic - tail);
-                    }
+                    if (!compact && trailer.clefSpace() > 0 && underlay == null && !next.offsets.isEmpty()
+                            && rests.count(i) == 0 && !rests.interior(i))
+                        scale = warningScale(next, end, trailer, scale, rhythmic);
                     if (compact) scale = room / flexible;
                     plans[first] = new SystemPlan(end, left, header, scale, right, compact, padding, trailer);
                 }
@@ -542,13 +556,13 @@ public final class Layout {
                 for (int i = first; i < end; i++)
                     if (!rests.interior(i)) grids.set(i, grids.get(i).compact());
             }
-            double left = plan.left, header = plan.header, right = plan.right;
+            double left = plan.left, header = plan.header;
             double scale = justify(grids, first, end, plan, header, lyrics);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
             int leading = visible.nextSetBit(0);
             double[] tops = new double[count], bottoms = new double[count];
             var barlines = new Barlines(score.form(), first, end, left + header, plan.trailer.doubleRule());
-            double ruleEnd = right + plan.trailer.before();
+            double ruleEnd = plan.right + plan.trailer.before();
             double staffEnd = ruleEnd + plan.trailer.after();
             double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
@@ -579,7 +593,8 @@ public final class Layout {
                     ink.add(new Line(left, line, staffEnd, line, .11));
                 }
                 Signatures.opening(bars, first, true).draw(ink, left, top);
-                plan.trailer.warning(ink, bars, end, right, top);
+                plan.trailer.warning(ink, bars, end, plan.right, top);
+                double right = plan.right + (plan.trailer.warnsClef(bars, end) ? 0 : plan.trailer.clefSpace());
                 int inkStart = ink.size();
                 Expressions marks = expressions.get(staff);
                 var tuplets = new TupletLayout();

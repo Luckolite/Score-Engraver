@@ -47,12 +47,26 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             return new Boundary(before + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra);
         }
 
-        double after() { return keys + time == 0 ? 0 : .8 + keys + time + GAP; }
+        // Only the clef is staff-local. A double rule still occupies every staff.
+        double clefSpace() { return before - (doubleRule ? Barlines.DOUBLE_SPACE : 0); }
+
+        boolean warnsClef(List<Bar> bars, int end) {
+            return clefSpace() > 0 && preview(bars, end).clef();
+        }
+
+        // The meter already includes both side bearings. A terminal warning
+        // needs no extra space for a following attack.
+        private double warningInset() { return keys > 0 ? .8 : 0; }
+
+        double after() {
+            if (time > 0) return warningInset() + keys + time;
+            return keys > 0 ? warningInset() + keys + GAP : 0;
+        }
 
         double width() { return this == EMPTY ? 0 : before + keys + time + GAP; }
 
         void warning(List<Ink> ink, List<Bar> bars, int end, double right, double top) {
-            if (this != EMPTY) draw(ink, preview(bars, end), right, right + before + .8, top);
+            if (this != EMPTY) draw(ink, preview(bars, end), right, right + before + warningInset(), top);
         }
 
         void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top) {

@@ -793,6 +793,7 @@ public final class Regression {
         meterBreaks();
         boundarySignatures();
         courtesySignatures();
+        sharedWarningSpace();
         slurClearance();
         chordSymbols();
         octavesAndTuplets();
@@ -1074,6 +1075,38 @@ public final class Regression {
             if (!back && !forward) check(bass < rules.get(0) && rules.get(0) < key, "clef before ordinary rule");
             if (back) check(rules.get(1) < bass, "end repeat before change");
             if (forward) check(rules.get(rules.size() - 2) > meter, "start repeat after change");
+        }
+    }
+
+    private static void sharedWarningSpace() throws Exception {
+        String first = "<measure><attributes><divisions>4</divisions><staves>2</staves>"
+                + "<clef number='1'><sign>G</sign><line>2</line></clef>"
+                + "<clef number='2'><sign>F</sign><line>4</line></clef></attributes>";
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>16th</type><staff>1</staff></note>";
+        String bass = note.replace(">4</octave>", ">3</octave>").replace(">1</staff>", ">2</staff>");
+        String next = "</measure><measure><print new-system='yes'/><attributes>"
+                + "<time><beats>3</beats><beat-type>4</beat-type></time>"
+                + "<clef number='1'><sign>F</sign><line>4</line></clef></attributes>"
+                + "<note><rest/><duration>12</duration></note></measure>";
+        for (boolean busy : new boolean[]{false, true}) {
+            String upper = busy ? note.repeat(16) : note.replace(">1</duration>", ">16</duration>")
+                    .replace("16th", "whole");
+            Scene scene = Layout.engrave(parse(first + upper + "<backup><duration>16</duration></backup>"
+                    + bass.repeat(16) + next), 56);
+            var warning = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .filter(g -> g.code() == 0xe062 && g.scale() < 1).findFirst().orElseThrow();
+            double lastBass = scene.anchors().stream().filter(a -> a.bar() == 0 && a.staff() == 1)
+                    .mapToDouble(Scene.Anchor::headX).max().orElseThrow();
+            check(busy ? lastBass < warning.x() - 1 : lastBass > warning.x(),
+                    "share warning space only when the changing staff has room");
+            var meters = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .filter(g -> g.code() == 0xe083 && g.x() > warning.x()).toList();
+            check(meters.size() == 2 && meters.get(0).x() == meters.get(1).x(), "aligned warning meter");
+            double edge = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.thickness() == .11).mapToDouble(Scene.Line::endX).max().orElseThrow();
+            double tail = edge - meters.get(0).x();
+            check(tail > 2 && tail < 2.7, "warning meter keeps its outer bearing");
         }
     }
 

@@ -188,7 +188,11 @@ and `Svg.render(scene, font)`.
   meter follow it, aligned across staves even when just one clef changes.
   Closing repeats precede these changes and opening repeats follow them.
   At a system break, the warning clef precedes the barline and the upcoming
-  key and meter follow it. Cancellation naturals appear once. MuseScore style
+  key and meter follow it. A warning meter uses its own side bearings at
+  the end of a line. When the clef changes on just one staff, [notes on a
+  different staff](../examples/changes.musicxml) can use the same horizontal
+  space. Layout checks the space after each affected chord before widening
+  the rhythmic gaps. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Underlay tracks each staff, voice, verse and side of the staff
