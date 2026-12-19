@@ -163,7 +163,7 @@ final class MuseScore {
         };
     }
 
-    private static Time fraction(String value) throws SAXException {
+    static Time fraction(String value) throws SAXException {
         String[] parts = value.split("/");
         if (parts.length != 2) throw new SAXException("Invalid fraction");
         return new Time(Math.multiplyExact(4L, Long.parseLong(parts[0])), Long.parseLong(parts[1]));
@@ -184,7 +184,7 @@ final class MuseScore {
         return new Pitch(7 * (c / 12 - 1) + degree, alter);
     }
 
-    private static Style style(Element chord, Element note, boolean first) {
+    private static Style style(Element chord, Element note, boolean first) throws SAXException {
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;
@@ -198,7 +198,7 @@ final class MuseScore {
         endpoints(note, CurveKind.TIE, endpoints);
         int string = number(note, "string", -1), fret = number(note, "fret", -1);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
-                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null);
+                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of());
     }
 
     private static void endpoints(Element parent, CurveKind kind, List<Endpoint> result) {

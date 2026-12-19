@@ -19,6 +19,7 @@ public final class Regression {
     public static void main(String[] files) throws Exception {
         Formats.run();
         repeatBoundaries();
+        lyricPlacement();
         expressions();
         signatures();
         slurClearance();
@@ -210,6 +211,42 @@ public final class Regression {
                 && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
     }
 
+    private static void lyricPlacement() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type>";
+        String first = note + "<lyric number='1'><syllabic>begin</syllabic><text>Sil</text></lyric>"
+                + "<lyric number='2'><text>Sky</text><extend type='start'/></lyric>"
+                + "<lyric placement='above'><text>A &amp; B</text></lyric></note>";
+        String last = note + "<lyric number='1'><syllabic>end</syllabic><text>ver</text></lyric>"
+                + "<lyric number='2'><extend type='stop'/></lyric></note>";
+        var score = parse("<measure>" + first + "</measure><measure><print new-page='yes'/>" + last + "</measure>");
+        var pages = Layout.pages(score, Paper.A4);
+        check(pages.size() == 2, "lyric page turn");
+        for (var page : pages) {
+            var scene = page.scene();
+            var text = scene.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            check(text.size() == (page.first() == 0 ? 3 : 1), "verse count");
+            var firstNote = scene.anchors().get(0);
+            for (var c : text) {
+                check(c.x() == firstNote.x(), "syllable alignment");
+                check(c.text().equals("A & B") ? c.y() < firstNote.top() : c.y() > firstNote.top() + 4,
+                        "verse placement");
+            }
+            check(text.stream().map(Scene.Caption::y).distinct().count() == text.size(), "distinct verse rows");
+            check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.thickness() == .1
+                    && l.endX() > l.x()), "melisma continuation");
+            check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.thickness() == .12
+                    && l.endX() > l.x()), "word continuation");
+        }
+        String eighth = note.replace("quarter", "eighth").replace(">1<", ">2<") + "</note>";
+        String dotted = eighth.replace(">2<", ">3<").replace("</note>", "<dot/></note>");
+        var syncopation = parse("<measure><attributes><divisions>4</divisions></attributes>" + dotted
+                + eighth + eighth.replace("eighth", "16th").replace(">2<", ">1<") + eighth + "</measure>");
+        var chords = Chord.plan(syncopation.staves().get(0).get(0));
+        check(chords.stream().map(Chord::group).distinct().count() == 1, "syncopated primary beam");
+    }
+
     private static void repeatBoundaries() throws Exception {
         String rest = "<note><rest measure='yes'/><duration>4</duration></note>";
         String forward = "<barline location='left'><repeat direction='forward'/></barline>";
@@ -274,8 +311,15 @@ public final class Regression {
                         && Math.abs((a.y() - a.top()) - (source.y() - source.top())) < 1e-7,
                         "page anchor position");
             }
+            var lyricEnds = new java.util.HashMap<Double, Double>();
             for (var op : scene.ink()) {
                 if (op instanceof Scene.Caption c) {
+                    if (c.role() == Credits.Role.LYRIC) {
+                        double half = TextMetrics.ems(c.text()) * c.size() / 2;
+                        check(c.x() - half >= lyricEnds.getOrDefault(c.y(), 0.0)
+                                && c.x() + half <= scene.width(), "overlapping lyric");
+                        lyricEnds.put(c.y(), c.x() + half);
+                    }
                     check(c.y() > 0 && c.y() < scene.height(), "caption outside page");
                     if (c.role() == Credits.Role.PAGE) {
                         check(c.y() + c.size() * .3 < score.paper().top(), "page number outside margin");

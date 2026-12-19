@@ -52,11 +52,13 @@ def reference_renderer(item, lines, heads):
 
 
 def extract(path, reference):
-    lines, heads = [], []
+    lines, heads, stems = [], [], []
     for item in ET.parse(path).iter():
         if reference:
             if item.get("class") in ("StaffSymbol", "NoteHead"):
                 reference_renderer(item, lines, heads)
+            elif item.get("class") == "Stem" and item.get("points"):
+                stems.append(numbers(item.attrib["points"]))
             elif item.get("class") == "StaffLines":
                 lines.append(numbers(item.attrib["points"]))
             elif item.get("class") == "Note":
@@ -88,6 +90,20 @@ def extract(path, reference):
         candidates = [j for j in eligible if abs(positions[j] - 2) <= nearest + .75]
         row = min(candidates, key=lambda j: (abs(positions[j] * 2 - round(positions[j] * 2)),
                                               abs(positions[j] - 2)))
+        # For a ledger note off the nearest grid, trace a directly attached
+        # vertical stem towards a staff. Only accept a precise half-space match.
+        if stems and nearest > 3 and abs(positions[row] * 2 - round(positions[row] * 2)) > .15:
+            space = staves[row][3]
+            for x, y, end_x, end_y in stems:
+                if x != end_x or abs(x - head.x) > .85 * space:
+                    continue
+                if min(abs(y - head.y), abs(end_y - head.y)) > .35 * space:
+                    continue
+                tip = end_y if abs(y - head.y) < abs(end_y - head.y) else y
+                target = min(eligible, key=lambda j: abs((tip - staves[j][1]) / staves[j][3] - 2))
+                if abs(positions[target] * 2 - round(positions[target] * 2)) < .05:
+                    row = target
+                    break
         left, top, right, space = staves[row]
         rows[row].append(Head((head.x - left) / space, (head.y - top) / space, head.size))
     return rows, [(r - l) / space for l, _, r, space in staves]

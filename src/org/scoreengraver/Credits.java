@@ -10,7 +10,7 @@ import static org.scoreengraver.Xml.*;
 
 /** Printed credits take precedence over catalogue metadata, independently for each role. */
 public final class Credits {
-    public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, MEASURE, INSTRUMENT }
+    public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, MEASURE, INSTRUMENT, LYRIC }
     public record Entry(Role role, String text, double points) {}
 
     private final Map<Role, List<Entry>> entries = new EnumMap<>(Role.class);

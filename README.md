@@ -43,6 +43,9 @@ with distributed copies. No fonts or third-party scores are included here.
 * Accidentals resolves written changes across voices in musical time.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
+* LyricLayout carries syllables, word hyphens and sustained syllables across
+  systems. Layout fits the rhythmic grid to each verse using the space already
+  available between attacks. TextMetrics provides shared width estimates.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans.
@@ -75,15 +78,17 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
 to compare staff signatures, written pitches, onset times, durations and grace order.
-This also checks barlines, repeats, endings, chord names, chord offsets and
-staff grouping independently of
-layout, voice numbering and note order.
+This also checks lyric text and onset, barlines, repeats, endings, chord names,
+chord offsets and staff grouping independently of layout, voice numbering and
+note order.
 
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments,
 dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets, staff brackets and octave labels.
-Matching counts do not establish placement or appearance.
+Lyric text counts are checked separately from notes. Append `--pages` for
+strict page count and per-page comparisons in the supplied order. Matching
+counts do not establish placement, appearance or exact extender lengths.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
 list of input paths, one per line. This checks parsing, event anchors, bounds and
@@ -116,7 +121,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes voice collision handling, transposition, additional
-spanners, lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
+spanners, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
 percussion, advanced tablature, running headers, mirrored margins, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

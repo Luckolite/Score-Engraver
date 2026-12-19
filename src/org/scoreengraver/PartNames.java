@@ -55,7 +55,7 @@ public record PartNames(List<Part> parts) {
         double width = 0;
         for (Part part : parts) {
             String text = first ? part.name : part.abbreviation;
-            if (!text.isEmpty()) width = Math.max(width, Heading.ems(text) * SIZE + CLEARANCE);
+            if (!text.isEmpty()) width = Math.max(width, TextMetrics.ems(text) * SIZE + CLEARANCE);
         }
         return Math.min(width, available * .27);
     }
@@ -65,7 +65,7 @@ public record PartNames(List<Part> parts) {
         for (Part part : parts) {
             String text = first ? part.name : part.abbreviation;
             if (text.isEmpty()) continue;
-            double size = Math.min(SIZE, (indent - CLEARANCE) / Heading.ems(text));
+            double size = Math.min(SIZE, (indent - CLEARANCE) / TextMetrics.ems(text));
             double middle = (tops[part.first] + bottoms[part.last]) / 2;
             ink.add(new Scene.Caption(Credits.Role.INSTRUMENT, text, x - CLEARANCE,
                     middle + size * .32, size, Scene.Align.RIGHT));

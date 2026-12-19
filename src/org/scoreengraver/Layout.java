@@ -62,7 +62,7 @@ public final class Layout {
     }
 
     private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
-                        Map<Time, Space> changes, double prefix, Space width, Time duration, Break before) {
+                        Map<Time, Space> changes, double prefix, Space width, Time duration, Break before, Underlay words) {
         double position(Time time, double scale) {
             var column = new Column(time, 0);
             var before = offsets.floorEntry(column);
@@ -82,6 +82,8 @@ public final class Layout {
     private Grid grid(int bar) {
         var columns = new TreeMap<Column, Double>();
         var trailing = new TreeMap<Column, Double>();
+        var syllables = new TreeMap<Column, Double>();
+        var extensions = new java.util.HashSet<Column>();
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
         double prefix = 0;
@@ -102,6 +104,18 @@ public final class Layout {
                 Column column = new Column(chord.event());
                 Time end = chord.event().onset().plus(chord.event().duration());
                 if (end.compareTo(duration) > 0) duration = end;
+                for (var head : chord.heads()) {
+                    Event note = measure.events().get(head.index());
+                    if (!note.visible()) continue;
+                    for (Lyric lyric : note.style().lyrics()) {
+                        if (lyric.text().isEmpty()) continue;
+                        syllables.merge(column, lyric.halfWidth(), Math::max);
+                        switch (lyric.extension()) {
+                            case START, SINGLE, TIMED -> extensions.add(column);
+                            default -> { }
+                        }
+                    }
+                }
                 columns.merge(column, chord.before(), Math::max);
                 trailing.merge(column, chord.after(), Math::max);
             }
@@ -128,7 +142,72 @@ public final class Layout {
             last = current;
         }
         double tail = last == null ? 1.25 : Math.max(1.2, rhythm(duration.quarters() - last.onset.quarters()) - 1);
-        return new Grid(offsets, plans, changes, prefix, new Space(fixed + 1, rhythmic + tail), duration, before);
+        Space width = new Space(fixed + 1, rhythmic + tail);
+        Underlay words = syllables.isEmpty() ? null : new Underlay(offsets, syllables, extensions, width);
+        double padding = words == null ? 0 : words.padding(.68, null, null);
+        return new Grid(offsets, plans, changes, prefix, new Space(width.fixed + padding, width.rhythmic),
+                duration, before, words);
+    }
+
+    /** Reserve only the extra width a syllable needs beyond the available rhythmic gap. */
+    private record Underlay(NavigableMap<Column, Space> raw, Map<Column, Double> syllables,
+                            java.util.Set<Column> extensions, Space width) {
+        double padding(double scale, Map<Column, Space> result, Map<Time, Space> changes) {
+            double extra = 0, wordEnd = 0;
+            boolean extend = false;
+            Time previous = null;
+            for (var entry : raw.entrySet()) {
+                Column column = entry.getKey();
+                Space pos = entry.getValue();
+                if (changes != null && !column.onset.equals(previous)) {
+                    Space change = changes.get(column.onset);
+                    if (change != null) changes.put(column.onset, new Space(change.fixed + extra, change.rhythmic));
+                }
+                Double half = syllables.get(column);
+                if (half != null || extend)
+                    extra = Math.max(extra, wordEnd + (half == null ? 0 : half) + .85 - pos.at(scale));
+                if (half != null) wordEnd = pos.at(scale) + extra + half;
+                if (result != null) result.put(column, new Space(pos.fixed + extra, pos.rhythmic));
+                extend = extensions.contains(column);
+                previous = column.onset;
+            }
+            return Math.max(extra, wordEnd + (extend ? 2 : 1) - width.at(scale));
+        }
+    }
+
+    private static double justify(List<Grid> grids, int first, int end, double planned) {
+        double target = 0, fixed = 0, rhythmic = 0;
+        boolean lyrics = false;
+        for (int i = first; i < end; i++) {
+            Grid grid = grids.get(i);
+            lyrics |= grid.words != null;
+            target += grid.width.at(planned);
+            fixed += grid.words == null ? grid.width.fixed : grid.words.width.fixed;
+            rhythmic += grid.width.rhythmic;
+        }
+        if (!lyrics) return planned;
+        double low = 0, high = (target - fixed) / rhythmic;
+        for (int step = 0; step < 30; step++) {
+            double scale = (low + high) / 2;
+            double used = fixed + rhythmic * scale;
+            for (int i = first; i < end; i++) {
+                var words = grids.get(i).words;
+                if (words != null) used += words.padding(scale, null, null);
+            }
+            if (used > target) high = scale;
+            else low = scale;
+        }
+        if (low == 0) throw new IllegalArgumentException("Lyrics exceed system width");
+        for (int i = first; i < end; i++) {
+            Grid grid = grids.get(i);
+            if (grid.words == null) continue;
+            var offsets = new TreeMap<Column, Space>();
+            double extra = grid.words.padding(low, offsets, grid.changes);
+            Space width = new Space(grid.words.width.fixed + extra, grid.width.rhythmic);
+            grids.set(i, new Grid(offsets, grid.chords, grid.changes, grid.prefix, width,
+                    grid.duration, grid.before, null));
+        }
+        return low;
     }
 
     private static double rhythm(double quarters) {
@@ -192,6 +271,7 @@ public final class Layout {
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
         SystemPlan[] plans = planSystems(grids, width);
         var heading = new Heading(score.credits(), paper, width);
+        var lyrics = score.staves().stream().map(LyricLayout::new).toList();
         var curves = score.staves().stream().map(Curves::new).toList();
         double y = 10, previousBottom = 0;
         Skyline previous = null;
@@ -203,7 +283,7 @@ public final class Layout {
             double inkTop = y, minimumGap = 0;
             SystemPlan plan = plans[first];
             int end = plan.end;
-            double left = plan.left, header = plan.header, scale = plan.scale, right = plan.right;
+            double left = plan.left, header = plan.header, scale = justify(grids, first, end, plan.scale), right = plan.right;
             double[] tops = new double[count], bottoms = new double[count];
             var barlines = new Barlines(score.form(), first, end, left + header);
             double systemTop = y;
@@ -233,9 +313,11 @@ public final class Layout {
                     for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet())
                         inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
                     double origin = x;
+                    int noteStart = anchors.size();
                     new Notation(ink, anchors, staff, i, top).draw(bars.get(i), grid.chords.get(staff),
                             origin + grid.width.at(scale) / 2,
                             event -> origin + grid.offsets.get(new Column(event)).at(scale));
+                    lyrics.get(staff).measure(bars.get(i), anchors.subList(noteStart, anchors.size()), grid.duration);
                     for (Direction d : bars.get(i).directions())
                         marks.add(d, origin + grid.position(d.time(), scale));
                     x += grid.width.at(scale) + Barlines.closing(score.form(), i + 1);
@@ -245,6 +327,7 @@ public final class Layout {
                         anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())));
                 curves.get(staff).draw(line, first, end, ink);
                 var extent = marks.finish(ink, inkStart, left + header, right, top, start.height(), width);
+                extent = lyrics.get(staff).draw(ink, extent, left + header, right);
                 Skyline skyline = extent.skyline();
                 double edge = extent.top();
                 if (staff == 0) {
@@ -264,8 +347,9 @@ public final class Layout {
                     }
                 }
                 double needed = staff == 0 ? previousBottom + 4 - edge : 2 - previous.separation(skyline);
-                // Round to half spaces to preserve the staff grid after moving the row.
-                double shift = Math.max(0, Math.ceil(2 * needed) / 2);
+                // Move the complete staff, including anchors. Coarse rounding here
+                // accumulates across dense ensembles and can force a page turn.
+                double shift = Math.max(0, Math.ceil(16 * needed) / 16);
                 if (shift > 0) {
                     StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(anchorStart, anchors.size()), shift);
                     top += shift;

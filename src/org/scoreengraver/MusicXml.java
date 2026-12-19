@@ -175,6 +175,6 @@ public final class MusicXml {
         return new Event(onset, duration, text(e, "voice"), step, alter, text(e, "accidental"),
                 value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
-                new Style(mode, slash, endpoints, fret));
+                new Style(mode, slash, endpoints, fret, Lyric.musicXml(e)));
     }
 }

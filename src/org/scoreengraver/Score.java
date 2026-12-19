@@ -131,9 +131,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (string < 1 || number < 0) throw new IllegalArgumentException("Invalid fret");
         }
     }
-    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret) {
-        static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of(), null);
-        public Style { endpoints = List.copyOf(endpoints); }
+    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics) {
+        static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of(), null, List.of());
+        public Style {
+            endpoints = List.copyOf(endpoints);
+            lyrics = List.copyOf(lyrics);
+        }
     }
 
     /** Step is diatonic from C0. A null step denotes a rest. */

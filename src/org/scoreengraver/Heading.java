@@ -67,7 +67,7 @@ final class Heading {
                     String current = "";
                     for (String token : line.strip().split("\\s+")) {
                         String next = current.isEmpty() ? token : current + " " + token;
-                        if (!current.isEmpty() && ems(next) * size > width) {
+                        if (!current.isEmpty() && TextMetrics.ems(next) * size > width) {
                             rows.add(row(role, current, size, width));
                             current = token;
                         } else current = next;
@@ -80,15 +80,6 @@ final class Heading {
     }
 
     private static Row row(Role role, String text, double size, double width) {
-        return new Row(role, text, Math.min(size, width / ems(text)));
-    }
-
-    // Conservative serif advances keep the layout independent of desktop font APIs.
-    static double ems(String text) {
-        return text.codePoints().mapToDouble(c -> {
-            if ("ilj.,:;!'| ".indexOf(c) >= 0) return .34;
-            if ("MWmw@%".indexOf(c) >= 0 || c >= 0x2e80) return 1;
-            return Character.isUpperCase(c) ? .8 : .57;
-        }).sum();
+        return new Row(role, text, Math.min(size, width / TextMetrics.ems(text)));
     }
 }

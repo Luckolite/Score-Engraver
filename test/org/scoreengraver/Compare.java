@@ -32,12 +32,25 @@ public final class Compare {
             if (a.size() != b.size()) throw new AssertionError("Measure count");
             for (int j = 0; j < a.size(); j++) {
                 Bar x = a.get(j), y = b.get(j);
+                if (!lyrics(x).equals(lyrics(y)))
+                    throw new AssertionError("Lyric mismatch at staff " + i + ", measure " + j);
                 if (!harmonies(x).equals(harmonies(y)))
                     throw new AssertionError("Chord symbols at staff " + i + ", measure " + j);
                 if (!x.signatures().equals(y.signatures()) || x.tabLines() != y.tabLines())
                     throw new AssertionError("Signature mismatch at staff " + i + ", measure " + j);
             }
         }
+    }
+
+    private record Syllable(Time onset, String verse, String text, boolean above, boolean hyphen) {}
+
+    private static Map<Syllable, Integer> lyrics(Bar bar) {
+        var result = new HashMap<Syllable, Integer>();
+        for (var event : bar.events())
+            for (var lyric : event.style().lyrics())
+                if (!lyric.text().isEmpty()) result.merge(new Syllable(event.onset(), lyric.verse(),
+                        lyric.text(), lyric.above(), lyric.hyphen()), 1, Integer::sum);
+        return result;
     }
 
     private static java.util.List<Direction> harmonies(Bar bar) {

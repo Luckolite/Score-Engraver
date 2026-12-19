@@ -39,6 +39,9 @@ final class BeamPlan {
         if (!a.onset().plus(a.duration()).equals(b.onset())) return false;
         Meter meter = bar.at(a.onset()).meter();
         if (!meter.equals(bar.at(b.onset()).meter())) return false;
+        // A sustained attack crossing the pulse leaves no chord on which to break the beam.
+        if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.onset().denominator() != 1
+                && beat(a.onset(), 4, 2) == beat(b.onset(), 4, 2)) return true;
         if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.value() == 8
                 && b.onset().denominator() == 1 && b.onset().numerator() % 2 == 1
                 && regularEighths(bar, b)) return true;
@@ -46,16 +49,16 @@ final class BeamPlan {
         return beat(a.onset(), meter.unit(), pulse) == beat(b.onset(), meter.unit(), pulse);
     }
 
-    // Four plain eighths may share a beam within either half of a common-time bar.
+    // A leading eighth rest can replace the first attack of a half-bar group.
     private static boolean regularEighths(Bar bar, Event middle) {
         Time start = middle.onset().plus(new Time(-1, 1));
         Time half = new Time(1, 2);
         int found = 0;
         for (Event e : bar.events()) {
-            if (!e.voice().equals(middle.voice()) || e.step() == null || e.grace() || e.value() != 8
+            if (!e.voice().equals(middle.voice()) || e.grace() || e.value() != 8
                     || e.style().mode() != BeamMode.AUTO || !e.beams().isEmpty() || !e.duration().equals(half)) continue;
             for (int i = 0; i < 4; i++)
-                if (e.onset().equals(start.plus(new Time(i, 2)))) found |= 1 << i;
+                if ((i == 0 || e.step() != null) && e.onset().equals(start.plus(new Time(i, 2)))) found |= 1 << i;
         }
         return found == 15;
     }

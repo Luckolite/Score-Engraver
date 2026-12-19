@@ -9,6 +9,12 @@ import static org.scoreengraver.Scene.*;
 /** Compare drawn symbol inventory to MuseScore SVG. Geometry is evaluated separately. */
 public final class Reference {
     private static String category(Ink ink) {
+        if (ink instanceof Caption c) return switch (c.role()) {
+            case LYRIC -> "Lyrics";
+            case INSTRUMENT -> "InstrumentName";
+            case MEASURE -> "MeasureNumber";
+            default -> "";
+        };
         if (ink instanceof Curve c) return c.kind() == Score.CurveKind.TIE ? "TieSegment" : "SlurSegment";
         if (ink instanceof Label label) return switch (label.mark()) {
             case HARMONY -> "Harmony";
@@ -40,8 +46,14 @@ public final class Reference {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2) throw new IllegalArgumentException("Input score followed by reference SVG pages");
+        boolean strict = args[args.length - 1].equals("--pages");
+        int last = args.length - (strict ? 1 : 0);
+        var score = ScoreFiles.read(Path.of(args[0]));
+        var pages = Layout.pages(score, score.paper());
+        if (strict && pages.size() != last - 1) throw new AssertionError("Page count " + pages.size());
         Map<String, Integer> reference = new TreeMap<>(), actual = new TreeMap<>();
-        for (int i = 1; i < args.length; i++) {
+        int errors = 0;
+        for (int i = 1; i < last; i++) {
             try (var input = Files.newInputStream(Path.of(args[i]))) {
                 var nodes = Xml.parse(input).getElementsByTagName("*");
                 for (int j = 0; j < nodes.getLength(); j++) {
@@ -51,8 +63,22 @@ public final class Reference {
                     if (tag != null) reference.merge(tag.getNodeValue(), 1, Integer::sum);
                 }
             }
+            if (strict) {
+                count(pages.get(i - 1).scene(), actual);
+                errors += differences(reference, actual, "Page " + i);
+                reference.clear();
+                actual.clear();
+            }
         }
-        var scene = Layout.engrave(ScoreFiles.read(Path.of(args[0])), Layout.DEFAULT_WIDTH);
+        if (!strict) {
+            for (var page : pages) count(page.scene(), actual);
+            errors = differences(reference, actual, "Score");
+        }
+        if (errors != 0) throw new AssertionError(errors + " category differences");
+        System.out.println(pages.size() + " pages matched" + (strict ? " individually" : " in aggregate"));
+    }
+
+    private static void count(Scene scene, Map<String, Integer> actual) {
         for (Ink ink : scene.ink()) {
             // MuseScore writes a separate SVG path for the beat symbol and tempo text.
             int paths = ink instanceof Label l && l.mark() == Score.Mark.TEMPO
@@ -60,18 +86,19 @@ public final class Reference {
                     ? 2 : 1;
             actual.merge(category(ink), paths, Integer::sum);
         }
+    }
+
+    private static int differences(Map<String, Integer> reference, Map<String, Integer> actual, String scope) {
         int errors = 0;
         for (String key : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket"}) {
+                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket", "Lyrics"}) {
             int count = actual.getOrDefault(key, 0), target = reference.getOrDefault(key, 0);
             if (count != target) {
-                System.err.printf("%s %d, reference %d%n", key, count, target);
+                System.err.printf("%s %d, reference %d%n", scope + " " + key, count, target);
                 errors++;
             }
         }
-        actual.remove("");
-        System.out.println(actual);
-        if (errors != 0) throw new AssertionError(errors + " category differences");
+        return errors;
     }
 }
