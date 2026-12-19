@@ -85,8 +85,46 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         var plan = new BeamPlan();
         var voices = new VoicePlan(bar);
         for (var indices : groups.values()) result.add(place(bar, indices, plan, voices));
+        if (!bar.tab()) clearFlags(bar, result);
         voices.resolve(bar, result);
         return result;
+    }
+
+    private static void clearFlags(Bar bar, List<Chord> chords) {
+        int[] members = null;
+        for (int i = 0; i < chords.size(); i++) {
+            Chord chord = chords.get(i);
+            Event e = chord.event;
+            if (chord.direction < 0 || e.value() < 8 || e.step() == null || e.style().bridge() != null
+                    || chord.after <= chord.right) continue;
+            // The next attack can complete a beam even when this note has no beam tags.
+            if (members == null) {
+                members = new int[chords.size()];
+                for (Chord other : chords) members[other.group]++;
+            }
+            if (members[chord.group] == 1) chords.set(i, chord.clearFlag(bar));
+        }
+    }
+
+    private Chord clearFlag(Bar bar) {
+        // The widest up flag extends 1.116 spaces from the left edge of the stem.
+        double edge = event.style().placement().stem().x()
+                + (stemOffset(event) - STEM_WIDTH / 2 + 1.116 + .22) * size;
+        double shiftDots = 0;
+        for (Head h : heads) {
+            Event note = bar.events().get(h.index);
+            Placement p = note.style().placement();
+            if (note.visible() && note.dots() > 0 && p.dots().isEmpty())
+                shiftDots = Math.max(shiftDots, edge - p.head().x() - h.dotX(this, 0));
+        }
+        if (shiftDots == 0) return this;
+        var moved = new ArrayList<Head>(heads.size());
+        for (Head h : heads) {
+            Event note = bar.events().get(h.index);
+            moved.add(note.style().placement().dots().isEmpty()
+                    ? new Head(h.index, h.offset, h.y, h.accidental, shiftDots, h.dotY, h.shared) : h);
+        }
+        return withMarks(moved, before, after + shiftDots);
     }
 
     static double height(Bar bar, Event note) {

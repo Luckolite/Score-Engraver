@@ -88,6 +88,21 @@ final class StemTest {
         var beamed = render(file, SCORE.formatted(dotted.formatted(2, "up") + dotted.formatted(-1, "down")));
         lines = stems(beamed);
         near(lines.get(0).endY(), lines.get(1).endY());
+        var beamedDot = beamed.ink().stream().filter(op -> op instanceof Glyph g && g.code() == 0xe1e7)
+                .map(Glyph.class::cast).findFirst().orElseThrow();
+        double ordinary = .95 + Notehead.NORMAL.printedRadius(4) - Chord.STANDARD_RADIUS;
+        near(beamedDot.x() - beamed.anchors().get(0).headX(), ordinary);
+        for (String direction : List.of("up", "down")) {
+            String attack = dotted.formatted(0, "up").replace(">1</dots>", ">2</dots>")
+                    .replace("<StemDirection>up", "<StemDirection>" + direction);
+            var isolated = render(file, SCORE.formatted(attack));
+            var marks = isolated.ink().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+            var flag = marks.stream().filter(Glyph::flag).findFirst().orElseThrow();
+            var pair = marks.stream().filter(g -> g.code() == 0xe1e7).toList();
+            near(pair.get(1).x() - pair.get(0).x(), .55);
+            if (direction.equals("down")) near(pair.get(0).x() - isolated.anchors().get(0).headX(), ordinary);
+            else if (pair.get(0).x() < flag.x() + 1.30) throw new AssertionError("Dots touch the up flag");
+        }
         var xml = render(file, """
                 <score-partwise><part><measure>
                   <attributes><divisions>2</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>

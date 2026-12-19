@@ -85,6 +85,8 @@ final class VoiceMarks {
         for (var n : notes) {
             double radius = n.note.style().head().printedRadius(n.note.value());
             dotColumn = Math.max(dotColumn, n.x + radius + .36);
+            if (n.head.dotShift() > 0 && n.note.dots() > 0)
+                dotColumn = Math.max(dotColumn, n.x - n.head.offset() + n.head.dotX(n.chord, 0));
         }
         var dots = new ArrayList<Dot>();
         for (int index : column) {
@@ -104,10 +106,11 @@ final class VoiceMarks {
                     }
                     for (int dot = 0; dot < note.dots(); dot++)
                         dots.add(new Dot(x + dx + .55 * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
-                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + dx + Chord.dotReserve(note) + .55 * note.dots());
+                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + h.dotShift() + dx
+                            + Chord.dotReserve(note) + .55 * note.dots());
                 }
                 heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
-                        dx, y, h.shared()));
+                        h.dotShift() + dx, y, h.shared()));
             }
             chords.set(index, chord.withMarks(heads, lanes.width() - left, after));
         }
