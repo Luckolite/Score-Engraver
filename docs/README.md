@@ -315,7 +315,10 @@ and `Svg.render(scene, font)`.
   leave room for instrument names. Page layout treats vertical distances
   as preferences, expanding for ink clearance and tightening on crowded pages.
 * Pagination balances whole systems between explicit page breaks, preserving
-  slur continuations, brackets and playback coordinates. It reserves room for
+  slur continuations, brackets and playback coordinates. On scores without
+  written page turns it considers outer staff margins and the requested
+  distance between staff rules when choosing turns. A shorter final page
+  can avoid crowding earlier pages. It reserves room for
   ink above and below the outer staves, then distributes spare page height
   to even out system gaps within the score’s spacing limits.
 * Missing MusicXML note types can be recovered from an exact duration,

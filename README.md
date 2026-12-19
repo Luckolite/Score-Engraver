@@ -107,7 +107,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One excerpt has an unclosed final tie |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
 | Tie geometry | 4,508/4,508 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
-| Vector PDF | 184/184 parsed | Page count and paper dimensions across 708 pages |
+| Vector PDF | 184/184 parsed | Page count and paper dimensions across 709 pages |
 | MuseScore across the library | 180/184 files matched | Total counts of checked symbols across 744 reference pages |
 | MuseScore page layout | 156/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
@@ -129,7 +129,7 @@ exports two identical paths at the same position. Score Engraver draws
 one sign. The comparison counts both reference paths.
 
 Of the 158 files with comparable staff rows, 157 matched every notehead and 147 also matched
-page turns. One piano score has the same number of systems with different measures on each line.
+page turns. One piano score has the same six pages and 27 systems, with different measures on some lines.
 Its 1,651 noteheads matched in staff order by written height and size class, with 223
 on different rows. Horizontal spacing is measured separately.
 

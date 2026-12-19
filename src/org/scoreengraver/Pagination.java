@@ -28,7 +28,20 @@ public final class Pagination {
                      int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves,
                      double above, double below) {
         double height() { return bottom - top; }
-        double preferredGap() { return Math.max(minimumGap, PREFERRED_GAP); }
+        double upperInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
+            Double top = hints.at(first).top();
+            return Math.max(0, (top == null ? spacing.upper() : top) - above);
+        }
+
+        double lowerInset(Paper.VerticalSpacing spacing) {
+            return Math.max(0, spacing.lower() - below);
+        }
+
+        double requestedGap(SystemBox previous, Paper.VerticalSpacing spacing, SystemLayout hints) {
+            Double distance = hints.at(first).distance();
+            double rules = distance == null ? spacing.systemGap() : distance;
+            return Math.max(minimumGap, rules - previous.below - above);
+        }
     }
 
     // A written page can be just too tall even at the tightest system gaps.
@@ -131,6 +144,7 @@ public final class Pagination {
         double height = paper.height();
         Paper[] sides = paper.even() == null ? new Paper[]{paper} : new Paper[]{paper, paper.side(1)};
         int n = systems.size();
+        boolean automatic = systems.stream().skip(1).noneMatch(SystemBox::pageBreak);
         int[][] next = new int[sides.length][n];
         double[][] best = new double[sides.length][n + 1];
         // A turn changes the available height on duplex paper. Keep both
@@ -140,6 +154,8 @@ public final class Pagination {
                 int other = (side + 1) % sides.length;
                 double capacity = sides[side].capacity();
                 best[side][i] = Double.POSITIVE_INFINITY;
+                var spacing = sides[side].spacing();
+                double upper = systems.get(i).upperInset(spacing, hints);
                 double used = 0, minimum = 0, preferred = 0;
                 for (int j = i; j < n; j++) {
                     var box = systems.get(j);
@@ -147,18 +163,22 @@ public final class Pagination {
                     used += box.height();
                     if (j > i) {
                         minimum += box.minimumGap;
-                        preferred += box.preferredGap();
+                        preferred += automatic ? box.requestedGap(systems.get(j - 1), spacing, hints)
+                                : Math.max(PREFERRED_GAP, box.minimumGap);
                     }
                     if (used + minimum > capacity) break;
-                    double available = capacity - used - preferred;
+                    // Reserve the outer rule margins when choosing free turns. Written
+                    // pages can still spend these margins to avoid an extra turn.
+                    double target = preferred + (automatic ? upper + box.lowerInset(spacing) : 0);
+                    double available = capacity - used - target;
                     // Penalize large gaps and isolated final systems. A short last page
                     // is preferable to stretching the preceding pages excessively.
                     double spare = Math.max(0, available) / capacity;
-                    double penalty = spare * spare * (j == n - 1 ? .65 : 1);
+                    double penalty = spare * spare * (j == n - 1 ? (automatic ? .15 : .65) : 1);
                     // Keep existing turns when the inter-system whitespace can absorb a small deficit.
-                    if (available < 0 && preferred > minimum) {
-                        double compression = -available / (preferred - minimum);
-                        penalty += compression * compression * .55;
+                    if (available < 0 && target > minimum) {
+                        double compression = -available / (target - minimum);
+                        penalty += compression * compression * (automatic ? 1.5 : .55);
                     }
                     if (i == j && i > 0 && !box.pageBreak) penalty += .25;
                     double cost = 1 + penalty + best[other][j + 1];
@@ -193,17 +213,14 @@ public final class Pagination {
             double minimum = rows.stream().skip(1).mapToDouble(SystemBox::minimumGap).sum();
             double spare = capacity - music;
             var spacing = sheet.spacing();
-            Double top = hints.at(rows.get(0).first).top();
-            double upper = Math.max(0, (top == null ? spacing.upper() : top) - rows.get(0).above);
-            double lower = Math.max(0, spacing.lower() - rows.get(rows.size() - 1).below);
+            double upper = rows.get(0).upperInset(spacing, hints);
+            double lower = rows.get(rows.size() - 1).lowerInset(spacing);
             // Use the page borders to protect a requested rule-to-rule gap.
             // If even that cannot fit, preserve ink clearance and written turns.
-            if (spacing.staves() != null) {
-                for (int index = 1; index < rows.size(); index++) {
-                    var row = rows.get(index);
-                    double floor = rows.get(index - 1).below + row.above + row.minimumGap;
-                    minimum += Math.max(0, spacing.systemGap() - floor);
-                }
+            for (int index = 1; index < rows.size(); index++) {
+                var row = rows.get(index);
+                if (spacing.staves() != null || automatic && hints.at(rows.get(0).first).top() == null)
+                    minimum += row.requestedGap(rows.get(index - 1), spacing, hints) - row.minimumGap;
             }
             double inset = upper + lower;
             double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum) / inset));

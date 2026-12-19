@@ -583,6 +583,27 @@ public final class Regression {
         check(((Scene.Line) fitted.get(1)).y() == 22 && ((Scene.Line) fitted.get(2)).y() == 34,
                 "compress only gaps with spare room");
         pageFill(score.numbering());
+        automaticTurns(score.numbering());
+    }
+
+    private static void automaticTurns(Numbering numbering) {
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        for (int i = 0; i < 12; i++) {
+            ink.add(new Scene.Line(4, 0, 96, 0, .1));
+            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, 10, 2, i, i + 1, 0, 0, 1, 0, 0));
+        }
+        // Four rows only fit by sacrificing both borders and most of the rule spacing.
+        var sheet = new Paper(100, 58, 4, 4, 5, 5, 1.75, null, new Paper.VerticalSpacing(2, 2, 6, 32, 6, 2.5));
+        var scene = new Scene(100, 144, ink, java.util.List.of());
+        var pages = Pagination.fit(scene, rows, sheet, numbering);
+        check(pages.size() == 4, "avoid repeatedly compressing automatic pages");
+        for (var page : pages) {
+            check(page.end() - page.first() == 3, "balance automatic systems across pages");
+            var lines = page.scene().ink();
+            check(((Scene.Line) lines.get(0)).y() == 7 && ((Scene.Line) lines.get(2)).y() == 41,
+                    "reserve both page borders and equalize rule spacing");
+        }
     }
 
     private static void pageFill(Numbering numbering) {
