@@ -5,9 +5,9 @@ import re
 import subprocess
 
 
-def annotate(source):
+def annotate(source, full_tab=False):
     settings = []
-    for grob in ("NoteHead", "Rest", "MultiMeasureRest", "Beam", "Stem", "Slur", "Tie", "StaffSymbol",
+    for grob in ("NoteHead", "TabNoteHead", "Rest", "MultiMeasureRest", "Beam", "Stem", "Slur", "Tie", "StaffSymbol",
                  "Clef", "TimeSignature", "KeySignature", "DynamicText", "Hairpin"):
         settings.append(rf"""    \override {grob}.output-attributes = #'((class . "{grob}"))""")
     marker = r"\layout {}"
@@ -20,6 +20,8 @@ def annotate(source):
     staff = 0
     for line in source.replace(marker, block).splitlines():
         result.append(line)
+        if full_tab and re.match(r"\s*\\context TabVoice\b.*\{\s*$", line):
+            result.append(r"          \tabFullNotation")
         # reference_converter wraps a solo staff in "new Staff" but uses only
         # numbered Staff contexts inside a PianoStaff.
         if re.match(r"\s*\\context Staff\b", line):
@@ -34,10 +36,12 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, help="Local output stem for annotated LY and SVG")
     parser.add_argument("--reference_renderer", default="reference_renderer")
+    parser.add_argument("--full-tab", action="store_true",
+                        help="Show tablature rhythm and tied fret numbers for comparison")
     args = parser.parse_args()
     dest = args.output.with_suffix(".ly")
     if args.source.resolve() == dest.resolve():
         parser.error("Use a distinct output stem")
-    dest.write_text(annotate(args.source.read_text(encoding="utf-8")), encoding="utf-8")
+    dest.write_text(annotate(args.source.read_text(encoding="utf-8"), args.full_tab), encoding="utf-8")
     subprocess.run([args.reference_renderer, "--svg", "-dno-point-and-click", "-o", str(dest.with_suffix("")),
                     str(dest)], check=True)

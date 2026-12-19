@@ -1,8 +1,11 @@
 """Synthetic checks for MuseScore page scale and staff attribution."""
+from contextlib import redirect_stdout
 import io
 import unittest
 
 import geometry
+import tablature
+from reference_adapter import annotate
 
 
 def page(notes=(), staves=(0,), stem=None):
@@ -67,6 +70,46 @@ class GeometryTest(unittest.TestCase):
         self.assertNotEqual(split, geometry.staff_sequences([[b], [c], [a], []], [], 2))
         with self.assertRaises(ValueError):
             geometry.staff_sequences([[a], [], [b], [c]], [1], 2)
+
+    def test_sequence_trace_survives_different_breaks(self):
+        rules = "".join(f'<path stroke-width="0.11" d="M0 {i} L20 {i}"/>' for i in range(5))
+        notes = ''.join(f'<text x="{x}" y="{x}" font-size="4">&#xE0A4;</text>' for x in (1, 2))
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg">{rules}{notes}</svg>'
+        traces = []
+        with redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "Staff count differs"):
+                geometry.measure(io.StringIO(svg), page([(1, 1), (12, 1)], (0, 10)),
+                                 trace_staves=1, traces=traces)
+            geometry.measure(io.StringIO(svg), page([(1, 1)]), trace_staves=1, traces=traces)
+            geometry.measure(io.StringIO(svg), page([(1, 1)]), trace_staves=0, traces=traces)
+        self.assertEqual(traces, [(True, 2), (False, 2)])
+
+    def test_full_tab_is_opt_in(self):
+        source = r'\context TabVoice = "v" {' + "\n}\n" + r"\layout {}"
+        self.assertNotIn(r"\tabFullNotation", annotate(source))
+        tagged = annotate(source, full_tab=True)
+        self.assertIn(r"\tabFullNotation", tagged)
+        self.assertIn("TabNoteHead.output-attributes", tagged)
+
+    def test_frets_stay_on_their_strings(self):
+        def output(fret):
+            return io.StringIO(f"""<svg xmlns="http://www.w3.org/2000/svg">
+              <path stroke-width="0.11" d="M0 1 L20 1"/>
+              <path stroke-width="0.11" d="M0 2.5 L20 2.5"/>
+              <text x="6" y="3.03" text-anchor="middle" style="paint-order:stroke">{fret}</text>
+            </svg>""")
+
+        def reference(level):
+            return io.StringIO(f"""<svg><g class="StaffSymbol">
+              <g transform="translate(0,5)"><line x1="0" x2="20"/></g>
+              <g transform="translate(0,6.5)"><line x1="0" x2="20"/></g></g>
+              <g class="TabNoteHead"><g transform="translate(4,{level})"><rect/></g>
+              <text><tspan>12</tspan></text></g></svg>""")
+
+        self.assertEqual(tablature.compare(output(12), reference(6.5), 2), 1)
+        for fret, level in [(11, 6.5), (12, 5), (12, 5.75)]:
+            with self.assertRaises(ValueError):
+                tablature.compare(output(fret), reference(level), 2)
 
     def test_truncated_stream_fails(self):
         with self.assertRaises(EOFError):

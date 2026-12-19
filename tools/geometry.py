@@ -195,17 +195,26 @@ def staff_sequences(rows, turns, staves):
     return result
 
 
-def measure(output, reference, more_output=(), more_reference=(), trace_staves=None):
+def trace_sequences(rows, turns, refs, ref_turns, staves):
+    actual = staff_sequences(rows, turns, staves)
+    expected = staff_sequences(refs, ref_turns, staves)
+    for index, (a, b) in enumerate(zip(actual, expected), 1):
+        first = next((i for i, (x, y) in enumerate(zip_longest(a, b), 1) if x != y), None)
+        status = "match" if first is None else f"first difference at head {first}"
+        print(f"Staff {index} sequence ({len(a)} vs {len(b)}): {status}")
+    return actual == expected, sum(map(len, actual))
+
+
+def measure(output, reference, more_output=(), more_reference=(), trace_staves=None, *, traces=None):
     tops, ref_tops = [], []
     rows, widths, turns = collect([output, *more_output], False, tops=tops)
     refs, ref_widths, ref_turns = collect([reference, *more_reference], True, tops=ref_tops)
-    if trace_staves is not None:
-        actual = staff_sequences(rows, turns, trace_staves)
-        expected = staff_sequences(refs, ref_turns, trace_staves)
-        for index, (a, b) in enumerate(zip(actual, expected), 1):
-            first = next((i for i, (x, y) in enumerate(zip_longest(a, b), 1) if x != y), None)
-            status = "match" if first is None else f"first difference at head {first}"
-            print(f"Staff {index} sequence ({len(a)} vs {len(b)}): {status}")
+    if trace_staves == 0:
+        print("Cannot trace sequences with hidden staves")
+    elif trace_staves is not None:
+        trace = trace_sequences(rows, turns, refs, ref_turns, trace_staves)
+        if traces is not None:
+            traces.append(trace)
     if turns != ref_turns:
         print(f"Page turns after staff rows {turns}, reference {ref_turns}")
     if len(rows) != len(refs):
@@ -263,16 +272,20 @@ def batch(manifest, classpath, trace_staves=None):
         entries = [line.rstrip("\r\n").split("\t") for line in source if line.strip()]
     if not entries or any(len(entry) < 2 for entry in entries):
         raise ValueError("Expected one score and at least one reference page per row")
-    command = ["java", "-cp", classpath, "org.scoreengraver.Reference", "--stream", manifest]
+    auto = trace_staves == "auto"
+    traces = []
+    mode = "--stream-roster" if auto else "--stream"
+    command = ["java", "-cp", classpath, "org.scoreengraver.Reference", mode, manifest]
     compared = exact = aligned = matched = total = overlaps = 0
     vertical = []
     with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
         for i, (_, *refs) in enumerate(entries, 1):
+            roster = int.from_bytes(read_block(proc.stdout, 4), "big") if auto else trace_staves
             pages = [io.BytesIO(read_block(proc.stdout, read_count(proc.stdout)))
                      for _ in range(read_count(proc.stdout))]
             print(f"Input {i}")
             try:
-                result = measure(pages[0], refs[0], pages[1:], refs[1:], trace_staves)
+                result = measure(pages[0], refs[0], pages[1:], refs[1:], roster, traces=traces)
             except (ValueError, ET.ParseError) as exc:
                 print(f"Cannot compare: {exc}")
                 continue
@@ -291,6 +304,10 @@ def batch(manifest, classpath, trace_staves=None):
     if vertical:
         print(f"Vertical error for {len(vertical)} staff rows in {exact} aligned scores: "
               f"mean {statistics.mean(vertical):.3f}, median {statistics.median(vertical):.3f} staff spaces")
+    if trace_staves is not None:
+        passing = [heads for same, heads in traces if same]
+        print(f"Ordered head sequences: {len(passing)}/{len(traces)} matched across {sum(passing)} heads, "
+              f"{len(entries) - len(traces)} untraced")
     return exact != len(entries)
 
 
@@ -302,9 +319,16 @@ if __name__ == "__main__":
     parser.add_argument("--classpath", default="build", help="Java classes for batch rendering")
     parser.add_argument("--more-output", nargs="+", default=[], help="Remaining output pages in order")
     parser.add_argument("--more-reference", nargs="+", default=[], help="Remaining reference pages in order")
-    parser.add_argument("--trace-staves", type=int, metavar="N",
+    parser.add_argument("--trace-staves", metavar="N|auto",
                         help="Trace head sequences across line breaks for fixed N-staff systems")
     args = parser.parse_args()
+    if args.trace_staves == "auto":
+        if not args.batch:
+            parser.error("automatic staff counts require --batch")
+    elif args.trace_staves is not None:
+        if not args.trace_staves.isdecimal() or int(args.trace_staves) < 1:
+            parser.error("expected a positive staff count or auto")
+        args.trace_staves = int(args.trace_staves)
     if args.batch:
         if args.output or args.reference or args.more_output or args.more_reference:
             parser.error("--batch takes a manifest instead of page arguments")

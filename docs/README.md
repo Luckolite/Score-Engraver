@@ -327,7 +327,10 @@ For multiple pages append `--more-output page-2.svg page-3.svg` and
 fails the comparison. Different system counts preclude row-by-row matching.
 For scores with a constant staff roster, add `--trace-staves N` to report
 the first differing notehead per staff across system and page breaks.
-Use separate manifests for different staff counts. The trace sorts heads
+For mixed batches, use `--trace-staves auto` to get each score’s staff
+count from the Java layout. The trace skips scores that hide staves and
+reports how many files it could trace. The reference must also use a fixed
+staff roster in the same order. The trace sorts heads
 left to right, grouping centres rounded to a tenth of a staff space, then
 compares height and size class. It cannot distinguish equivalent heights in
 different clefs, confirm rhythm or identify hidden staves. It leaves the
@@ -358,11 +361,28 @@ with reference_converter, then run
 Use its SVG as the second geometry argument. Pass the tagged SVGs to
 `Reference` with `--pages` to compare visible noteheads, rests, slur fragments,
 tie fragments, dynamics and hairpins. A different line break can split a
-single span into more fragments. The nine-score benchmark also checks staff
-rows and written heights with the geometry tool. It excludes the one page
-with a different system count from the notehead tally. Horizontal distances
-are reported separately and do not determine the match. Other marks, exact
-curves, typography and optical quality need separate checks.
+single span into more fragments. Each printed multimeasure rest counts once.
+The staff row check compares height and size counts within each row. Run the
+sequence check separately to follow heads through different line breaks.
+Horizontal distances, other marks, exact curves, typography and optical quality
+need separate checks.
+
+For numbered guitar tablature, add `--full-tab` to the tagging command to
+show rhythm and tied fret numbers. Run
+`python tools/tablature.py build/page.svg build/tagged.svg --strings 6`
+for each page. This compares fret numbers in order on each string in each
+system. It requires the same breaks and string count throughout. It does
+not check the timing of simultaneous frets.
+
+The 99-file comparison uses local reference copies. Eight XML declarations
+needed the encoding spelling `utf-8`. One tempo-only direction needed an
+empty words element for reference_converter. Two SVG captions needed an escaped
+ampersand before XML parsing. The six guitar strings were tuned down one
+semitone in MusicXML. The conversion emitted a whole tone instead, raising
+all 695 fret numbers by one. With the reference_renderer tuning alterations changed
+from `-1` to `-1/2`, all frets agreed with the printed output. An independent
+check against the source string and fret fields also matched all 695.
+The original scores were unchanged.
 
 The script expects the score layout
 from reference_converter 2.26 and adds staff identifiers to distinguish ledger notes.

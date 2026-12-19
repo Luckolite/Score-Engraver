@@ -57,12 +57,18 @@ public final class Reference {
     }
 
     /** Send one score at a time to geometry.py without keeping a second SVG library on disk. */
-    private static void streamPages(Path manifest) throws Exception {
+    private static void streamPages(Path manifest, boolean roster) throws Exception {
         var out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(System.out));
         for (String row : Files.readAllLines(manifest)) {
             if (row.isBlank()) continue;
             var score = ScoreFiles.read(Path.of(row.split("\t", 2)[0]));
-            var pages = Layout.pages(score, score.paper());
+            var layout = Layout.prepare(score, score.paper());
+            if (roster) {
+                int count = score.staves().size();
+                boolean fixed = layout.boxes().stream().allMatch(box -> box.visibleStaves() == count);
+                out.writeInt(fixed ? count : 0);
+            }
+            var pages = layout.pages();
             out.writeInt(pages.size());
             for (var page : pages) {
                 byte[] svg = Svg.render(page.scene(), new byte[0]).getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -74,8 +80,8 @@ public final class Reference {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length == 2 && args[0].equals("--stream")) {
-            streamPages(Path.of(args[1]));
+        if (args.length == 2 && (args[0].equals("--stream") || args[0].equals("--stream-roster"))) {
+            streamPages(Path.of(args[1]), args[0].equals("--stream-roster"));
             return;
         }
         if (args.length == 2 && args[0].equals("--batch")) {
@@ -150,7 +156,11 @@ public final class Reference {
                 // Transparent reference_renderer grobs keep their class but draw no paths.
                 if (nodes.item(j) instanceof org.w3c.dom.Element group && group.getNodeName().equals("g")
                         && group.getElementsByTagName("*").getLength() == 0) continue;
-                reference.merge(name.equals("MultiMeasureRest") ? "Rest" : name, 1, Integer::sum);
+                reference.merge(switch (name) {
+                    case "MultiMeasureRest" -> "Rest";
+                    case "TabNoteHead" -> "NoteHead";
+                    default -> name;
+                }, 1, Integer::sum);
             }
         }
     }
@@ -210,7 +220,9 @@ public final class Reference {
                 if (!t.label().isEmpty()) actual.merge("Tuplet", 1, Integer::sum);
                 if (t.bracket()) actual.merge("TupletBracket", t.label().isEmpty() ? 1 : 2, Integer::sum);
             } else if (ink instanceof MultiRest r) {
-                // Three strokes or a whole rest, followed by one path per digit.
+                // reference_renderer emits one group per printed rest. MuseScore writes
+                // three strokes or a whole rest, followed by one path per digit.
+                actual.merge("MultiMeasureRest", 1, Integer::sum);
                 actual.merge("MMRest", (r.count() == 1 ? 1 : 3) + Integer.toString(r.count()).length(), Integer::sum);
             } else actual.merge(category(ink), paths, Integer::sum);
         }
@@ -235,6 +247,7 @@ public final class Reference {
                 default -> key;
             } : key;
             int count = actual.getOrDefault(key, 0), target = reference.getOrDefault(name, 0);
+            if (lily && key.equals("Rest")) count += actual.getOrDefault("MultiMeasureRest", 0);
             if (count != target) {
                 System.err.printf("%s %d, reference %d%n", scope + " " + key, count, target);
                 errors++;
