@@ -87,21 +87,24 @@ final class SlurFit {
         double bestStart = start, bestEnd = end, bestLeft = left, bestRight = right;
         double best = left + right;
         if (best / 2 > 1.15 * armRatio * span) {
-            for (double shift : new double[]{.25, .5, .75}) {
-                double aTip = avoidRule(line, originalStart + shift);
-                double bTip = avoidRule(line, originalEnd + shift);
-                start = aTip;
-                end = bTip;
-                shape(line);
-                if (start != aTip || end != bTip) continue;
-                clearStaffRule(line, true);
-                double score = left + right + .65 * shift;
-                if (score < best) {
-                    best = score;
-                    bestStart = start;
-                    bestEnd = end;
-                    bestLeft = left;
-                    bestRight = right;
+            for (double leftShift = 0; leftShift <= 1; leftShift += .25) {
+                for (double rightShift = 0; rightShift <= 1; rightShift += .25) {
+                    if (leftShift == 0 && rightShift == 0) continue;
+                    double aTip = avoidRule(line, originalStart + leftShift);
+                    double bTip = avoidRule(line, originalEnd + rightShift);
+                    start = aTip;
+                    end = bTip;
+                    shape(line);
+                    if (start != aTip || end != bTip) continue;
+                    clearStaffRule(line, true);
+                    double score = left + right + .325 * (leftShift + rightShift);
+                    if (score < best) {
+                        best = score;
+                        bestStart = start;
+                        bestEnd = end;
+                        bestLeft = left;
+                        bestRight = right;
+                    }
                 }
             }
             start = bestStart;
