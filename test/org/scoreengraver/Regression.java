@@ -765,6 +765,14 @@ public final class Regression {
     private static void lyricPlacement() throws Exception {
         String note = "<note><pitch><step>C</step><octave>4</octave></pitch>"
                 + "<duration>1</duration><type>quarter</type>";
+        String plain = "<measure>" + (note + "</note>").repeat(4) + "</measure>";
+        String sung = plain.replaceFirst("</note>", "<lyric><text>Bright</text></lyric></note>");
+        var instrumental = Layout.engrave(parse(plain.repeat(2)), 104).anchors();
+        var vocal = Layout.engrave(parse(sung.repeat(2)), 104).anchors();
+        for (int i = 0; i < vocal.size(); i++)
+            check(Math.abs(vocal.get(i).x() - instrumental.get(i).x()) < 1e-6,
+                    "words may use empty space beneath the header and across a barline");
+
         String first = note + "<lyric number='1'><syllabic>begin</syllabic><text>Sil</text></lyric>"
                 + "<lyric number='2'><text>Sky</text><extend type='start'/></lyric>"
                 + "<lyric placement='above'><text>A &amp; B</text></lyric></note>";

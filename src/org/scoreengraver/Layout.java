@@ -106,6 +106,7 @@ public final class Layout {
         var rolled = new java.util.HashSet<Column>();
         var trailing = new TreeMap<Column, Double>();
         var syllables = new TreeMap<Column, Double>();
+        boolean diagrams = false;
         var extensions = new java.util.HashSet<Column>();
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
@@ -127,6 +128,7 @@ public final class Layout {
                 if (d.diagram() == null) continue;
                 Column column = new Column(d.time(), 0);
                 columns.putIfAbsent(column, 0.0);
+                diagrams = true;
                 syllables.merge(column, d.diagram().halfWidth(d.value()), Math::max);
             }
             var chords = Chord.plan(measure);
@@ -203,19 +205,21 @@ public final class Layout {
                 .allMatch(c -> c.event().step() == null);
         double minimumTail = silent ? Math.min(tail, 2.35) : minimumGap(tail, remaining, 1.1);
         Space width = new Space(fixed + 1, rhythmic + Math.max(minimumTail, tail * stretch), reserve + minimumTail);
-        Underlay words = syllables.isEmpty() ? null : new Underlay(offsets, syllables, extensions, width);
+        Underlay words = syllables.isEmpty() ? null : new Underlay(offsets, syllables, extensions, width, diagrams);
         int count = rests.count(bar);
         if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
-        double padding = words == null ? 0 : words.padding(.68, null, null);
+        double padding = words == null ? 0 : words.fit(.68, 0, null, null).extra;
         return new Grid(offsets, plans, changes, prefix, new Space(width.fixed + padding, width.rhythmic, width.reserve),
                 duration, before, words);
     }
 
+    private record Fit(double extra, double trailing) {}
+
     /** Reserve only the extra width a lyric or diagram needs beyond the available rhythmic gap. */
     private record Underlay(NavigableMap<Column, Space> raw, Map<Column, Double> syllables,
-                            java.util.Set<Column> extensions, Space width) {
-        double padding(double scale, Map<Column, Space> result, Map<Time, Space> changes) {
-            double extra = 0, wordEnd = 0;
+                            java.util.Set<Column> extensions, Space width, boolean diagrams) {
+        Fit fit(double scale, double leading, Map<Column, Space> result, Map<Time, Space> changes) {
+            double extra = 0, wordEnd = diagrams ? 0 : -leading;
             boolean extend = false;
             Time previous = null;
             for (var entry : raw.entrySet()) {
@@ -233,11 +237,37 @@ public final class Layout {
                 extend = extensions.contains(column);
                 previous = column.onset;
             }
-            return Math.max(extra, wordEnd + (extend ? 2 : 1) - width.at(scale));
+            extra = Math.max(extra, wordEnd + (extend ? 2 : 1) - width.at(scale));
+            double trailing = diagrams || extend ? 0 : width.at(scale) + extra - wordEnd;
+            return new Fit(extra, trailing);
         }
     }
 
-    private static double justify(List<Grid> grids, int first, int end, double planned) {
+    // Center words on their notes across barlines. Only the unoccupied tail of the
+    // previous bar may be reused. Diagrams and open extensions keep their margins.
+    private static double fitUnderlay(List<Grid> grids, int first, int end, double scale,
+                                      double leading, boolean apply) {
+        double padding = 0;
+        for (int i = first; i < end; i++) {
+            Grid grid = grids.get(i);
+            if (grid.words == null) {
+                leading = grid.width.at(scale);
+                continue;
+            }
+            var offsets = apply ? new TreeMap<Column, Space>() : null;
+            Fit fit = grid.words.fit(scale, leading, offsets, apply ? grid.changes : null);
+            padding += fit.extra;
+            leading = fit.trailing;
+            if (apply) {
+                Space width = new Space(grid.words.width.fixed + fit.extra, grid.width.rhythmic);
+                grids.set(i, new Grid(offsets, grid.chords, grid.changes, grid.prefix, width,
+                        grid.duration, grid.before, null));
+            }
+        }
+        return padding;
+    }
+
+    private static double justify(List<Grid> grids, int first, int end, double planned, double leading) {
         double target = 0, fixed = 0, rhythmic = 0;
         boolean lyrics = false;
         for (int i = first; i < end; i++) {
@@ -251,24 +281,12 @@ public final class Layout {
         double low = 0, high = (target - fixed) / rhythmic;
         for (int step = 0; step < 30; step++) {
             double scale = (low + high) / 2;
-            double used = fixed + rhythmic * scale;
-            for (int i = first; i < end; i++) {
-                var words = grids.get(i).words;
-                if (words != null) used += words.padding(scale, null, null);
-            }
+            double used = fixed + rhythmic * scale + fitUnderlay(grids, first, end, scale, leading, false);
             if (used > target) high = scale;
             else low = scale;
         }
         if (low == 0) throw new IllegalArgumentException("Lyrics or chord diagrams exceed system width");
-        for (int i = first; i < end; i++) {
-            Grid grid = grids.get(i);
-            if (grid.words == null) continue;
-            var offsets = new TreeMap<Column, Space>();
-            double extra = grid.words.padding(low, offsets, grid.changes);
-            Space width = new Space(grid.words.width.fixed + extra, grid.width.rhythmic);
-            grids.set(i, new Grid(offsets, grid.chords, grid.changes, grid.prefix, width,
-                    grid.duration, grid.before, null));
-        }
+        fitUnderlay(grids, first, end, low, leading, true);
         return low;
     }
 
@@ -398,7 +416,10 @@ public final class Layout {
                 for (int i = first; i < end; i++)
                     if (!rests.interior(i)) grids.set(i, grids.get(i).compact());
             }
-            double left = plan.left, header = plan.header, scale = justify(grids, first, end, plan.scale), right = plan.right;
+            double left = plan.left, header = plan.header, right = plan.right;
+            // A continued hyphen or melisma starts just beyond the staff header.
+            double leadingSpace = lyrics.stream().anyMatch(LyricLayout::continues) ? 0 : header;
+            double scale = justify(grids, first, end, plan.scale, leadingSpace);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
             int leading = visible.nextSetBit(0);
             double[] tops = new double[count], bottoms = new double[count];

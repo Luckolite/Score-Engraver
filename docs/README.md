@@ -107,7 +107,10 @@ and `Svg.render(scene, font)`.
   reserves shared columns and draws cancellations and compact changes.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Layout fits the rhythmic grid to each verse using the space already
-  available between attacks. TextMetrics provides shared width estimates.
+  available between attacks. A centered syllable can extend below the staff
+  header or into unused space before a barline. Continuing hyphens, sustained
+  syllables and chord diagrams retain their clearance. TextMetrics provides
+  shared width estimates.
 * When MuseScore requests counted rests without storing display measures,
   RestGroups finds runs of full-measure silence and applies the minimum
   length and manual rest breaks. Explicit rest groups take priority.
