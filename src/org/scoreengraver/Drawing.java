@@ -12,7 +12,10 @@ abstract class Drawing {
     abstract void styled(StyledText content, double x, double y, Align align);
     abstract void rotate(double x, double y, double angle);
     abstract void restore();
-    abstract void begin(String tag, double stroke, boolean filled, boolean dashed);
+    final void begin(String tag, double stroke, boolean filled, boolean dashed) {
+        begin(tag, stroke, filled, dashed ? StrokePattern.TEXT : StrokePattern.SOLID);
+    }
+    abstract void begin(String tag, double stroke, boolean filled, StrokePattern pattern);
     abstract void move(double x, double y);
     abstract void line(double x, double y);
     abstract void cubic(double ax, double ay, double bx, double by, double x, double y);
@@ -70,6 +73,13 @@ abstract class Drawing {
             else if (op instanceof Line l) segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness());
             else if (op instanceof Curve c) {
                 double dx = c.arm();
+                if (!c.stroke().solid()) {
+                    begin(c.kind().name(), .1, false, c.stroke());
+                    move(c.x(), c.y());
+                    cubic(c.x() + dx, c.leftY(), c.endX() - dx, c.rightY(), c.endX(), c.endY());
+                    end();
+                    continue;
+                }
                 double ox = 0, oy = c.thickness() / 2;
                 boolean slur = c.kind() == Score.CurveKind.SLUR;
                 if (slur) {

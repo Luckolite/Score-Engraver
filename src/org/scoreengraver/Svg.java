@@ -97,14 +97,16 @@ public final class Svg extends Drawing {
 
     @Override void restore() { out.append("</g>"); }
 
-    @Override void begin(String tag, double stroke, boolean filled, boolean dashed) {
+    @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {
         out.append("<path ");
         if (!tag.isEmpty()) out.append("class='").append(tag).append("' ");
         if (!filled) out.append("fill='none' ");
         if (stroke > 0) out.append("stroke='black' stroke-width='").append(stroke).append("' ");
         if (filled && stroke > 0) out.append("stroke-linejoin='round' ");
-        if (roundCaps(tag)) out.append("stroke-linecap='round' ");
-        if (dashed) out.append("stroke-dasharray='.85 .45' ");
+        if (roundCaps(tag) || pattern.cap() == StrokePattern.Cap.ROUND) out.append("stroke-linecap='round' ");
+        if (pattern.cap() == StrokePattern.Cap.SQUARE) out.append("stroke-linecap='square' ");
+        if (!pattern.solid()) out.append("stroke-dasharray='").append(pattern.ink()).append(' ')
+                .append(pattern.gap()).append("' ");
         out.append("d='");
     }
 

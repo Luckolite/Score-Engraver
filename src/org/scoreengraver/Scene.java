@@ -174,7 +174,16 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     }
     /** Cubic centreline with independent shoulder heights and a tapered outline. */
     public record Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
-                        double leftLift, double rightLift, double thickness) implements Ink {
+                        double leftLift, double rightLift, double thickness, StrokePattern stroke) implements Ink {
+        public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
+                     double leftLift, double rightLift, double thickness) {
+            this(kind, x, y, endX, endY, leftLift, rightLift, thickness, StrokePattern.SOLID);
+        }
+
+        Curve withStroke(StrokePattern pattern) {
+            return stroke.equals(pattern) ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift, thickness, pattern);
+        }
+
         // Shorter relative arms give long phrases a rounded entrance and exit.
         static double slurArmRatio(double span) {
             return span <= 8 ? .25 : Math.max(.125, Math.sqrt(.5 / span));

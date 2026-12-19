@@ -336,6 +336,11 @@ and `Svg.render(scene, font)`.
   ties near their pitch, trims tips beside dots and accidentals, and moves
   blocked attachments around other voices. Only automatic ties within one
   system can switch sides.
+* StrokePattern carries [dotted and dashed slurs and ties](../examples/threads.musicxml)
+  through system breaks. Both SVG and PDF draw the fitted centerline with
+  round dots or square-ended dashes. MusicXML dash and space lengths use
+  tenths of a staff space. MuseScore line types 1, 2 and 3 select dots,
+  short dashes and long dashes. The pattern restarts on each system.
 * DiagramReader converts MusicXML frames and MuseScore fret diagrams into
   a common string order and fret range. The layout shares lyric spacing
   constraints with diagrams and reserves vertical space for each chord box.

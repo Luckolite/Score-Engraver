@@ -58,12 +58,14 @@ final class PdfDrawing extends Drawing {
 
     @Override void restore() { out.append("Q\n"); }
 
-    @Override void begin(String tag, double stroke, boolean filled, boolean dashed) {
+    @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {
         out.append("q ");
         if (stroke > 0) out.append(number(stroke)).append(" w ");
-        if (roundCaps(tag)) out.append("1 J ");
+        if (roundCaps(tag) || pattern.cap() == StrokePattern.Cap.ROUND) out.append("1 J ");
         if (filled && stroke > 0) out.append("1 j ");
-        if (dashed) out.append("[.85 .45] 0 d ");
+        if (pattern.cap() == StrokePattern.Cap.SQUARE) out.append("2 J ");
+        if (!pattern.solid()) out.append('[').append(number(pattern.ink())).append(' ')
+                .append(number(pattern.gap())).append("] 0 d ");
         paint = filled ? (stroke > 0 ? "B" : "f") : "S";
     }
 

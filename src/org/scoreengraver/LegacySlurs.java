@@ -38,7 +38,8 @@ final class LegacySlurs {
                     // Keep this namespace separate from modern positive spanner numbers.
                     number--;
                     endpoints.computeIfAbsent(start, k -> new ArrayList<>())
-                            .add(new Endpoint(CurveKind.SLUR, true, number, direction));
+                            .add(new Endpoint(CurveKind.SLUR, true, number, direction, SlideStyle.PLAIN, "", null,
+                                    definition == null ? StrokePattern.SOLID : StrokePattern.nativeLine(definition)));
                     endpoints.computeIfAbsent(parent, k -> new ArrayList<>())
                             .add(new Endpoint(CurveKind.SLUR, false, number, 0));
                 }

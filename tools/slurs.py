@@ -20,17 +20,23 @@ class Shape:
 
 
 def outline(path, space):
-    """Read the two absolute cubics, allowing reference_renderer's repeated end point."""
+    """Read a stroked centerline or a closed pair of cubic curves."""
     commands = path.get("d", "")
     letters = "".join(c for c in commands if c.isalpha() and c not in "Ee").rstrip("zZ")
     coords = numbers(commands)
-    if (letters, len(coords)) not in (("MCC", 14), ("MCLC", 16)):
+    stroked = letters == "MC" and len(coords) == 8 and path.get("fill") == "none"
+    if not stroked and (letters, len(coords)) not in (("MCC", 14), ("MCLC", 16)):
         return None
     points = [complex(x, y) / space for x, y in zip(coords[::2], coords[1::2])]
     a, b, c, d = points[:4]
-    e, f, end = points[-3:]
-    if abs(a - end) > .01 or abs(points[-4] - d) > .01 or a == d:
+    if a == d:
         return None
+    if stroked:
+        e, f = c, b
+    else:
+        e, f, end = points[-3:]
+        if abs(a - end) > .01 or abs(points[-4] - d) > .01:
+            return None
 
     # Express both shoulders in coordinates parallel and normal to the end-to-end chord.
     span = abs(d - a)

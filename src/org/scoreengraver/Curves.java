@@ -147,6 +147,7 @@ final class Curves {
                             span.direction == 0 && from != null && to != null,
                             from != null && bars.get(from.bar()).events().get(from.index()).grace());
             if (curve != null) {
+                curve = curve.withStroke(span.mark.stroke());
                 ink.add(curve);
                 line.obstacles.add(curve);
                 if (from != null && span.mark.kind().legato()) {

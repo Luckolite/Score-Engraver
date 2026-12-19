@@ -252,7 +252,8 @@ public final class MusicXml {
             if (technique.isEmpty()) technique = kind == CurveKind.HAMMER_ON ? "H" : "P";
         }
         endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
-                direction, slide, technique));
+                direction, slide, technique, null, start && (kind == CurveKind.SLUR || kind == CurveKind.TIE)
+                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID));
         return true;
     }
 

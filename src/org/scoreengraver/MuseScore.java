@@ -441,7 +441,8 @@ final class MuseScore {
     private static void endpoints(Element parent, List<Endpoint> result) {
         if (parent.getTagName().equals("Note")) {
             for (Element tie : children(parent, "Tie"))
-                result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0));
+                result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0, SlideStyle.PLAIN,
+                        "", null, StrokePattern.nativeLine(tie)));
             for (Element stop : children(parent, "endSpanner"))
                 result.add(new Endpoint(CurveKind.TIE, false, legacyId(stop), 0));
         }
@@ -460,16 +461,18 @@ final class MuseScore {
             if (type == null) continue;
             int direction = 0;
             SlideStyle slide = SlideStyle.PLAIN;
+            StrokePattern stroke = StrokePattern.SOLID;
             for (Element detail : children(span, name)) {
                 if (type == CurveKind.SLIDE) {
                     String label = has(detail, "text") ? text(detail, "text") : "gliss.";
                     SlideLine line = text(detail, "subtype").equals("1") ? SlideLine.WAVY : SlideLine.SOLID;
                     slide = new SlideStyle(line, label);
                 }
+                if (type != CurveKind.SLIDE) stroke = StrokePattern.nativeLine(detail);
                 direction = direction(text(detail, "up"));
             }
             if (has(span, "prev")) result.add(new Endpoint(type, false, 1, 0));
-            if (has(span, "next")) result.add(new Endpoint(type, true, 1, direction, slide));
+            if (has(span, "next")) result.add(new Endpoint(type, true, 1, direction, slide, "", null, stroke));
         }
     }
 

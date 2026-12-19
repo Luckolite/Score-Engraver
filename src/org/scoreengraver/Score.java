@@ -299,8 +299,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         boolean wavy() { return line == SlideLine.WAVY; }
     }
     public record Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide,
-                           String technique, GuitarBend bend) {
+                           String technique, GuitarBend bend, StrokePattern stroke) {
+        public Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide,
+                        String technique, GuitarBend bend) {
+            this(kind, start, number, direction, slide, technique, bend, StrokePattern.SOLID);
+        }
         public Endpoint {
+            java.util.Objects.requireNonNull(stroke);
             if ((kind == CurveKind.BEND) != (bend != null))
                 throw new IllegalArgumentException("Expected bend data only for bend endpoints");
         }

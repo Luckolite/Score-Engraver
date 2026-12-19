@@ -48,6 +48,8 @@ public final class PrintRegression {
                 new Label(Score.Mark.TEMPO, "Allegro (  = )", 10, 23),
                 new Caption(Credits.Role.TITLE, "Étude (I)", 60, 9, 4, Align.CENTER),
                 new Curve(Score.CurveKind.SLUR, 15, 33, 26, 34, -2, -2, .2),
+                new Curve(Score.CurveKind.TIE, 15, 37, 26, 37, 1, 1, .12, StrokePattern.DOTTED),
+                new Curve(Score.CurveKind.SLUR, 15, 31, 26, 32, -2, -2, .2, StrokePattern.DASHED),
                 new TabNumber(30, 70, 12), new Ottava("8va", 31, 48, 20, false, true)), List.of());
         var page = new Pagination.Page(0, 1, scene);
         var pages = List.of(page, new Pagination.Page(1, 2, scene));
@@ -85,6 +87,7 @@ public final class PrintRegression {
                     check(operators.contains("BT 3 Tr") && operators.contains("> Tj ET Q"));
                     check(operators.split(" Do ").length == 3);
                     check(operators.contains("q 0 -1 1 0 "));
+                    check(operators.contains("1 J [0 0.2] 0 d ") && operators.contains("2 J [0.3 0.3] 0 d "));
                     check(operators.contains(" c ") && operators.contains("1 G .28 w") && operators.contains("] 0 d"));
                 }
             }

@@ -118,6 +118,15 @@ class GeometryTest(unittest.TestCase):
 
 
 class SlurTest(unittest.TestCase):
+    def test_dotted_centerline(self):
+        svg = b"""<svg><path class="SLUR" fill="none" stroke-width=".1" stroke-dasharray="0 .2"
+            d="M0 0 C1 -1 3 -1 4 0"/></svg>"""
+        shape, = slurs.shapes(io.BytesIO(svg))
+        self.assertAlmostEqual(shape.angle, 45)
+        self.assertAlmostEqual(shape.lift, .75)
+        self.assertEqual(shape.tip, shape.middle)
+        self.assertFalse(shape.reversal)
+
     def test_scaled_outline(self):
         svg = b"""<svg>
           <polyline class="StaffLines" points="0,0 100,0"/>
