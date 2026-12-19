@@ -951,6 +951,23 @@ public final class Regression {
             var arc = SlurFit.fit(system, start, stop, side, false, false);
             check((y - arc.y()) * side > 2.9 && (y - arc.endY()) * side > 2.9, "slur beside stem ends");
             check(Math.abs(arc.leftLift() + arc.rightLift()) < 2 * arc.arm(), "moderate stem-side arch");
+
+            // The middle stem raises the shoulders before the beam pushes both tips out.
+            double beamY = y - side * 3.5;
+            stems.add(new Scene.Beam(Notation.Stem.axis(1, side, 1), beamY,
+                    Notation.Stem.axis(11, side, 1), beamY, side * .5));
+            var beamed = SlurFit.fit(system, start, stop, side, false, false);
+            check((beamY - beamed.y()) * side >= .35 && (beamY - beamed.endY()) * side >= .35,
+                    "stem-side slur clears both beam ends");
+            check(Math.abs(beamed.leftLift() + beamed.rightLift()) < 2 * beamed.arm(),
+                    "beam clearance replaces excess lift from interior stems");
+
+            var firstHead = new Scene.Anchor(0, 0, 0, 1, 2 - side * .5, 0, 1, -side);
+            var lastHead = new Scene.Anchor(0, 0, 1, 6.24, 2, 0, 6.24, -side);
+            var staff = new Curves.SystemLine(0, 8, 0, List.of(firstHead, lastHead), List.of());
+            var shortArc = SlurFit.fit(staff, firstHead, lastHead, side, false, false);
+            check(side * (2 - shortArc.yAt(.5)) > 2.15, "crest stays clear of outer staff rule");
+            check(Math.abs(shortArc.leftLift()) < 1.15 * shortArc.arm(), "staff clearance shared with tips");
         }
         var line = new Curves.SystemLine(0, 80, 0, List.of(), List.of());
         for (double span : new double[]{2, 8, 12, 20, 32, 54}) {

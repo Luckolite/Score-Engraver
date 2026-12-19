@@ -54,7 +54,7 @@ final class SlurFit {
             if (start > end) end += shift;
             else start += shift;
         }
-        clearStaffRule(line);
+        clearStaffRule(line, false);
         cost += 2 * (start + end - original) + left + right - 2 * natural;
     }
 
@@ -65,11 +65,21 @@ final class SlurFit {
         if (span < 4 || (left + right) / 2 <= 1.15 * armRatio * span) return;
         double a = stemTip(line, from, start);
         double b = stemTip(line, to, end);
-        if (a == start && b == end) return;
+        // A later obstacle can move the tips far enough to make an earlier
+        // lift redundant. Refit once at the settled tips without letting them drift.
+        boolean fixed = a == start && b == end;
+        double priorLeft = left, priorRight = right;
         start = a;
         end = b;
         shape(line);
-        clearStaffRule(line);
+        if (fixed && (start != a || end != b)) {
+            start = a;
+            end = b;
+            left = priorLeft;
+            right = priorRight;
+            return;
+        }
+        clearStaffRule(line, true);
     }
 
     // A slur on the stem side may arch over several stems. Leave the tip
@@ -136,9 +146,8 @@ final class SlurFit {
         right = Math.max(right, left * ratio);
     }
 
-    // A near-horizontal crest disappears against a staff line. Lift only the
-    // shoulders so attachments and all previously established clearances hold.
-    private void clearStaffRule(SystemLine line) {
+    // A near-horizontal crest disappears against a staff line.
+    private void clearStaffRule(SystemLine line, boolean refitting) {
         Curve arch = new Curve(CurveKind.SLUR, x, start, endX, end, left, right, thickness);
         double peak = Math.max(start, end), t = 0;
         for (int i = 1; i < 24; i++) {
@@ -152,7 +161,19 @@ final class SlurFit {
         double rule = line.nearestRule(sign * peak - line.top());
         double distance = peak - sign * (line.top() + rule);
         if (rule < 0 || rule > line.height() || Math.abs(distance) >= .2) return;
-        double lift = Math.min(limit - Math.max(left, right), (.26 - distance) / (3 * t * (1 - t)));
+        double gap = .26 - distance;
+        if (refitting) {
+            // Share a small part of the correction with both tips if they
+            // can move together without landing on a rule.
+            for (double shift = Math.min(.35, gap); shift > .04; shift -= .05) {
+                if (nearRule(line, start + shift) || nearRule(line, end + shift)) continue;
+                start += shift;
+                end += shift;
+                gap -= shift;
+                break;
+            }
+        }
+        double lift = Math.min(limit - Math.max(left, right), gap / (3 * t * (1 - t)));
         left += lift;
         right += lift;
     }
@@ -171,10 +192,12 @@ final class SlurFit {
 
     private double avoidRule(SystemLine line, double height) {
         // Avoid losing a tapered end on a staff rule.
+        return nearRule(line, height) ? height + .17 : height;
+    }
+
+    private boolean nearRule(SystemLine line, double height) {
         double relative = sign * height - line.top();
-        if (relative > -.12 && relative < line.height() + .12 && Math.abs(relative - line.nearestRule(relative)) < .14)
-            height += .17;
-        return height;
+        return relative > -.12 && relative < line.height() + .12 && Math.abs(relative - line.nearestRule(relative)) < .14;
     }
 
     private void clearBeam(Beam b, double at) {

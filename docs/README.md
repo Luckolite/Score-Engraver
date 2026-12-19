@@ -334,6 +334,9 @@ and `Svg.render(scene, font)`.
   The slur widens perpendicular to the line between tips so steep slurs
   retain their weight. On steep stem-side slurs the fitter can move a tip
   nearer its stem end and recalculate both shoulders against the obstacles.
+  Once the tips clear a beam, a second fit checks whether the stems still
+  require extra height. A crest near a staff line can move together with
+  both tips if the new attachments stay clear of the staff lines.
   Grace slurs keep their separate attachment rules. TieFit keeps
   ties near their pitch, trims tips beside dots and accidentals, and moves
   blocked attachments around other voices. Only automatic ties within one
@@ -598,8 +601,9 @@ when encountered. Use SpanAudit to detect omitted segments.
 
 In the 184-score run, all 4,390 output slur outlines passed. MuseScore supplied
 4,390 measurable curves and seven empty paths. Of the 2,298 printed slurs
-at least four spaces wide, 53 had a mean tip angle above 50° relative to
-the chord, down from 112 before the stem attachment adjustment. This
+at least four spaces wide, 19 had a mean tip angle above 50° relative to
+the chord. Moving attachments toward the stem ends reduced that count
+from 112 to 53. Refitting after beam and staff clearance reduced it to 19. This
 measurement in `SlurAudit --pages` flags candidates for visual review.
 A high arch can be necessary to clear intervening notes.
 
