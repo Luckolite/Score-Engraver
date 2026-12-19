@@ -19,17 +19,17 @@ final class Underlay {
     static final class Builder {
         private final Map<Column, Map<Row, Mark>> marks = new HashMap<>();
 
-        void lyric(Column column, int staff, String voice, Lyric lyric) {
+        void lyric(Column column, int staff, String voice, Lyric lyric, double factor) {
             if (lyric.text().isEmpty()) return;
             boolean extend = switch (lyric.extension()) {
                 case START, SINGLE, TIMED -> true;
                 default -> false;
             };
-            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false), lyric.halfWidth(), extend);
+            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false), lyric.halfWidth() * factor, extend);
         }
 
-        void diagram(Column column, int staff, Direction direction) {
-            add(column, new Row(staff, null, direction.below()), direction.diagram().halfWidth(direction.value()), false);
+        void diagram(Column column, int staff, Direction direction, double factor) {
+            add(column, new Row(staff, null, direction.below()), direction.diagram().halfWidth(direction.value()) * factor, false);
         }
 
         private void add(Column column, Row row, double half, boolean extend) {

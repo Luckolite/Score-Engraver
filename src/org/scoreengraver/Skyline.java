@@ -6,7 +6,7 @@ import java.util.Arrays;
 final class Skyline {
     private static final int COLUMNS = 256;
     private final double[] upper = new double[COLUMNS], lower = new double[COLUMNS];
-    private final double scale;
+    private double scale;
     private double offset;
     private boolean highLedger, lowLedger;
 
@@ -33,6 +33,15 @@ final class Skyline {
             upper[i] = Math.min(upper[i], top);
             lower[i] = Math.max(lower[i], bottom);
         }
+    }
+
+    void scale(double factor) {
+        for (int i = 0; i < COLUMNS; i++) {
+            upper[i] *= factor;
+            lower[i] *= factor;
+        }
+        offset *= factor;
+        scale /= factor;
     }
 
     void merge(Skyline other) {

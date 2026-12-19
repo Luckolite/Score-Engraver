@@ -71,7 +71,11 @@ public final class SlurAudit {
 
     private static void check(Scene scene, Counts counts) {
         List<Ink> obstacles = new ArrayList<>();
-        for (Ink op : scene.ink()) {
+        for (Ink op : scene.ink())
+            if (op instanceof Scaled staff)
+                check(new Scene(scene.width() / staff.factor(), scene.height() / staff.factor(),
+                        staff.parts(), List.of()), counts);
+        for (Ink op : ScaledObstacles.collect(scene.ink())) {
             if (op instanceof Glyph g && (Notehead.radius(g.code()) > 0
                     || counts.ties && (g.code() == 0xe1e7 || g.accidental()))
                     || op instanceof Line l && (l.x() == l.endX() && l.thickness() <= .12

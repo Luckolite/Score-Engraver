@@ -1,0 +1,42 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.List;
+import static org.scoreengraver.Scene.*;
+
+/** Convert local staff geometry to page coordinates for inter-staff collision checks. */
+final class ScaledObstacles {
+    private ScaledObstacles() {}
+
+    static List<Ink> collect(List<Ink> input) {
+        var result = new ArrayList<Ink>();
+        for (Ink item : input) {
+            if (item instanceof Scaled row) {
+                for (Ink op : row.parts()) {
+                    Ink placed = place(op, row);
+                    if (placed != null) result.add(placed);
+                }
+            } else result.add(item);
+        }
+        return result;
+    }
+
+    private static Ink place(Ink op, Scaled row) {
+        double x = row.x(), y = row.y(), f = row.factor();
+        if (op instanceof Line l)
+            return new Line(x + f * l.x(), y + f * l.y(), x + f * l.endX(), y + f * l.endY(), f * l.thickness());
+        if (op instanceof Glyph g)
+            return new Glyph(g.code(), x + f * g.x(), y + f * g.y(), f * g.scale(), g.noteAccidental());
+        if (op instanceof Beam b)
+            return new Beam(x + f * b.x(), y + f * b.y(), x + f * b.endX(), y + f * b.endY(), f * b.thickness(), b.stroke());
+        if (op instanceof Curve c)
+            return new Curve(c.kind(), x + f * c.x(), y + f * c.y(), x + f * c.endX(), y + f * c.endY(),
+                    f * c.leftLift(), f * c.rightLift(), f * c.thickness(), c.stroke());
+        if (op instanceof TabNumber tab)
+            return new TabNumber(x + f * tab.x(), y + f * tab.y(), tab.fret(), tab.parentheses());
+        if (op instanceof TupletMark t)
+            return new TupletMark(t.actual(), x + f * t.left(), x + f * t.right(), y + f * t.y(),
+                    t.above(), t.bracket(), t.label(), t.leftHook(), t.rightHook(), f * t.rise());
+        return null;
+    }
+}

@@ -56,6 +56,14 @@ final class PdfDrawing extends Drawing {
         out.append("cm\n");
     }
 
+    @Override void scale(double x, double y, double factor) {
+        out.append("q ");
+        point(factor, 0);
+        point(0, factor);
+        point(x, y);
+        out.append("cm\n");
+    }
+
     @Override void restore() { out.append("Q\n"); }
 
     @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {

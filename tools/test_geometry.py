@@ -59,6 +59,16 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(rows[0][0].y, 8)
         self.assertFalse(rows[1])
 
+    def test_generated_staff_scaling_preserves_height_and_size_class(self):
+        rules = "".join(f'<path stroke-width="0.11" d="M0 {i} L20 {i}"/>' for i in range(5))
+        note = '<text x="4.41" y="2" font-size="4" data-head-radius=".59">&#xE0A4;</text>'
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg">' + rules + note
+               + '<g data-staff-scale=".7" transform="translate(0 10) scale(.7)">'
+               + rules + note + '</g></svg>')
+        rows, widths = geometry.extract(io.StringIO(svg), False)
+        self.assertEqual([geometry.head_key(row[0]) for row in rows], [(4, False), (4, False)])
+        self.assertAlmostEqual(widths[0], widths[1])
+
     def test_vertical_positions_use_staff_spaces(self):
         tops = []
         geometry.collect([page([(4, 1)], (3, 14.5)), page([(2, 1)], (1,))], True, tops=tops)

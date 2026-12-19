@@ -28,7 +28,7 @@ final class SlurFit {
         // to reach the principal head rather than climbing over the flag.
         boolean besideFlag = grace && from != null && direction > 0 && from.stem() == direction
                 && to != null && to.headX() - from.headX() >= 1.95 && to.stem() != direction;
-        x = besideFlag ? from.headX() + 1.19 : from == null ? line.left() : tipX(from, direction, 1);
+        x = besideFlag ? from.headX() + 1.19 * from.staffScale() : from == null ? line.left() : tipX(from, direction, 1);
         endX = besideFlag ? to.headX() : to == null ? line.right() : tipX(to, direction, -1);
         double length = endX - x;
         armRatio = Curve.slurArmRatio(length);
@@ -118,9 +118,9 @@ final class SlurFit {
     // beside its own stem instead of taking the entire rise in the handle.
     private double stemTip(SystemLine line, Anchor tip, double current) {
         if (tip == null || tip.stem() != -sign) return current;
-        double axis = Notation.Stem.axis(tip.headX(), tip.stem(), 1);
+        double axis = Notation.Stem.axis(tip.headX(), tip.stem(), tip.staffScale());
         for (Ink op : line.obstacles()) {
-            if (op instanceof Line stem && stem.x() == stem.endX() && stem.thickness() == .12
+            if (op instanceof Line stem && stem.x() == stem.endX() && Math.abs(stem.thickness() - .12 * tip.staffScale()) < .001
                     && Math.abs(stem.x() - axis) < .01 && sign * (stem.endY() - stem.y()) > 2
                     && Math.abs(stem.y() - tip.y()) < .01) {
                 double edge = sign * stem.endY();
@@ -212,15 +212,15 @@ final class SlurFit {
 
     private static double tipX(Anchor anchor, int direction, int inward) {
         boolean insideStem = anchor.stem() == direction && direction == inward;
-        return insideStem ? Notation.Stem.axis(anchor.headX(), direction, 1) + inward * .34
-                : anchor.headX() + inward * .12;
+        return insideStem ? Notation.Stem.axis(anchor.headX(), direction, anchor.staffScale()) + inward * .34 * anchor.staffScale()
+                : anchor.headX() + inward * .12 * anchor.staffScale();
     }
 
     private double attachment(SystemLine line, Anchor tip, double gap) {
         double height = sign * tip.y();
         for (Anchor other : line.notes())
             if (other.staff() == tip.staff() && other.x() == tip.x()) height = Math.max(height, sign * other.y());
-        return avoidRule(line, height + gap);
+        return avoidRule(line, height + gap * tip.staffScale());
     }
 
     private double avoidRule(SystemLine line, double height) {

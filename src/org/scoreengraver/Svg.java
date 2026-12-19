@@ -95,6 +95,11 @@ public final class Svg extends Drawing {
                 .append(") rotate(").append(Math.toDegrees(angle)).append(")'>");
     }
 
+    @Override void scale(double x, double y, double factor) {
+        out.append("<g data-staff-scale='").append(factor).append("' transform='translate(")
+                .append(x).append(' ').append(y).append(") scale(").append(factor).append(")'>");
+    }
+
     @Override void restore() { out.append("</g>"); }
 
     @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {

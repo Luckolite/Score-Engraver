@@ -58,10 +58,22 @@ def reference_renderer(item, lines, heads):
 MUSESCORE_SPACE = 1200 * 1.75 / 25.4
 
 
+def staff_coordinates(item, x=0.0, y=0.0, scale=1.0):
+    """Apply the engraver's uniform staff transforms before comparing the grid."""
+    if item.get("data-staff-scale"):
+        dx, dy, factor = numbers(item.attrib["transform"])
+        x, y, scale = x + dx * scale, y + dy * scale, scale * factor
+    yield item, x, y, scale
+    for child in item:
+        yield from staff_coordinates(child, x, y, scale)
+
+
 def extract(path, reference, allow_empty=False, *, tops=None):
     musescore = False
     lines, heads, stems, ledgers = [], [], [], []
-    for item in ET.parse(path).iter():
+    root = ET.parse(path).getroot()
+    elements = ((item, 0., 0., 1.) for item in root.iter()) if reference else staff_coordinates(root)
+    for item, tx, ty, factor in elements:
         if reference:
             if item.get("class") in ("StaffSymbol", "NoteHead"):
                 reference_renderer(item, lines, heads)
@@ -73,15 +85,16 @@ def extract(path, reference, allow_empty=False, *, tops=None):
                 musescore = True
                 heads.append(reference_head(item))
         elif item.get("stroke-width") == "0.16" and item.get("d"):
-            segment = numbers(item.attrib["d"])
+            segment = [v * factor + (ty if i % 2 else tx) for i, v in enumerate(numbers(item.attrib["d"]))]
             if len(segment) == 4 and segment[1] == segment[3]:
                 ledgers.append(segment)
         elif item.get("stroke-width") == "0.11":
-            lines.append(numbers(item.attrib["d"]))
+            lines.append([v * factor + (ty if i % 2 else tx) for i, v in enumerate(numbers(item.attrib["d"]))])
         elif item.tag.endswith("}text") and (item.get("data-head-radius") or item.text in ("\ue0a2", "\ue0a3", "\ue0a4")):
             scale = float(item.attrib["font-size"]) / 4
             offset = float(item.get("data-head-radius", .85 if item.text == "\ue0a2" else .59))
-            heads.append(Head(float(item.attrib["x"]) + offset * scale, float(item.attrib["y"]), scale))
+            heads.append(Head(tx + factor * (float(item.attrib["x"]) + offset * scale),
+                              ty + factor * float(item.attrib["y"]), factor * scale))
     lines.sort(key=lambda line: line[1])
     if not lines or len(lines) % 5 or (not heads and not allow_empty):
         raise ValueError("Expected five-line staves with notes")
@@ -142,7 +155,7 @@ def extract(path, reference, allow_empty=False, *, tops=None):
                     row = target
                     break
         left, top, right, space = staves[row]
-        size = head.size * MUSESCORE_SPACE / space if musescore else head.size
+        size = head.size * MUSESCORE_SPACE / space if musescore else head.size if reference else head.size / space
         rows[row].append(Head((head.x - left) / space, (head.y - top) / space, size))
     return rows, [(r - l) / space for l, _, r, space in staves]
 

@@ -14,10 +14,11 @@ final class StaffShift {
     static void move(List<Ink> ink, List<Anchor> anchors, double dx, double dy) {
         ink.replaceAll(op -> shift(op, dx, dy));
         anchors.replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(), a.x() + dx, a.y() + dy,
-                a.top() + dy, a.headX() + dx, a.stem()));
+                a.top() + dy, a.headX() + dx, a.stem(), a.staffScale()));
     }
 
     private static Ink shift(Ink op, double dx, double dy) {
+        if (op instanceof Scaled s) return new Scaled(s.x() + dx, s.y() + dy, s.factor(), s.parts());
         if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame());
         if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx, r.centerY() + dy);
         if (op instanceof BendStroke b)

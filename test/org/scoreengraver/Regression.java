@@ -222,6 +222,51 @@ public final class Regression {
                 "slur continues only over printed staff fragments");
     }
 
+    private static void staffSizes() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>5</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note>";
+        String measure = "<measure><attributes>%s</attributes>%s</measure>";
+        String part = "<part id='%s'>%s</part>";
+        String size = "<staff-details><staff-size>%s</staff-size></staff-details>";
+        String regular = measure.formatted("", note.repeat(4));
+        String reduced = measure.formatted(size.formatted(70), note.repeat(4));
+        String enlarged = measure.formatted(size.formatted(125), note.repeat(4));
+        String xml = "<score-partwise>" + part.formatted("P1", regular.repeat(2))
+                + part.formatted("P2", reduced + enlarged) + "</score-partwise>";
+        var score = MusicXml.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+        var layout = Layout.prepare(score, score.paper());
+        check(layout.boxes().size() == 2, "size changes start a system");
+        var anchors = layout.scene().anchors();
+        for (int bar = 0; bar < 2; bar++) {
+            final int b = bar;
+            var common = anchors.stream().filter(a -> a.staff() == 0 && a.bar() == b).toList();
+            var styled = anchors.stream().filter(a -> a.staff() == 1 && a.bar() == b).toList();
+            double factor = bar == 0 ? .7 : 1.25;
+            check(common.size() == 4 && styled.size() == 4, "all scaled staff anchors retained");
+            for (int i = 0; i < common.size(); i++) {
+                var a = common.get(i);
+                var c = styled.get(i);
+                check(Math.abs(a.x() - c.x()) < 1e-6 && c.staffScale() == factor
+                        && Math.abs((a.y() - a.top()) * factor - (c.y() - c.top())) < 1e-6,
+                        "scaled staff retains rhythmic grid and written pitch");
+            }
+        }
+        var scaled = layout.scene().ink().stream().filter(Scene.Scaled.class::isInstance)
+                .map(Scene.Scaled.class::cast).toList();
+        check(scaled.size() == 2 && scaled.get(0).factor() == .7 && scaled.get(1).factor() == 1.25,
+                "row drawings use independent staff scales");
+        for (var row : scaled) {
+            long rules = row.parts().stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .11).count();
+            check(rules == 5, "five staff lines before uniform scaling");
+        }
+        String nativeXml = "<museScore><Score><Part><Staff><StaffType group='pitched'><small>1</small>"
+                + "<mag>0.8</mag></StaffType></Staff></Part><Staff><Measure><voice>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>60</pitch></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        var nativeScore = nativeScore(nativeXml);
+        check(Math.abs(nativeScore.systemLayout().staffSize(0, 0) - .56) < 1e-8, "native size and small-staff multiplier");
+    }
+
     private static void manualPlacement() throws Exception {
         String music = """
                 <museScore><Score><Staff id="1"><Measure><voice>
@@ -929,6 +974,7 @@ public final class Regression {
         rollsAndSlides();
         verticalSpacing();
         authoredStaffVisibility();
+        staffSizes();
         turnWindows();
         phraseBreaks();
         keepMeasures();

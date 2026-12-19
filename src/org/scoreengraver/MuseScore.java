@@ -34,6 +34,9 @@ final class MuseScore {
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         var sources = children(score, "Staff");
         var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
+        var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
+        double smallStaff = .7;
+        for (Element s : children(styles, "Style")) smallStaff = decimal(s, "smallStaffMag", smallStaff);
         int division = number(score, "Division", 480);
         var changes = new IdentityHashMap<Element, InstrumentTrack>();
         // A change can follow the affected notes in file order (another voice or staff).
@@ -63,6 +66,10 @@ final class MuseScore {
                 if (!initial.isEmpty()) state.track.clef(Time.ZERO, clef(initial));
                 boolean percussion = initial.startsWith("PERC");
                 for (var type : children(definition, "StaffType")) {
+                    double mag = decimal(type, "mag", 1);
+                    if (number(type, "small", 0) != 0) mag *= smallStaff;
+                    if (mag > 0 && Double.isFinite(mag) && mag != 1)
+                        sizes.computeIfAbsent(staves.size(), key -> new java.util.TreeMap<>()).put(0, mag);
                     if ("tablature".equals(type.getAttribute("group"))) {
                         state.staffLines = number(type, "lines", 6);
                         state.track.clef(Time.ZERO, clef("TAB"));
@@ -101,7 +108,7 @@ final class MuseScore {
             staves.add(bars);
         }
         moves.apply(staves);
-        var layout = new SystemLayout(Map.of(), Map.of(), frames);
+        var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles), Credits.nativeScore(score, layout.framesAt(0)),

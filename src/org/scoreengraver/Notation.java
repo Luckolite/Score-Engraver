@@ -9,7 +9,7 @@ import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
-record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves) {
+record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves, double factor) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
         double axis() { return x + direction * Chord.stemOffset(note) * size; }
@@ -79,7 +79,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
                     direction, size, e, Tuplets.division(measure, e));
             if (e.style().bridge() == null) group.add(stem);
-            else cross.add(bar, staff, top, stem);
+            else cross.add(bar, staff, top, stem, factor);
         }
         groups.values().forEach(group -> flush(ink, group, top));
         for (var marks : pending) marks.draw(ink, first, chords, top);

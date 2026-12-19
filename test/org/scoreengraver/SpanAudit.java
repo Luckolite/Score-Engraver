@@ -113,7 +113,7 @@ public final class SpanAudit {
         for (int i = 0; i < systems.size(); i++) {
             var box = systems.get(i);
             var actual = new EnumMap<Kind, Integer>(Kind.class);
-            for (Ink ink : layout.scene().ink().subList(box.firstInk(), box.endInk())) {
+            for (Ink ink : Scene.leaves(layout.scene().ink().subList(box.firstInk(), box.endInk())).toList()) {
                 Kind kind;
                 if (ink instanceof Curve c) kind = c.kind() == CurveKind.TIE ? Kind.TIE : Kind.SLUR;
                 else if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) kind = Kind.BEND;

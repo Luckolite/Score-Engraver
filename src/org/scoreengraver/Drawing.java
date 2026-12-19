@@ -11,6 +11,7 @@ abstract class Drawing {
     abstract void text(String value, double x, double y, Align align, Type type, boolean halo);
     abstract void styled(StyledText content, double x, double y, Align align);
     abstract void rotate(double x, double y, double angle);
+    abstract void scale(double x, double y, double factor);
     abstract void restore();
     final void begin(String tag, double stroke, boolean filled, boolean dashed) {
         begin(tag, stroke, filled, dashed ? StrokePattern.TEXT : StrokePattern.SOLID);
@@ -39,7 +40,11 @@ abstract class Drawing {
 
     private void drawItems(java.util.List<Ink> items) {
         for (Ink op : items) {
-            if (op instanceof Modulation m) {
+            if (op instanceof Scaled scaled) {
+                scale(scaled.x(), scaled.y(), scaled.factor());
+                drawItems(scaled.parts());
+                restore();
+            } else if (op instanceof Modulation m) {
                 rotate(m.x(), m.y(), 0);
                 drawItems(m.parts());
                 restore();

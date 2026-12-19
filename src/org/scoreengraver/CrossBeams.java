@@ -20,7 +20,12 @@ final class CrossBeams {
 
     private final Map<Key, List<Placed>> groups = new LinkedHashMap<>();
 
-    void add(int bar, int staff, double top, Stem stem) {
+    void add(int bar, int staff, double top, Stem stem, double factor) {
+        if (factor != 1) {
+            top *= factor;
+            stem = new Stem(stem.x() * factor, stem.high() * factor, stem.low() * factor,
+                    stem.direction(), stem.size() * factor, stem.note(), stem.division());
+        }
         var key = new Key(bar, stem.note().style().bridge());
         groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Placed(staff, top, stem));
     }

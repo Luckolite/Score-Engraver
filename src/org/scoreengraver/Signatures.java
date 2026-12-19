@@ -48,14 +48,15 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             double before = 0, keys = 0, time = 0, entryWidth = 0;
             for (int staff = 0; staff < score.staves().size(); staff++) {
                 var bars = score.staves().get(staff);
+                double factor = score.systemLayout().staffSize(staff, warning ? end - 1 : end);
                 if (!warning && StaffSections.reentry(score, staff, end)) {
-                    entryWidth = Math.max(entryWidth, Signatures.entry(bars, end).width());
+                    entryWidth = Math.max(entryWidth, Signatures.entry(bars, end).width() * factor);
                     continue;
                 }
                 Signatures s = warning ? preview(bars, end) : opening(bars, end, false);
-                before = Math.max(before, s.clefWidth());
-                keys = Math.max(keys, s.keyWidth());
-                time = Math.max(time, s.meterWidth());
+                before = Math.max(before, s.clefWidth() * factor);
+                keys = Math.max(keys, s.keyWidth() * factor);
+                time = Math.max(time, s.meterWidth() * factor);
             }
             if (before + keys + time + entryWidth == 0) return EMPTY;
             boolean extra = warning && keys > 0 && !score.form().rules().containsKey(end);
@@ -80,22 +81,22 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
         double width() { return this == EMPTY ? 0 : before + keys + time + GAP + entry; }
 
-        void reentry(List<Ink> ink, List<Bar> bars, int bar, double left, double top) {
-            Signatures.entry(bars, bar).draw(ink, left + before + keys + time + GAP, top);
+        void reentry(List<Ink> ink, List<Bar> bars, int bar, double left, double top, double factor) {
+            Signatures.entry(bars, bar).draw(ink, (left + before + keys + time + GAP) / factor, top);
         }
 
-        void warning(List<Ink> ink, List<Bar> bars, int end, double right, double top) {
-            if (this != EMPTY) draw(ink, preview(bars, end), right, right + before + warningInset(), top);
+        void warning(List<Ink> ink, List<Bar> bars, int end, double right, double top, double factor) {
+            if (this != EMPTY) draw(ink, preview(bars, end), right, right + before + warningInset(), top, factor);
         }
 
-        void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top) {
-            draw(ink, opening(bars, bar, false), left - closing, left + before + GAP, top);
+        void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top, double factor) {
+            draw(ink, opening(bars, bar, false), left - closing, left + before + GAP, top, factor);
         }
 
-        private void draw(List<Ink> ink, Signatures s, double clef, double key, double top) {
-            s.drawClef(ink, clef, top);
-            s.drawKey(ink, key, top);
-            s.drawMeter(ink, key + keys, top);
+        private void draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor) {
+            s.drawClef(ink, clef / factor, top);
+            s.drawKey(ink, key / factor, top);
+            s.drawMeter(ink, (key + keys) / factor, top);
         }
     }
 

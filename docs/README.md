@@ -92,6 +92,27 @@ var fit = StaffFit.fit(score, score.paper(), 6.5, Pagination.Fill.SOURCE, Pagina
 Files.write(Path.of("score.pdf"), Pdf.render(fit.pages(), font, fit.paper().spaceMm()));
 ```
 
+### Individual staff sizes
+
+MusicXML `staff-details/staff-size` sets the percentage size of a staff.
+Native MuseScore `StaffType` small and magnification settings are also
+read, including the small-staff multiplier from the score style.
+[Small staff example](../examples/small-staff.musicxml) pairs a full-sized
+flute with a 70% violin. Rules, heads, stems, accidentals, slurs and
+dynamics share the smaller staff scale. Note timing and horizontal anchor
+columns stay on the ensemble's shared grid. A written staff-size change
+at a measure boundary starts a new system.
+
+SVG uses a uniform transformed staff group, and PDF applies the same scale
+to its local vector drawing. The score's anchor coordinates are in page
+staff spaces. A native 56% staff example (small flag at 70%, magnification
+at 80%) matched all 16 noteheads against MuseScore 4.7.5 by staff and written
+height. Neither MuseScore 4.7.5 nor reference_converter 2.26 retained the 70% size in
+the separate MusicXML example. Scene consumers can inspect the
+`Scaled` ink group and its transform, or use `Scene.leaves` for a symbol
+inventory. Mid-measure size changes and optical spacing
+for dense mixed-scale cross-staff passages need further work.
+
 ### Empty staves
 
 In [Relay](../examples/relay.musicxml), flute and cello take turns playing

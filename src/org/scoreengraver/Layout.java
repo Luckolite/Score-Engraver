@@ -154,25 +154,26 @@ public final class Layout {
         Time duration = Time.ZERO;
         for (int staff = 0; staff < score.staves().size(); staff++) {
             Bar measure = score.staves().get(staff).get(bar);
+            double size = Math.max(1, score.systemLayout().staffSize(staff, bar));
             if (measure.stretch() != 1) stretch = measure.stretch();
             before = before.combine(measure.before());
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
-                widths.merge(time, inline(measure, time).width(), Math::max);
+                widths.merge(time, inline(measure, time).width() * size, Math::max);
                 columns.putIfAbsent(new Column(time, 0), 0.0);
             }
             // Chord boxes share the same centered spacing constraints as syllables.
             for (Direction d : measure.directions()) {
-                if (d.mark() == Mark.JUMP) jumpWidth = Math.max(jumpWidth, Navigation.width(d) + .6);
+                if (d.mark() == Mark.JUMP) jumpWidth = Math.max(jumpWidth, (Navigation.width(d) + .6) * size);
                 if (d.mark() == Mark.BREATH) {
                     if (pauses == null) pauses = new TreeMap<>();
                     // The widest simultaneous mark reserves space once across the ensemble.
-                    pauses.merge(Column.afterPause(measure, d), Breath.from(d).width, Math::max);
+                    pauses.merge(Column.afterPause(measure, d), Breath.from(d).width * size, Math::max);
                 }
                 if (d.diagram() == null) continue;
                 Column column = new Column(d.time(), 0);
                 columns.putIfAbsent(column, 0.0);
-                underlay.diagram(column, staff, d);
+                underlay.diagram(column, staff, d, size);
             }
             var chords = Chord.plan(measure);
             plans.add(chords);
@@ -185,32 +186,34 @@ public final class Layout {
                     if (!note.visible()) continue;
                     if (note.style().roll() != null) rolled.add(column);
                     if (note.style().bend() != null)
-                        trailing.merge(column, chord.after() + BendLayout.reserve(note, measure.tab()), Math::max);
+                        trailing.merge(column, (chord.after() + BendLayout.reserve(note, measure.tab())) * size, Math::max);
                     for (Endpoint endpoint : note.style().endpoints()) {
                         if (endpoint.kind() == CurveKind.BEND) {
-                            if (endpoint.start()) trailing.merge(column, chord.after() + 1.65, Math::max);
-                            else if (note.onset().equals(Time.ZERO)) columns.merge(column, 1.5, Math::max);
+                            if (endpoint.start()) trailing.merge(column, (chord.after() + 1.65) * size, Math::max);
+                            else if (note.onset().equals(Time.ZERO)) columns.merge(column, 1.5 * size, Math::max);
                             continue;
                         }
                         if (!endpoint.kind().connectsHeads()) continue;
                         if (!endpoint.start()) {
                             if (note.onset().equals(Time.ZERO) && !note.grace())
-                                columns.merge(column, chord.before() + 1.5, Math::max);
+                                columns.merge(column, (chord.before() + 1.5) * size, Math::max);
                             continue;
                         }
                         double extra = note.grace() ? 1.15 : 0;
                         if (endpoint.slide().wavy()) extra = Math.max(extra, 1);
                         String label = endpoint.slide().label();
                         if (!label.isBlank()) extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
-                        if (extra > 0) trailing.merge(column, chord.after() + extra, Math::max);
+                        if (extra > 0) trailing.merge(column, (chord.after() + extra) * size, Math::max);
                     }
                     for (Lyric lyric : note.style().lyrics())
-                        underlay.lyric(column, staff, note.voice(), lyric);
+                        underlay.lyric(column, staff, note.voice(), lyric, size);
                 }
-                columns.merge(column, chord.before(), Math::max);
-                trailing.merge(column, chord.after(), Math::max);
+                double extraBearing = (size - 1) * 1.1;
+                columns.merge(column, chord.before() * size + extraBearing, Math::max);
+                trailing.merge(column, chord.after() * size + extraBearing, Math::max);
             }
         }
+        if (score.systemLayout().sizeChange(bar)) before = before.combine(Break.SYSTEM);
         // Resolve each release against all voices, including grace notes at the same beat.
         Map<Column, Double> pauseWidths = pauses == null ? Map.of() : new TreeMap<>();
         Map<Column, Double> pauseInsets = pauses == null ? Map.of() : new TreeMap<>();
@@ -386,7 +389,7 @@ public final class Layout {
             if (rests.interior(first)) continue;
             double header = 0;
             for (int staff = 0; staff < score.staves().size(); staff++)
-                header = Math.max(header, Signatures.start(score, staff, first).width());
+                header = Math.max(header, Signatures.start(score, staff, first).width() * score.systemLayout().staffSize(staff, first));
             var insets = score.systemLayout().at(first);
             double printable = width - paper.left() - paper.right() - insets.right();
             double left = paper.left() + Math.max(insets.left(), score.names().indent(first, printable));
@@ -504,24 +507,24 @@ public final class Layout {
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span,
                          int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets,
-                         Barlines barlines, Curves curves) {
+                         Barlines barlines, Curves curves, double factor) {
         int noteStart = anchors.size();
-        new Notation(ink, anchors, staff, i, top, cross, tuplets, curves).draw(bar, grid.chords.get(staff),
-                origin + span / 2,
-                event -> origin + grid.offsets.get(new Column(event)).at(scale));
+        new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor).draw(bar, grid.chords.get(staff),
+                (origin + span / 2) / factor,
+                event -> (origin + grid.offsets.get(new Column(event)).at(scale)) / factor);
         var notes = anchors.subList(noteStart, anchors.size());
         lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
-            double at = origin + grid.position(d.time(), scale, span);
+            double at = (origin + grid.position(d.time(), scale, span)) / factor;
             if (d.mark() == Mark.JUMP && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration) >= 0)) {
-                at = barlines.center(i + 1, false);
+                at = barlines.center(i + 1, false) / factor;
             } else if (d.mark() == Mark.SIGN && d.time().equals(Time.ZERO)) {
-                at = barlines.center(i, true);
+                at = barlines.center(i, true) / factor;
             } else if (d.mark() == Mark.BREATH) {
-                at = origin + grid.breath(Column.afterPause(bar, d), scale, span);
+                at = (origin + grid.breath(Column.afterPause(bar, d), scale, span)) / factor;
             } else if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
                 boolean opening = d.mark() == Mark.LEFT_FERMATA;
-                at = barlines.center(opening ? i : i + 1, opening);
+                at = barlines.center(opening ? i : i + 1, opening) / factor;
             } else if (d.mark() == Mark.FERMATA && d.eventIndex() < 0) {
                 // Native fermatas precede the event at the cursor. A full rest
                 // has a printed centre independent of its playback column.
@@ -535,7 +538,7 @@ public final class Layout {
             } else if (d.eventIndex() >= 0 && d.extension() != null && d.extension().action() == Extension.Action.END) {
                 // A MusicXML wavy-line stop includes the note it is attached to.
                 var event = bar.events().get(d.eventIndex());
-                at = origin + grid.position(event.onset().plus(event.duration()), scale, span);
+                at = (origin + grid.position(event.onset().plus(event.duration()), scale, span)) / factor;
             } else if (d.eventIndex() >= 0) {
                 for (Anchor anchor : notes) {
                     if (anchor.index() != d.eventIndex()) continue;
@@ -625,6 +628,7 @@ public final class Layout {
                 bridges.startRow(staff, rowStart);
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
+                double factor = score.systemLayout().staffSize(staff, first);
                 double clearance = 2 - tighten;
                 if (staff > leading && occupied.get(staff)) {
                     Double gap = score.systemLayout().staffGap(first, staff);
@@ -639,15 +643,17 @@ public final class Layout {
                     }
                     if (gap != null) {
                         var prior = score.staves().get(above).get(first);
-                        top = bottoms[above] - prior.ruleInset() + gap - start.ruleInset();
+                        top = bottoms[above] - prior.ruleInset() * score.systemLayout().staffSize(above, first)
+                                + gap - start.ruleInset() * factor;
                     }
                 }
+                top /= factor;
                 int anchorStart = anchors.size();
                 double right = plan.right + (plan.trailer.warnsClef(bars, end) ? 0 : plan.trailer.clefSpace());
                 Expressions marks = expressions.get(staff);
                 double x = left + header;
                 var extent = new Expressions.Extent(top - Expressions.HEADER_PADDING,
-                        top + start.height() + Expressions.HEADER_PADDING, new Skyline(width, top, top + start.height()));
+                        top + start.height() + Expressions.HEADER_PADDING, new Skyline(width / factor, top, top + start.height()));
                 for (int section = first; section < end;) {
                     int stop = sections.runEnd(staff, section);
                     boolean printed = sections.prints(staff, section);
@@ -656,24 +662,24 @@ public final class Layout {
                     int sectionInk = ink.size(), sectionAnchor = anchors.size();
                     for (int i = 0; i < start.lines(); i++) {
                         double line = top + start.ruleInset() + i * start.ruleSpacing();
-                        ink.add(new Line(lineStart, line, staffEnd, line, .11));
+                        ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, .11));
                     }
-                    if (section == first) Signatures.start(score, staff, first).draw(ink, left, top);
-                    if (stop == end) plan.trailer.warning(ink, bars, end, plan.right, top);
+                    if (section == first) Signatures.start(score, staff, first).draw(ink, left / factor, top);
+                    if (stop == end) plan.trailer.warning(ink, bars, end, plan.right, top, factor);
                     int inkStart = ink.size();
                     var tuplets = new TupletLayout();
                     for (int i = section; i < stop; i++) {
                         Grid grid = grids.get(i);
                         if (i != first && grid.prefix != Signatures.Boundary.EMPTY) {
                             if (StaffSections.reentry(score, staff, i) && !sections.prints(staff, i - 1))
-                                grid.prefix.reentry(ink, bars, i, x, top);
-                            else grid.prefix.interior(ink, bars, i, x, barlines.closingWidthAfterClef(i), top);
+                                grid.prefix.reentry(ink, bars, i, x, top, factor);
+                            else grid.prefix.interior(ink, bars, i, x, barlines.closingWidthAfterClef(i), top, factor);
                             x += grid.prefix.width();
                             if (i == section) sectionLeft = x;
                         }
                         x += Barlines.opening(score.form(), i);
                         for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet())
-                            inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
+                            inline(bars.get(i), time).draw(ink, (x + grid.changes.get(time).at(scale)) / factor, top);
                         double origin = x;
                         double span = grid.width.at(scale);
                         if (i + 1 == end)
@@ -684,23 +690,23 @@ public final class Layout {
                         if (staff == leading) barlines.set(next, next == end ? ruleEnd : x,
                                 next == end ? Signatures.Boundary.EMPTY : grids.get(next).prefix);
                         if (restCount > 0) {
-                            rests.draw(ink, anchors, bars, staff, i, origin, top, span);
-                            for (Direction d : bars.get(i).directions()) marks.add(d, origin + 1.4);
+                            rests.draw(ink, anchors, bars, staff, i, origin / factor, top, span / factor);
+                            for (Direction d : bars.get(i).directions()) marks.add(d, origin / factor + 1.4);
                             i += restCount - 1;
                         } else {
                             measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks,
-                                    tuplets, barlines, curves.get(staff));
+                                    tuplets, barlines, curves.get(staff), factor);
                         }
                     }
                     if (stop < end) {
                         for (int i = 0; i < start.lines(); i++) {
                             Line rule = (Line) ink.get(sectionInk + i);
-                            ink.set(sectionInk + i, new Line(rule.x(), rule.y(), x, rule.endY(), rule.thickness()));
+                            ink.set(sectionInk + i, new Line(rule.x(), rule.y(), x / factor, rule.endY(), rule.thickness()));
                         }
                     }
                     if (printed || authored) {
-                        var fragment = finishSection(bars, section, stop, sectionLeft, stop == end ? right : x,
-                                top, width, inkStart, sectionAnchor, tuplets, marks, lyrics.get(staff), curves.get(staff));
+                        var fragment = finishSection(bars, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
+                                top, width / factor, inkStart, sectionAnchor, tuplets, marks, lyrics.get(staff), curves.get(staff));
                         if (printed && section == first && stop == end) extent = fragment;
                         else if (printed) {
                             extent.skyline().merge(fragment.skyline());
@@ -710,6 +716,19 @@ public final class Layout {
                     }
                     if (!printed) ink.subList(sectionInk, ink.size()).clear();
                     section = stop;
+                }
+                if (factor != 1) {
+                    var row = ink.subList(rowStart, ink.size());
+                    if (!row.isEmpty()) {
+                        var scaled = new Scaled(0, 0, factor, row);
+                        row.clear();
+                        ink.add(scaled);
+                    }
+                    anchors.subList(anchorStart, anchors.size()).replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(),
+                            a.x() * factor, a.y() * factor, a.top() * factor, a.headX() * factor, a.stem(), factor));
+                    extent.skyline().scale(factor);
+                    extent = new Expressions.Extent(extent.top() * factor, extent.bottom() * factor, extent.skyline());
+                    top *= factor;
                 }
                 if (!occupied.get(staff)) continue;
                 Skyline skyline = extent.skyline();
@@ -750,7 +769,7 @@ public final class Layout {
                 if (staff == leading) {
                     inkTop = edge + shift;
                 }
-                bottomLine = top + start.height();
+                bottomLine = top + start.height() * factor;
                 tops[staff] = top;
                 bottoms[staff] = bottomLine;
                 skyline.move(shift);
@@ -775,7 +794,8 @@ public final class Layout {
             // Keep the five-line coordinate grid for note placement, even on
             // reduced drum staves. Barline ends follow the visible rules.
             for (int staff = 0; staff < count; staff++) {
-                double inset = Math.min(1, score.staves().get(staff).get(first).ruleInset());
+                double inset = Math.min(1, score.staves().get(staff).get(first).ruleInset())
+                        * score.systemLayout().staffSize(staff, first);
                 tops[staff] += inset;
                 bottoms[staff] -= inset;
             }

@@ -242,7 +242,7 @@ public final class Reference {
     }
 
     private static void count(Scene scene, Map<String, Integer> actual) {
-        for (Ink ink : scene.ink()) {
+        for (Ink ink : Scene.leaves(scene.ink()).toList()) {
             // MuseScore exports a path per alternating text and metronome run.
             int paths = 1;
             if (ink instanceof Label l && Metronome.contains(l.value())) {

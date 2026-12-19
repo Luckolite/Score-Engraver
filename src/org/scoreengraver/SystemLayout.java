@@ -9,7 +9,13 @@ import static org.scoreengraver.Xml.*;
 /** Layout hints in staff spaces. Frames are anchored before a zero-based measure. */
 public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                            Map<Integer, List<Frame>> frames,
-                           Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay) {
+                           Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                           Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay) {
+        this(systems, gaps, frames, staffDisplay, Map.of());
+    }
     /** Authored visibility, independent of the score-wide empty-staff policy. */
     public enum StaffDisplay { SHOW, HIDE, CUTAWAY }
 
@@ -68,6 +74,13 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         staffDisplay.forEach((staff, changes) -> displays.put(staff,
                 java.util.Collections.unmodifiableNavigableMap(new java.util.TreeMap<>(changes))));
         staffDisplay = Map.copyOf(displays);
+        var sizes = new HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
+        staffSizes.forEach((staff, changes) -> {
+            for (double scale : changes.values())
+                if (!(scale > 0) || !Double.isFinite(scale)) throw new IllegalArgumentException("Invalid staff size");
+            sizes.put(staff, java.util.Collections.unmodifiableNavigableMap(new java.util.TreeMap<>(changes)));
+        });
+        staffSizes = Map.copyOf(sizes);
     }
 
     private static void checkDistance(double value) {
@@ -83,6 +96,20 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         Double gap = gaps.get(new Position(measure, staff));
         if (gap == null) gap = gaps.get(new Position(DEFAULT, staff));
         return gap == null ? gaps.get(new Position(DEFAULT, DEFAULT)) : gap;
+    }
+
+    double staffSize(int staff, int measure) {
+        var changes = staffSizes.get(staff);
+        if (changes == null) return 1;
+        var entry = changes.floorEntry(measure);
+        return entry == null ? 1 : entry.getValue();
+    }
+
+    boolean sizeChange(int measure) {
+        if (measure <= 0) return false;
+        for (int staff : staffSizes.keySet())
+            if (staffSize(staff, measure) != staffSize(staff, measure - 1)) return true;
+        return false;
     }
 
     StaffDisplay display(int staff, int first, int end) {
@@ -102,16 +129,20 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         private final Map<Integer, Insets> systems = new HashMap<>();
         private final Map<Position, Double> gaps = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> displays = new HashMap<>();
+        private final Map<Integer, java.util.NavigableMap<Integer, Double>> sizes = new HashMap<>();
 
         void staffDetails(Element attributes, int measure, int firstStaff, int count) {
             for (Element detail : children(attributes, "staff-details")) {
-                if (!detail.hasAttribute("print-object")) continue;
+                double size = decimal(detail, "staff-size", -1) / 100;
                 StaffDisplay display = !"no".equals(detail.getAttribute("print-object")) ? StaffDisplay.SHOW
                         : !"no".equals(detail.getAttribute("print-spacing")) ? StaffDisplay.CUTAWAY : StaffDisplay.HIDE;
                 int number = attributeNumber(detail);
                 for (int staff = 0; staff < count; staff++) {
                     if (number != 0 && number != staff + 1) continue;
-                    displays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, display);
+                    if (detail.hasAttribute("print-object"))
+                        displays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, display);
+                    if (size > 0 && Double.isFinite(size))
+                        sizes.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, size);
                 }
             }
         }
@@ -155,8 +186,8 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         }
 
         SystemLayout finish() {
-            return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty()
-                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays);
+            return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty() && sizes.isEmpty()
+                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes);
         }
     }
 }

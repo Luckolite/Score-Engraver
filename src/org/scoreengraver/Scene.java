@@ -9,7 +9,20 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket {}
+    public sealed interface Ink permits Scaled, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket {}
+    /** Traverse staff-local groups for symbol inventories. */
+    public static java.util.stream.Stream<Ink> leaves(List<Ink> items) {
+        return items.stream().flatMap(op -> op instanceof Scaled row ? leaves(row.parts()) : java.util.stream.Stream.of(op));
+    }
+
+    /** Staff-local ink transformed into the shared page coordinate system. */
+    public record Scaled(double x, double y, double factor, List<Ink> parts) implements Ink {
+        public Scaled {
+            if (!(factor > 0) || !Double.isFinite(factor)) throw new IllegalArgumentException("Invalid ink scale");
+            parts = List.copyOf(parts);
+        }
+    }
+
     /** Relative ink in a tempo instruction, separate from played notes and staff beams. */
     public record Modulation(double x, double y, List<Ink> parts) implements Ink {
         public Modulation { parts = List.copyOf(parts); }
@@ -219,5 +232,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
         }
     }
-    public record Anchor(int staff, int bar, int index, double x, double y, double top, double headX, int stem) {}
+    public record Anchor(int staff, int bar, int index, double x, double y, double top, double headX, int stem, double staffScale) {
+        public Anchor(int staff, int bar, int index, double x, double y, double top, double headX, int stem) {
+            this(staff, bar, index, x, y, top, headX, stem, 1);
+        }
+    }
 }

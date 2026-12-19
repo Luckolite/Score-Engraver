@@ -119,14 +119,16 @@ final class CrossSlurs {
             int low = Math.min(span.from.staff, span.to.staff);
             int high = Math.max(span.from.staff, span.to.staff);
             if (a == null || b == null) low = high = staff;
-            var obstacles = new ArrayList<>(ink.subList(rowStart[low], rowStart[high + 1]));
+            var obstacles = ScaledObstacles.collect(ink.subList(rowStart[low], rowStart[high + 1]));
             for (int i = rowStart[tops.length]; i < ink.size(); i++) {
                 Ink item = ink.get(i);
                 if (item instanceof Beam beam && beam.y() >= tops[low] - 2 && beam.y() <= tops[high] + 6
                         || item instanceof Curve c && c.y() >= tops[low] - 2 && c.y() <= tops[high] + 6)
                     obstacles.add(item);
             }
-            var line = new Curves.SystemLine(left, right, tops[staff], bar.height(), bar.ruleSpacing(), notes, obstacles);
+            double factor = score.systemLayout().staffSize(staff, first);
+            var line = new Curves.SystemLine(left, right, tops[staff], bar.height() * factor,
+                    bar.ruleSpacing() * factor, notes, obstacles);
             int direction = span.from.mark.direction();
             if (direction == 0) {
                 if (a != null) directions.put(span, a.stem() > 0 ? -1 : 1);
