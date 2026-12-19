@@ -80,6 +80,9 @@ and `Svg.render(scene, font)`.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans.
+* Arpeggios reserves a shared column for rolled chords, then joins the marked
+  notes across staves after vertical placement. MusicXML numbers are local
+  to the part. Native spans are measured in voice tracks.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Credits and Heading select first-page titles and bylines, with catalogue
   metadata as a fallback. Rights text follows the final system. PartNames
@@ -119,6 +122,7 @@ note order.
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, fingerings,
+slides, arpeggios,
 dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets, staff brackets and octave labels.
 Lyric text counts are checked separately from notes. Append `--pages` for
 strict page count and per-page comparisons in the supplied order. Matching
@@ -167,7 +171,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
+spanners, wavy glissandi, directional roll arrows, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
 percussion, advanced tablature, running headers, mirrored margins, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

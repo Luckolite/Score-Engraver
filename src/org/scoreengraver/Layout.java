@@ -17,6 +17,7 @@ public final class Layout {
     private final List<Ink> ink = new ArrayList<>();
     private final List<Anchor> anchors = new ArrayList<>();
     private final Score score;
+    private final Arpeggios arpeggios = new Arpeggios();
     private final List<Pagination.SystemBox> boxes = new ArrayList<>();
 
     public static List<Pagination.Page> pages(Score score, double width, double height) {
@@ -81,6 +82,7 @@ public final class Layout {
 
     private Grid grid(int bar) {
         var columns = new TreeMap<Column, Double>();
+        var rolled = new java.util.HashSet<Column>();
         var trailing = new TreeMap<Column, Double>();
         var syllables = new TreeMap<Column, Double>();
         var extensions = new java.util.HashSet<Column>();
@@ -107,6 +109,12 @@ public final class Layout {
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
                     if (!note.visible()) continue;
+                    if (note.style().roll() != null) rolled.add(column);
+                    if (note.grace()) {
+                        for (Endpoint endpoint : note.style().endpoints())
+                            if (endpoint.start() && endpoint.kind() == CurveKind.SLIDE)
+                                trailing.merge(column, chord.after() + 1.15, Math::max);
+                    }
                     for (Lyric lyric : note.style().lyrics()) {
                         if (lyric.text().isEmpty()) continue;
                         syllables.merge(column, lyric.halfWidth(), Math::max);
@@ -135,6 +143,10 @@ public final class Layout {
             if (change != null) {
                 changes.put(current.onset, new Space(fixed - .65, rhythmic));
                 fixed += change;
+            }
+            if (rolled.contains(current)) {
+                arpeggios.reserve(bar, current.onset, current.grace, entry.getValue());
+                fixed += Arpeggios.WIDTH;
             }
             fixed += entry.getValue();
             offsets.put(current, new Space(fixed, rhythmic));
@@ -317,9 +329,19 @@ public final class Layout {
                     new Notation(ink, anchors, staff, i, top).draw(bars.get(i), grid.chords.get(staff),
                             origin + grid.width.at(scale) / 2,
                             event -> origin + grid.offsets.get(new Column(event)).at(scale));
-                    lyrics.get(staff).measure(bars.get(i), anchors.subList(noteStart, anchors.size()), grid.duration);
-                    for (Direction d : bars.get(i).directions())
-                        marks.add(d, origin + grid.position(d.time(), scale));
+                    var notes = anchors.subList(noteStart, anchors.size());
+                    lyrics.get(staff).measure(bars.get(i), notes, grid.duration);
+                    for (Direction d : bars.get(i).directions()) {
+                        double at = origin + grid.position(d.time(), scale);
+                        if (d.eventIndex() >= 0) {
+                            for (Anchor anchor : notes) {
+                                if (anchor.index() != d.eventIndex()) continue;
+                                at = anchor.headX();
+                                break;
+                            }
+                        }
+                        marks.add(d, at);
+                    }
                     x += grid.width.at(scale) + Barlines.closing(score.form(), i + 1);
                     if (staff == 0) barlines.set(i + 1, x);
                 }
@@ -369,6 +391,7 @@ public final class Layout {
                 previousBottom = extent.bottom() + shift;
                 y = top + staffDistance;
             }
+            arpeggios.draw(score, anchors.subList(firstAnchor, anchors.size()), first, end, ink);
             barlines.draw(ink, tops, bottoms, score.joinedBarlines());
             score.names().draw(ink, first == 0, left, left - paper.left(), tops, bottoms);
             StaffGroups.draw(score.groups(), ink, left, tops, bottoms);

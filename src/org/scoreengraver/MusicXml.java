@@ -67,9 +67,9 @@ public final class MusicXml {
                                 graceIndex = grace ? graceIndex + 1 : 0;
                             }
                             Staff staff = group.get(number(e, "staff", 1) - 1);
-                            Event event = note(e, onset, duration, graceIndex, explicitBeams);
+                            Event event = note(e, onset, duration, graceIndex, explicitBeams, result.size());
                             staff.events.add(event);
-                            if (event.visible()) Directions.note(e, onset, staff.directions);
+                            if (event.visible()) Directions.note(e, onset, staff.directions, staff.events.size() - 1);
                             staff.tuplets.accept(e, event);
                         }
                     }
@@ -137,7 +137,7 @@ public final class MusicXml {
         }
     }
 
-    private static Event note(Element e, Time onset, Time duration, int graceIndex, boolean explicitBeams) {
+    private static Event note(Element e, Time onset, Time duration, int graceIndex, boolean explicitBeams, int part) {
         Integer step = null;
         int alter = 0;
         if (!has(e, "rest")) {
@@ -148,13 +148,25 @@ public final class MusicXml {
         }
         int value = Durations.value(text(e, "type"));
         int stem = switch (text(e, "stem")) { case "up" -> 1; case "down" -> -1; default -> 0; };
+        Roll roll = null;
         List<String> marks = new ArrayList<>();
         Fret fret = null;
         List<Endpoint> endpoints = new ArrayList<>();
         boolean slash = children(e, "grace").stream().anyMatch(g -> "yes".equals(g.getAttribute("slash")));
         for (Element notation : children(e, "notations"))
             for (Element group : children(notation, null)) {
-                if (group.getTagName().equals("slur") || group.getTagName().equals("tied")) {
+                if (group.getTagName().equals("arpeggiate")) {
+                    String number = group.getAttribute("number");
+                    roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0);
+                    continue;
+                }
+                CurveKind kind = switch (group.getTagName()) {
+                    case "slur" -> CurveKind.SLUR;
+                    case "tied" -> CurveKind.TIE;
+                    case "slide" -> CurveKind.SLIDE;
+                    default -> null;
+                };
+                if (kind != null) {
                     String type = group.getAttribute("type");
                     if (!type.equals("start") && !type.equals("stop")) continue;
                     String number = group.getAttribute("number");
@@ -163,7 +175,7 @@ public final class MusicXml {
                         case "below" -> -1;
                         default -> 0;
                     };
-                    endpoints.add(new Endpoint(group.getTagName().equals("slur") ? CurveKind.SLUR : CurveKind.TIE,
+                    endpoints.add(new Endpoint(kind,
                             type.equals("start"), number.isEmpty() ? 1 : Integer.parseInt(number), direction));
                 } else {
                     if (group.getTagName().equals("technical") && has(group, "string") && has(group, "fret"))
@@ -181,6 +193,6 @@ public final class MusicXml {
         return new Event(onset, duration, text(e, "voice"), step, alter, text(e, "accidental"),
                 value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
-                new Style(mode, slash, endpoints, fret, Lyric.musicXml(e)));
+                new Style(mode, slash, endpoints, fret, Lyric.musicXml(e), roll));
     }
 }

@@ -35,6 +35,8 @@ final class Expressions {
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
                 ranges.add(new Range(g.x(), g.x() + 1.4 * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
+            } else if (op instanceof Slide s) {
+                ranges.add(new Range(s.x(), s.endX(), Math.min(s.y(), s.endY()) - .1, Math.max(s.y(), s.endY()) + .1));
             } else if (op instanceof Curve c) {
                 for (int j = 0; j < 8; j++) {
                     double a = j / 8.0, b = (j + 1) / 8.0;

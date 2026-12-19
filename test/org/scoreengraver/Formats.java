@@ -67,6 +67,15 @@ final class Formats {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
             credits(file);
+            String chord = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc>"
+                    + "</Note></Chord>";
+            String staff = "<Staff><Measure><voice>" + chord + "</voice></Measure></Staff>";
+            Files.writeString(file, "<museScore version='4.00'><Score>"
+                    + staff.replace("</Chord>", "<Arpeggio><span>5</span></Arpeggio></Chord>")
+                    + staff + "</Score></museScore>");
+            var rolled = Layout.engrave(ScoreFiles.read(file), 100);
+            require(rolled.ink().stream().anyMatch(op -> op instanceof Scene.Arpeggio a
+                    && a.top() < rolled.anchors().get(0).y() && a.bottom() > rolled.anchors().get(1).y()));
             String guitar = NATIVE.replace("<Staff>", """
                     <Part><Staff/><Instrument><transposeChromatic>-12</transposeChromatic>
                     <transposeDiatonic>-7</transposeDiatonic></Instrument></Part><Staff>

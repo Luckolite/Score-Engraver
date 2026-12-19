@@ -15,6 +15,8 @@ public final class Reference {
             case MEASURE -> "MeasureNumber";
             default -> "";
         };
+        if (ink instanceof Arpeggio) return "Arpeggio";
+        if (ink instanceof Slide) return "GlissandoSegment";
         if (ink instanceof Curve c) return c.kind() == Score.CurveKind.TIE ? "TieSegment" : "SlurSegment";
         if (ink instanceof Label label) return switch (label.mark()) {
             case FINGERING -> "Fingering";
@@ -59,12 +61,14 @@ public final class Reference {
         for (int i = 1; i < last; i++) {
             try (var input = Files.newInputStream(Path.of(args[i]))) {
                 var nodes = Xml.parse(input).getElementsByTagName("*");
+                var rolls = new RollPaths();
                 for (int j = 0; j < nodes.getLength(); j++) {
                     var tag = nodes.item(j).getAttributes().getNamedItem("class");
                     if (tag != null && tag.getNodeValue().equals("OttavaSegment")
                             && !nodes.item(j).getNodeName().equals("path")) continue;
                     if (tag == null) continue;
                     String name = tag.getNodeValue();
+                    if (name.equals("Arpeggio") && rolls.continues((org.w3c.dom.Element) nodes.item(j))) continue;
                     // Transparent reference_renderer grobs keep their class but draw no paths.
                     if (nodes.item(j) instanceof org.w3c.dom.Element group && group.getNodeName().equals("g")
                             && group.getElementsByTagName("*").getLength() == 0) continue;
@@ -86,6 +90,28 @@ public final class Reference {
         System.out.println(pages.size() + " pages matched" + (strict ? " individually" : " in aggregate"));
     }
 
+    /** MuseScore emits each wave of a rolled chord as a separate rotated glyph. */
+    private static final class RollPaths {
+        private double lastX = Double.NaN, lastY;
+
+        boolean continues(org.w3c.dom.Element element) {
+            String transform = element.getAttribute("transform");
+            if (!transform.startsWith("matrix(") || !transform.endsWith(")")) {
+                lastX = Double.NaN;
+                return false;
+            }
+            String[] values = transform.substring(7, transform.length() - 1).split("[, ]+");
+            double x = Double.parseDouble(values[4]), y = Double.parseDouble(values[5]);
+            double scale = Math.abs(Double.parseDouble(values[1]));
+            // One wave is about 73 unscaled SVG units in the reference font.
+            double step = Math.abs(y - lastY);
+            boolean adjacent = x == lastX && step > 50 * scale && step < 95 * scale;
+            lastX = x;
+            lastY = y;
+            return adjacent;
+        }
+    }
+
     private static void count(Scene scene, Map<String, Integer> actual) {
         for (Ink ink : scene.ink()) {
             // MuseScore writes a separate SVG path for the beat symbol and tempo text.
@@ -104,7 +130,7 @@ public final class Reference {
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering"};
+                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio"};
         for (String key : symbols) {
             String name = lily ? switch (key) {
                 case "Note" -> "NoteHead";

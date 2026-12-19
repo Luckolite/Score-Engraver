@@ -16,6 +16,35 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void rollsAndSlides() throws Exception {
+        String pitched = "<pitch><step>F</step><octave>4</octave></pitch>";
+        String roll = "<notations><arpeggiate number='1'/></notations>";
+        String chord = "<note>" + pitched + "<duration>1</duration><type>quarter</type><staff>1</staff>" + roll + "</note>";
+        String twoHands = "<measure><attributes><staves>2</staves></attributes>" + chord
+                + "<backup><duration>1</duration></backup>" + chord.replace("staff>1", "staff>2") + "</measure>";
+        var score = parse(twoHands + "</part><part><measure>" + chord + "</measure>");
+        var scene = Layout.pages(score, 100, 100).get(0).scene();
+        var waves = scene.ink().stream().filter(Scene.Arpeggio.class::isInstance)
+                .map(Scene.Arpeggio.class::cast).toList();
+        check(waves.size() == 2, "same roll number in separate parts");
+        check(waves.get(0).top() < scene.anchors().get(0).y()
+                && waves.get(0).bottom() > scene.anchors().get(1).y()
+                && waves.get(0).bottom() < scene.anchors().get(2).top(), "two-staff arpeggio");
+        String technique = "<notations><technical><fingering>2</fingering></technical><slide type='";
+        var slide = parse("<measure><note><grace/>" + pitched + "<type>eighth</type>" + technique
+                + "start'/></notations></note><note>" + pitched.replace("step>F", "step>A")
+                + "<duration>1</duration><type>quarter</type>" + technique + "stop'/></notations></note></measure>");
+        var page = Layout.pages(slide, 100, 80).get(0).scene();
+        var line = page.ink().stream().filter(Scene.Slide.class::isInstance)
+                .map(Scene.Slide.class::cast).findFirst().orElseThrow();
+        check(line.x() > page.anchors().get(0).headX() && line.endX() < page.anchors().get(1).headX()
+                && line.y() > line.endY() && line.endX() - line.x() > 1, "grace slide clearance");
+        check(page.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .map(Scene.Label::x).distinct().count() == 2, "fingerings track grace and principal note");
+        check(Svg.render(page, new byte[0]).contains("class='Slide'")
+                && Svg.render(scene, new byte[0]).contains("class='Arpeggio'"), "spanning symbols in SVG");
+    }
+
     private static void technique() throws Exception {
         String note = "<note><pitch><step>C</step><octave>5</octave></pitch>"
                 + "<duration>1</duration><type>eighth</type>";
@@ -103,6 +132,7 @@ public final class Regression {
         voices();
         verticalSpace();
         technique();
+        rollsAndSlides();
         repeatBoundaries();
         lyricPlacement();
         expressions();
@@ -412,6 +442,13 @@ public final class Regression {
                     }
                     if (c.role() == Credits.Role.TITLE) check(bar == 0, "title outside first page");
                 }
+                if (op instanceof Scene.Arpeggio a)
+                    check(a.x() > 0 && a.x() < scene.width() && a.top() >= 0 && a.bottom() <= scene.height()
+                            && a.top() < a.bottom(), "arpeggio bounds");
+                if (op instanceof Scene.Slide s)
+                    check(s.x() > 0 && s.endX() <= scene.width() && s.x() < s.endX()
+                            && Math.min(s.y(), s.endY()) >= 0 && Math.max(s.y(), s.endY()) <= scene.height(),
+                            "slide bounds");
                 check(op.getClass() == continuous.ink().get(ink++).getClass(), "page primitive");
             }
             bar = page.end();

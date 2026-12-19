@@ -120,8 +120,10 @@ final class MuseScore {
                     }
                     case "Chord", "Rest" -> {
                         if (visible(item)) {
+                            int start = directions.size();
                             for (Element mark : children(item, "Articulation"))
                                 Directions.nativeItem(mark, cursor, directions);
+                            Directions.attach(directions, start, events.size());
                         }
                         String voice = has(item, "track")
                                 ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
@@ -157,9 +159,12 @@ final class MuseScore {
                             boolean first = true;
                             var marks = marks(item);
                             for (Element note : children(item, "Note")) {
-                                if (visible(item) && visible(note))
+                                if (visible(item) && visible(note)) {
+                                    int start = directions.size();
                                     for (Element finger : children(note, "Fingering"))
                                         Directions.nativeItem(finger, cursor, directions);
+                                    Directions.attach(directions, start, events.size());
+                                }
                                 Pitch p = pitch(note, written);
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         accidental(note), value, dots, direction, grace, graceIndex,
@@ -233,17 +238,31 @@ final class MuseScore {
             default -> BeamMode.AUTO;
         };
         List<Endpoint> endpoints = new ArrayList<>();
-        if (first) endpoints(chord, CurveKind.SLUR, endpoints);
-        endpoints(note, CurveKind.TIE, endpoints);
+        if (first) endpoints(chord, endpoints);
+        endpoints(note, endpoints);
+        Roll roll = null;
+        for (Element arpeggio : children(chord, "Arpeggio")) {
+            if (visible(arpeggio)) {
+                // Native spans count voice tracks inclusively, four tracks per staff.
+                int tracks = Math.max(1, number(arpeggio, "span", 1));
+                roll = new Roll(-1, 1, 1 + (tracks - 1) / 4);
+            }
+        }
         int string = number(note, "string", -1), fret = number(note, "fret", -1);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
-                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of());
+                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(), roll);
     }
 
-    private static void endpoints(Element parent, CurveKind kind, List<Endpoint> result) {
-        String name = kind == CurveKind.SLUR ? "Slur" : "Tie";
+    private static void endpoints(Element parent, List<Endpoint> result) {
         for (Element span : children(parent, "Spanner")) {
-            if (!name.equals(span.getAttribute("type"))) continue;
+            String name = span.getAttribute("type");
+            CurveKind type = switch (name) {
+                case "Slur" -> CurveKind.SLUR;
+                case "Tie" -> CurveKind.TIE;
+                case "Glissando" -> CurveKind.SLIDE;
+                default -> null;
+            };
+            if (type == null) continue;
             int direction = 0;
             for (Element detail : children(span, name))
                 direction = switch (text(detail, "up")) {
@@ -251,8 +270,8 @@ final class MuseScore {
                     case "down" -> -1;
                     default -> 0;
                 };
-            if (has(span, "prev")) result.add(new Endpoint(kind, false, 1, 0));
-            if (has(span, "next")) result.add(new Endpoint(kind, true, 1, direction));
+            if (has(span, "prev")) result.add(new Endpoint(type, false, 1, 0));
+            if (has(span, "next")) result.add(new Endpoint(type, true, 1, direction));
         }
     }
 

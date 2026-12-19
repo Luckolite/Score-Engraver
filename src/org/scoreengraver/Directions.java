@@ -66,7 +66,16 @@ final class Directions {
         }
     }
 
-    static void note(Element note, Time time, List<Direction> result) {
+    /** Attach note-specific markings to their head even when a grace and main note share a beat. */
+    static void attach(List<Direction> result, int start, int eventIndex) {
+        for (int i = start; i < result.size(); i++) {
+            Direction d = result.get(i);
+            result.set(i, new Direction(d.time(), d.mark(), d.value(), d.below(), d.style(), eventIndex));
+        }
+    }
+
+    static void note(Element note, Time time, List<Direction> result, int eventIndex) {
+        int start = result.size();
         for (Element notation : children(note, "notations")) {
             for (Element fermata : children(notation, "fermata")) {
                 if (!"no".equals(fermata.getAttribute("print-object")))
@@ -83,6 +92,7 @@ final class Directions {
                 }
             }
         }
+        attach(result, start, eventIndex);
     }
 
     static void nativeItem(Element item, Time time, List<Direction> result) {

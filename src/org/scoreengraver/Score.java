@@ -66,7 +66,10 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         static TextStyle standard(Mark mark) { return new TextStyle(false, mark == Mark.EXPRESSION, 1.8); }
     }
 
-    public record Direction(Time time, Mark mark, String value, boolean below, TextStyle style) {
+    public record Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
+        public Direction(Time time, Mark mark, String value, boolean below, TextStyle style) {
+            this(time, mark, value, below, style, -1);
+        }
         public Direction(Time time, Mark mark, String value, boolean below) {
             this(time, mark, value, below, TextStyle.standard(mark));
         }
@@ -131,7 +134,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double height() { return tab() ? (tabLines - 1) * 1.5 : 4; }
     }
 
-    public enum CurveKind { SLUR, TIE }
+    public enum CurveKind { SLUR, TIE, SLIDE }
     public record Endpoint(CurveKind kind, boolean start, int number, int direction) {}
     public enum BeamMode { AUTO, START, JOIN, SINGLE, BREAK_SECONDARY, BREAK_TERTIARY }
     /** String 1 is the top printed line. */
@@ -140,7 +143,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (string < 1 || number < 0) throw new IllegalArgumentException("Invalid fret");
         }
     }
-    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics) {
+    /** MusicXML links numbered notes within a part. Native rolls specify a staff span. */
+    public record Roll(int part, int number, int staffSpan) {}
+
+    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics, Roll roll) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics) {
+            this(mode, slash, endpoints, fret, lyrics, null);
+        }
         static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of(), null, List.of());
         public Style {
             // A chain note may encode the outgoing tie before the incoming one.

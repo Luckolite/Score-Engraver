@@ -76,6 +76,12 @@ public final class Svg {
                 out.append("<text text-anchor='middle' style='font:1.48px sans-serif;paint-order:stroke;"
                         + "stroke:white;stroke-width:.28' x='").append(t.x()).append("' y='")
                         .append(t.y() + .53).append("'>").append(t.fret()).append("</text>");
+            } else if (op instanceof Arpeggio a) {
+                arpeggio(out, a);
+            } else if (op instanceof Slide s) {
+                out.append("<path class='Slide' stroke='black' stroke-width='.15' d='M")
+                        .append(s.x()).append(' ').append(s.y()).append('L')
+                        .append(s.endX()).append(' ').append(s.endY()).append("'/>");
             } else if (op instanceof Line l) {
                 out.append("<path stroke='black' stroke-width='").append(l.thickness())
                         .append("' d='M").append(l.x()).append(' ').append(l.y())
@@ -100,6 +106,21 @@ public final class Svg {
             }
         }
         return out.append("</svg>").toString();
+    }
+
+    private static void arpeggio(StringBuilder out, Arpeggio a) {
+        double height = a.bottom() - a.top();
+        int waves = Math.max(1, (int) Math.round(height / 1.05));
+        double step = height / waves;
+        out.append("<path class='Arpeggio' fill='none' stroke='black' stroke-width='.18' stroke-linecap='round' d='M")
+                .append(a.x()).append(' ').append(a.top());
+        for (int i = 0; i < waves; i++) {
+            double y = a.top() + i * step;
+            out.append('C').append(a.x() - .87).append(' ').append(y + step * .37).append(' ')
+                    .append(a.x() + .87).append(' ').append(y + step * .63).append(' ')
+                    .append(a.x()).append(' ').append(y + step);
+        }
+        out.append("'/>");
     }
 
     private static void label(StringBuilder out, Label label) {

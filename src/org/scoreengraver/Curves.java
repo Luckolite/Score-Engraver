@@ -18,10 +18,12 @@ final class Curves {
     private record Continuation(Span span, int direction, double height) {}
     record SystemLine(double left, double right, double top, List<Anchor> notes, List<Ink> obstacles) {}
 
+    private final List<Bar> bars;
     private final ArrayDeque<Span> pending;
     private final List<Continuation> active = new ArrayList<>();
 
     Curves(List<Bar> bars) {
+        this.bars = bars;
         Map<Key, ArrayDeque<Start>> open = new HashMap<>();
         List<Span> spans = new ArrayList<>();
         for (int bar = 0; bar < bars.size(); bar++) {
@@ -65,6 +67,11 @@ final class Curves {
             Span span = item.span;
             Anchor from = span.from.bar < first ? null : notes.get(span.from);
             Anchor to = span.to.bar >= end ? null : notes.get(span.to);
+            if (span.kind == CurveKind.SLIDE) {
+                Slide slide = slide(line, from, to, item);
+                if (slide != null) ink.add(slide);
+                continue;
+            }
             Curve curve = span.kind == CurveKind.TIE
                     ? tie(line, from, to, item)
                     : SlurFit.fit(line, from, to, item.direction, span.direction == 0 && from != null && to != null);
@@ -74,6 +81,25 @@ final class Curves {
             }
         }
         active.removeIf(item -> item.span.to.bar < end);
+    }
+
+    private Slide slide(SystemLine line, Anchor from, Anchor to, Continuation item) {
+        double x = from == null ? line.left : from.headX();
+        double right = to == null ? line.right : to.headX();
+        double startY = line.top + item.height;
+        double endY = to == null ? startY : to.y();
+        double leftInset = 0, rightInset = 0;
+        if (from != null) {
+            Event note = bars.get(from.bar()).events().get(from.index());
+            leftInset = (note.value() == 1 ? 1.1 : .85) * (note.grace() ? .7 : 1) + .55 * note.dots();
+        }
+        if (to != null) {
+            Event note = bars.get(to.bar()).events().get(to.index());
+            rightInset = (note.value() == 1 ? 1.1 : .85) + (note.accidental().isEmpty() ? 0 : 1.25);
+        }
+        if (right - x <= leftInset + rightInset) return null;
+        double slope = (endY - startY) / (right - x);
+        return new Slide(x + leftInset, startY + slope * leftInset, right - rightInset, endY - slope * rightInset);
     }
 
     private static Curve tie(SystemLine line, Anchor from, Anchor to, Continuation item) {
