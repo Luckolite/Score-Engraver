@@ -20,7 +20,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <details>
 <summary>🎹 &nbsp; Piano, violin &amp; ensembles</summary>
 
-- **Parts and staves** — Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts. Follow MuseScore’s setting for hiding empty staves.
+- **Parts and staves** — Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts. Follow MuseScore’s setting or [hide silent staves](examples/relay.musicxml) to save space.
 - **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
@@ -98,6 +98,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | `build/score.svg` | Output file or base name for numbered pages |
 | `--pages` | Export one SVG per page |
 | `--last-system=mode` | Choose [final system width](docs/README.md#final-system-width) for SVG or PDF |
+| `--staves=mode` | Choose [which staves to show](docs/README.md#empty-staves) on each system |
 | `--turns=rests` | Prefer [page turns during rests](docs/README.md#page-turns) for PDF or paged SVG |
 | `--fill=mode` | Choose [vertical spacing](docs/README.md#page-fill) for PDF or paged SVG |
 | `build/score.pdf` | Use a PDF filename for a single print document |
@@ -113,6 +114,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
 | Written system breaks | 181/181 scores matched | All 4,399 breaks at their original measures, with no added systems |
 | Written page turns | 165/168 scores matched | All 497 turns preserved, with 7 additional turns across 3 scores |
+| Written turns with [empty staves hidden](docs/README.md#empty-staves) | 167/168 scores matched | All 497 turns preserved, with 2 additional turns in 1 score using `--staves=keep-first` |
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One excerpt has an unclosed final tie |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
 | Tie geometry | 4,508/4,508 passed | Same curve checks plus proximity to dots, accidentals and staff lines |

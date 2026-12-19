@@ -130,6 +130,15 @@ public final class Regression {
         check(layout.boxes().stream().map(Pagination.SystemBox::visibleStaves).toList()
                 .equals(java.util.List.of(2, 1, 1)), "keep full opening then hide either silent staff");
         check(layout.scene().anchors().size() == 6, "hidden staves retain silent anchors");
+        var full = score.withStaffVisibility(StaffVisibility.ALL);
+        var compact = score.withStaffVisibility(StaffVisibility.HIDE_EMPTY);
+        check(Layout.prepare(full, full.paper()).boxes().stream().allMatch(row -> row.visibleStaves() == 2),
+                "restore all silent staves despite native style");
+        var reduced = Layout.prepare(compact, compact.paper());
+        check(reduced.boxes().stream().allMatch(row -> row.visibleStaves() == 1)
+                && reduced.scene().anchors().size() == 6, "hide silent staves including opening");
+        check(compact.staves().equals(score.staves()) && score.withStaffVisibility(StaffVisibility.KEEP_FIRST_SYSTEM) == score,
+                "changing the layout policy preserves the source score");
         for (var row : layout.boxes()) {
             var ops = layout.scene().ink().subList(row.firstInk(), row.endInk());
             check(ops.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .11).count()

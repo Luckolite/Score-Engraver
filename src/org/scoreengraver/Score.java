@@ -13,6 +13,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public static final double DEFAULT_SPACING_RATIO = 1.5;
     public static final double DEFAULT_LAST_SYSTEM_FILL = .3;
 
+    /** Change the empty-staff policy without altering events, breaks or the source score. */
+    public Score withStaffVisibility(StaffVisibility policy) {
+        if (policy == visibility) return this;
+        return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
+                java.util.Objects.requireNonNull(policy), spacingRatio, lastSystemFillLimit, systemLayout);
+    }
+
     /** Override the occupied fraction below which the last system keeps natural spacing.
      * Zero justifies even short endings. One keeps spare room at the right margin. */
     public Score withLastSystemFillLimit(double fraction) {

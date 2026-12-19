@@ -72,6 +72,29 @@ Run `java -cp build org.scoreengraver.PrintRegression Bravura.otf` to exercise
 page dimensions, shared symbols, compressed drawing commands, Unicode
 maps, right-to-left text, font switching and PDF offsets.
 
+### Empty staves
+
+In [Relay](../examples/relay.musicxml), flute and cello take turns playing
+alone. Keep both names on the opening system and omit each player's silent
+staff during the other player's solo.
+
+```sh
+java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/relay.pdf --staves=keep-first
+```
+
+| Option | Behavior |
+| --- | --- |
+| `--staves=source` | Default. Use MuseScore’s score-wide style or show all MusicXML staves |
+| `--staves=all` | Print every staff |
+| `--staves=keep-first` | Print every staff on the first system, then hide empty staves |
+| `--staves=hide-empty` | Hide empty staves from the first system onward |
+
+Use `score.withStaffVisibility(StaffVisibility.KEEP_FIRST_SYSTEM)` in Java.
+The layout keeps at least one staff on every system. Notes, directions,
+lyrics, continuing curves and mid-measure signature changes keep a staff
+visible. Rest anchors remain available for playback. The policy applies
+to individual staves, including each hand of a piano part.
+
 ### Page turns
 
 Use `--turns=rests` to favor automatic page turns where all staves have time
@@ -554,7 +577,8 @@ Append `JUSTIFY` or `RAGGED` to exercise a final system override. Both
 passed on all 184 files with 155,587 anchors and 709 pages each.
 
 Run `java -cp build org.scoreengraver.BreakAudit build/paths.txt` to compare
-system and page starts with the imported measure boundaries. Each check
+system and page starts with the imported measure boundaries. Append
+`--staves=keep-first` to check the compact layout. Each check
 excludes scores with no explicit breaks of that kind. Additional breaks
 can be necessary when the music exceeds the available space.
 
@@ -724,6 +748,9 @@ are external to the Java library.
 
 Three duet editions need additional page turns with silent staves visible.
 They span five, five and six pages here and six pages each in MuseScore.
+With `--staves=keep-first`, they span three, three and five pages. This
+matches all written page starts without extra turns in 167 of 168 scores.
+All 497 requested page breaks remain in place. One edition needs two extra turns.
 Automatic system breaks can change page counts. One legacy piano score
 without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.

@@ -97,10 +97,12 @@ public final class BreakAudit {
         var comparison = new Turns();
         var lines = new Counts();
         var pages = new Counts();
+        if (args.length < 1 || args.length > 2) throw new IllegalArgumentException("paths.txt [--reflow|--staves=mode]");
         int keeps = 0, split = 0;
         for (String path : Files.readAllLines(Path.of(args[0]))) {
             if (path.isBlank()) continue;
             Score score = ScoreFiles.read(Path.of(path));
+            if (args.length == 2) score = Main.applyStaves(score, args[1]);
             var systems = new BitSet();
             var turns = new BitSet();
             var joined = new BitSet();
