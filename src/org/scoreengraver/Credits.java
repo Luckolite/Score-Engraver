@@ -10,7 +10,7 @@ import static org.scoreengraver.Xml.*;
 
 /** Printed credits take precedence over catalogue metadata, independently for each role. */
 public final class Credits {
-    public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, MEASURE, INSTRUMENT, LYRIC }
+    public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, FOOTER, MEASURE, INSTRUMENT, LYRIC }
     public record Entry(Role role, String text, double points) {}
 
     private final Map<Role, List<Entry>> entries = new EnumMap<>(Role.class);
@@ -26,19 +26,12 @@ public final class Credits {
             default -> null;
         };
         if (role == null || value.isBlank()) return;
-        double points = 0;
-        try {
-            if (!size.isBlank()) points = Double.parseDouble(size);
-        } catch (NumberFormatException ignored) {
-            // MusicXML also permits named font sizes.
-        }
-        if (!(points > 0 && points < 100))
-            points = switch (role) {
-                case TITLE -> 24;
-                case SUBTITLE -> 13;
-                case RIGHTS -> 9;
-                default -> 11;
-            };
+        double points = TextMetrics.points(size, switch (role) {
+            case TITLE -> 24;
+            case SUBTITLE -> 13;
+            case RIGHTS -> 9;
+            default -> 11;
+        });
         var lines = entries.computeIfAbsent(role, key -> new ArrayList<>());
         var entry = new Entry(role, value.strip(), points);
         if (!lines.contains(entry)) lines.add(entry);

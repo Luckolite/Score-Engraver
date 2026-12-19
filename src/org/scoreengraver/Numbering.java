@@ -7,7 +7,12 @@ import static org.scoreengraver.Xml.*;
 
 /** Printed measure labels are independent of the event index, particularly in excerpts. */
 public record Numbering(List<String> labels, boolean measures, boolean firstMeasure,
-                        boolean pages, boolean firstPage, boolean alternating) {
+                        boolean pages, boolean firstPage, boolean alternating, PageText running) {
+    public Numbering(List<String> labels, boolean measures, boolean firstMeasure,
+                     boolean pages, boolean firstPage, boolean alternating) {
+        this(labels, measures, firstMeasure, pages, firstPage, alternating, PageText.EMPTY);
+    }
+
     public Numbering { labels = List.copyOf(labels); }
 
     static Numbering defaults(List<String> labels) {
@@ -29,7 +34,7 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
             }
             break;
         }
-        return new Numbering(labels, show, false, true, false, true);
+        return new Numbering(labels, show, false, true, false, true, PageText.musicXml(root));
     }
 
     static Numbering nativeScore(Element score, Element styles) {
@@ -49,7 +54,7 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
                     number(style, "showMeasureNumberOne", 0) != 0,
                     number(style, "showPageNumber", 1) != 0,
                     number(style, "showPageNumberOne", 0) != 0,
-                    number(style, "pageNumberOddEven", 1) != 0);
+                    number(style, "pageNumberOddEven", 1) != 0, PageText.nativeScore(score, style));
         return defaults(labels);
     }
 
@@ -60,12 +65,8 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
         return label;
     }
 
-    void page(List<Scene.Ink> ink, Paper paper, int page) {
-        if (!pages || (page == 1 && !firstPage) || paper.top() < 3) return;
-        boolean left = alternating && page % 2 == 0;
-        double size = Math.min(2.2, paper.top() * .45);
-        ink.add(new Scene.Caption(Credits.Role.PAGE, Integer.toString(page),
-                left ? paper.left() : paper.width() - paper.right(), (paper.top() + size * .7) / 2,
-                size, left ? Scene.Align.LEFT : Scene.Align.RIGHT));
+    void page(List<Scene.Ink> ink, Paper paper, int page, int total) {
+        Scene.Align automatic = alternating && page % 2 == 0 ? Scene.Align.LEFT : Scene.Align.RIGHT;
+        running.draw(ink, paper, page, total, pages && (page != 1 || firstPage) ? automatic : null);
     }
 }

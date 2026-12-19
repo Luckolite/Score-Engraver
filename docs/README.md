@@ -25,10 +25,22 @@ page-local playback anchors. Pass a custom `Paper` to override the print geometr
 Oversized systems require a larger page or a smaller staff size.
 
 The default numbering uses the start of each system and alternating page
-corners after page one. Page numbers require at least three staff spaces of
-top margin. The renderer estimates serif text widths and uses regular browser
-fonts. Exact source fonts, mixed styles and arbitrary credit positions are
-not preserved.
+corners after page one. Automatic page numbers require at least three staff
+spaces of top margin. MusicXML credits typed as `header`, `footer` or `page number`
+appear on the specified page. MuseScore templates can use separate first-page
+visibility and odd/even left, center and right fields.
+
+| MuseScore field | Printed value |
+| --- | --- |
+| `$p` / `$P` | Page number after page one / on every page |
+| `$N` / `$n` | Page number for multipage scores / total page count |
+| `$C` / `$c` | Copyright on page one / on every page |
+| `$:workTitle:` | Value of the named metadata tag |
+| `$$` | Literal dollar sign |
+
+Fields fit within the page margins. The renderer estimates serif text widths
+and uses browser fonts. Exact source fonts, mixed styles, arbitrary credit
+positions and other MuseScore macros remain unsupported.
 
 Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.
 The SVG embeds the supplied font. Keep the font's license and copyright notice
@@ -183,6 +195,6 @@ are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
 spanners, sloped cross-staff beams, wavy glissandi, directional roll arrows, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
-percussion, advanced tablature, running headers, PDF and Android
+percussion, advanced tablature, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

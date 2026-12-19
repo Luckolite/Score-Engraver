@@ -514,7 +514,10 @@ public final class Regression {
                 .mapToInt(b -> b.events().size()).sum();
         check(expected == continuous.anchors().size(), "missing events before pagination");
         int bar = 0, anchor = 0, ink = 0;
+        int parity = 0;
         for (var page : pages) {
+            Paper sheet = score.paper().side(parity);
+            parity ^= 1;
             check(page.first() == bar && page.end() > bar, "non-contiguous pages");
             for (var staff : score.staves())
                 for (int i = bar + 1; i < page.end(); i++)
@@ -524,7 +527,7 @@ public final class Regression {
                 var source = continuous.anchors().get(anchor++);
                 check(a.bar() >= bar && a.bar() < page.end() && a.bar() == source.bar()
                         && a.staff() == source.staff() && a.index() == source.index(), "wrong page anchor");
-                check(a.y() > 0 && a.y() < scene.height() && a.x() == source.x()
+                check(a.y() > 0 && a.y() < scene.height() && Math.abs(a.x() - source.x() - sheet.left() + score.paper().left()) < 1e-7
                         && a.x() > 0 && a.x() < scene.width()
                         && Math.abs((a.y() - a.top()) - (source.y() - source.top())) < 1e-7,
                         "page anchor position");
@@ -540,7 +543,11 @@ public final class Regression {
                     }
                     check(c.y() > 0 && c.y() < scene.height(), "caption outside page");
                     if (c.role() == Credits.Role.PAGE) {
-                        check(c.y() + c.size() * .3 < score.paper().top(), "page number outside margin");
+                        check(c.y() + c.size() * .3 < sheet.top(), "header outside margin");
+                        continue;
+                    }
+                    if (c.role() == Credits.Role.FOOTER) {
+                        check(c.y() - c.size() > sheet.height() - sheet.bottom(), "footer outside margin");
                         continue;
                     }
                     if (c.role() == Credits.Role.TITLE) check(bar == 0, "title outside first page");

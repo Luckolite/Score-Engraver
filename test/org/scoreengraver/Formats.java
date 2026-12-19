@@ -63,6 +63,52 @@ final class Formats {
         require(nativeScore.names().indent(true, 100) > 0);
     }
 
+    private static java.util.List<String> margins(Scene scene) {
+        return scene.ink().stream().filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.PAGE || c.role() == Credits.Role.FOOTER)
+                .map(Scene.Caption::text).toList();
+    }
+
+    private static void runningText(Path file) throws Exception {
+        String start = """
+                <museScore version="4.00"><Score><Style>
+                  <showHeader>1</showHeader><headerFirstPage>1</headerFirstPage><headerOddEven>1</headerOddEven>
+                  <oddHeaderC>$:workTitle: $p/$P/$N/$n $$</oddHeaderC><evenHeaderL>$p</evenHeaderL>
+                  <showFooter>1</showFooter><footerFirstPage>1</footerFirstPage><footerOddEven>0</footerOddEven>
+                  <oddFooterC>$C</oddFooterC><oddFooterR>$:composer:</oddFooterR>
+                </Style><metaTag name="workTitle">A &amp; B</metaTag><metaTag name="copyright">Sample</metaTag>
+                <metaTag name="composer">Author $1</metaTag><Staff>
+                """;
+        String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String turn = bar.replace("</Measure>", "<LayoutBreak><subtype>page</subtype></LayoutBreak></Measure>");
+        String end = "</Staff></Score></museScore>";
+        Files.writeString(file, start + turn.repeat(2) + bar + end);
+        Score score = ScoreFiles.read(file);
+        var pages = Layout.pages(score, score.paper());
+        require(margins(pages.get(0).scene()).equals(java.util.List.of("A & B /1/1/3 $", "Sample", "Author $1")));
+        require(margins(pages.get(1).scene()).equals(java.util.List.of("2", "Author $1")));
+        require(margins(pages.get(2).scene()).equals(java.util.List.of("A & B 3/3/3/3 $", "Author $1")));
+        require(pages.stream().flatMap(p -> p.scene().ink().stream())
+                .noneMatch(i -> i instanceof Scene.Caption c && c.role() == Credits.Role.RIGHTS));
+        require(Layout.engrave(score, 100).ink().stream()
+                .anyMatch(i -> i instanceof Scene.Caption c && c.role() == Credits.Role.RIGHTS));
+        Files.writeString(file, start + bar + end);
+        require(margins(Layout.pages(ScoreFiles.read(file), Paper.A4).get(0).scene()).get(0).equals("A & B /1//1 $"));
+
+        Files.writeString(file, """
+                <score-partwise>
+                <credit page="2"><credit-type>header</credit-type><credit-words>Study $P</credit-words></credit>
+                <credit page="2"><credit-type>page number</credit-type>
+                  <credit-words valign="bottom" justify="right">iv</credit-words></credit>
+                <part><measure><note><rest/><duration>1</duration></note></measure>
+                <measure><print new-page="yes"/><note><rest/><duration>1</duration></note></measure></part>
+                </score-partwise>
+                """);
+        pages = Layout.pages(ScoreFiles.read(file), Paper.A4);
+        require(margins(pages.get(0).scene()).isEmpty());
+        require(margins(pages.get(1).scene()).equals(java.util.List.of("Study $P", "iv")));
+    }
+
     private static void staffChanges(Path file) throws Exception {
         Files.writeString(file, """
                 <museScore version="2.06"><Score>
@@ -123,6 +169,7 @@ final class Formats {
         try {
             credits(file);
             staffChanges(file);
+            runningText(file);
             String empty = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
             Files.writeString(file, "<museScore version='4.00'><Score><Staff>" + empty
                     + empty.replace("<Measure>", "<Measure><multiMeasureRest>2</multiMeasureRest>")

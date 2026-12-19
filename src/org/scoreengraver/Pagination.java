@@ -67,13 +67,17 @@ public final class Pagination {
                         + " needs page height of at least " + Math.ceil(systems.get(i).height() + height - capacity));
             }
         }
-        List<Page> pages = new ArrayList<>();
+        int total = 0;
+        for (int i = 0; i < n; total++) {
+            i = next[total % sides.length][i];
+            if (i == 0) throw new IllegalArgumentException("No feasible turns for alternating page margins");
+        }
+        List<Page> pages = new ArrayList<>(total);
         for (int i = 0; i < n;) {
             int side = pages.size() % sides.length;
             Paper sheet = sides[side];
             double capacity = sheet.capacity();
             int end = next[side][i];
-            if (end == 0) throw new IllegalArgumentException("No feasible turns for alternating page margins");
             var rows = systems.subList(i, end);
             i = end;
             double music = rows.stream().mapToDouble(SystemBox::height).sum();
@@ -95,7 +99,7 @@ public final class Pagination {
                         sheet.left() - paper.left(), y - row.top);
                 y += row.height();
             }
-            numbering.page(ink, sheet, pages.size() + 1);
+            numbering.page(ink, sheet, pages.size() + 1, total);
             pages.add(new Page(rows.get(0).first, rows.get(rows.size() - 1).end,
                     new Scene(scene.width(), height, ink, anchors)));
         }

@@ -36,7 +36,7 @@ public final class Layout {
 
     static Prepared prepare(Score score, Paper paper) {
         Layout layout = new Layout(score, 10, paper.systemArea());
-        return new Prepared(layout.systems(paper.width()), List.copyOf(layout.boxes), paper, score.numbering());
+        return new Prepared(layout.systems(paper.width(), true), List.copyOf(layout.boxes), paper, score.numbering());
     }
 
     private Layout(Score score, double staffDistance, Paper paper) {
@@ -47,7 +47,7 @@ public final class Layout {
     }
 
     public static Scene engrave(Score score, double width) {
-        return new Layout(score, 16, Paper.A4).systems(width);
+        return new Layout(score, 16, Paper.A4).systems(width, false);
     }
 
     private record Column(Time onset, int grace) implements Comparable<Column> {
@@ -307,7 +307,7 @@ public final class Layout {
         }
     }
 
-    private Scene systems(double width) {
+    private Scene systems(double width, boolean paged) {
         if (!Double.isFinite(width) || width < 30) throw new IllegalArgumentException("Page too narrow");
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
@@ -426,7 +426,8 @@ public final class Layout {
             score.names().draw(ink, first == 0, left, left - paper.left(), tops, bottoms);
             StaffGroups.draw(score.groups(), ink, left, tops, bottoms);
             ink.add(new Line(left, systemTop, left, bottomLine, .16));
-            if (end == grids.size()) previousBottom = heading.below(ink, previousBottom);
+            if (end == grids.size() && !(paged && score.numbering().running().suppliesRights()))
+                previousBottom = heading.below(ink, previousBottom);
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size()));
             previousRule = bottomLine;
