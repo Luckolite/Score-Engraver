@@ -10,14 +10,9 @@ final class PartPlacement {
     private final Map<String, Integer> origins = new HashMap<>();
     private final Map<Integer, Double> distances = new HashMap<>();
 
-    void layout(Element print) {
-        if (print.hasAttribute("new-system") || print.hasAttribute("new-page")) distances.clear();
-        for (Element staff : children(print, "staff-layout")) {
-            String number = staff.getAttribute("number"), gap = text(staff, "staff-distance");
-            if (!number.isEmpty() && !gap.isEmpty())
-                distances.put(Integer.parseInt(number) - 1, Double.parseDouble(gap));
-        }
-    }
+    void newSystem() { distances.clear(); }
+
+    void distance(int staff, double spaces) { distances.put(staff, spaces * 10); }
 
     int origin(String voice) { return origins.getOrDefault(voice, -1); }
 

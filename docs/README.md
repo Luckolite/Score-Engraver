@@ -223,6 +223,11 @@ and `Svg.render(scene, font)`.
   shortfall across visible staves and system gaps, checking ink clearance
   again without changing the paper size or music scale.
 * Layout shares horizontal positions across staves and balances system widths.
+  SystemLayout reads MusicXML system margins, top and inter-system distances,
+  and gaps between staves. A print override applies to the system beginning
+  at that measure. The next system uses the score defaults again. Margins
+  leave room for instrument names. Page layout treats vertical distances
+  as preferences, expanding for ink clearance and tightening on crowded pages.
 * Pagination balances whole systems between explicit page breaks, preserving
   slur continuations, brackets and playback coordinates. It reserves room for
   ink above and below the outer staves, then distributes spare page height
@@ -395,7 +400,7 @@ Automatic system breaks can change page counts. One legacy piano score
 without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
-Remaining work includes complex voice crossings, percussion changes, additional
+Remaining work includes complex voice crossings, additional
 spanners, automatic drum selection for missing maps, advanced tablature and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

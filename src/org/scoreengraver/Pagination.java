@@ -45,15 +45,37 @@ public final class Pagination {
 
     // Equalize rule-to-rule distances. A tall mark can force a larger gap,
     // so reserve those gaps first and divide the rest among unconstrained pairs.
-    private static double ruleDistance(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing) {
-        if (rows.size() < 2) return 0;
-        double[] floors = new double[rows.size() - 1];
-        for (int i = 0; i < floors.length; i++) {
+    private static double[] ruleDistances(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
+                                          SystemLayout hints) {
+        double[] gaps = new double[rows.size() - 1];
+        if (gaps.length == 0) return gaps;
+        double minimum = 0, requested = 0;
+        for (int i = 0; i < gaps.length; i++) {
             SystemBox next = rows.get(i + 1);
             double padding = rows.get(i).below + next.above;
             budget += padding;
-            floors[i] = padding + next.minimumGap;
+            gaps[i] = padding + next.minimumGap;
+            minimum += gaps[i];
+            Double distance = hints.at(next.first).distance();
+            if (distance != null) requested += Math.max(0, distance - gaps[i]);
         }
+        // Written distances are preferred minima. Relax only the excess over
+        // the skyline floor when the available page height is insufficient.
+        if (requested > 0) {
+            double fraction = Math.min(1, Math.max(0, (budget - minimum) / requested));
+            for (int i = 0; i < gaps.length; i++) {
+                Double distance = hints.at(rows.get(i + 1).first).distance();
+                if (distance != null) gaps[i] += fraction * Math.max(0, distance - gaps[i]);
+            }
+        }
+        double common = ruleDistance(rows, budget, spacing, gaps.clone());
+        for (int i = 0; i < gaps.length; i++)
+            gaps[i] = Math.max(gaps[i], common) - rows.get(i).below - rows.get(i + 1).above;
+        return gaps;
+    }
+
+    private static double ruleDistance(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
+                                       double[] floors) {
         // On a sparse page, limit expansion by the number of staff rows.
         // A title block contributes one additional share on the first page.
         double limit = spacing.maxGap();
@@ -75,6 +97,10 @@ public final class Pagination {
     }
 
     static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering) {
+        return fit(scene, systems, paper, numbering, SystemLayout.EMPTY);
+    }
+
+    static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering, SystemLayout hints) {
         double height = paper.height();
         Paper[] sides = paper.even() == null ? new Paper[]{paper} : new Paper[]{paper, paper.side(1)};
         int n = systems.size();
@@ -140,19 +166,18 @@ public final class Pagination {
             double minimum = rows.stream().skip(1).mapToDouble(SystemBox::minimumGap).sum();
             double spare = capacity - music;
             var spacing = sheet.spacing();
-            double upper = Math.max(0, spacing.upper() - rows.get(0).above);
+            Double top = hints.at(rows.get(0).first).top();
+            double upper = Math.max(0, (top == null ? spacing.upper() : top) - rows.get(0).above);
             double lower = Math.max(0, spacing.lower() - rows.get(rows.size() - 1).below);
             double inset = upper + lower;
             double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum) / inset));
-            double distance = ruleDistance(rows, spare - fraction * inset, spacing);
+            double[] gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints);
             double y = sheet.top() + upper * fraction;
-            SystemBox previous = null;
             var ink = new ArrayList<Scene.Ink>();
             var anchors = new ArrayList<Scene.Anchor>();
-            for (var row : rows) {
-                if (previous != null)
-                    y += Math.max(row.minimumGap, distance - previous.below - row.above);
-                previous = row;
+            for (int index = 0; index < rows.size(); index++) {
+                var row = rows.get(index);
+                if (index > 0) y += gaps[index - 1];
                 int op = ink.size(), note = anchors.size();
                 ink.addAll(scene.ink().subList(row.firstInk, row.endInk));
                 anchors.addAll(scene.anchors().subList(row.firstAnchor, row.endAnchor));

@@ -402,9 +402,54 @@ final class Formats {
         require(xml.staves().get(1).get(0).events().get(0).step() == null);
     }
 
+    private static void systemLayout(Path file) throws Exception {
+        String music = """
+                <note><pitch><step>B</step><octave>4</octave></pitch>
+                <duration>4</duration><type>whole</type></note>
+                """;
+        String defaults = """
+                <defaults><system-layout><system-margins><left-margin>75</left-margin>
+                <right-margin>30</right-margin></system-margins><top-system-distance>100</top-system-distance>
+                </system-layout><staff-layout><staff-distance>90</staff-distance></staff-layout></defaults>
+                """;
+        String change = """
+                <print new-system="yes"><system-layout><system-margins><left-margin>110</left-margin>
+                <right-margin>60</right-margin></system-margins><system-distance>350</system-distance>
+                </system-layout><staff-layout number="2"><staff-distance>120</staff-distance></staff-layout></print>
+                """;
+        String two = music + "<backup><duration>4</duration></backup>"
+                + music.replace("</note>", "<staff>2</staff></note>");
+        Files.writeString(file, "<score-partwise>" + defaults + "<part><measure><attributes><staves>2</staves>"
+                + "</attributes>" + two + "</measure><measure>" + change + two
+                + "</measure><measure><print new-system='yes'/>" + two + "</measure></part></score-partwise>");
+        var score = ScoreFiles.read(file);
+        for (int height : new int[]{155, 110, 96}) {
+            var pages = Layout.pages(score, 100, height);
+            require(pages.size() == 1);
+            var rules = pages.get(0).scene().ink().stream()
+                    .filter(i -> i instanceof Scene.Line l && l.thickness() == .11)
+                    .map(Scene.Line.class::cast).toList();
+            require(rules.size() == 30);
+            for (int i = 0; i < 3; i++) {
+                var top = rules.get(10 * i);
+                require(Math.abs(top.x() - (i == 1 ? 15 : 11.5)) < .001);
+                if (i < 2) require(Math.abs(top.endX() - (i == 1 ? 90 : 93)) < .001);
+                else require(top.endX() < 93); // ragged final system
+                require(Math.abs(rules.get(10 * i + 5).y() - top.y() - (i == 1 ? 16 : 13)) < .001);
+            }
+            double first = rules.get(0).y();
+            require(height == 96 ? first > 6 && first < 16 : Math.abs(first - 16) < .001);
+            double gap = rules.get(10).y() - rules.get(9).y();
+            require(height == 155 ? gap >= 35 : gap >= 7 && gap < 35);
+            if (height == 110) require(gap > 7 && rules.get(20).y() - rules.get(19).y() < gap);
+            require(rules.get(29).y() < height - 6);
+        }
+    }
+
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
+            systemLayout(file);
             credits(file);
             staffChanges(file);
             runningText(file);

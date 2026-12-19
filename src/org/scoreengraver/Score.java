@@ -9,9 +9,16 @@ import java.util.Set;
 /** Sounding time and written duration are independent, particularly for tuplets. */
 public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                     List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
-                    double spacingRatio, double lastSystemFillLimit) {
+                    double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout) {
     public static final double DEFAULT_SPACING_RATIO = 1.5;
     public static final double DEFAULT_LAST_SYSTEM_FILL = .3;
+
+    public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
+                 List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
+                 double spacingRatio, double lastSystemFillLimit) {
+        this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, visibility, spacingRatio,
+                lastSystemFillLimit, SystemLayout.EMPTY);
+    }
 
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                  List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
@@ -39,6 +46,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public Score {
+        java.util.Objects.requireNonNull(systemLayout);
         if (!(spacingRatio >= 1 && spacingRatio <= 2))
             throw new IllegalArgumentException("Spacing ratio must be between uniform and proportional");
         if (!(lastSystemFillLimit >= 0 && lastSystemFillLimit <= 1))

@@ -31,8 +31,8 @@ public final class Layout {
         return prepare(score, paper).pages();
     }
 
-    record Prepared(Scene scene, List<Pagination.SystemBox> boxes, Paper paper, Numbering numbering) {
-        List<Pagination.Page> pages() { return Pagination.fit(scene, boxes, paper, numbering); }
+    record Prepared(Scene scene, List<Pagination.SystemBox> boxes, Paper paper, Numbering numbering, SystemLayout hints) {
+        List<Pagination.Page> pages() { return Pagination.fit(scene, boxes, paper, numbering, hints); }
     }
 
     static Prepared prepare(Score score, Paper paper) {
@@ -43,7 +43,7 @@ public final class Layout {
             layout = new Layout(score, 10, paper.systemArea());
             scene = layout.systems(paper.width(), true, compression);
         }
-        return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering());
+        return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering(), score.systemLayout());
     }
 
     private Layout(Score score, double staffDistance, Paper paper) {
@@ -335,8 +335,10 @@ public final class Layout {
             double header = 0;
             for (var staff : score.staves())
                 header = Math.max(header, Signatures.opening(staff, first, true).width());
-            double left = paper.left() + score.names().indent(first, width - paper.left() - paper.right());
-            double capacity = width - left - paper.right() - header;
+            var insets = score.systemLayout().at(first);
+            double printable = width - paper.left() - paper.right() - insets.right();
+            double left = paper.left() + Math.max(insets.left(), score.names().indent(first, printable));
+            double capacity = width - left - paper.right() - insets.right() - header;
             double fixed = 0, rhythmic = 0, reserve = 0;
             boolean underlay = false;
             boolean isolated = true;
@@ -387,7 +389,6 @@ public final class Layout {
                             - Barlines.closing(score.form(), end);
                     boolean singleAttacks = isolated && !underlay;
                     occupied += singleAttacks ? reserve : rhythmic * RAGGED_SCALE;
-                    double printable = width - paper.left() - paper.right();
                     if (occupied < printable * score.lastSystemFillLimit()) {
                         // An isolated onset has no following attack to space against.
                         scale = singleAttacks ? Math.max(.68, Math.min(1, rhythm(2) * paddedBars / rhythmic))
@@ -479,6 +480,14 @@ public final class Layout {
                 int rowStart = ink.size();
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
+                if (staff > leading && visible.get(staff)) {
+                    Double gap = score.systemLayout().staffGap(first, staff);
+                    if (gap != null) {
+                        int above = visible.previousSetBit(staff - 1);
+                        var prior = score.staves().get(above).get(first);
+                        top = bottoms[above] - prior.ruleInset() + gap - start.ruleInset() - tighten;
+                    }
+                }
                 int lines = start.lines();
                 for (int i = 0; i < lines; i++) {
                     double line = top + start.ruleInset() + i * (start.tab() ? 1.5 : 1);

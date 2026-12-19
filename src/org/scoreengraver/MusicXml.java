@@ -26,6 +26,7 @@ public final class MusicXml {
                 .flatMap(e -> children(e, "supports").stream())
                 .filter(s -> "beam".equals(s.getAttribute("element")))
                 .map(s -> "yes".equals(s.getAttribute("type"))).findFirst();
+        var layout = new SystemLayout.Reader(root);
         StaffGroups groups = new StaffGroups();
         FormReader form = new FormReader();
         List<List<Bar>> result = new ArrayList<>();
@@ -43,7 +44,7 @@ public final class MusicXml {
                 for (Element e : children(measure, null)) {
                     switch (e.getTagName()) {
                         case "print" -> {
-                            placement.layout(e);
+                            layout.read(e, group.get(0).bars.size(), result.size(), placement);
                             if ("yes".equals(e.getAttribute("new-page"))) before = Break.PAGE;
                             else if (before == Break.AUTO && "yes".equals(e.getAttribute("new-system")))
                                 before = Break.SYSTEM;
@@ -105,7 +106,8 @@ public final class MusicXml {
             }
         }
         return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root),
-                form.finish(result.isEmpty() ? 0 : result.get(0).size()), Credits.musicXml(root), Numbering.musicXml(root), groups.names(root));
+                form.finish(result.isEmpty() ? 0 : result.get(0).size()), Credits.musicXml(root), Numbering.musicXml(root),
+                groups.names(root), StaffVisibility.ALL, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL, layout.finish());
     }
 
     private static final class Staff {
