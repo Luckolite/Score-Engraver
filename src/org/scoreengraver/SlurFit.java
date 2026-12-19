@@ -89,7 +89,7 @@ final class SlurFit {
 
     private static double tipX(Anchor anchor, int direction, int inward) {
         boolean insideStem = anchor.stem() == direction && direction == inward;
-        return insideStem ? anchor.x() + inward * .87 : anchor.headX() + inward * .12;
+        return insideStem ? anchor.headX() + inward * .87 : anchor.headX() + inward * .12;
     }
 
     private double attachment(SystemLine line, Anchor tip) {

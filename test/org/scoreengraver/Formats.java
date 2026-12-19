@@ -67,6 +67,14 @@ final class Formats {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
             credits(file);
+            String guitar = NATIVE.replace("<Staff>", """
+                    <Part><Staff/><Instrument><transposeChromatic>-12</transposeChromatic>
+                    <transposeDiatonic>-7</transposeDiatonic></Instrument></Part><Staff>
+                    """);
+            Files.writeString(file, guitar);
+            int written = ScoreFiles.read(file).staves().get(0).get(0).events().get(0).step();
+            Files.writeString(file, guitar.replace("<Score>", "<Score><Style><concertPitch>1</concertPitch></Style>"));
+            require(written == ScoreFiles.read(file).staves().get(0).get(0).events().get(0).step() + 7);
             legacy(file);
             tablature(file);
             Files.writeString(file, NATIVE.replace("</Measure>", "<LayoutBreak><subtype>page</subtype>"

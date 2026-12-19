@@ -26,6 +26,7 @@ final class Curves {
         List<Span> spans = new ArrayList<>();
         for (int bar = 0; bar < bars.size(); bar++) {
             List<Event> events = bars.get(bar).events();
+            var voices = new VoicePlan(bars.get(bar));
             for (int i = 0; i < events.size(); i++) {
                 Event event = events.get(i);
                 for (Endpoint end : event.style().endpoints()) {
@@ -34,7 +35,11 @@ final class Curves {
                     var starts = open.computeIfAbsent(key, k -> new ArrayDeque<>());
                     Point point = new Point(bar, i);
                     if (end.start()) {
-                        starts.push(new Start(point, end.direction()));
+                        // Opposing voices curve outwards to leave the other voice clear.
+                        int direction = end.direction();
+                        if (direction == 0 && voices.active())
+                            direction = voices.direction(event, 0);
+                        starts.push(new Start(point, direction));
                     } else if (!starts.isEmpty()) {
                         Start start = starts.pop();
                         spans.add(new Span(start.point, point, end.kind(), start.direction));

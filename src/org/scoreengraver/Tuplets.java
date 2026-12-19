@@ -71,7 +71,7 @@ final class Tuplets {
             for (Chord chord : chords) {
                 Event e = chord.event();
                 if (!span.contains(e)) continue;
-                double x = position.applyAsDouble(e);
+                double x = position.applyAsDouble(e) + chord.shift();
                 left = Math.min(left, x - .55);
                 right = Math.max(right, x + .55);
                 direction += chord.direction();

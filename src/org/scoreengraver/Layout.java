@@ -273,7 +273,7 @@ public final class Layout {
         var heading = new Heading(score.credits(), paper, width);
         var lyrics = score.staves().stream().map(LyricLayout::new).toList();
         var curves = score.staves().stream().map(Curves::new).toList();
-        double y = 10, previousBottom = 0;
+        double y = 10, previousBottom = 0, previousRule = 0;
         Skyline previous = null;
         int count = score.staves().size();
         List<Expressions> expressions = new ArrayList<>();
@@ -343,7 +343,10 @@ public final class Layout {
                     if (first == 0) edge = heading.above(ink, edge);
                     if (previous != null) {
                         double extra = previous.separation(skyline) - (edge - previousBottom);
-                        minimumGap = Math.max(.5, 2.5 - extra);
+                        // Adjacent envelopes can interlock wherever their ink clears.
+                        // Keep at least seven spaces between the outermost staff rules.
+                        double padding = previousBottom - previousRule + top - edge;
+                        minimumGap = Math.max(7 - padding, 2.5 - extra);
                     }
                 }
                 double needed = staff == 0 ? previousBottom + 4 - edge : 2 - previous.separation(skyline);
@@ -373,6 +376,7 @@ public final class Layout {
             if (end == grids.size()) previousBottom = heading.below(ink, previousBottom);
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size()));
+            previousRule = bottomLine;
             y = bottomLine + 16;
             first = end;
         }

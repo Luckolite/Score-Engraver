@@ -10,9 +10,20 @@ import static org.scoreengraver.Score.*;
 
 /** One written attack. Coordinates are relative to the rhythmic column and staff top. */
 record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
-             double left, double right, double before, double after) {
+             double left, double right, double before, double after, double shift) {
     private record Attack(String voice, Time onset, int grace) {}
-    record Head(int index, double offset, double y, double accidental, double dotY) {}
+    record Head(int index, double offset, double y, double accidental, double dotY, boolean shared) {}
+
+    Chord moveRest(double y) {
+        var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, y - .5, false)).toList();
+        return new Chord(event, moved, group, direction, size, y, y, left, right, before, after, shift);
+    }
+
+    Chord displace(double dx, List<Integer> shared) {
+        var moved = heads.stream().map(h -> new Head(h.index, h.offset, h.y, h.accidental - dx,
+                h.dotY, dx == 0 && shared.contains(h.index))).toList();
+        return new Chord(event, moved, group, direction, size, high, low, left, right, before, after + dx, dx);
+    }
 
     static List<Chord> plan(Bar bar) {
         Map<Attack, List<Integer>> groups = new LinkedHashMap<>();
@@ -23,7 +34,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         }
         List<Chord> result = new ArrayList<>();
         var plan = new BeamPlan();
-        for (var indices : groups.values()) result.add(place(bar, indices, plan));
+        var voices = new VoicePlan(bar);
+        for (var indices : groups.values()) result.add(place(bar, indices, plan, voices));
+        voices.resolve(bar, result);
         return result;
     }
 
@@ -39,7 +52,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         return 4 - .5 * (note.step() - bar.at(note.onset()).clef().bottomStep());
     }
 
-    private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan) {
+    private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices) {
         List<Event> notes = bar.events();
         Event first = notes.get(indices.get(0));
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
@@ -51,7 +64,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             high = Math.min(y, high);
             low = Math.max(y, low);
         }
-        int preferred = first.stem() != 0 ? first.stem() : first.grace() || high + low >= 4 ? 1 : -1;
+        int preferred = voices.direction(first, first.grace() || high + low >= 4 ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
         int direction = member.direction();
         double size = first.grace() ? .68 : 1;
@@ -67,7 +80,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             Event note = notes.get(i);
             double y = height(bar, note);
             if (!note.visible()) {
-                heads.add(new Head(i, 0, y, 0, y));
+                heads.add(new Head(i, 0, y, 0, y, false));
                 continue;
             }
             shifted = !shifted && Math.abs(y - previous) == .5;
@@ -86,9 +99,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 while (!dots.add(dotY)) dotY -= direction;
                 after = Math.max(after, size * .55 * note.dots());
             }
-            heads.add(new Head(i, offset, y, -(1.88 + 1.18 * lane) * size, dotY));
+            heads.add(new Head(i, offset, y, -(1.88 + 1.18 * lane) * size, dotY, false));
         }
         double before = -left + (lanes.isEmpty() ? 0 : (1.4 + 1.18 * (lanes.size() - 1)) * size);
-        return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after);
+        return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after, 0);
     }
 }

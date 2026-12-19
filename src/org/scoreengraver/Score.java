@@ -134,7 +134,10 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics) {
         static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of(), null, List.of());
         public Style {
-            endpoints = List.copyOf(endpoints);
+            // A chain note may encode the outgoing tie before the incoming one.
+            // Close existing spans before opening any new spans with the same key.
+            endpoints = endpoints.size() < 2 ? List.copyOf(endpoints)
+                    : endpoints.stream().sorted(java.util.Comparator.comparing(Endpoint::start)).toList();
             lyrics = List.copyOf(lyrics);
         }
     }

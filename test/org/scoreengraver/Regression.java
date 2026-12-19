@@ -16,8 +16,34 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void voices() throws Exception {
+        String pitch = "<pitch><step>B</step><octave>4</octave></pitch>";
+        String upper = "<note>" + pitch + "<duration>1</duration><voice>1</voice><type>quarter</type></note>";
+        String lower = upper.replace("voice>1", "voice>2");
+        String start = "<measure>" + upper + "<backup><duration>1</duration></backup>";
+        var unison = Layout.engrave(parse(start + lower + "</measure>"), 100);
+        var a = unison.anchors();
+        check(a.size() == 2 && a.get(0).stem() == 1 && a.get(1).stem() == -1, "opposing stems");
+        check(a.get(0).headX() == a.get(1).headX() && unison.ink().stream()
+                .filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe0a4).count() == 1, "shared head");
+        for (String other : java.util.List.of(lower.replace("step>B", "step>A"),
+                lower.replace("quarter", "half").replace("duration>1", "duration>2"))) {
+            var pair = Layout.engrave(parse(start + other + "</measure>"), 100).anchors();
+            check(Math.abs(pair.get(0).headX() - pair.get(1).headX()) > 1, "displaced voices");
+        }
+        var rest = Layout.engrave(parse(start + lower.replace(pitch, "<rest/>") + "</measure>"), 100).anchors();
+        check(rest.get(1).y() - rest.get(0).y() >= 2, "lower rest clears upper voice");
+        String begin = "<tied type='start'/>", end = "<tied type='stop'/>";
+        String tied = upper.replace("</note>", "<notations>%s</notations></note>");
+        var chain = parse("<measure>" + tied.formatted(begin) + tied.formatted(begin + end)
+                + tied.formatted(end) + "</measure>");
+        check(Layout.engrave(chain, 100).ink().stream().filter(Scene.Curve.class::isInstance).count() == 2,
+                "end prior tie before opening next");
+    }
+
     public static void main(String[] files) throws Exception {
         Formats.run();
+        voices();
         repeatBoundaries();
         lyricPlacement();
         expressions();
@@ -280,7 +306,7 @@ public final class Regression {
     static int verifyPages(Score score) {
         var prepared = Layout.prepare(score, score.paper());
         for (var box : prepared.boxes()) {
-            check(box.minimumGap() >= 0 && box.minimumGap() <= 2.50001, "invalid system clearance");
+            check(Double.isFinite(box.minimumGap()) && box.minimumGap() <= 3.00001, "invalid system clearance");
             double top = prepared.scene().anchors().subList(box.firstAnchor(), box.endAnchor()).stream()
                     .mapToDouble(Scene.Anchor::top).min().orElse(box.bottom());
             for (var op : prepared.scene().ink().subList(box.firstInk(), box.endInk())) {

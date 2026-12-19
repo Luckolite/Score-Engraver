@@ -18,9 +18,19 @@ final class MuseScore {
         List<List<Bar>> staves = new ArrayList<>();
         Element score = scores.get(0);
         FormReader form = new FormReader();
+        Element styles = style == null ? score : style;
+        boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         for (Element staff : children(score, "Staff")) {
             var state = new Staff();
+            if (!concert && staves.size() < definitions.size()) {
+                var part = (Element) definitions.get(staves.size()).getParentNode();
+                for (Element instrument : children(part, "Instrument")) {
+                    state.written = new Transposition(number(instrument, "transposeChromatic", 0),
+                            number(instrument, "transposeDiatonic", 0));
+                    break;
+                }
+            }
             state.division = number(score, "Division", 480);
             if (staves.size() < definitions.size())
                 for (var type : children(definitions.get(staves.size()), "StaffType"))
@@ -43,6 +53,7 @@ final class MuseScore {
     }
 
     private static final class Staff {
+        Transposition written = new Transposition(0, 0);
         final SignatureTrack track = new SignatureTrack();
         int strings = 6, division;
         Time measureStart = Time.ZERO;
@@ -84,8 +95,14 @@ final class MuseScore {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
                         cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
                     }
-                    case "Clef" -> track.clef(cursor, clef(text(item, "concertClefType")));
-                    case "KeySig" -> track.key(cursor, number(item, "concertKey", number(item, "accidental", 0)));
+                    case "Clef" -> {
+                        String sign = written.chromatic != 0 ? text(item, "transposingClefType") : "";
+                        track.clef(cursor, clef(sign.isEmpty() ? text(item, "concertClefType") : sign));
+                    }
+                    case "KeySig" -> {
+                        int key = number(item, "concertKey", number(item, "accidental", 0));
+                        track.key(cursor, written.chromatic == 0 ? key : number(item, "actualKey", written.key(key)));
+                    }
                     case "TimeSig" -> track.meter(cursor, new Meter(number(item, "sigN", track.openingMeter().beats()),
                             number(item, "sigD", track.openingMeter().unit())));
                     case "location" -> {
@@ -136,7 +153,7 @@ final class MuseScore {
                             boolean first = true;
                             var marks = marks(item);
                             for (Element note : children(item, "Note")) {
-                                Pitch p = pitch(note);
+                                Pitch p = pitch(note, written);
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         accidental(note), value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), List.of(), marks, style(item, note, first)));
@@ -173,10 +190,25 @@ final class MuseScore {
     private static final int[] NATURAL = {0, 2, 4, 5, 7, 9, 11};
     private static final int[] DEFAULT_TPC = {14, 21, 16, 11, 18, 13, 20, 15, 10, 17, 12, 19};
 
-    private static Pitch pitch(Element note) throws SAXException {
+    /** Native pitches are sounding MIDI. Written spelling uses the inverse instrument interval. */
+    private record Transposition(int chromatic, int diatonic) {
+        int fifths() { return 12 * diatonic - 7 * chromatic; }
+
+        int key(int concert) {
+            int result = concert + fifths();
+            if (result > 7 || result < -7) result = Math.floorMod(result + 6, 12) - 6;
+            return result;
+        }
+    }
+
+    private static Pitch pitch(Element note, Transposition written) throws SAXException {
         int midi = number(note, "pitch", -1);
         if (midi < 0 || midi > 127) throw new SAXException("Invalid MIDI pitch");
         int tpc = number(note, "tpc", DEFAULT_TPC[midi % 12]);
+        if (written.chromatic != 0) {
+            midi -= written.chromatic;
+            tpc = number(note, "tpc2", tpc + written.fifths());
+        }
         int degree = Harmony.degree(tpc);
         int alter = Harmony.alteration(tpc);
         int c = midi - alter - NATURAL[degree];

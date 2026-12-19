@@ -19,7 +19,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
         for (Chord chord : chords) {
             Event e = chord.event();
-            double x = position.applyAsDouble(e);
+            double column = position.applyAsDouble(e);
+            double x = column + chord.shift();
             double high = top + chord.high(), low = top + chord.low();
             double size = chord.size();
             for (Chord.Head h : chord.heads()) {
@@ -29,7 +30,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 boolean fullRest = note.step() == null && note.value() == 1 && note.onset().equals(Time.ZERO)
                         && note.duration().equals(measure.opening().meter().duration());
                 double origin = fullRest ? center : x;
-                anchors.add(new Anchor(staff, bar, h.index(), x, y, top, origin + h.offset(), chord.direction()));
+                anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
                 if (!note.visible()) continue;
                 if (measure.tab() && note.step() != null)
                     ink.add(new TabNumber(x, y, note.style().fret().number()));
@@ -68,10 +69,12 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double x = origin + h.offset(), y = top + h.y(), size = chord.size();
         int value = note.value();
         if (note.step() == null) {
+            if (value <= 2 && (y < top || y > top + 4))
+                ink.add(new Line(x - .92, y, x + .92, y, .16));
             ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - .55 * size, y, size));
         } else {
             int glyph = value == 1 ? 0xe0a2 : value == 2 ? 0xe0a3 : 0xe0a4;
-            ink.add(new Glyph(glyph, x - (value == 1 ? .85 : .59) * size, y, size));
+            if (!h.shared()) ink.add(new Glyph(glyph, x - (value == 1 ? .85 : .59) * size, y, size));
             int accidental = switch (note.accidental()) {
                 case "sharp" -> 0xe262;
                 case "flat" -> 0xe260;
@@ -82,6 +85,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             };
             if (accidental != 0) ink.add(new Glyph(accidental, origin + chord.left() + h.accidental(), y, size));
         }
+        if (h.shared()) return;
         for (int i = 0; i < note.dots(); i++)
             ink.add(new Glyph(0xe1e7, origin + chord.right() + (.95 + i * .55) * size,
                     top + h.dotY(), size));
@@ -161,7 +165,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (group.size() == 1 && s.note.value() >= 8)
                 ink.add(new Glyph(0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3)
                         + (sign < 0 ? 1 : 0), x - .06 * s.size, y, s.size));
-            if (s.note.style().slash()) {
+            if (i == 0 && s.note.style().slash()) {
                 double center = y + sign * 1.1;
                 ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13));
             }
