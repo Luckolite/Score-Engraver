@@ -61,6 +61,34 @@ final class Formats {
         require(nativeScore.credits().get(0).equals(score.credits().get(0)));
         require(nativeScore.numbering().system(0).equals("71"));
         require(nativeScore.names().indent(0, 100) > 0);
+
+        String words = "<credit><credit-type>title</credit-type>"
+                + "<credit-words font-size='20' font-weight='bold'>Over</credit-words>"
+                + "<credit-words font-size='20'>ture </credit-words>"
+                + "<credit-words font-size='12' font-style='italic'>for winds</credit-words></credit>";
+        Files.writeString(file, XML.replace("<part>", words + "<part>"));
+        var mixed = ScoreFiles.read(file).credits().get(0);
+        Files.writeString(file, NATIVE.replace("<Staff>", """
+                <Style><titleFontSize>20</titleFontSize><subTitleFontStyle>3</subTitleFontStyle></Style>
+                <Staff><VBox><Text><style>Title</style><text><b>Over</b>ture <font size="12"/><i>for winds</i></text></Text>
+                  <Text><style>Subtitle</style><text>Part I<br/>Andante</text></Text></VBox>
+                """));
+        var titles = ScoreFiles.read(file).credits();
+        require(titles.get(0).equals(mixed));
+        require(titles.get(1).text().equals("Part I\nAndante"));
+        var subtitle = titles.get(1).content().runs().get(0).style();
+        require(subtitle.bold() && subtitle.italic());
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        var paper = new Paper(32, 100, 5, 5, 5, 5, 25.4 / 18);
+        new Heading(titles, paper, paper.width()).above(ink, 50);
+        var first = (Scene.Caption) ink.get(0);
+        var second = (Scene.Caption) ink.get(1);
+        require(ink.size() == 4 && first.text().equals("Overture") && second.text().equals("for winds"));
+        require(first.content().runs().size() == 2 && first.content().runs().get(0).style().bold());
+        require(first.content().width(first.size()) <= 22.00001 && first.size() < 5);
+        require(second.size() == 3 && second.content().runs().get(0).style().italic());
+        var svg = Svg.render(new Scene(32, 100, ink, java.util.List.of()), new byte[0]);
+        require(svg.contains("font:italic 3.0px serif'>for winds</tspan>"));
     }
 
     private static java.util.List<String> margins(Scene scene) {

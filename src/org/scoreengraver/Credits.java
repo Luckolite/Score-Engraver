@@ -6,17 +6,22 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.w3c.dom.Element;
+import org.scoreengraver.Score.TextStyle;
 import static org.scoreengraver.Xml.*;
 
 /** Printed credits take precedence over catalogue metadata, independently for each role. */
 public final class Credits {
     public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, FOOTER, MEASURE, INSTRUMENT, LYRIC }
-    public record Entry(Role role, String text, double points) {}
+    /** Sizes stay in physical points until the destination paper is known. */
+    public record Entry(Role role, StyledText content, double points) {
+        public Entry(Role role, String text, double points) { this(role, new StyledText(text), points); }
+        public String text() { return content.value(); }
+    }
 
     private final Map<Role, List<Entry>> entries = new EnumMap<>(Role.class);
 
-    private void add(String type, String value, String size) {
-        Role role = switch (type.toLowerCase(Locale.ROOT)) {
+    private static Role role(String type) {
+        return switch (type.toLowerCase(Locale.ROOT)) {
             case "title", "worktitle" -> Role.TITLE;
             case "subtitle" -> Role.SUBTITLE;
             case "composer" -> Role.COMPOSER;
@@ -25,15 +30,31 @@ public final class Credits {
             case "rights", "copyright" -> Role.RIGHTS;
             default -> null;
         };
-        if (role == null || value.isBlank()) return;
-        double points = TextMetrics.points(size, switch (role) {
+    }
+
+    private static double points(Role role) {
+        return switch (role) {
             case TITLE -> 24;
             case SUBTITLE -> 13;
             case RIGHTS -> 9;
             default -> 11;
-        });
+        };
+    }
+
+    private void add(String type, String value) {
+        Role role = role(type);
+        if (role != null) add(role, new StyledText(value.strip()), points(role));
+    }
+
+    private void add(Role role, StyledText content, double points) {
+        if (content.value().isBlank()) return;
+        if (content.runs().size() == 1) {
+            var style = content.runs().get(0).style();
+            points = style.size();
+            if (!style.bold() && !style.italic()) content = new StyledText(content.value());
+        }
         var lines = entries.computeIfAbsent(role, key -> new ArrayList<>());
-        var entry = new Entry(role, value.strip(), points);
+        var entry = new Entry(role, content, points);
         if (!lines.contains(entry)) lines.add(entry);
     }
 
@@ -49,23 +70,31 @@ public final class Credits {
             if (!page.isEmpty() && !page.equals("1")) continue;
             var runs = children(credit, "credit-words");
             if (runs.isEmpty()) continue;
-            var text = new StringBuilder();
-            for (Element run : runs) text.append(run.getTextContent());
-            printed.add(text(credit, "credit-type"), text.toString(), runs.get(0).getAttribute("font-size"));
+            Role role = role(text(credit, "credit-type"));
+            if (role == null) continue;
+            var text = new StyledText.Builder();
+            double size = TextMetrics.points(runs.get(0).getAttribute("font-size"), points(role));
+            for (Element run : runs) {
+                var style = new TextStyle("bold".equals(run.getAttribute("font-weight")),
+                        "italic".equals(run.getAttribute("font-style")),
+                        TextMetrics.points(run.getAttribute("font-size"), size));
+                text.append(run.getTextContent(), style);
+            }
+            printed.add(role, text.build(new TextStyle(false, false, size)), size);
         }
         var fallback = new Credits();
-        for (Element work : children(root, "work")) fallback.add("title", text(work, "work-title"), "");
-        if (!fallback.entries.containsKey(Role.TITLE)) fallback.add("title", text(root, "movement-title"), "");
+        for (Element work : children(root, "work")) fallback.add("title", text(work, "work-title"));
+        if (!fallback.entries.containsKey(Role.TITLE)) fallback.add("title", text(root, "movement-title"));
         for (Element identification : children(root, "identification")) {
             for (Element creator : children(identification, "creator"))
-                fallback.add(creator.getAttribute("type"), creator.getTextContent(), "");
+                fallback.add(creator.getAttribute("type"), creator.getTextContent());
             for (Element rights : children(identification, "rights"))
-                fallback.add("rights", rights.getTextContent(), "");
+                fallback.add("rights", rights.getTextContent());
         }
         return printed.finish(fallback);
     }
 
-    static List<Entry> nativeScore(Element score) {
+    static List<Entry> nativeScore(Element score, Element styles) {
         var printed = new Credits();
         for (Element staff : children(score, "Staff")) {
             for (Element item : children(staff, null)) {
@@ -73,12 +102,20 @@ public final class Credits {
                 if (!item.getTagName().equals("VBox")) continue;
                 for (Element label : children(item, "Text")) {
                     if (text(label, "visible").equals("0")) continue;
-                    for (Element run : children(label, "text")) {
-                        String size = text(label, "size");
-                        for (Element font : children(run, "font"))
-                            if (font.hasAttribute("size")) size = font.getAttribute("size");
-                        printed.add(text(label, "style"), run.getTextContent(), size);
+                    Role role = role(text(label, "style"));
+                    if (role == null) continue;
+                    String key = role == Role.SUBTITLE ? "subTitle" : role.name().toLowerCase(Locale.ROOT);
+                    double size = points(role);
+                    int flags = 0;
+                    for (Element style : children(styles, "Style")) {
+                        size = TextMetrics.points(text(style, key + "FontSize"), size);
+                        flags = number(style, key + "FontStyle", flags);
                     }
+                    flags = number(label, "fontStyle", flags);
+                    size = TextMetrics.points(text(label, "size"), size);
+                    var base = new TextStyle((flags & 1) != 0, (flags & 2) != 0, size);
+                    for (Element run : children(label, "text"))
+                        printed.add(role, NativeText.credit(run, base), size);
                 }
             }
         }
@@ -87,9 +124,9 @@ public final class Credits {
         for (Element meta : children(score, "metaTag")) {
             String name = meta.getAttribute("name");
             if (name.equals("movementTitle")) movement = meta.getTextContent();
-            else fallback.add(name, meta.getTextContent(), "");
+            else fallback.add(name, meta.getTextContent());
         }
-        if (!fallback.entries.containsKey(Role.TITLE)) fallback.add("title", movement, "");
+        if (!fallback.entries.containsKey(Role.TITLE)) fallback.add("title", movement);
         return printed.finish(fallback);
     }
 }

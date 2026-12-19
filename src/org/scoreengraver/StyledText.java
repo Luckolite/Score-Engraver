@@ -39,6 +39,58 @@ public record StyledText(String value, List<Run> runs) {
         return width;
     }
 
+    StyledText scaled(double factor) {
+        if (runs.isEmpty() || factor == 1) return this;
+        return new StyledText(value, runs.stream().map(run -> {
+            var s = run.style();
+            return new Run(run.text(), new TextStyle(s.bold(), s.italic(), s.size() * factor));
+        }).toList());
+    }
+
+    private StyledText slice(int start, int end) {
+        if (start == 0 && end == value.length()) return this;
+        if (runs.isEmpty()) return new StyledText(value.substring(start, end));
+        var result = new Builder();
+        int offset = 0;
+        for (Run run : runs) {
+            int next = offset + run.text.length();
+            if (next > start)
+                result.append(run.text.substring(Math.max(0, start - offset), Math.min(end, next) - offset), run.style);
+            if (next >= end) break;
+            offset = next;
+        }
+        return result.buildLine();
+    }
+
+    /** Break at whitespace, never at a change of style inside a word. */
+    List<StyledText> wrap(double width, double fallback) {
+        var rows = new ArrayList<StyledText>();
+        for (var line : lines()) {
+            if (line.value.isBlank()) continue;
+            if (line.value.equals(line.value.strip()) && line.width(fallback) <= width) {
+                rows.add(line);
+                continue;
+            }
+            var words = WORD.matcher(line.value);
+            int first = 0, last = 0;
+            double used = 0;
+            while (words.find()) {
+                if (last == 0) first = words.start();
+                double extra = line.slice(Math.max(last, first), words.end()).width(fallback);
+                if (last > first && used + extra > width) {
+                    rows.add(line.slice(first, last));
+                    first = words.start();
+                    used = line.slice(first, words.end()).width(fallback);
+                } else used += extra;
+                last = words.end();
+            }
+            if (last > first) rows.add(line.slice(first, last));
+        }
+        return rows;
+    }
+
+    private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("\\S+");
+
     List<StyledText> lines() {
         if (!BREAK.matcher(value).find()) return List.of(this);
         List<StyledText> lines = new ArrayList<>();

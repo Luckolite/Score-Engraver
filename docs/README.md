@@ -203,7 +203,12 @@ and `Svg.render(scene, font)`.
   shows the MusicXML forms. Dashed and dotted slides fit whole marks between the noteheads.
 * Chord plans displaced seconds, accidental columns and dot positions.
 * Credits and Heading select first-page titles and bylines, with catalogue
-  metadata as a fallback. Rights text follows the final system. PartNames
+  metadata as a fallback. MusicXML credit words and MuseScore title blocks
+  keep bold, italic and point-size changes within a line. Heading converts
+  points to staff spaces for the selected paper, wraps at whitespace and
+  scales an oversized word as a unit. Titles default to regular weight.
+  Font families still depend on the output device. Rights text follows
+  the final system. PartNames
   handles full instrument names and abbreviations. Numbering keeps printed
   measure labels independent of zero-based event indices.
 * Layout reads current and legacy MuseScore measure stretch. It also reads

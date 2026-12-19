@@ -89,7 +89,7 @@ final class MuseScore {
         moves.apply(staves);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
-                form.nativeForm(staves, styles), Credits.nativeScore(score),
+                form.nativeForm(staves, styles), Credits.nativeScore(score, styles),
                 Numbering.nativeScore(score, styles),
                 PartNames.nativeScore(score, styles, staves.size(), changes), StaffVisibility.nativeStyle(styles),
                 spacing(styles, "measureSpacing", 1, 2, Score.DEFAULT_SPACING_RATIO),

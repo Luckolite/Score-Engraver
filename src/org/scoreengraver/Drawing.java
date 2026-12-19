@@ -36,7 +36,7 @@ abstract class Drawing {
             else if (op instanceof Caption c) {
                 if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
-                            new Type(c.size(), c.role() == Credits.Role.TITLE, c.role() == Credits.Role.MEASURE), false);
+                            new Type(c.size(), false, c.role() == Credits.Role.MEASURE), false);
                 else styled(c.content(), c.x(), c.y(), c.align());
             }
             else if (op instanceof Label l) label(l);

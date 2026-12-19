@@ -39,7 +39,7 @@ final class Heading {
         return edge + 2 + height(rights);
     }
 
-    private record Row(Role role, String text, double size) {}
+    private record Row(Role role, StyledText text, double size) {}
 
     private static double height(List<Row> rows) {
         return rows.stream().mapToDouble(row -> row.size * 1.23).sum();
@@ -63,23 +63,13 @@ final class Heading {
             for (var entry : credits) {
                 if (entry.role() != role) continue;
                 double size = entry.points() * unitsPerPoint;
-                for (String line : entry.text().split("\\R")) {
-                    String current = "";
-                    for (String token : line.strip().split("\\s+")) {
-                        String next = current.isEmpty() ? token : current + " " + token;
-                        if (!current.isEmpty() && TextMetrics.ems(next) * size > width) {
-                            rows.add(row(role, current, size, width));
-                            current = token;
-                        } else current = next;
-                    }
-                    if (!current.isEmpty()) rows.add(row(role, current, size, width));
+                var content = entry.content().scaled(unitsPerPoint);
+                for (var line : content.wrap(width, size)) {
+                    double scale = Math.min(1, width / line.width(size));
+                    rows.add(new Row(role, line.scaled(scale), line.height(size) * scale));
                 }
             }
         }
         return rows;
-    }
-
-    private static Row row(Role role, String text, double size, double width) {
-        return new Row(role, text, Math.min(size, width / TextMetrics.ems(text)));
     }
 }
