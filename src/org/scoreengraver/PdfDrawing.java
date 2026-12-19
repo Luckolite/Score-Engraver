@@ -199,10 +199,11 @@ final class PdfDrawing extends Drawing {
             value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
             start = end;
         }
-        drawRuns(content.value(), value, x, y, align, false);
+        TextLayout layout = drawRuns(content.value(), value, x, y, align, false);
+        drawDecorations(content, layout, x - offset(align, layout.getAdvance() / EM), y);
     }
 
-    private void drawRuns(String text, AttributedString value, double x, double y, Align align, boolean halo) {
+    private TextLayout drawRuns(String text, AttributedString value, double x, double y, Align align, boolean halo) {
         var runs = Metronome.MUSIC.matcher(text);
         while (runs.find()) {
             for (int i = runs.start(); i < runs.end(); i++)
@@ -210,7 +211,49 @@ final class PdfDrawing extends Drawing {
                     throw new IllegalArgumentException("Missing metronome glyph U+" + Integer.toHexString(text.charAt(i)));
             value.addAttribute(TextAttribute.FONT, music.deriveFont((float) (EM * Metronome.SIZE)), runs.start(), runs.end());
         }
-        drawText(text, new TextLayout(value.getIterator(), CONTEXT), x, y, align, 1.0 / EM, halo);
+        TextLayout layout = new TextLayout(value.getIterator(), CONTEXT);
+        drawText(text, layout, x, y, align, 1.0 / EM, halo);
+        return layout;
+    }
+
+    private void drawDecorations(StyledText content, TextLayout layout, double left, double y) {
+        int start = 0;
+        for (var run : content.runs()) {
+            int end = start + run.text().length();
+            var rules = run.style().decoration();
+            if (rules.visible()) {
+                // Each subpath is a visual highlight interval, even for mixed-direction text.
+                var path = layout.getLogicalHighlightShape(start, end).getPathIterator(null);
+                double[] point = new double[6];
+                double min = 0, max = 0;
+                while (!path.isDone()) {
+                    int kind = path.currentSegment(point);
+                    if (kind == PathIterator.SEG_MOVETO) min = max = point[0];
+                    else if (kind == PathIterator.SEG_LINETO) {
+                        min = Math.min(min, point[0]);
+                        max = Math.max(max, point[0]);
+                    } else if (kind == PathIterator.SEG_CLOSE && max > min) {
+                        double a = left + min / EM, b = left + max / EM, size = run.style().size();
+                        rules(a, b, y + .13 * size, size, rules.underline(), 1);
+                        rules(a, b, y - .83 * size, size, rules.overline(), -1);
+                        rules(a, b, y - .31 * size, size, rules.strike(), 1);
+                    }
+                    path.next();
+                }
+            }
+            start = end;
+        }
+    }
+
+    private void rules(double a, double b, double y, double size, int count, int direction) {
+        if (count == 0) return;
+        out.append("q ").append(number(.055 * size)).append(" w ");
+        for (int i = 0; i < count; i++) {
+            double level = y + i * .105 * size * direction;
+            out.append(number(a)).append(' ').append(number(level)).append(" m ")
+                    .append(number(b)).append(' ').append(number(level)).append(" l ");
+        }
+        out.append("S Q\n");
     }
 
     private void drawText(String value, TextLayout layout, double x, double y, Align align, double scale, boolean halo) {

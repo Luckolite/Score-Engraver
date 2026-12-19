@@ -168,7 +168,7 @@ public record StyledText(String value, List<Run> runs) {
         StyledText build(TextStyle base) {
             String raw = text.toString();
             String value = raw.strip();
-            if (value.isEmpty() || styles.size() == 1 && styles.get(0).equals(base) && base.families().isEmpty())
+            if (value.isEmpty() || styles.size() == 1 && styles.get(0).equals(base) && !base.hasExplicitAppearance())
                 return new StyledText(value);
             return finish(value, raw.length() - raw.stripLeading().length());
         }

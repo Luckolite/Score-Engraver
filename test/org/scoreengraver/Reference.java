@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import static org.scoreengraver.Scene.*;
 
-/** Compare drawn symbol inventory to MuseScore or tagged reference_renderer SVG. Geometry is evaluated separately. */
+/** Compare drawn symbol inventory to MuseScore or tagged reference SVG. Geometry is evaluated separately. */
 public final class Reference {
     private static String category(Ink ink) {
         if (ink instanceof Caption c) return switch (c.role()) {
@@ -185,7 +185,7 @@ public final class Reference {
                         && path.getAttribute("d").matches("[Mm][-0-9.eE+, ]+")) continue;
                 if (name.equals("HairpinSegment") && wedges.secondArm((org.w3c.dom.Element) nodes.item(j))) continue;
                 if (name.equals("Arpeggio") && rolls.continues((org.w3c.dom.Element) nodes.item(j))) continue;
-                // Transparent reference_renderer grobs keep their class but draw no paths.
+                // Transparent reference groups keep their class but draw no paths.
                 if (nodes.item(j) instanceof org.w3c.dom.Element group && group.getNodeName().equals("g")
                         && group.getElementsByTagName("*").getLength() == 0) continue;
                 reference.merge(switch (name) {
@@ -270,7 +270,7 @@ public final class Reference {
                 if (!t.label().isEmpty()) actual.merge("Tuplet", 1, Integer::sum);
                 if (t.bracket()) actual.merge("TupletBracket", t.label().isEmpty() ? 1 : 2, Integer::sum);
             } else if (ink instanceof MultiRest r) {
-                // reference_renderer emits one group per printed rest. MuseScore writes
+                // Tagged references emit one group per printed rest. MuseScore writes
                 // three strokes or a whole rest, followed by one path per digit.
                 actual.merge("MultiMeasureRest", 1, Integer::sum);
                 actual.merge("MMRest", (r.count() == 1 ? 1 : 3) + Integer.toString(r.count()).length(), Integer::sum);
@@ -280,7 +280,7 @@ public final class Reference {
 
     private static int differences(Map<String, Integer> reference, Map<String, Integer> actual, String scope) {
         int errors = 0;
-        // reference_renderer groups the strokes of each beam and emits different mark classes.
+        // Tagged references group the strokes of each beam and emit different mark classes.
         // Compare only shapes with a one-to-one counterpart in the tagged export.
         boolean lily = reference.containsKey("StaffSymbol");
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}

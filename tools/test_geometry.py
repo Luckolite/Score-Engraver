@@ -6,7 +6,6 @@ import unittest
 import geometry
 import slurs
 import tablature
-from reference_adapter import annotate
 
 
 def page(notes=(), staves=(0,), stem=None):
@@ -105,13 +104,6 @@ class GeometryTest(unittest.TestCase):
             geometry.measure(io.StringIO(svg), page([(1, 1)]), trace_staves=0, traces=traces)
         self.assertEqual(traces, [(True, 2), (False, 2)])
 
-    def test_full_tab_is_opt_in(self):
-        source = r'\context TabVoice = "v" {' + "\n}\n" + r"\layout {}"
-        self.assertNotIn(r"\tabFullNotation", annotate(source))
-        tagged = annotate(source, full_tab=True)
-        self.assertIn(r"\tabFullNotation", tagged)
-        self.assertIn("TabNoteHead.output-attributes", tagged)
-
     def test_frets_stay_on_their_strings(self):
         def output(fret):
             return io.StringIO(f"""<svg xmlns="http://www.w3.org/2000/svg">
@@ -160,7 +152,7 @@ class SlurTest(unittest.TestCase):
         self.assertAlmostEqual(shape.middle, .2)
         self.assertFalse(shape.reversal)
 
-    def test_vertical_chord_and_reference_renderer_join(self):
+    def test_vertical_chord_and_tagged_join(self):
         svg = b"""<svg><g class="Slur"><g>
           <path stroke-width=".05" d="M0 0C1.1 1 1.1 3 0 4L0 4C.9 3 .9 1 0 0z"/>
         </g></g></svg>"""

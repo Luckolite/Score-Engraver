@@ -1,8 +1,8 @@
-"""Compare printed frets on each string against full-notation reference_renderer SVG."""
+"""Compare printed frets on each string against full-notation reference SVG."""
 import argparse
 from xml.etree import ElementTree as ET
 
-from geometry import reference_renderer, numbers
+from geometry import tagged_reference, numbers
 
 
 def strings(path, count, reference):
@@ -10,7 +10,7 @@ def strings(path, count, reference):
     for item in ET.parse(path).iter():
         if reference:
             if item.get("class") == "StaffSymbol":
-                reference_renderer(item, lines, [])
+                tagged_reference(item, lines, [])
             elif item.get("class") == "TabNoteHead":
                 # The white knockout is centred on the string. The text baseline is lower.
                 box = item.find(".//{*}g/{*}rect/..")

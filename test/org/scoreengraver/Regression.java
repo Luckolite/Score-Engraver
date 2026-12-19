@@ -1118,6 +1118,7 @@ public final class Regression {
         styledLyrics();
         styledDirections();
         textFamilies();
+        textDecorations();
         expressions();
         rehearsalLabels();
         signatures();
@@ -1714,6 +1715,48 @@ public final class Regression {
         check(svg.contains("A &amp; B &lt; C") && !svg.contains("hidden"), "visible escaped words");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
                 && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
+    }
+
+    private static void textDecorations() throws Exception {
+        var xml = parse("""
+                <measure><direction><direction-type>
+                  <words underline="2" overline="1" line-through="1">steady</words>
+                </direction-type></direction><direction><direction-type>
+                  <rehearsal underline="1">A</rehearsal>
+                </direction-type></direction>
+                <note><rest/><duration>4</duration><type>whole</type></note></measure>
+                """);
+        var page = Layout.pages(xml, Paper.A4).get(0).scene();
+        var label = page.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.value().equals("steady")).findFirst().orElseThrow();
+        var rules = new TextDecoration(2, 1, 1);
+        check(label.style().decoration().equals(rules), "text decoration counts retained");
+        check(label.content().scaled(2).runs().get(0).style().decoration().equals(rules), "scaled text decoration");
+        String svg = Svg.render(page, new byte[0]);
+        check(svg.contains("text-decoration-line:underline;text-decoration-style:double")
+                && svg.contains("text-decoration-line:overline") && svg.contains("text-decoration-line:line-through"),
+                "SVG text decoration lines");
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <StaffText><text><u>steady <s>now</s></u> plain</text></StaffText>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8))), null);
+        var text = Layout.pages(nativeScore, Paper.A4).get(0).scene().ink().stream()
+                .filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).findFirst().orElseThrow();
+        var runs = text.content().runs();
+        check(runs.size() == 3 && runs.get(0).style().decoration().underline() == 1
+                && runs.get(1).style().decoration().equals(new TextDecoration(1, 0, 1))
+                && runs.get(2).style().decoration().equals(TextDecoration.NONE), "nested native decorations");
+        var creditsRoot = Xml.parse(new ByteArrayInputStream("""
+                <score-partwise><credit><credit-type>title</credit-type>
+                  <credit-words font-family="serif" underline="1">Decorated title</credit-words>
+                </credit></score-partwise>
+                """.getBytes(StandardCharsets.UTF_8)));
+        var credit = Credits.musicXml(creditsRoot).get(0).content().runs().get(0).style();
+        check(credit.decoration().underline() == 1 && credit.families().equals(java.util.List.of("serif")),
+                "uniform credit retains explicit appearance");
     }
 
     private static void textFamilies() throws Exception {

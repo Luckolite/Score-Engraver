@@ -47,6 +47,10 @@ Fields fit within the page margins. The renderer estimates text widths
 and uses browser fonts for SVG and installed or Java logical fonts for PDF.
 MusicXML words, lyrics and credits retain explicit font-family lists, and
 MuseScore inline font face changes retain their effect across line breaks.
+MusicXML words, lyrics and credits preserve underline, overline and strike-through,
+including parallel rules in PDF. SVG uses browser text decorations, rendering a
+requested triple rule as a double rule. MuseScore inline underline and strike-through
+are supported. [Text decorations](../examples/text-decorations.musicxml) illustrates these markings.
 Font widths are estimated independently of the installed fonts. Exact credit
 positions and other MuseScore macros remain unsupported.
 
@@ -110,7 +114,7 @@ SVG uses a uniform transformed staff group, and PDF applies the same scale
 to its local vector drawing. The score's anchor coordinates are in page
 staff spaces. A native 56% staff example (small flag at 70%, magnification
 at 80%) matched all 16 noteheads against MuseScore 4.7.5 by staff and written
-height. Neither MuseScore 4.7.5 nor reference_converter 2.26 retained the 70% size in
+height. MuseScore 4.7.5 did not retain the 70% size in
 the separate MusicXML example. Scene consumers can inspect the
 `Scaled` ink group and its transform, or use `Scene.leaves` for a symbol
 inventory. Cross-staff beams use consistent thickness and secondary spacing based on
@@ -150,7 +154,7 @@ the rules, rests, signatures and names disappear while a blank row remains.
 A later `print-object="yes"` restores the staff. The
 [cutaway example](../examples/cutaway.musicxml) shows both styles and the
 return of a silent violin. MuseScore 4.7.5 collapsed both hidden rows in
-this example, while reference_renderer's MusicXML converter printed both. The
+this example. The
 all-staves override also restores the rows.
 When a staff disappears between measures inside a system, its vertical
 slot stays in place while the staff rules, note ink and barlines are
@@ -313,15 +317,14 @@ and `Svg.render(scene, font)`.
   layout prints each fraction and uses their combined duration for rhythmic
   spacing, with automatic beams following the component beats.
   [Composite meter example](../examples/composite-meter.musicxml) renders
-  2/4 + 3/8 and 3/8 + 2/4. reference_renderer 2.26 preserved both fractions and its
-  automatic beams matched the example. MuseScore 4.7.5 imported only the
+  2/4 + 3/8 and 3/8 + 2/4. MuseScore 4.7.5 imported only the
   final fraction of each signature. Arbitrary native replacement text
   remains unsupported. MusicXML single-number, note and dotted-note
   symbols and all five fraction separators are shown in the
   [meter display example](../examples/meter-display.musicxml). These
   presentation settings leave the metrical fraction and event timing intact.
   Native MuseScore single-number signatures are also recognized. In the
-  display example, MuseScore 4.7.5 and reference_converter 2.26 preserved the first
+  display example, MuseScore 4.7.5 preserved the first
   single number but did not preserve the note symbols or separators.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
@@ -695,7 +698,7 @@ threshold is a house style choice. Add `--pages` to exercise source paper sizes 
 rendered slur counts with imported starts and continuations.
 
 Run `python tools/slurs.py build/references.tsv` to compare slur shapes
-with MuseScore or tagged reference_renderer SVGs. Each row reports medians for a range
+with MuseScore SVGs. Each row reports medians for a range
 of tip-to-tip distances in staff spaces. Lift is the distance from the chord
 to the cubic midpoint. Angle averages the two endpoint tangent angles relative
 to that chord, in degrees. Tip and middle include the outline stroke.
@@ -711,22 +714,13 @@ A high arch can be necessary to clear intervening notes.
 
 For spans of at least 40 staff
 spaces the median endpoint angle was 26.6° here and 24.5° in MuseScore
-(140 and 138 curves respectively). On the 99 MusicXML files the medians were 26.7° here
-(73 curves) and 30.0° in reference_renderer (80 curves). Different breaks and spacing
+(140 and 138 curves respectively). Different breaks and spacing
 can move slurs between groups. The groups compare distributions by span.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at
 dot and accidental centres and flags level tie crests within 0.15 staff spaces
 of a staff line. Use `SpanAudit` to check tie fragment counts. These checks
 cannot establish optical quality or detect spans omitted during import.
-
-The largest horizontal differences in four reference_renderer comparisons came from
-line layout. In three scores, filling a short last system reduced the largest
-difference from 22.41–22.48% to 3.90–4.18% of staff width. In the fourth,
-`reference_converter` joined lines of spoken text. A separate reference render with
-the two original line breaks restored reduced the largest difference from
-24.13% to 3.79%. Page turns still differed. The default benchmarks retain
-the original references and imported spacing settings.
 
 Run `python tools/geometry.py --batch build/references.tsv` with the same
 manifest as `Reference --batch`. Add `--fill=balanced` or another page fill
@@ -818,40 +812,6 @@ the change with a staff move or a link to a different staff. Both are covered
 by synthetic tests. Dense crossings and legacy markings still need visual review.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
-For an independent reference_renderer reference, convert a trusted MusicXML file locally
-with reference_converter, then run
-`python tools/reference_adapter.py build/input.ly build/tagged --reference_renderer PATH`.
-Use its SVG as the second geometry argument. Pass the tagged SVGs to
-`Reference` with `--pages` to compare visible noteheads, rests, slur fragments,
-tie fragments, dynamics and hairpins. A different line break can split a
-single span into more fragments. Each printed multimeasure rest counts once.
-The staff row check compares height and size counts within each row. Run the
-sequence check separately to follow heads through different line breaks.
-Horizontal distances, other marks, exact curves, typography and optical quality
-need separate checks.
-
-For numbered guitar tablature, add `--full-tab` to the tagging command to
-show rhythm and tied fret numbers. Run
-`python tools/tablature.py build/page.svg build/tagged.svg --strings 6`
-for each page. This compares fret numbers in order on each string in each
-system. It requires the same breaks and string count throughout. It does
-not check the timing of simultaneous frets.
-
-The 99-file comparison uses local reference copies. Eight XML declarations
-needed the encoding spelling `utf-8`. One tempo-only direction needed an
-empty words element for reference_converter. Two SVG captions needed an escaped
-ampersand before XML parsing. The six guitar strings were tuned down one
-semitone in MusicXML. The conversion emitted a whole tone instead, raising
-all 695 fret numbers by one. With the reference_renderer tuning alterations changed
-from `-1` to `-1/2`, all frets agreed with the printed output. An independent
-check against the source string and fret fields also matched all 695.
-The original scores were unchanged.
-
-The script expects the score layout
-from reference_converter 2.26 and adds staff identifiers to distinguish ledger notes.
-Use trusted files only. reference_renderer can execute Scheme code. These optional tools
-are external to the Java library.
-
 Three duet editions need additional page turns with silent staves visible.
 They span five, five and six pages here and six pages each in MuseScore.
 With `--staves=keep-first`, they span three, three and five pages. This
@@ -867,4 +827,4 @@ here and 27 in MuseScore.
 Remaining work includes complex voice crossings, additional
 spanners, automatic drum selection for missing maps, advanced tablature and Android
 rendering. Parity requires both structural checks and visual comparison with
-MuseScore and reference_renderer on representative scores.
+MuseScore on representative scores.

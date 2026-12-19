@@ -48,7 +48,7 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
         }
         boolean bold = style.bold() || rehearsal && !item.hasAttribute("font-weight");
         return new TextStyle(bold, style.italic(), style.size(),
-                shape == Shape.NONE ? NONE : new Enclosure(shape, .45, .13, 0), style.families());
+                shape == Shape.NONE ? NONE : new Enclosure(shape, .45, .13, 0), style.families(), style.decoration());
     }
 
     static TextStyle rehearsalStyle(Element styles) {
@@ -57,12 +57,16 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
             int flags = number(style, "rehearsalMarkFontStyle", 1);
             base = new TextStyle((flags & 1) != 0, (flags & 2) != 0,
                     TextMetrics.staffSize(text(style, "rehearsalMarkFontSize"), base.size()),
-                    nativeFrame(style, "rehearsalMarkFrame", base.enclosure()));
+                    nativeFrame(style, "rehearsalMarkFrame", base.enclosure()))
+                    .withDecoration(TextDecoration.nativeFlags(flags));
         }
         return base;
     }
 
     static TextStyle nativeItem(Element item, TextStyle base) {
+        int flags = number(item, "fontStyle", -1);
+        if (flags >= 0) base = base.withFlags((flags & 1) != 0, (flags & 2) != 0)
+                .withDecoration(TextDecoration.nativeFlags(flags));
         return base.withEnclosure(nativeFrame(item, "frame", base.enclosure()));
     }
 

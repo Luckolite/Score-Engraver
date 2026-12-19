@@ -299,7 +299,7 @@ abstract class Drawing {
             return;
         }
         String value = content.value();
-        if (!value.isEmpty() && !label.style().families().isEmpty()) {
+        if (!value.isEmpty() && label.style().hasExplicitAppearance()) {
             styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, label.style()))), label.x(), y, Align.LEFT);
             return;
         }

@@ -130,13 +130,6 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
 | MuseScore staff placement | 0.955 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
-| reference_renderer 2.26 symbols | 93/99 scores matched | Total counts of six symbol types across 400 reference pages |
-| reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |
-| reference_renderer note order | 98/98 five-line scores matched | 71,655 noteheads by staff, written height and size class |
-| reference_renderer staff rows | 85/98 scores matched | Same row inventory and page turns, with no close notehead pairs |
-| reference_renderer staff placement | 4.100 staff spaces mean absolute difference | Default spacing across 2,890 staff rows in 85 aligned scores. Median 1.890 spaces |
-| reference_renderer with [balanced spacing](docs/README.md#page-fill) | 2.052 staff spaces mean absolute difference | Same rows with `--fill=balanced`. Median 1.690 spaces |
-| reference_renderer guitar tablature | 695/695 frets matched | Three pages after correcting the converter’s tuning in the reference |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,
 splitting brackets and hairpins. Its MusicXML import omitted four grace-note
@@ -160,13 +153,9 @@ The row comparison excludes two files with tablature and 24 where MuseScore adde
 between written breaks. Across those 24 files, all 12,328 noteheads matched in staff order
 by written height and size class in a separate [sequence check](docs/README.md#verification).
 
-The reference_renderer comparison covers all 99 MusicXML files. Five scores differ in total
-tie and hairpin fragments, and one differs by a single slur fragment. All six have
-different system breaks. The guitar score’s written frets matched the MusicXML directly.
-The uncorrected reference_renderer conversion placed every fret one higher.
 [Comparison method and limits](docs/README.md#verification)
 
-These checks use private scores. They do not establish visual parity with MuseScore or reference_renderer.
+These checks use private scores. They do not establish visual parity with MuseScore.
 [Run the checks on your own scores](docs/README.md#verification)
 
 ## Integration and score model

@@ -74,10 +74,24 @@ public final class Svg extends Drawing {
                 out.append("serif");
             }
             out.append("'>");
+            var rules = style.decoration();
+            int spans = decoration("underline", rules.underline())
+                    + decoration("overline", rules.overline()) + decoration("line-through", rules.strike());
             inline(run.text());
+            for (int i = 0; i < spans; i++) out.append("</tspan>");
             out.append("</tspan>");
         }
         out.append("</text>");
+    }
+
+    private int decoration(String line, int count) {
+        if (count == 0) return 0;
+        out.append("<tspan style='text-decoration-line:").append(line);
+        if (count > 1) out.append(";text-decoration-style:double");
+        out.append(";text-decoration-thickness:.055em;text-decoration-skip-ink:none");
+        if (line.equals("underline")) out.append(";text-underline-offset:.13em");
+        out.append("'>");
+        return 1;
     }
 
     @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {

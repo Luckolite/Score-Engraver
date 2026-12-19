@@ -1,4 +1,4 @@
-"""Compare SVG pages against MuseScore or tagged reference_renderer SVG."""
+"""Compare SVG pages against MuseScore or tagged reference SVG."""
 import argparse
 import io
 import subprocess
@@ -34,8 +34,8 @@ def reference_head(item):
     return Head(tx + a * (min(xs) + max(xs)) / 2, ty + a * (min(ys) + max(ys)) / 2, a)
 
 
-def reference_renderer(item, lines, heads):
-    """Read translations from the SVG groups annotated by reference_adapter.py."""
+def tagged_reference(item, lines, heads):
+    """Read translations from tagged reference SVG groups."""
     if item.get("class") == "StaffSymbol":
         for group in item:
             line = group.find("{*}line")
@@ -76,7 +76,7 @@ def extract(path, reference, allow_empty=False, *, tops=None):
     for item, tx, ty, factor in elements:
         if reference:
             if item.get("class") in ("StaffSymbol", "NoteHead"):
-                reference_renderer(item, lines, heads)
+                tagged_reference(item, lines, heads)
             elif item.get("class") == "Stem" and item.get("points"):
                 stems.append(numbers(item.attrib["points"]))
             elif item.get("class") == "StaffLines":

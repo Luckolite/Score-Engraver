@@ -41,7 +41,8 @@ public final class PrintRegression {
                 new Caption(Credits.Role.LYRIC, new StyledText("Daylight", List.of(
                         new StyledText.Run("Day", new Score.TextStyle(true, false, 2)),
                         new StyledText.Run("light", new Score.TextStyle(false, true, 3)
-                                .withFamilies(List.of("Unavailable test family", "monospace"))))),
+                                .withFamilies(List.of("Unavailable test family", "monospace"))
+                                .withDecoration(new TextDecoration(3, 1, 2))))),
                         26, 45, 3, Align.CENTER),
                 new Diagram(60, 80, "Dm", new FretDiagram(5, 4,
                         List.of(FretDiagram.Marker.OPEN, FretDiagram.Marker.NONE, FretDiagram.Marker.MUTED),
@@ -90,6 +91,7 @@ public final class PrintRegression {
                     check(operators.contains("q 0 -1 1 0 "));
                     check(operators.contains("1 J [0 0.2] 0 d ") && operators.contains("2 J [0.3 0.3] 0 d "));
                     check(operators.contains(" c ") && operators.contains("1 G .28 w") && operators.contains("] 0 d"));
+                    check(operators.split("q 0.165 w ", -1).length == 4);
                 }
             }
             streams++;

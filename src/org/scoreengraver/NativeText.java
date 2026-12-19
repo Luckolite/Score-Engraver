@@ -40,7 +40,8 @@ final class NativeText {
                     if (child.hasAttribute("face")) style = style.withFamilies(TextFonts.parse(child.getAttribute("face")));
                 }
                 append(child, style.withFlags(style.bold() || child.getTagName().equals("b"),
-                        style.italic() || child.getTagName().equals("i")), words, points);
+                        style.italic() || child.getTagName().equals("i"))
+                        .withDecoration(style.decoration().withTag(child.getTagName())), words, points);
             } else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
                 words.append(n.getNodeValue(), style);
         }

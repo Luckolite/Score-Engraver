@@ -51,7 +51,8 @@ public final class Credits {
         if (content.runs().size() == 1) {
             var style = content.runs().get(0).style();
             points = style.size();
-            if (!style.bold() && !style.italic()) content = new StyledText(content.value());
+            if (!style.bold() && !style.italic() && !style.hasExplicitAppearance())
+                content = new StyledText(content.value());
         }
         var lines = entries.computeIfAbsent(role, key -> new ArrayList<>());
         var entry = new Entry(role, content, points);
@@ -81,7 +82,8 @@ public final class Credits {
             for (Element run : runs) {
                 var style = new TextStyle("bold".equals(run.getAttribute("font-weight")),
                         "italic".equals(run.getAttribute("font-style")),
-                        TextMetrics.points(run.getAttribute("font-size"), size)).withFamilies(TextFonts.parse(run.getAttribute("font-family")));
+                        TextMetrics.points(run.getAttribute("font-size"), size)).withFamilies(TextFonts.parse(run.getAttribute("font-family")))
+                        .withDecoration(TextDecoration.musicXml(run));
                 text.append(run.getTextContent(), style);
             }
             printed.add(role, text.build(new TextStyle(false, false, size)), size);
@@ -113,7 +115,8 @@ public final class Credits {
             }
             flags = number(label, "fontStyle", flags);
             size = TextMetrics.points(text(label, "size"), size);
-            var base = new TextStyle((flags & 1) != 0, (flags & 2) != 0, size);
+            var base = new TextStyle((flags & 1) != 0, (flags & 2) != 0, size)
+                    .withDecoration(TextDecoration.nativeFlags(flags));
             for (Element run : children(label, "text"))
                 printed.add(role, NativeText.credit(run, base), size);
         }

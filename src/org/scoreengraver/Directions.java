@@ -219,7 +219,7 @@ final class Directions {
         if (words.value().isEmpty()) return;
         if (words.runs().size() == 1) {
             style = words.runs().get(0).style().withEnclosure(style.enclosure());
-            if (style.families().isEmpty()) words = new StyledText(words.value());
+            if (!style.hasExplicitAppearance()) words = new StyledText(words.value());
         }
         if (mark == JUMP || mark == SIGN) style = style.withEnclosure(Enclosure.NONE);
         result.add(new Direction(time, mark, words, below(mark, placement), style, -1, null));
