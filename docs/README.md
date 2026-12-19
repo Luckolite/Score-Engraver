@@ -222,7 +222,9 @@ and `Svg.render(scene, font)`.
   again without changing the paper size or music scale.
 * Layout shares horizontal positions across staves and balances system widths.
 * Pagination balances whole systems between explicit page breaks, preserving
-  slur continuations, brackets and playback coordinates.
+  slur continuations, brackets and playback coordinates. It reserves room for
+  ink above and below the outer staves, then distributes spare page height
+  to even out system gaps within the score’s spacing limits.
 * Missing MusicXML note types can be recovered from an exact duration,
   including dots and tuplet ratios. Timing stays in the original divisions.
   MusicXml respects the exporter's beam declaration. When it is absent,
@@ -328,6 +330,11 @@ left to right, grouping centres rounded to a tenth of a staff space, then
 compares height and size class. It cannot distinguish equivalent heights in
 different clefs, confirm rhythm or identify hidden staves. It leaves the
 strict row comparison and exit status unchanged for a valid roster.
+
+On aligned pages the tool measures the absolute difference in the position
+of each top staff line from the page edge, in local staff spaces. When a
+distant notehead misses the nearest staff grid, a complete chain of ledger
+lines can identify the correct staff if only one candidate fits.
 
 The tool compares written heights and relative horizontal positions against a
 flattened MuseScore SVG. It measures glyph size relative to local staff

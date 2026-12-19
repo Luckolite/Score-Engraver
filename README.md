@@ -107,6 +107,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,258/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
+| MuseScore staff placement | 1.07 staff spaces mean absolute difference | 6,120 staff rows across 147 aligned scores |
 | reference_renderer 2.26 | 23/24 pages matched | Staff rows, written notehead heights and six symbol counts on nine scores |
 
 Three scores differ in overall symbol counts. MuseScore added line breaks in two,

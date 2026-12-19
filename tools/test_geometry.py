@@ -35,6 +35,23 @@ class GeometryTest(unittest.TestCase):
                 rows, _ = geometry.extract(page([(8, 1)], (0, 10.5), (8, end)), True)
                 self.assertEqual(len(rows[expected]), 1)
 
+    def test_ledger_chain_resolves_nearer_wrong_grid(self):
+        rules = "".join(f'<path stroke-width="0.11" d="M0 {top + i} L20 {top + i}"/>'
+                        for top in (0, 11.1) for i in range(5))
+        ledger = "".join(f'<path stroke-width="0.16" d="M4 {11.1 - i} L6 {11.1 - i}"/>'
+                         for i in range(1, 5))
+        note = '<text x="4.41" y="7.1" font-size="4">&#xE0A4;</text>'
+        rows, _ = geometry.extract(io.StringIO('<svg xmlns="http://www.w3.org/2000/svg">' + rules + ledger + note + "</svg>"), False)
+        self.assertFalse(rows[0])
+        self.assertAlmostEqual(rows[1][0].y, -4)
+
+    def test_vertical_positions_use_staff_spaces(self):
+        tops = []
+        geometry.collect([page([(4, 1)], (3, 14.5)), page([(2, 1)], (1,))], True, tops=tops)
+        self.assertEqual(len(tops), 3)
+        for actual, expected in zip(tops, (3, 14.5, 1)):
+            self.assertAlmostEqual(actual, expected)
+
     def test_rest_page_keeps_staff_rows(self):
         rows, _, turns = geometry.collect([page(), page([(2, 1)])], True)
         self.assertEqual(turns, [1])

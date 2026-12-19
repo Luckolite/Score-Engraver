@@ -58,9 +58,9 @@ def reference_renderer(item, lines, heads):
 MUSESCORE_SPACE = 1200 * 1.75 / 25.4
 
 
-def extract(path, reference, allow_empty=False):
+def extract(path, reference, allow_empty=False, *, tops=None):
     musescore = False
-    lines, heads, stems = [], [], []
+    lines, heads, stems, ledgers = [], [], [], []
     for item in ET.parse(path).iter():
         if reference:
             if item.get("class") in ("StaffSymbol", "NoteHead"):
@@ -72,6 +72,10 @@ def extract(path, reference, allow_empty=False):
             elif item.get("class") == "Note":
                 musescore = True
                 heads.append(reference_head(item))
+        elif item.get("stroke-width") == "0.16" and item.get("d"):
+            segment = numbers(item.attrib["d"])
+            if len(segment) == 4 and segment[1] == segment[3]:
+                ledgers.append(segment)
         elif item.get("stroke-width") == "0.11":
             lines.append(numbers(item.attrib["d"]))
         elif item.tag.endswith("}text") and (item.get("data-head-radius") or item.text in ("\ue0a2", "\ue0a3", "\ue0a4")):
@@ -88,6 +92,8 @@ def extract(path, reference, allow_empty=False):
         if space <= 0 or any(abs(lines[i + k][1] - top - k * space) > .02 * space for k in range(1, 4)):
             raise ValueError("Expected evenly spaced five-line staves")
         staves.append((left, top, right, space))
+        if tops is not None:
+            tops.append(top / space)
     rows = [[] for _ in staves]
     staff_count = max((h.staff for h in heads), default=0)
     if staff_count and len(rows) % staff_count:
@@ -104,6 +110,21 @@ def extract(path, reference, allow_empty=False):
             return abs(positions[j] * 2 - round(positions[j] * 2))
 
         row = min(candidates, key=lambda j: (max(.01, residual(j)), abs(positions[j] - 2)))
+        # On closely spaced systems a distant head can be nearer the wrong staff.
+        # Require a complete run of ledger lines on the candidate grid.
+        if ledgers and nearest > 3 and residual(row) > .01:
+            supported = []
+            for j in eligible:
+                pos = positions[j]
+                if residual(j) > .01 or abs(pos - 2) > nearest + 2:
+                    continue
+                _, top, _, space = staves[j]
+                levels = range(5, int(pos + .01) + 1) if pos > 4 else range(-1, int(pos - .01) - 1, -1)
+                if levels and all(any(x < head.x < end and abs((y - top) / space - level) < .01
+                                      for x, y, end, _ in ledgers) for level in levels):
+                    supported.append(j)
+            if len(supported) == 1:
+                row = supported[0]
         # For a distant ledger note, trace a directly attached
         # vertical stem towards a staff. Only accept a precise half-space match.
         if stems and nearest > 3:
@@ -131,11 +152,11 @@ def collisions(row):
             yield a, b
 
 
-def collect(paths, reference):
+def collect(paths, reference, *, tops=None):
     """Join pages in reading order while retaining the staff index of each turn."""
     rows, widths, turns = [], [], []
     for path in paths:
-        page, spans = extract(path, reference, allow_empty=len(paths) > 1)
+        page, spans = extract(path, reference, allow_empty=len(paths) > 1, tops=tops)
         rows.extend(page)
         widths.extend(spans)
         turns.append(len(rows))
@@ -151,6 +172,7 @@ class Result:
     unmatched: int
     overlaps: int
     same_turns: bool
+    vertical_errors: tuple[float, ...] = ()
 
     @property
     def exact(self):
@@ -174,8 +196,9 @@ def staff_sequences(rows, turns, staves):
 
 
 def measure(output, reference, more_output=(), more_reference=(), trace_staves=None):
-    rows, widths, turns = collect([output, *more_output], False)
-    refs, ref_widths, ref_turns = collect([reference, *more_reference], True)
+    tops, ref_tops = [], []
+    rows, widths, turns = collect([output, *more_output], False, tops=tops)
+    refs, ref_widths, ref_turns = collect([reference, *more_reference], True, tops=ref_tops)
     if trace_staves is not None:
         actual = staff_sequences(rows, turns, trace_staves)
         expected = staff_sequences(refs, ref_turns, trace_staves)
@@ -210,7 +233,11 @@ def measure(output, reference, more_output=(), more_reference=(), trace_staves=N
     print(f"{len(errors)}/{total} matched, {unmatched} unmatched heads, {overlaps} close pairs")
     if errors:
         print(f"Horizontal error in staff widths: median {statistics.median(errors):.2%}, max {max(errors):.2%}")
-    return Result(len(errors), total, unmatched, overlaps, turns == ref_turns)
+    vertical = ()
+    if not (unmatched or overlaps) and turns == ref_turns:
+        vertical = tuple(abs(a - b) for a, b in zip(tops, ref_tops))
+        print(f"Vertical error in staff spaces: mean {statistics.mean(vertical):.3f}, max {max(vertical):.3f}")
+    return Result(len(errors), total, unmatched, overlaps, turns == ref_turns, vertical)
 
 
 def compare(output, reference, more_output=(), more_reference=(), trace_staves=None):
@@ -238,6 +265,7 @@ def batch(manifest, classpath, trace_staves=None):
         raise ValueError("Expected one score and at least one reference page per row")
     command = ["java", "-cp", classpath, "org.scoreengraver.Reference", "--stream", manifest]
     compared = exact = aligned = matched = total = overlaps = 0
+    vertical = []
     with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
         for i, (_, *refs) in enumerate(entries, 1):
             pages = [io.BytesIO(read_block(proc.stdout, read_count(proc.stdout)))
@@ -248,6 +276,7 @@ def batch(manifest, classpath, trace_staves=None):
             except (ValueError, ET.ParseError) as exc:
                 print(f"Cannot compare: {exc}")
                 continue
+            vertical.extend(result.vertical_errors)
             compared += 1
             exact += result.exact
             aligned += not result.unmatched
@@ -259,6 +288,9 @@ def batch(manifest, classpath, trace_staves=None):
     print(f"{compared}/{len(entries)} comparable, {aligned} matched all heads, "
           f"{exact} passed including page turns and close pairs")
     print(f"{matched}/{total} output heads matched, {overlaps} close pairs")
+    if vertical:
+        print(f"Vertical error for {len(vertical)} staff rows in {exact} aligned scores: "
+              f"mean {statistics.mean(vertical):.3f}, median {statistics.median(vertical):.3f} staff spaces")
     return exact != len(entries)
 
 

@@ -588,7 +588,8 @@ public final class Layout {
             if (end == grids.size() && !(paged && score.numbering().running().suppliesRights()))
                 previousBottom = heading.below(ink, previousBottom);
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
-                    inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), visible.cardinality()));
+                    inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), visible.cardinality(),
+                    tops[leading] - inkTop, previousBottom - bottoms[visible.length() - 1]));
             previousRule = bottomLine;
             y = bottomLine + 16;
             first = end;

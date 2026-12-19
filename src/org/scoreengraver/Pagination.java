@@ -13,7 +13,8 @@ public final class Pagination {
     public record Page(int first, int end, Scene scene) {}
 
     record SystemBox(int first, int end, boolean pageBreak, double top, double bottom, double minimumGap,
-                     int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves) {
+                     int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves,
+                     double above, double below) {
         double height() { return bottom - top; }
         double preferredGap() { return Math.max(minimumGap, PREFERRED_GAP); }
     }
@@ -40,6 +41,37 @@ public final class Pagination {
             java.util.Arrays.fill(result, start, i, amount);
         }
         return result;
+    }
+
+    // Equalize rule-to-rule distances. A tall mark can force a larger gap,
+    // so reserve those gaps first and divide the rest among unconstrained pairs.
+    private static double ruleDistance(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing) {
+        if (rows.size() < 2) return 0;
+        double[] floors = new double[rows.size() - 1];
+        for (int i = 0; i < floors.length; i++) {
+            SystemBox next = rows.get(i + 1);
+            double padding = rows.get(i).below + next.above;
+            budget += padding;
+            floors[i] = padding + next.minimumGap;
+        }
+        // On a sparse page, limit expansion by the number of staff rows.
+        // A title block contributes one additional share on the first page.
+        double limit = spacing.maxGap();
+        if (spacing.fill() > 0) {
+            int staves = rows.stream().mapToInt(SystemBox::visibleStaves).sum();
+            int shares = rows.size();
+            if (rows.get(0).first == 0 && rows.get(0).above > spacing.upper()) shares++;
+            // Multi-staff groups need a wider boundary than the gaps inside them.
+            double weight = Math.min(spacing.systemWeight(), (double) shares / floors.length)
+                    + spacing.systemWeight() * (staves - rows.size()) / rows.size();
+            limit = Math.min(limit, spacing.systemGap() + spacing.fill() * weight);
+        }
+        java.util.Arrays.sort(floors);
+        for (int count = floors.length; count > 1; count--) {
+            if (floors[count - 1] <= budget / count) return Math.min(limit, budget / count);
+            budget -= floors[count - 1];
+        }
+        return Math.min(limit, budget);
     }
 
     static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering) {
@@ -106,16 +138,21 @@ public final class Pagination {
             i = end;
             double music = rows.stream().mapToDouble(SystemBox::height).sum();
             double minimum = rows.stream().skip(1).mapToDouble(SystemBox::minimumGap).sum();
-            double ideal = rows.stream().skip(1).mapToDouble(SystemBox::preferredGap).sum();
             double spare = capacity - music;
-            double factor = ideal > minimum ? Math.min(1, (spare - minimum) / (ideal - minimum)) : 1;
-            double extra = rows.size() == 1 ? 0 : Math.min(10, Math.max(0, spare - ideal) / (rows.size() - 1));
-            double y = sheet.top();
+            var spacing = sheet.spacing();
+            double upper = Math.max(0, spacing.upper() - rows.get(0).above);
+            double lower = Math.max(0, spacing.lower() - rows.get(rows.size() - 1).below);
+            double inset = upper + lower;
+            double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum) / inset));
+            double distance = ruleDistance(rows, spare - fraction * inset, spacing);
+            double y = sheet.top() + upper * fraction;
+            SystemBox previous = null;
             var ink = new ArrayList<Scene.Ink>();
             var anchors = new ArrayList<Scene.Anchor>();
             for (var row : rows) {
-                if (row != rows.get(0))
-                    y += row.minimumGap + factor * (row.preferredGap() - row.minimumGap) + extra;
+                if (previous != null)
+                    y += Math.max(row.minimumGap, distance - previous.below - row.above);
+                previous = row;
                 int op = ink.size(), note = anchors.size();
                 ink.addAll(scene.ink().subList(row.firstInk, row.endInk));
                 anchors.addAll(scene.anchors().subList(row.firstAnchor, row.endAnchor));

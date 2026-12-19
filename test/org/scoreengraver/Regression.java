@@ -16,6 +16,27 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void pageSpacing() throws Exception {
+        String line = "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak>"
+                + "<voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String xml = "<museScore><Score><Style><staffUpperBorder>9</staffUpperBorder>"
+                + "<staffLowerBorder>11</staffLowerBorder><minSystemSpread>8</minSystemSpread>"
+                + "<maxSystemSpread>12</maxSystemSpread><maxPageFillSpread>8</maxPageFillSpread></Style>"
+                + "<Staff id='1'>" + line.repeat(3) + "</Staff></Score></museScore>";
+        Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        Paper paper = score.paper();
+        check(paper.spacing().lower() == 11 && paper.spacing().fill() == 8, "native spread settings");
+        var notes = Layout.pages(score, paper).get(0).scene().anchors();
+        check(Math.abs(notes.get(0).top() - paper.top() - 9) < 1e-6, "staff border inside top margin");
+        for (int i = 1; i < notes.size(); i++)
+            check(Math.abs(notes.get(i).top() - notes.get(i - 1).top() - 16) < 1e-6, "cap sparse system gaps");
+
+        var tight = new Paper(100, 64, 4, 4, 4, 4, 1.75, null, paper.spacing());
+        var page = Layout.pages(score, tight).get(0).scene();
+        check(page.anchors().size() == 3 && Math.abs(page.anchors().get(2).top() + 4 + 11 - 60) < 1e-6,
+                "leave the lower border when music fits");
+    }
+
     private static void verticalSpacing() throws Exception {
         String rest = "<Rest><durationType>measure</durationType></Rest>";
         String note = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
@@ -431,7 +452,7 @@ public final class Regression {
         var rows = new java.util.ArrayList<Pagination.SystemBox>();
         for (int h : new int[]{10, 10, 22, 10}) {
             int i = rows.size();
-            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, h, 2, 0, 0, 0, 0, 1));
+            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, h, 2, 0, 0, 0, 0, 1, 0, 0));
         }
         var blank = new Scene(100, 100, java.util.List.of(), java.util.List.of());
         var small = new Paper(100, 40, 4, 4, 5, 5, 1.75, new Paper.Margins(4, 4, 12, 12));
@@ -440,10 +461,10 @@ public final class Regression {
 
         var rules = new Scene(100, 100, java.util.List.of(new Scene.Line(4, 0, 96, 0, .1),
                 new Scene.Line(4, 0, 96, 0, .1), new Scene.Line(4, 0, 96, 0, .1)), java.util.List.of());
-        var mixed = java.util.List.of(new Pagination.SystemBox(0, 1, false, 0, 10, 0, 0, 1, 0, 0, 1),
-                new Pagination.SystemBox(1, 2, false, 0, 10, 7, 1, 2, 0, 0, 1),
-                new Pagination.SystemBox(2, 3, false, 0, 10, 1, 2, 3, 0, 0, 1));
-        var compact = new Paper(100, 49, 4, 4, 5, 5, 1.75);
+        var mixed = java.util.List.of(new Pagination.SystemBox(0, 1, false, 0, 10, 0, 0, 1, 0, 0, 1, 0, 0),
+                new Pagination.SystemBox(1, 2, false, 0, 10, 7, 1, 2, 0, 0, 1, 0, 0),
+                new Pagination.SystemBox(2, 3, false, 0, 10, 1, 2, 3, 0, 0, 1, 0, 0));
+        var compact = new Paper(100, 49, 4, 4, 5, 5, 1.75, null, new Paper.VerticalSpacing(0, 0, 8.5, 32, 6, 2.5));
         var fitted = Pagination.fit(rules, mixed, compact, score.numbering()).get(0).scene().ink();
         check(((Scene.Line) fitted.get(1)).y() == 22 && ((Scene.Line) fitted.get(2)).y() == 34,
                 "compress only gaps with spare room");
@@ -548,6 +569,7 @@ public final class Regression {
         gestures();
         rollsAndSlides();
         verticalSpacing();
+        pageSpacing();
         writtenSpacing();
         finalSystemSpacing();
         automaticSystems();

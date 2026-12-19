@@ -5,7 +5,34 @@ import static org.scoreengraver.Xml.*;
 
 /** Page geometry in staff spaces. The physical scale is millimetres per space. */
 public record Paper(double width, double height, double left, double right,
-                    double top, double bottom, double spaceMm, Margins even) {
+                    double top, double bottom, double spaceMm, Margins even, VerticalSpacing spacing) {
+    /** Page-edge insets and system spacing in staff spaces, measured between staff rules. */
+    public record VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
+                                  double fill, double systemWeight) {
+        static final VerticalSpacing DEFAULT = new VerticalSpacing(7, 7, 8.5, 32, 6, 2.5);
+
+        public VerticalSpacing {
+            if (!Double.isFinite(upper + lower + systemGap + maxGap + fill + systemWeight)
+                    || upper < 0 || lower < 0 || systemGap < 0 || maxGap < systemGap || fill < 0 || systemWeight < 0)
+                throw new IllegalArgumentException("Invalid vertical spacing");
+        }
+
+        static VerticalSpacing nativeStyle(Element style) {
+            boolean spread = number(style, "enableVerticalSpread", 1) != 0;
+            double gap = decimal(style, spread ? "minSystemSpread" : "minSystemDistance", DEFAULT.systemGap);
+            double max = decimal(style, spread ? "maxSystemSpread" : "maxSystemDistance", spread ? DEFAULT.maxGap : 15);
+            return new VerticalSpacing(decimal(style, "staffUpperBorder", DEFAULT.upper),
+                    decimal(style, "staffLowerBorder", DEFAULT.lower), gap, Math.max(max, gap),
+                    spread ? decimal(style, "maxPageFillSpread", DEFAULT.fill) : 0,
+                    decimal(style, "spreadSystem", DEFAULT.systemWeight));
+        }
+    }
+
+    public Paper(double width, double height, double left, double right,
+                 double top, double bottom, double spaceMm, Margins even) {
+        this(width, height, left, right, top, bottom, spaceMm, even, VerticalSpacing.DEFAULT);
+    }
+
     public record Margins(double left, double right, double top, double bottom) {}
 
     public Paper(double width, double height, double left, double right, double top, double bottom, double spaceMm) {
@@ -14,14 +41,14 @@ public record Paper(double width, double height, double left, double right,
 
     Paper side(int parity) {
         if (even == null || parity == 0) return this;
-        return new Paper(width, height, even.left, even.right, even.top, even.bottom, spaceMm);
+        return new Paper(width, height, even.left, even.right, even.top, even.bottom, spaceMm, null, spacing);
     }
 
     // System widths are chosen before page turns. Use a common printable width
     // so that a turn can never push a system into the binding.
     Paper systemArea() {
         if (even == null || left + right >= even.left + even.right) return this;
-        return new Paper(width, height, left, even.left + even.right - left, top, bottom, spaceMm);
+        return new Paper(width, height, left, even.left + even.right - left, top, bottom, spaceMm, null, spacing);
     }
 
     double capacity() { return height - top - bottom; }
@@ -30,6 +57,7 @@ public record Paper(double width, double height, double left, double right,
             4, 4, 6, 6, 210 / Layout.DEFAULT_WIDTH);
 
     public Paper {
+        java.util.Objects.requireNonNull(spacing);
         if (!Double.isFinite(width + height + spaceMm) || spaceMm <= 0)
             throw new IllegalArgumentException("Invalid paper dimensions");
         Margins odd = new Margins(left, right, top, bottom);
@@ -77,7 +105,11 @@ public record Paper(double width, double height, double left, double right,
     static Paper nativeStyle(Element root) {
         for (Element style : children(root, "Style")) {
             double mm = decimal(style, "spatium", decimal(style, "Spatium", 1.75));
-            for (Element page : children(style, "page-layout")) return layout(page, mm);
+            var spacing = VerticalSpacing.nativeStyle(style);
+            for (Element page : children(style, "page-layout")) {
+                Paper p = layout(page, mm);
+                return new Paper(p.width, p.height, p.left, p.right, p.top, p.bottom, mm, p.even, spacing);
+            }
             double unit = 25.4 / mm;
             double w = decimal(style, "pageWidth", 210 / 25.4);
             double h = decimal(style, "pageHeight", 297 / 25.4);
@@ -92,7 +124,7 @@ public record Paper(double width, double height, double left, double right,
             }
             return new Paper(w * unit, h * unit, left * unit, Math.max(0, right * unit),
                     decimal(style, "pageOddTopMargin", 6 / unit) * unit,
-                    decimal(style, "pageOddBottomMargin", 6 / unit) * unit, mm, even);
+                    decimal(style, "pageOddBottomMargin", 6 / unit) * unit, mm, even, spacing);
         }
         return A4;
     }
