@@ -11,7 +11,25 @@ import static org.scoreengraver.Score.*;
 
 /** Key signature defaults apply to every octave. Local changes apply only to a written step. */
 final class Accidentals {
+    private static final int AMBIGUOUS = Integer.MIN_VALUE;
+
     private Accidentals() {}
+
+    private static int phase(Event note) {
+        return note.grace() ? note.graceIndex() : Integer.MAX_VALUE;
+    }
+
+    private static int quarterSteps(Event note) {
+        double pitch = 2 * note.writtenAlteration();
+        if (pitch != (int) pitch)
+            throw new IllegalArgumentException("Unsupported alteration " + note.writtenAlteration());
+        return (int) pitch;
+    }
+
+    private static boolean carried(Event note) {
+        return note.onset().equals(Time.ZERO) && !note.grace() && note.style().endpoints().stream()
+                .anyMatch(end -> end.kind() == CurveKind.TIE && !end.start());
+    }
 
     /** Signs arrive in vertical order. Reuse horizontal space once earlier signs clear. */
     static final class Columns {
@@ -43,13 +61,17 @@ final class Accidentals {
         var next = timeline.next();
         Event[] ordered = events.toArray(Event[]::new);
         Integer[] indices = new Integer[ordered.length];
-        for (int i = 0; i < indices.length; i++) indices[i] = i;
-        Arrays.sort(indices, Comparator.comparing((Integer i) -> ordered[i].onset())
-                .thenComparingInt(i -> ordered[i].grace() ? ordered[i].graceIndex() : Integer.MAX_VALUE));
+        int count = 0;
+        for (int i = 0; i < ordered.length; i++) {
+            Event note = ordered[i];
+            if (note.step() != null && note.visible() && !note.style().unpitched()) indices[count++] = i;
+        }
+        var order = Comparator.comparing((Integer i) -> ordered[i].onset())
+                .thenComparingInt(i -> phase(ordered[i])).thenComparingInt(i -> ordered[i].step());
+        Arrays.sort(indices, 0, count, order);
         Map<Integer, Integer> changes = new HashMap<>();
-        for (int index : indices) {
-            Event e = ordered[index];
-            if (e.step() == null || e.style().unpitched() || !e.visible()) continue;
+        for (int start = 0; start < count;) {
+            Event e = ordered[indices[start]];
             while (next != null && next.getKey().compareTo(e.onset()) <= 0) {
                 int key = next.getValue().fifths();
                 if (key != fifths) {
@@ -61,38 +83,51 @@ final class Accidentals {
                 }
                 next = timeline.hasNext() ? timeline.next() : null;
             }
-            // Track pitch in integer quarter tones, including hidden signs and tied stops.
-            int key = 2 * defaults[Math.floorMod(e.step(), 7)];
-            int pitch = (int) (2 * e.writtenAlteration());
-            if (pitch != 2 * e.writtenAlteration())
-                throw new IllegalArgumentException("Unsupported alteration " + e.writtenAlteration());
-            int previous = changes.getOrDefault(e.step(), key);
-            boolean continuation = e.onset().equals(Time.ZERO) && !e.grace() && e.style().endpoints().stream()
-                    .anyMatch(end -> end.kind() == CurveKind.TIE && !end.start());
-            // An altered pitch carried over the barline does not decide the
-            // spelling of the next attack. Show its sign even if it returns to the key.
-            changes.put(e.step(), continuation && pitch != key ? Integer.MIN_VALUE : pitch);
-            if (e.sign().display() != Accidental.Display.AUTO) continue;
-            if (previous == pitch || continuation) {
-                if (!e.accidental().isEmpty()) ordered[index] = e.spelled(e.step(), "");
-                continue;
+            // All voices at this written pitch see the same incoming state.
+            // A split unison leaves neither spelling in force for the next attack.
+            int end = start + 1;
+            boolean split = false;
+            while (end < count && order.compare(indices[start], indices[end]) == 0) {
+                Event other = ordered[indices[end++]];
+                split |= other.alteration() != e.alteration() || other.writtenAlteration() != e.writtenAlteration();
             }
-            String sign = switch (pitch) {
-                case -6 -> "triple-flat";
-                case -4 -> "flat-flat";
-                case -3 -> "three-quarters-flat";
-                case -2 -> "flat";
-                case -1 -> "quarter-flat";
-                case 0 -> "natural";
-                case 1 -> "quarter-sharp";
-                case 2 -> "sharp";
-                case 3 -> "three-quarters-sharp";
-                case 4 -> "double-sharp";
-                case 6 -> "triple-sharp";
-                default -> throw new IllegalArgumentException("Unsupported alteration " + e.writtenAlteration());
-            };
-            ordered[index] = e.spelled(e.step(), sign);
+            int key = 2 * defaults[Math.floorMod(e.step(), 7)];
+            int previous = changes.getOrDefault(e.step(), key);
+            boolean attacked = false;
+            boolean assigned = false;
+            int pitch = quarterSteps(e);
+            for (int i = start; i < end; i++) {
+                int index = indices[i];
+                Event note = ordered[index];
+                int current = i == start ? pitch : quarterSteps(note);
+                boolean continuation = carried(note);
+                attacked |= !continuation;
+                if (note.sign().display() != Accidental.Display.AUTO) continue;
+                String name = !continuation && (split || !assigned && previous != current) ? sign(current) : "";
+                assigned |= !name.isEmpty();
+                if (!name.equals(note.accidental())) ordered[index] = note.spelled(note.step(), name);
+            }
+            // A tie alone across the barline cannot establish an altered pitch.
+            changes.put(e.step(), split || !attacked && pitch != key ? AMBIGUOUS : pitch);
+            start = end;
         }
         return List.of(ordered);
+    }
+
+    private static String sign(int pitch) {
+        return switch (pitch) {
+            case -6 -> "triple-flat";
+            case -4 -> "flat-flat";
+            case -3 -> "three-quarters-flat";
+            case -2 -> "flat";
+            case -1 -> "quarter-flat";
+            case 0 -> "natural";
+            case 1 -> "quarter-sharp";
+            case 2 -> "sharp";
+            case 3 -> "three-quarters-sharp";
+            case 4 -> "double-sharp";
+            case 6 -> "triple-sharp";
+            default -> throw new IllegalArgumentException("Unsupported alteration " + pitch / 2.0);
+        };
     }
 }

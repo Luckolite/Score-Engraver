@@ -12,7 +12,7 @@ import static org.scoreengraver.Score.*;
 record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
              double left, double right, double before, double after, double shift) {
     static final double SECOND_GAP = 1.06;
-    private static final double STANDARD_RADIUS = .59;
+    static final double STANDARD_RADIUS = .59;
 
     static double extraRadius(Event e) {
         return Math.max(0, Notehead.radius(e.style().head().glyph(e.value())) - STANDARD_RADIUS);
@@ -75,6 +75,11 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         return 4 - .5 * (note.step() - bar.at(note.onset()).clef().bottomStep());
     }
 
+    static boolean splitUnison(Event a, Event b) {
+        return b.visible() && a.step() != null && a.step().equals(b.step())
+                && !a.style().unpitched() && !b.style().unpitched() && a.alteration() != b.alteration();
+    }
+
     private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices) {
         List<Event> notes = bar.events();
         Event first = notes.get(indices.get(0));
@@ -105,7 +110,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         var dots = new HashSet<Double>();
         double previous = Double.NaN, left = 0, right = 0, after = 0;
         boolean shifted = false;
-        for (int i : indices) {
+        Event prior = null;
+        for (int j = 0; j < indices.size(); j++) {
+            int i = indices.get(j);
             Event note = notes.get(i);
             double y = height(bar, note);
             if (!note.visible()) {
@@ -114,7 +121,12 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             }
             Placement placement = note.style().placement();
             // An explicit side moves only this head, leaving adjacent seconds in their own lanes.
-            shifted = !shifted && Math.abs(y - previous) == .5;
+            // A chromatic unison in one chord straddles the stem. Place the
+            // right head first so its sign occupies the nearest accidental lane.
+            if (prior != null && splitUnison(prior, note)) shifted = direction < 0;
+            else if (j + 1 < indices.size() && splitUnison(note, notes.get(indices.get(j + 1)))) shifted = direction > 0;
+            else shifted = !shifted && Math.abs(y - previous) == .5;
+            prior = note;
             boolean opposite = switch (placement.headSide()) {
                 case AUTO -> shifted;
                 case LEFT -> direction < 0;

@@ -21,6 +21,7 @@ final class AccidentalTest {
     static void run(Path file) throws Exception {
         quarterTones(file);
         ties(file);
+        unisons(file);
         staffMoves(file);
         enclosures(file);
     }
@@ -75,6 +76,42 @@ final class AccidentalTest {
         var written = read(file, source.formatted(note.formatted(sharp, caution + tie.formatted("stop")), ""));
         if (!signs(written).equals(List.of(0xe262, 0xe26a, 0xe262, 0xe26b)))
             throw new AssertionError("Preserve explicit reminders on tied notes");
+    }
+
+    private static void unisons(Path file) throws Exception {
+        String note = "<note><pitch><step>F</step><alter>%s</alter><octave>4</octave></pitch>"
+                + "<duration>1</duration><voice>%d</voice><type>quarter</type>%s</note>";
+        String natural = note.formatted("0", 1, "");
+        String sharp = note.formatted("1", 2, "");
+        String back = "<backup><duration>1</duration></backup>";
+        String score = "<score-partwise><part><measure>%s</measure></part></score-partwise>";
+        for (var attack : List.of(natural + back + sharp, sharp + back + natural)) {
+            for (String next : List.of(natural, sharp)) {
+                var parsed = read(file, score.formatted(attack + next + next));
+                var scene = Layout.engrave(parsed, 100);
+                var marks = scene.ink().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                        .filter(Glyph::noteAccidental).sorted(java.util.Comparator.comparingDouble(Glyph::x)).toList();
+                var heads = scene.anchors().subList(0, 2).stream().sorted(java.util.Comparator.comparingDouble(Anchor::headX)).toList();
+                if (marks.size() != 3 || marks.get(0).code() != 0xe262 || marks.get(1).code() != 0xe261
+                        || marks.get(2).code() != (next.equals(natural) ? 0xe261 : 0xe262))
+                    throw new AssertionError("Both simultaneous spellings and one reminder required");
+                if (heads.get(0).x() != heads.get(1).x() || marks.get(1).x() <= heads.get(0).headX() + .7
+                        || marks.get(1).x() + .68 >= heads.get(1).headX() - .59)
+                    throw new AssertionError("Split accidental must sit between simultaneous noteheads");
+            }
+        }
+        String stop = note.formatted("1", 1, "<notations><tied type='stop'/></notations>");
+        for (var attack : List.of(stop + back + sharp, sharp + back + stop)) {
+            if (!signs(read(file, score.formatted(attack + sharp))).equals(List.of(0xe262)))
+                throw new AssertionError("A fresh attack establishes pitch beside a carried note");
+        }
+        for (String stem : List.of("up", "down")) {
+            String pair = natural + note.formatted("1", 1, "").replace("<note>", "<note><chord/>");
+            var chord = read(file, score.formatted(pair.replace("</note>", "<stem>" + stem + "</stem></note>")));
+            var heads = Layout.engrave(chord, 100).anchors();
+            if (Math.abs(heads.get(0).headX() - heads.get(1).headX()) < 1 || signs(chord).size() != 2)
+                throw new AssertionError("Chromatic unison on one stem");
+        }
     }
 
     private static void staffMoves(Path file) throws Exception {

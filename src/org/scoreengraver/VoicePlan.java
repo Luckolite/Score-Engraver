@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -60,6 +61,7 @@ final class VoicePlan {
                         && down.event().style().placement().headX() == up.event().style().placement().headX())
                     java.util.Collections.swap(column, 0, 1);
             }
+            var separate = new BitSet();
             for (int j = 1; j < column.size(); j++) {
                 int index = column.get(j);
                 Chord chord = chords.get(index);
@@ -73,6 +75,8 @@ final class VoicePlan {
                         Placement here = note.style().placement(), there = other.style().placement();
                         double distance = Math.abs((a.y() + here.headY()) - (b.y() + there.headY()));
                         if (distance > .5) continue;
+                        if (distance == 0 && a.accidental() != 0 && Chord.splitUnison(note, other))
+                            separate.set(index);
                         double separation = a.offset() + here.headX() - (b.offset() + there.headX() + prior.shift());
                         if (distance == 0 && separation == 0
                                 && note.style().head() == other.style().head()
@@ -88,9 +92,10 @@ final class VoicePlan {
                         dx = Math.max(dx, width - separation);
                     }
                 }
+                if (separate.get(index)) dx = Math.max(dx, VoiceMarks.splitOffset(bar, chords, column, j));
                 if (dx != 0 || !shared.isEmpty()) chords.set(index, chord.displace(dx, shared));
             }
-            VoiceMarks.resolve(bar, chords, column);
+            VoiceMarks.resolve(bar, chords, column, separate);
         }
     }
 

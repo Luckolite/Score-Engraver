@@ -235,6 +235,17 @@ and `Svg.render(scene, font)`.
   VoiceMarks puts accidentals from simultaneous voices into common columns,
   prints matching signs once and aligns automatic dots beyond the rightmost
   head. Shared unisons retain a playback anchor for each voice.
+  When two voices play different alterations of one written note, the
+  second sign sits between the heads. Both notes use the accidental state
+  from before that beat. The next attack restates its spelling once.
+  Within a chord, the two heads sit on opposite sides of the same stem.
+
+  In the [unison example](../examples/unisons.musicxml), the 20 event
+  pitches and timings match the MuseScore import. The first bar prints
+  an explicit natural beside the simultaneous F♯. The third bar shares
+  one head for the two F♯ voices. MuseScore’s SVG omits that first
+  natural and draws two overlapping paths for the shared head.
+
   MuseScore chord, notehead, dot, stem and arpeggio positions accept both `offset`
   and legacy `pos` coordinates in staff spaces. Manual shifts move the printed
   symbols and note anchors while preserving pitch and the shared onset grid.

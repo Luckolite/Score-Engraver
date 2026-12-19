@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -11,11 +12,34 @@ import static org.scoreengraver.Score.*;
 final class VoiceMarks {
     private VoiceMarks() {}
 
-    private record Positioned(Chord chord, Chord.Head head, Event note, double x, double y) {}
+    private record Positioned(Chord chord, Chord.Head head, Event note, double x, double y, boolean separate) {}
     private record Sign(double y, String name) {}
     private record Dot(double x, double y) {}
 
-    static void resolve(Bar bar, List<Chord> chords, List<Integer> column) {
+    // Keep the second spelling beside its own head. Use the chord's existing
+    // sign columns so enclosures and ledger-line padding retain their space.
+    static double splitOffset(Bar bar, List<Chord> chords, List<Integer> column, int index) {
+        double right = Double.NEGATIVE_INFINITY;
+        for (int j = 0; j < index; j++) {
+            var prior = chords.get(column.get(j));
+            for (var head : prior.heads()) {
+                var note = bar.events().get(head.index());
+                if (!note.visible()) continue;
+                double x = prior.shift() + note.style().placement().headX() + head.offset();
+                right = Math.max(right, x + Chord.STANDARD_RADIUS + Chord.signClearance(note, head.y(), bar));
+            }
+        }
+        var chord = chords.get(column.get(index));
+        double left = Double.POSITIVE_INFINITY;
+        for (var head : chord.heads()) {
+            if (head.accidental() == 0) continue;
+            var note = bar.events().get(head.index());
+            left = Math.min(left, note.style().placement().headX() + chord.left() + head.accidental());
+        }
+        return right + .28 - left;
+    }
+
+    static void resolve(Bar bar, List<Chord> chords, List<Integer> column, BitSet separate) {
         boolean marked = false;
         for (int i : column) {
             for (var h : chords.get(i).heads()) {
@@ -34,7 +58,7 @@ final class VoiceMarks {
                 if (!e.visible()) continue;
                 var p = e.style().placement();
                 double x = c.shift() + p.headX() + h.offset();
-                notes.add(new Positioned(c, h, e, x, p.headY() + h.y()));
+                notes.add(new Positioned(c, h, e, x, p.headY() + h.y(), separate.get(i)));
                 left = Math.min(left, x);
             }
         }
@@ -43,9 +67,10 @@ final class VoiceMarks {
         var lanes = new Accidentals.Columns();
         var offsets = new HashMap<Integer, Double>();
         // Prefer a written enclosure when voices share the same sign.
-        notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().extra()));
+        notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().extra())
+                .thenComparingDouble(n -> -n.x));
         for (var n : notes) {
-            if (n.note.accidental().isEmpty()) continue;
+            if (n.separate || n.note.accidental().isEmpty()) continue;
             var sign = new Sign(n.y, n.note.accidental());
             // The glyph origin is relative to its own chord. All voices use
             // a common left edge, including a displaced second in a chord.
