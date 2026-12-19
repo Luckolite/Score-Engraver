@@ -16,6 +16,35 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void multipleRests() throws Exception {
+        String rest = "<note><rest measure='yes'/><duration>4</duration></note>";
+        String grouped = "<measure><attributes><measure-style><multiple-rest>3</multiple-rest>"
+                + "</measure-style></attributes>" + rest + "</measure>";
+        String silent = "<measure>" + rest + "</measure>";
+        String note = "<measure><note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>4</duration><type>whole</type></note></measure>";
+        var pages = Layout.pages(parse(grouped + silent.repeat(2)
+                + note.replace("<measure>", "<measure><print new-page='yes'/>")), 100, 80);
+        var first = pages.get(0);
+        check(first.end() == 3 && pages.get(1).first() == 3, "rest group preserves measure indices");
+        var a = first.scene().anchors();
+        check(a.size() == 3 && a.get(0).x() < a.get(1).x() && a.get(1).x() < a.get(2).x(),
+                "rest group retains individual playback anchors");
+        check(first.scene().ink().stream().anyMatch(op -> op instanceof Scene.MultiRest r && r.count() == 3),
+                "one rest sign for three silent bars");
+        for (String middle : java.util.List.of(note, silent.replace("<measure>", "<measure><print new-system='yes'/>"),
+                silent.replace("<measure>", "<measure><direction><direction-type><words>Wait</words></direction-type></direction>"))) {
+            var unsafe = Layout.engrave(parse(grouped + middle + silent), 100);
+            check(unsafe.ink().stream().noneMatch(Scene.MultiRest.class::isInstance), "preserve intervening content");
+        }
+        String wedge = "<direction><direction-type><wedge type='%s'/></direction-type></direction>";
+        var change = parse(silent.replace("<measure>", "<measure>" + wedge.formatted("crescendo"))
+                + note.replace("<measure>", "<measure><print new-system='yes'/>" + wedge.formatted("stop")));
+        var pins = Layout.engrave(change, 100).ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).toList();
+        check(pins.size() == 1 && pins.get(0).rightGap() == .6, "end hairpin at line break");
+    }
+
     private static void rollsAndSlides() throws Exception {
         String pitched = "<pitch><step>F</step><octave>4</octave></pitch>";
         String roll = "<notations><arpeggiate number='1'/></notations>";
@@ -133,6 +162,7 @@ public final class Regression {
         verticalSpace();
         technique();
         rollsAndSlides();
+        multipleRests();
         repeatBoundaries();
         lyricPlacement();
         expressions();

@@ -14,6 +14,7 @@ final class StaffShift {
     }
 
     private static Ink shift(Ink op, double dy) {
+        if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left(), r.right(), r.centerY() + dy);
         if (op instanceof Slide s) return new Slide(s.x(), s.y() + dy, s.endX(), s.endY() + dy);
         if (op instanceof Arpeggio a) return new Arpeggio(a.x(), a.top() + dy, a.bottom() + dy);
         if (op instanceof Caption c)

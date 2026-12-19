@@ -5,11 +5,17 @@ import java.util.Map;
 import java.util.Set;
 
 /** Boundary indices count completed measures. Ending spans are half-open. */
-public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings) {
+public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
+                   Map<Integer, Integer> multipleRests) {
+    public Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings) {
+        this(rules, forwards, endings, Map.of());
+    }
+
     public enum Rule { SINGLE, DOUBLE, FINAL, REVERSE, HEAVY, HEAVY_DOUBLE, BACKWARD, NONE }
     public record Ending(int first, int end, String label, boolean closed) {}
 
     public Form {
+        multipleRests = Map.copyOf(multipleRests);
         rules = Map.copyOf(rules);
         forwards = Set.copyOf(forwards);
         endings = List.copyOf(endings);

@@ -118,7 +118,11 @@ public final class Reference {
             int paths = ink instanceof Label l && l.mark() == Score.Mark.TEMPO
                     && l.value().length() > 1 && Character.getType(l.value().charAt(0)) == Character.PRIVATE_USE
                     ? 2 : 1;
-            actual.merge(category(ink), paths, Integer::sum);
+            if (ink instanceof Label l && l.mark() == Score.Mark.REHEARSAL) paths = 2; // frame and text
+            if (ink instanceof MultiRest r) {
+                // Three strokes or a whole rest, followed by one path per digit.
+                actual.merge("MMRest", (r.count() == 1 ? 1 : 3) + Integer.toString(r.count()).length(), Integer::sum);
+            } else actual.merge(category(ink), paths, Integer::sum);
         }
     }
 
@@ -130,7 +134,7 @@ public final class Reference {
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio"};
+                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = lily ? switch (key) {
                 case "Note" -> "NoteHead";

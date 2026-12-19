@@ -40,6 +40,11 @@ final class MuseScore {
                     }
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, "Measure")) {
+                // MuseScore inserts a display measure after the first real bar of a rest run.
+                if (has(measure, "multiMeasureRest")) {
+                    form.rest(bars.size() - 1, number(measure, "multiMeasureRest", 0));
+                    continue;
+                }
                 form.nativeMeasure(measure, bars.size());
                 bars.add(state.bar(measure));
             }

@@ -37,6 +37,7 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
         int current = 0;
         for (Element staff : children(score, "Staff")) {
             for (Element measure : children(staff, "Measure")) {
+                if (has(measure, "multiMeasureRest")) continue;
                 current += number(measure, "noOffset", 0);
                 boolean irregular = number(measure, "irregular", 0) != 0;
                 labels.add(irregular ? "" : Integer.toString(++current));

@@ -15,6 +15,7 @@ final class Barlines {
         this.form = form;
         this.first = first;
         positions = new double[end - first + 1];
+        java.util.Arrays.fill(positions, Double.NaN);
         positions[0] = start;
     }
 
@@ -39,6 +40,7 @@ final class Barlines {
     void draw(List<Ink> ink, double[] tops, double[] bottoms, java.util.Set<Integer> joins) {
         for (int i = 0; i < positions.length; i++) {
             double x = positions[i];
+            if (Double.isNaN(x)) continue; // Inside a multi-measure rest.
             boolean forward = i + 1 < positions.length && form.forwards().contains(first + i);
             Rule rule = i == 0 ? Rule.NONE : form.at(first + i);
             for (int staff = 0; staff < tops.length; staff++) {

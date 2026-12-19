@@ -11,6 +11,12 @@ import static org.scoreengraver.Xml.*;
 
 /** Merge redundant per-part markings into score-wide boundaries. */
 final class FormReader {
+    private final Map<Integer, Integer> rests = new TreeMap<>();
+
+    void rest(int bar, int length) {
+        if (bar >= 0 && length > 0) rests.merge(bar, length, Math::min);
+    }
+
     private final Map<Integer, Rule> rules = new HashMap<>();
     private final Set<Integer> forwards = new HashSet<>();
     private final Map<Integer, Ending> endings = new TreeMap<>();
@@ -18,13 +24,28 @@ final class FormReader {
 
     Form finish(int count) {
         rules.putIfAbsent(count, Rule.FINAL);
-        return new Form(rules, forwards, endings.values().stream().toList());
+        return new Form(rules, forwards, endings.values().stream().toList(), rests);
     }
 
     void musicXml(Element part) {
         int bar = 0;
+        int afterRest = -1;
         Map<String, Start> open = new HashMap<>();
         for (Element measure : children(part, "measure")) {
+            int length = 0;
+            for (Element attributes : children(measure, "attributes"))
+                for (Element style : children(attributes, "measure-style"))
+                    length = number(style, "multiple-rest", length);
+            if (length > 0) {
+                rest(bar, length);
+                afterRest = bar + length;
+            } else if (bar == afterRest && has(measure, "direction")) {
+                // MusicXML omits the one-bar count when a section mark divides
+                // the last silent bar from the preceding multiple rest.
+                for (Element note : children(measure, "note"))
+                    for (Element silence : children(note, "rest"))
+                        if ("yes".equals(silence.getAttribute("measure"))) rest(bar, 1);
+            }
             for (Element line : children(measure, "barline")) {
                 String side = line.getAttribute("location");
                 if (side.equals("middle")) continue;

@@ -30,7 +30,11 @@ final class Expressions {
         List<Range> ranges = new ArrayList<>();
         for (int i = first; i < ink.size(); i++) {
             Ink op = ink.get(i);
-            if (op instanceof Line l) {
+            if (op instanceof MultiRest r) {
+                double center = (r.left() + r.right()) / 2;
+                double half = Integer.toString(r.count()).length() * .8;
+                ranges.add(new Range(center - half, center + half, r.centerY() - 4.7, r.centerY() - 2.35));
+            } else if (op instanceof Line l) {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
@@ -79,8 +83,10 @@ final class Expressions {
             Direction d = item.direction;
             switch (d.mark()) {
                 case FINGERING, BOW, FERMATA, OCTAVE, OCTAVE_END -> { }
-                case CRESCENDO, DIMINUENDO ->
-                        open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false));
+                case CRESCENDO, DIMINUENDO -> {
+                    double start = item.x == dynamicAt && d.below() == dynamicBelow ? afterDynamic : item.x;
+                    open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, start, false));
+                }
                 case STOP -> {
                     Pin pin = open.remove(d.value());
                     if (pin != null) wedge(ink, ranges, pin, item.x, false, top, height);
@@ -97,12 +103,21 @@ final class Expressions {
                             && d.below() == dynamicBelow && afterDynamic + width <= right) {
                         x = afterDynamic;
                     }
+                    if (d.mark() == REHEARSAL)
+                        x = Math.max(1, Math.min(item.x - width - 1.15, right - width));
                     double edge = edge(ranges, x, x + width, d.below(), top, height);
+                    // Rehearsal frames may overhang the opening key signature.
+                    if (d.mark() == REHEARSAL && x < left)
+                        edge = d.below() ? Math.max(edge, top + height + 2) : Math.min(edge, top - 2);
                     if (d.mark() == HARMONY)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
                     double y = d.below() ? edge + 2.05 : edge - 1;
                     ink.add(new Label(d.mark(), d.value(), x, y, d.style()));
-                    double ascent = d.mark() == TEMPO ? 2.75 : Math.max(1.65, .8 * d.style().size());
+                    double ascent = switch (d.mark()) {
+                        case TEMPO -> 2.75;
+                        case REHEARSAL -> 2.55;
+                        default -> Math.max(1.65, .8 * d.style().size());
+                    };
                     ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + .65));
                 }
             }
@@ -138,8 +153,11 @@ final class Expressions {
         ranges.add(new Range(x, x + width, y, y + size));
     }
 
+    static double rehearsalWidth(String value) { return 1.1 + 2.2 * TextMetrics.ems(value); }
+
     private static double width(Direction d) {
         return switch (d.mark()) {
+            case REHEARSAL -> rehearsalWidth(d.value());
             case HARMONY -> 1.25 * d.value().length();
             case DYNAMIC -> 1.5 * d.value().length();
             case TEMPO -> 1.1 * d.value().length();

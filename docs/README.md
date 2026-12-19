@@ -76,6 +76,9 @@ and `Svg.render(scene, font)`.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Layout fits the rhythmic grid to each verse using the space already
   available between attacks. TextMetrics provides shared width estimates.
+* RestGroups checks silent spans against all staves, explicit breaks, signatures
+  and repeat boundaries before folding them. MuseScore display measures do not
+  advance the timeline. Each real measure retains its playback anchors.
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to

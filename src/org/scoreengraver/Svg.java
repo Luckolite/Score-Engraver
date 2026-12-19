@@ -76,6 +76,8 @@ public final class Svg {
                 out.append("<text text-anchor='middle' style='font:1.48px sans-serif;paint-order:stroke;"
                         + "stroke:white;stroke-width:.28' x='").append(t.x()).append("' y='")
                         .append(t.y() + .53).append("'>").append(t.fret()).append("</text>");
+            } else if (op instanceof MultiRest r) {
+                multiRest(out, r);
             } else if (op instanceof Arpeggio a) {
                 arpeggio(out, a);
             } else if (op instanceof Slide s) {
@@ -108,6 +110,25 @@ public final class Svg {
         return out.append("</svg>").toString();
     }
 
+    private static void multiRest(StringBuilder out, MultiRest r) {
+        double center = (r.left() + r.right()) / 2, y = r.centerY();
+        if (r.count() == 1) {
+            out.append("<text font-size='4' x='").append(center - .56).append("' y='")
+                    .append(y - 1).append("'>&#").append(0xe4e3).append(";</text>");
+        } else {
+            out.append("<path stroke='black' stroke-width='.72' d='M").append(r.left()).append(' ')
+                    .append(y).append('H').append(r.right()).append("'/>");
+            for (double x : new double[]{r.left(), r.right()})
+                out.append("<path stroke='black' stroke-width='.15' d='M").append(x).append(' ')
+                        .append(y - 1).append("v2'/>");
+        }
+        out.append("<text font-size='4' text-anchor='middle' x='").append(center).append("' y='")
+                .append(y - 3.4).append("'>");
+        for (char digit : Integer.toString(r.count()).toCharArray())
+            out.append("&#").append(0xe080 + digit - '0').append(';');
+        out.append("</text>");
+    }
+
     private static void arpeggio(StringBuilder out, Arpeggio a) {
         double height = a.bottom() - a.top();
         int waves = Math.max(1, (int) Math.round(height / 1.05));
@@ -131,13 +152,23 @@ public final class Svg {
             case FINGERING -> "1.65px serif";
             case ENDING -> "bold 1.8px serif";
             case HARMONY -> "2.15px sans-serif";
-            case REHEARSAL -> "bold 2.1px sans-serif";
+            case REHEARSAL -> "bold 2.3px serif";
             case TEMPO -> "bold 1.85px serif";
             case WORDS, EXPRESSION -> (label.style().italic() ? "italic " : "")
                     + (label.style().bold() ? "bold " : "") + label.style().size() + "px serif";
             default -> "italic 1.8px serif";
         };
-        out.append("<text xml:space='preserve' x='").append(label.x()).append("' y='").append(label.y())
+        double x = label.x();
+        if (label.mark() == Score.Mark.REHEARSAL) {
+            double width = Expressions.rehearsalWidth(value);
+            out.append("<rect fill='none' stroke='black' stroke-width='.13' x='").append(x)
+                    .append("' y='").append(label.y() - 2.35).append("' width='").append(width)
+                    .append("' height='3'/>");
+            x += width / 2;
+        }
+        out.append("<text xml:space='preserve' ");
+        if (label.mark() == Score.Mark.REHEARSAL) out.append("text-anchor='middle' ");
+        out.append("x='").append(x).append("' y='").append(label.y())
                 .append("' style='font:").append(font).append("'>");
         if (code != 0) out.append("&#").append(code).append(';');
         else {

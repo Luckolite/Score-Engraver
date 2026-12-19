@@ -67,6 +67,14 @@ final class Formats {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
             credits(file);
+            String empty = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+            Files.writeString(file, "<museScore version='4.00'><Score><Staff>" + empty
+                    + empty.replace("<Measure>", "<Measure><multiMeasureRest>2</multiMeasureRest>")
+                    + empty + empty + "</Staff></Score></museScore>");
+            var grouped = ScoreFiles.read(file);
+            require(grouped.staves().get(0).size() == 3 && grouped.numbering().labels().size() == 3);
+            require(Layout.engrave(grouped, 100).ink().stream().anyMatch(op ->
+                    op instanceof Scene.MultiRest r && r.count() == 2));
             String chord = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc>"
                     + "</Note></Chord>";
             String staff = "<Staff><Measure><voice>" + chord + "</voice></Measure></Staff>";

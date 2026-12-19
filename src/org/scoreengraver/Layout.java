@@ -17,6 +17,7 @@ public final class Layout {
     private final List<Ink> ink = new ArrayList<>();
     private final List<Anchor> anchors = new ArrayList<>();
     private final Score score;
+    private final RestGroups rests;
     private final Arpeggios arpeggios = new Arpeggios();
     private final List<Pagination.SystemBox> boxes = new ArrayList<>();
 
@@ -40,6 +41,7 @@ public final class Layout {
     private Layout(Score score, double staffDistance, Paper paper) {
         this.paper = paper;
         this.score = score;
+        rests = new RestGroups(score);
         this.staffDistance = staffDistance;
     }
 
@@ -81,6 +83,8 @@ public final class Layout {
     }
 
     private Grid grid(int bar) {
+        if (rests.interior(bar))
+            return new Grid(new TreeMap<>(), List.of(), Map.of(), 0, new Space(0, 0), Time.ZERO, Break.AUTO, null);
         var columns = new TreeMap<Column, Double>();
         var rolled = new java.util.HashSet<Column>();
         var trailing = new TreeMap<Column, Double>();
@@ -156,6 +160,8 @@ public final class Layout {
         double tail = last == null ? 1.25 : Math.max(1.2, rhythm(duration.quarters() - last.onset.quarters()) - 1);
         Space width = new Space(fixed + 1, rhythmic + tail);
         Underlay words = syllables.isEmpty() ? null : new Underlay(offsets, syllables, extensions, width);
+        int count = rests.count(bar);
+        if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3));
         double padding = words == null ? 0 : words.padding(.68, null, null);
         return new Grid(offsets, plans, changes, prefix, new Space(width.fixed + padding, width.rhythmic),
                 duration, before, words);
@@ -240,6 +246,7 @@ public final class Layout {
         var plans = new SystemPlan[count];
         var costs = new double[count + 1];
         for (int first = count - 1; first >= 0; first--) {
+            if (rests.interior(first)) continue;
             double header = 0;
             for (var staff : score.staves())
                 header = Math.max(header, Signatures.opening(staff, first, true).width());
@@ -255,6 +262,7 @@ public final class Layout {
                 rhythmic += next.width.rhythmic;
                 if (fixed >= available) break;
                 int end = i + 1;
+                if (rests.interior(end)) continue;
                 double scale = (available - fixed) / rhythmic;
                 // Allow modest extra compression to keep an explicitly ended line intact.
                 boolean written = end < count && grids.get(end).before != Break.AUTO;
@@ -275,6 +283,27 @@ public final class Layout {
             if (plans[first] == null) throw new IllegalArgumentException("Measure too wide for page");
         }
         return plans;
+    }
+
+    private void measure(Bar bar, Grid grid, double scale, double origin, double span,
+                         int staff, int i, double top, LyricLayout lyrics, Expressions marks) {
+        int noteStart = anchors.size();
+        new Notation(ink, anchors, staff, i, top).draw(bar, grid.chords.get(staff),
+                origin + span / 2,
+                event -> origin + grid.offsets.get(new Column(event)).at(scale));
+        var notes = anchors.subList(noteStart, anchors.size());
+        lyrics.measure(bar, notes, grid.duration);
+        for (Direction d : bar.directions()) {
+            double at = origin + grid.position(d.time(), scale);
+            if (d.eventIndex() >= 0) {
+                for (Anchor anchor : notes) {
+                    if (anchor.index() != d.eventIndex()) continue;
+                    at = anchor.headX();
+                    break;
+                }
+            }
+            marks.add(d, at);
+        }
     }
 
     private Scene systems(double width) {
@@ -325,29 +354,26 @@ public final class Layout {
                     for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet())
                         inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
                     double origin = x;
-                    int noteStart = anchors.size();
-                    new Notation(ink, anchors, staff, i, top).draw(bars.get(i), grid.chords.get(staff),
-                            origin + grid.width.at(scale) / 2,
-                            event -> origin + grid.offsets.get(new Column(event)).at(scale));
-                    var notes = anchors.subList(noteStart, anchors.size());
-                    lyrics.get(staff).measure(bars.get(i), notes, grid.duration);
-                    for (Direction d : bars.get(i).directions()) {
-                        double at = origin + grid.position(d.time(), scale);
-                        if (d.eventIndex() >= 0) {
-                            for (Anchor anchor : notes) {
-                                if (anchor.index() != d.eventIndex()) continue;
-                                at = anchor.headX();
-                                break;
-                            }
-                        }
-                        marks.add(d, at);
+                    double span = grid.width.at(scale);
+                    int restCount = rests.count(i);
+                    if (restCount > 0) {
+                        rests.draw(ink, anchors, bars, staff, i, origin, top, span);
+                        for (Direction d : bars.get(i).directions()) marks.add(d, origin + 1.4);
+                        i += restCount - 1;
+                    } else {
+                        measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks);
                     }
-                    x += grid.width.at(scale) + Barlines.closing(score.form(), i + 1);
+                    x += span + Barlines.closing(score.form(), i + 1);
                     if (staff == 0) barlines.set(i + 1, x);
                 }
                 var line = new Curves.SystemLine(left + header, right, top,
                         anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())));
                 curves.get(staff).draw(line, first, end, ink);
+                // A stop exactly at a system break belongs to the preceding line.
+                if (end < bars.size()) {
+                    for (Direction d : bars.get(end).directions())
+                        if (d.mark() == Mark.STOP && d.time().equals(Time.ZERO)) marks.add(d, right - .45);
+                }
                 var extent = marks.finish(ink, inkStart, left + header, right, top, start.height(), width);
                 extent = lyrics.get(staff).draw(ink, extent, left + header, right);
                 Skyline skyline = extent.skyline();
