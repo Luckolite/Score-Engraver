@@ -123,9 +123,13 @@ A later `print-object="yes"` restores the staff. The
 return of a silent violin. MuseScore 4.7.5 collapsed both hidden rows in
 this example, while reference_renderer's MusicXML converter printed both. The
 all-staves override also restores the rows.
-The source policy evaluates whole systems. A staff with visibility changes
-inside a system stays visible for that system, and mid-measure visibility
-changes are not yet supported.
+When a staff disappears between measures inside a system, its vertical
+slot stays in place while the staff rules, note ink and barlines are
+segmented. A returned staff receives a fresh clef, key and meter.
+[Inline cutaway example](../examples/cutaway-inline.musicxml).
+Local slurs and direction extensions continue through the hidden interval
+as separate visible fragments. Cross-staff phrases keep their required
+staves visible. Mid-measure visibility changes remain unsupported.
 
 ### Page turns
 

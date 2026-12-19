@@ -35,6 +35,15 @@ final class Skyline {
         }
     }
 
+    void merge(Skyline other) {
+        for (int i = 0; i < COLUMNS; i++) {
+            upper[i] = Math.min(upper[i], other.upper[i]);
+            lower[i] = Math.max(lower[i], other.lower[i]);
+        }
+        highLedger |= other.highLedger;
+        lowLedger |= other.lowLedger;
+    }
+
     void move(double dy) { offset += dy; }
 
     double separation(Skyline next) {

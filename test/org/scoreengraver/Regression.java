@@ -194,6 +194,32 @@ public final class Regression {
         var full = score.withStaffVisibility(StaffVisibility.ALL);
         check(Layout.prepare(full, full.paper()).boxes().stream().allMatch(row -> row.visibleStaves() == 3),
                 "all-staves override restores authored hidden rows");
+        var inline = Xml.parse(new ByteArrayInputStream(("<score-partwise>" + part.formatted("P1", all)
+                + part.formatted("P2", middle) + part.formatted("P3", all) + "</score-partwise>")
+                .replace("<print new-system='yes'/>", "").getBytes(StandardCharsets.UTF_8)));
+        var single = MusicXml.read(inline);
+        var reflow = Layout.engrave(single, 180);
+        var heads = reflow.anchors().stream().filter(a -> a.staff() == 1).toList();
+        check(heads.size() == 4 && heads.stream().allMatch(a -> a.top() == heads.get(0).top()),
+                "partial staff visibility retains the staff position and all anchors");
+        double middleTop = heads.get(0).top();
+        var middleRules = reflow.ink().stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .11
+                        && l.y() == middleTop).map(Scene.Line.class::cast).toList();
+        check(middleRules.size() == 2 && middleRules.get(0).endX() < heads.get(1).headX()
+                && middleRules.get(1).x() > heads.get(2).headX(), "two printed staff segments with a cutaway opening");
+        check(reflow.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe050
+                && g.y() > middleTop && g.y() < middleTop + 4).count() == 2,
+                "returning staff restores the clef");
+        String marked = middle.replaceFirst("</note>", "<notations><slur type='start' placement='above'/></notations></note>");
+        int last = marked.lastIndexOf("</note>");
+        marked = marked.substring(0, last) + "<notations><slur type='stop'/></notations>" + marked.substring(last);
+        var spanning = Xml.parse(new ByteArrayInputStream(("<score-partwise>" + part.formatted("P1", all)
+                + part.formatted("P2", marked) + part.formatted("P3", all) + "</score-partwise>")
+                .replace("<print new-system='yes'/>", "").getBytes(StandardCharsets.UTF_8)));
+        var phrased = Layout.engrave(MusicXml.read(spanning), 180);
+        var fragments = phrased.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(fragments.size() == 2 && fragments.get(0).endX() < fragments.get(1).x(),
+                "slur continues only over printed staff fragments");
     }
 
     private static void manualPlacement() throws Exception {

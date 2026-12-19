@@ -92,15 +92,16 @@ final class Barlines {
     private static boolean shared(Rule rule) { return rule == Rule.BACKWARD || rule == Rule.FINAL; }
 
     void draw(List<Ink> ink, double[] tops, double[] bottoms, java.util.Set<Integer> joins,
-              java.util.BitSet visible) {
+              java.util.BitSet visible, StaffSections sections) {
         for (int i = 0; i < positions.length; i++) {
             double x = positions[i];
             if (Double.isNaN(x)) continue; // Inside a multi-measure rest.
             boolean forward = forward(i);
             Rule rule = rule(i);
             for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1)) {
+                if (!sections.boundary(staff, first + i)) continue;
                 double top = tops[staff], bottom = bottoms[staff];
-                double start = joins.contains(staff - 1) && visible.get(staff - 1) ? bottoms[staff - 1] : top;
+                double start = joins.contains(staff - 1) && sections.boundary(staff - 1, first + i) ? bottoms[staff - 1] : top;
                 double center = (top + bottom) / 2;
                 if (forward) {
                     double opening = openingX(i);

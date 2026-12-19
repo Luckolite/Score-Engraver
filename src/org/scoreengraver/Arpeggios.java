@@ -41,10 +41,10 @@ final class Arpeggios {
         bars.computeIfAbsent(bar, k -> new LinkedHashMap<>()).put(new Attack(onset, grace), column);
     }
 
-    void draw(Score score, List<Anchor> anchors, int first, int end, List<Ink> ink, java.util.BitSet visible) {
+    void draw(Score score, List<Anchor> anchors, int first, int end, List<Ink> ink, StaffSections sections) {
         if (bars.isEmpty()) return;
         for (Anchor a : anchors) {
-            if (!visible.get(a.staff())) continue;
+            if (!sections.prints(a.staff(), a.bar())) continue;
             var attacks = bars.get(a.bar());
             if (attacks == null) continue;
             Event event = score.staves().get(a.staff()).get(a.bar()).events().get(a.index());

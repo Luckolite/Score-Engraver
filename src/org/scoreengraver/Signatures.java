@@ -20,6 +20,16 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return new Signatures(prior, b.opening(), system, b.height(), b.tab());
     }
 
+    static Signatures entry(List<Bar> bars, int index) {
+        Bar bar = bars.get(index);
+        return new Signatures(null, bar.opening(), true, bar.height(), bar.tab());
+    }
+
+    static Signatures start(Score score, int staff, int index) {
+        var bars = score.staves().get(staff);
+        return StaffSections.reentry(score, staff, index) ? entry(bars, index) : opening(bars, index, true);
+    }
+
     private static Signatures preview(List<Bar> bars, int end) {
         Bar next = bars.get(end);
         Signature old = bars.get(end - 1).closing(), now = next.opening();
@@ -30,21 +40,26 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     /** Shared columns on either side of a barline, including end-of-system warnings. */
-    record Boundary(double before, double keys, double time, boolean doubleRule) {
-        static final Boundary EMPTY = new Boundary(0, 0, 0, false);
+    record Boundary(double before, double keys, double time, boolean doubleRule, double entry) {
+        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0);
 
         static Boundary at(Score score, int end, boolean warning) {
             if (end == 0 || end == score.staves().get(0).size()) return EMPTY;
-            double before = 0, keys = 0, time = 0;
-            for (var bars : score.staves()) {
+            double before = 0, keys = 0, time = 0, entryWidth = 0;
+            for (int staff = 0; staff < score.staves().size(); staff++) {
+                var bars = score.staves().get(staff);
+                if (!warning && StaffSections.reentry(score, staff, end)) {
+                    entryWidth = Math.max(entryWidth, Signatures.entry(bars, end).width());
+                    continue;
+                }
                 Signatures s = warning ? preview(bars, end) : opening(bars, end, false);
                 before = Math.max(before, s.clefWidth());
                 keys = Math.max(keys, s.keyWidth());
                 time = Math.max(time, s.meterWidth());
             }
-            if (before + keys + time == 0) return EMPTY;
+            if (before + keys + time + entryWidth == 0) return EMPTY;
             boolean extra = warning && keys > 0 && !score.form().rules().containsKey(end);
-            return new Boundary(before + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra);
+            return new Boundary(before + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra, entryWidth);
         }
 
         // Only the clef is staff-local. A double rule still occupies every staff.
@@ -63,7 +78,11 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             return keys > 0 ? warningInset() + keys + GAP : 0;
         }
 
-        double width() { return this == EMPTY ? 0 : before + keys + time + GAP; }
+        double width() { return this == EMPTY ? 0 : before + keys + time + GAP + entry; }
+
+        void reentry(List<Ink> ink, List<Bar> bars, int bar, double left, double top) {
+            Signatures.entry(bars, bar).draw(ink, left + before + keys + time + GAP, top);
+        }
 
         void warning(List<Ink> ink, List<Bar> bars, int end, double right, double top) {
             if (this != EMPTY) draw(ink, preview(bars, end), right, right + before + warningInset(), top);

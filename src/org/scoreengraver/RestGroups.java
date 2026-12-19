@@ -41,6 +41,10 @@ final class RestGroups {
         for (int i = first; i < end; i++) {
             if (!eligible(score.staves(), i, false)) return false;
             if (i > first && !joins(score.staves(), score.form(), i)) return false;
+            if (i > first && StaffSections.authored(score)) {
+                for (var changes : score.systemLayout().staffDisplay().values())
+                    if (changes.containsKey(i)) return false;
+            }
         }
         return true;
     }

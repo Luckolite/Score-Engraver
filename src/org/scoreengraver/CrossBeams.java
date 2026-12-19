@@ -48,16 +48,15 @@ final class CrossBeams {
         return new Fit(stems, slope, above, below);
     }
 
-    private static List<Placed> visibleGroup(List<Placed> source, java.util.BitSet visible) {
-        if (source.stream().allMatch(p -> visible.get(p.staff))) return source;
-        return source.stream().filter(p -> visible.get(p.staff)).toList();
+    private static List<Placed> visibleGroup(List<Placed> source, StaffSections sections, int bar) {
+        if (source.stream().allMatch(p -> sections.prints(p.staff, bar))) return source;
+        return source.stream().filter(p -> sections.prints(p.staff, bar)).toList();
     }
 
-    double clearance(int staff, double[] tops, java.util.BitSet visible) {
-        if (!visible.get(staff)) return 0;
+    double clearance(int staff, double[] tops, StaffSections sections) {
         double extra = 0;
-        for (var source : groups.values()) {
-            var group = visibleGroup(source, visible);
+        for (var source : groups.entrySet()) {
+            var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
             if (group.isEmpty() || group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff) continue;
             Fit fit = fit(group, tops, staff);
             extra = Math.max(extra, fit.above - fit.below);
@@ -65,9 +64,9 @@ final class CrossBeams {
         return extra;
     }
 
-    void draw(List<Ink> ink, double[] tops, java.util.BitSet visible) {
-        for (var source : groups.values()) {
-            var group = visibleGroup(source, visible);
+    void draw(List<Ink> ink, double[] tops, StaffSections sections) {
+        for (var source : groups.entrySet()) {
+            var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
             if (group.isEmpty()) continue;
             Fit fit = fit(group, tops, tops.length);
             List<Stem> stems = fit.stems;
