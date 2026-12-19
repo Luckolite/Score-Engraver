@@ -604,6 +604,11 @@ public final class Regression {
             check(((Scene.Line) lines.get(0)).y() == 7 && ((Scene.Line) lines.get(2)).y() == 41,
                     "reserve both page borders and equalize rule spacing");
         }
+        // Three systems fit only by losing every bit of the requested page borders.
+        var shortSheet = new Paper(100, 48, 4, 4, 5, 5, 1.75, null, new Paper.VerticalSpacing(3, 3, 4, 32, 6, 2.5));
+        var spread = Pagination.fit(scene, rows.subList(0, 6), shortSheet, numbering);
+        check(spread.size() == 3 && spread.stream().allMatch(page -> page.end() - page.first() == 2),
+                "preserve outer staff margins on repeated crowded pages");
     }
 
     private static void pageFill(Numbering numbering) {
@@ -752,6 +757,7 @@ public final class Regression {
         rehearsalLabels();
         signatures();
         meterForms();
+        meterBreaks();
         courtesySignatures();
         slurClearance();
         chordSymbols();
@@ -991,6 +997,26 @@ public final class Regression {
             }
             check((natural.x() > 60) == (mode == 0) && (clefs.get(0).scale() < 1) == (mode == 0),
                     "warning before the break or full header after it");
+        }
+    }
+
+    private static void meterBreaks() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String bar = "<Measure><voice><TimeSig><sigN>%d</sigN><sigD>4</sigD></TimeSig>%s</voice></Measure>";
+        String common = bar.formatted(4, chord.repeat(4));
+        String triple = bar.formatted(3, chord.repeat(3));
+        String stable = common.repeat(3) + triple.repeat(2);
+        String excursion = common.repeat(2) + triple + common.repeat(2);
+        String forced = excursion.replaceFirst("</Measure>",
+                "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>");
+        record Case(String bars, int width, int firstBreak) {}
+        for (var example : java.util.List.of(new Case(stable, 80, 3), new Case(excursion, 86, 2),
+                new Case(forced, 86, 1), new Case(excursion, 150, 5))) {
+            String xml = "<museScore><Score><Staff id='1'>" + example.bars + "</Staff></Score></museScore>";
+            var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var paper = new Paper(example.width, 160, 4, 4, 6, 6, 1.75);
+            var lines = Layout.prepare(MuseScore.read(root, null), paper).boxes();
+            check(lines.get(0).end() == example.firstBreak, "meter transition and line width " + example.width);
         }
     }
 

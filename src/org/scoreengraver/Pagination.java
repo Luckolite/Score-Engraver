@@ -169,7 +169,8 @@ public final class Pagination {
                     if (used + minimum > capacity) break;
                     // Reserve the outer rule margins when choosing free turns. Written
                     // pages can still spend these margins to avoid an extra turn.
-                    double target = preferred + (automatic ? upper + box.lowerInset(spacing) : 0);
+                    double borders = automatic ? upper + box.lowerInset(spacing) : 0;
+                    double target = preferred + borders;
                     double available = capacity - used - target;
                     // Penalize large gaps and isolated final systems. A short last page
                     // is preferable to stretching the preceding pages excessively.
@@ -178,7 +179,11 @@ public final class Pagination {
                     // Keep existing turns when the inter-system whitespace can absorb a small deficit.
                     if (available < 0 && target > minimum) {
                         double compression = -available / (target - minimum);
-                        penalty += compression * compression * (automatic ? 1.5 : .55);
+                        // On automatic pages the last bit of space protects
+                        // the outer staff borders. Charge more as it runs out.
+                        double weight = automatic ? 1.5 : .55;
+                        if (borders > 0) weight = 1 + compression;
+                        penalty += compression * compression * weight;
                     }
                     if (i == j && i > 0 && !box.pageBreak) penalty += .25;
                     double cost = 1 + penalty + best[other][j + 1];

@@ -309,6 +309,9 @@ and `Svg.render(scene, font)`.
   can widen a pair beyond its preferred gap. When space is tight, the planner
   can reduce the upper and lower staff borders to preserve system spacing.
 * Layout shares horizontal positions across staves and balances system widths.
+  Where a warning time signature is visible, automatic breaks favor starting
+  a line in the new meter. The planner discourages a single changed measure
+  followed immediately by another warning at the end of the line.
   SystemLayout reads MusicXML system margins, top and inter-system distances,
   and gaps between staves. A print override applies to the system beginning
   at that measure. The next system uses the score defaults again. Margins

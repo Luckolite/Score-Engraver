@@ -440,6 +440,14 @@ public final class Layout {
                 // If the written line fits at its minimum, splitting it
                 // costs more than compressing even a long run of rests.
                 if (compact) penalty = Math.min(penalty, .95);
+                // Prefer opening a line with a new meter. A lone changed bar
+                // followed by another warning meter crowds the end of a line.
+                // Keep this preference weaker than adding a system.
+                if (!written && i > first && trailer.time() > 0) {
+                    // A meter boundary can absorb a little extra white space.
+                    if (spare > 0) penalty *= .25;
+                    penalty += trailers[i].time() > 0 ? .1 : -.1;
+                }
                 // A slightly loose final line is preferable to a crowded ending.
                 if (end == count && !written) penalty *= spare > 0 ? .75 : 1.25;
                 double trim = 0;
