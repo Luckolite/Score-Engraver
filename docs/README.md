@@ -1,0 +1,160 @@
+# Score Engraver guide
+
+An independent, offline music engraving engine in Java 17. Early development.
+The source is licensed under Apache-2.0. No external engraving runtime is required.
+
+## Run locally
+
+From the repository root in PowerShell with JDK 17 or newer:
+
+```powershell
+javac --release 17 -d build (Get-ChildItem src,test -Recurse -Filter *.java)
+java -cp build org.scoreengraver.Regression
+java -cp build org.scoreengraver.Main input.musicxml Bravura.otf build/score.svg
+java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/page.svg --pages
+```
+
+The optional `--pages` flag writes numbered SVGs such as `page-1.svg`. Use a fresh
+output prefix for each edition. The default is a continuous SVG. Page mode reads
+MusicXML page layout and scaling, MuseScore inline style or score_style.mss.
+It uses odd-page margins throughout, with A4 defaults for unspecified geometry.
+Call `Layout.pages(score, score.paper())` for page scenes, measure intervals and
+page-local playback anchors. Pass a custom `Paper` to override the print geometry.
+Oversized systems require a larger page or a smaller staff size.
+
+The default numbering uses the start of each system and alternating page
+corners after page one. Page numbers require at least three staff spaces of
+top margin. The renderer estimates serif text widths and uses regular browser
+fonts. Exact source fonts, mixed styles and arbitrary credit positions are
+not preserved.
+
+Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.
+The SVG embeds the supplied font. Keep the font's license and copyright notice
+with distributed copies. No fonts or third-party scores are included here.
+
+## Java API
+
+```java
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.scoreengraver.*;
+
+class Export {
+    public static void main(String[] args) throws Exception {
+        Score score = ScoreFiles.read(Path.of(args[0]));
+        byte[] font = Files.readAllBytes(Path.of(args[1]));
+        int number = 0;
+        for (var page : Layout.pages(score, score.paper())) {
+            Scene scene = page.scene();
+            String svg = Svg.render(scene, font, score.paper().spaceMm());
+            Files.writeString(Path.of("page-" + ++number + ".svg"), svg);
+        }
+    }
+}
+```
+
+Each page covers measures from `first()` inclusive to `end()` exclusive.
+Index `score.staves().get(a.staff()).get(a.bar()).events().get(a.index())`
+with a scene anchor `a` to recover its source event. Coordinates use staff
+spaces from the upper left. Use `x()` for rhythmic alignment and `headX()`
+for the printed head. Shared unisons can have two anchors at one head.
+
+For a scrolling view, use `Layout.engrave(score, Layout.DEFAULT_WIDTH)`
+and `Svg.render(scene, font)`.
+
+## Design
+
+* ScoreFiles dispatches plain and compressed MusicXML and MuseScore files.
+  MusicXml and MuseScore share one score model with rational quarter-note time.
+* FormReader merges repeated staff markings into shared barlines and alternate
+  endings. Barlines draws paired rules, repeat dots and ending fragments across
+  systems and page turns. These symbols describe the printed score. Playback
+  anchors follow written order without expanding repeats.
+* Accidentals resolves written changes across voices in musical time.
+* SignatureTrack merges timed clef, key and meter changes across voices. Signatures
+  reserves shared columns and draws cancellations and compact changes.
+* LyricLayout carries syllables, word hyphens and sustained syllables across
+  systems. Layout fits the rhythmic grid to each verse using the space already
+  available between attacks. TextMetrics provides shared width estimates.
+* VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
+* BeamPlan resolves shared stem direction before Chord places heads and marks.
+* Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
+  clear noteheads, stems, beams, articulations and nested spans.
+* Chord plans displaced seconds, accidental columns and dot positions.
+* Credits and Heading select first-page titles and bylines, with catalogue
+  metadata as a fallback. Rights text follows the final system. PartNames
+  handles full instrument names and abbreviations. Numbering keeps printed
+  measure labels independent of zero-based event indices.
+* Skyline compares overlapping columns of notation to determine staff and
+  system clearance. The page planner can reduce whitespace before moving a
+  system to the next page.
+* Layout shares horizontal positions across staves and balances system widths.
+* Pagination balances whole systems between explicit page breaks, preserving
+  slur continuations, brackets and playback coordinates.
+* Notation draws staff-relative symbols and groups beams by voice.
+* Directions imports timed expressions. Expressions places labels and splits hairpins
+  across systems. StaffShift moves notation and anchors together for vertical clearance.
+* Scene stores vector primitives and anchors indexed by staff, measure and event.
+* Svg serializes a scene without depending on the input format.
+
+Regression accepts additional trusted local score paths to check event coverage,
+anchor bounds and rhythmic alignment. Keep private scores and renders outside Git.
+
+## Coverage and limitations
+
+The prototype supports conventional G, F and C
+clefs, basic signatures, notes, chords, rests, grace spacing, ledger lines,
+selected articulations, explicit or inferred beams, grace slashes, slurs and ties. Unsupported markings can
+currently be omitted. Use trusted input only. Do not use for performance editions yet.
+
+## Verification
+
+Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
+to compare staff signatures, written pitches, onset times, durations and grace order.
+This also checks lyric text and onset, barlines, repeats, endings, chord names,
+chord offsets and staff grouping independently of layout, voice numbering and
+note order.
+
+Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
+with MuseScore SVG exports of the same input. This compares counts of noteheads,
+rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments,
+dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplets, staff brackets and octave labels.
+Lyric text counts are checked separately from notes. Append `--pages` for
+strict page count and per-page comparisons in the supplied order. Matching
+counts do not establish placement, appearance or exact extender lengths.
+
+Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
+list of input paths, one per line. This checks parsing, event anchors, bounds and
+simultaneous timing, page boundaries and preservation of drawing operations. It does not check all notation or compare to a reference.
+
+Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur
+centrelines against notehead ellipses, stem shafts and beam polygons. This is
+a collision check. Add `--pages` to exercise source paper sizes and compare
+rendered segment counts with imported starts and continuations. These checks
+cannot establish optical quality or detect spans omitted during import.
+
+For single pages with five-line staves, run
+`python tools/geometry.py build/score.svg build/reference.svg` with Python 3.10+.
+The tool compares written heights and relative horizontal positions against a
+flattened MuseScore SVG. It estimates notehead centres from path bounds, assigns
+ledger notes to nearby staff grids and flags close notehead pairs. These heuristics
+can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
+
+MuseScore import covers basic concert-pitch scores, including legacy direct measure
+events, and numbered tablature with explicit strings and frets.
+Transposition, overlapping native spans, some markings and legacy variants still need work.
+Compressed files require a container manifest. Score XML is limited to 32 MiB.
+
+For an independent reference_renderer reference, convert a trusted MusicXML file locally
+with reference_converter, then run
+`python tools/reference_adapter.py build/input.ly build/tagged --reference_renderer PATH`.
+Use its SVG as the second geometry argument. The script expects the score layout
+from reference_converter 2.26 and adds staff identifiers to distinguish ledger notes.
+Use trusted files only. reference_renderer can execute Scheme code. These optional tools
+are external to the Java library.
+
+Remaining work includes complex voice crossings, instrument changes, additional
+spanners, mixed-style lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
+percussion, advanced tablature, running headers, mirrored margins, PDF and Android
+rendering. Parity requires both structural checks and visual comparison with
+MuseScore and reference_renderer on representative scores.
