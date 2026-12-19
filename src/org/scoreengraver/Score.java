@@ -85,10 +85,15 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         static TextStyle standard(Mark mark) { return new TextStyle(false, mark == Mark.EXPRESSION, 1.8); }
     }
 
-    public record Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex,
+    public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                             FretDiagram diagram) {
+        public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram) {
+            this(time, mark, new StyledText(value), below, style, eventIndex, diagram);
+        }
+        public String value() { return content.value(); }
         Direction attached(int index) {
-            return new Direction(time, mark, value, below, style, index, diagram);
+            return new Direction(time, mark, content, below, style, index, diagram);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);

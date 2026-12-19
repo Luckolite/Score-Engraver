@@ -1,0 +1,50 @@
+package org.scoreengraver;
+
+import org.scoreengraver.Score.TextStyle;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import static org.scoreengraver.Xml.children;
+
+/** Read MuseScore inline markup once for both lyrics and performance directions. */
+final class NativeText {
+    private NativeText() {}
+
+    static StyledText read(Element item, TextStyle base) {
+        var words = new StyledText.Builder();
+        for (Element text : children(item, "text")) append(text, base, words);
+        return words.build(base);
+    }
+
+    private static void append(Element parent, TextStyle style, StyledText.Builder words) {
+        for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (n.getNodeName().equals("sym")) {
+                words.append(switch (n.getTextContent()) {
+                    case "metNoteHalfUp" -> beat("half");
+                    case "unicodeNoteQuarterUp", "metNoteQuarterUp" -> beat("quarter");
+                    case "metNote8thUp" -> beat("eighth");
+                    case "metAugmentationDot" -> ".";
+                    default -> "";
+                }, style);
+            } else if (n.getNodeName().equals("br")) words.append("\n", style);
+            else if (n instanceof Element child) {
+                if (child.getTagName().equals("font")) {
+                    style = new TextStyle(style.bold(), style.italic(),
+                            TextMetrics.staffSize(child.getAttribute("size"), style.size()));
+                }
+                append(child, new TextStyle(style.bold() || child.getTagName().equals("b"),
+                        style.italic() || child.getTagName().equals("i"), style.size()), words);
+            } else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
+                words.append(n.getNodeValue(), style);
+        }
+    }
+
+    static String beat(String unit) {
+        return switch (unit) {
+            case "half" -> "\ueca3";
+            case "quarter" -> "\ueca5";
+            case "eighth" -> "\ueca7";
+            case "16th" -> "\ueca9";
+            default -> unit;
+        };
+    }
+}

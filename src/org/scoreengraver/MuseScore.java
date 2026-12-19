@@ -131,7 +131,7 @@ final class MuseScore {
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
                     case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
-                    case "Fermata", "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                    case "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                             Directions.nativeItem(item, cursor, directions);
                     case "Ottava" -> {
                         ottavas.add(item.getAttribute("id"));

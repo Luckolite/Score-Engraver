@@ -2,7 +2,6 @@ package org.scoreengraver;
 
 import java.util.List;
 import org.w3c.dom.Element;
-import org.w3c.dom.Node;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Score.Mark.*;
 import static org.scoreengraver.Xml.*;
@@ -16,7 +15,9 @@ final class Directions {
         Time time = cursor.plus(new Time(number(direction, "offset", 0), divisions));
         String placement = direction.getAttribute("placement");
         for (Element type : children(direction, "direction-type")) {
-            for (Element item : children(type, null)) {
+            var items = children(type, null);
+            for (int i = 0; i < items.size(); i++) {
+                Element item = items.get(i);
                 if ("no".equals(item.getAttribute("print-object"))) continue;
                 switch (item.getTagName()) {
                     case "dynamics" -> {
@@ -29,13 +30,19 @@ final class Directions {
                     case "words" -> {
                         TextStyle style = TextMetrics.musicXmlStyle(item, 1.8);
                         Mark mark = style.italic() && placement.equals("below") ? EXPRESSION : WORDS;
-                        add(result, time, mark, item.getTextContent(), placement, style);
+                        var words = new StyledText.Builder();
+                        words.append(item.getTextContent(), style);
+                        while (i + 1 < items.size() && inlineWords(items.get(i), items.get(i + 1))) {
+                            Element next = items.get(++i);
+                            words.append(next.getTextContent(), TextMetrics.musicXmlStyle(next, 1.8));
+                        }
+                        addWords(result, time, mark, words.build(style), placement, style);
                     }
                     case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
                     case "metronome" -> {
                         String bpm = text(item, "per-minute");
                         if (bpm.isBlank()) continue;
-                        String beat = beat(text(item, "beat-unit"));
+                        String beat = NativeText.beat(text(item, "beat-unit"));
                         if (has(item, "beat-unit-dot")) beat += ".";
                         add(result, time, TEMPO, beat + " = " + bpm, placement);
                     }
@@ -108,14 +115,12 @@ final class Directions {
                     add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
             }
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
-            case "Expression", "StaffText" -> {
+            case "Expression", "StaffText", "SystemText" -> {
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
-                        : text(item, "style").equals("System") ? SYSTEM_TEXT : WORDS;
-                var font = (Element) item.getElementsByTagName("font").item(0);
-                boolean bold = item.getElementsByTagName("b").getLength() > 0;
-                boolean italic = mark == EXPRESSION || item.getElementsByTagName("i").getLength() > 0;
-                add(result, time, mark, richText(item), placement,
-                        new TextStyle(bold, italic, font == null ? 1.8 : TextMetrics.staffSize(font.getAttribute("size"), 1.8)));
+                        : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
+                        ? SYSTEM_TEXT : WORDS;
+                TextStyle base = TextStyle.standard(mark);
+                addWords(result, time, mark, NativeText.read(item, base), placement, base);
             }
             case "Tempo" -> {
                 // Older scores often hide playback-only tempo ramps with white ink.
@@ -151,50 +156,40 @@ final class Directions {
     }
 
     private static String richText(Element parent) {
-        StringBuilder value = new StringBuilder();
-        for (Element text : children(parent, "text")) appendText(text, value);
-        return value.toString();
+        return NativeText.read(parent, TextStyle.standard(WORDS)).value();
     }
 
-    private static void appendText(Node parent, StringBuilder value) {
-        for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
-            if (n.getNodeName().equals("sym")) {
-                value.append(switch (n.getTextContent()) {
-                    case "metNoteHalfUp" -> beat("half");
-                    case "unicodeNoteQuarterUp", "metNoteQuarterUp" -> beat("quarter");
-                    case "metNote8thUp" -> beat("eighth");
-                    case "metAugmentationDot" -> ".";
-                    default -> "";
-                });
-            } else if (n.getNodeName().equals("br")) value.append('\n');
-            else if (n instanceof Element) appendText(n, value);
-            else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
-                value.append(n.getNodeValue());
+    // Preserve separate labels unless a whitespace boundary indicates a phrase.
+    private static boolean inlineWords(Element previous, Element next) {
+        if (!next.getTagName().equals("words") || "no".equals(next.getAttribute("print-object"))) return false;
+        for (String attr : List.of("default-x", "default-y", "relative-x", "relative-y", "halign", "valign"))
+            if (next.hasAttribute(attr)) return false;
+        String left = previous.getTextContent(), right = next.getTextContent();
+        return !left.equals(left.stripTrailing()) || !right.equals(right.stripLeading())
+                || "preserve".equals(next.getAttribute("xml:space"));
+    }
+
+    private static void addWords(List<Direction> result, Time time, Mark mark, StyledText words,
+                                 String placement, TextStyle style) {
+        if (words.value().isEmpty()) return;
+        if (words.runs().size() == 1) {
+            style = words.runs().get(0).style();
+            words = new StyledText(words.value());
         }
-    }
-
-    private static String beat(String unit) {
-        return switch (unit) {
-            case "half" -> "\ueca3";
-            case "quarter" -> "\ueca5";
-            case "eighth" -> "\ueca7";
-            case "16th" -> "\ueca9";
-            default -> unit;
-        };
+        result.add(new Direction(time, mark, words, below(mark, placement), style, -1, null));
     }
 
     private static void add(List<Direction> result, Time time, Mark mark, String text, String placement) {
-        add(result, time, mark, text, placement, TextStyle.standard(mark));
+        String value = text.strip();
+        if (value.isEmpty() && (mark == CRESCENDO || mark == DIMINUENDO || mark == STOP)) value = "1";
+        if (!value.isEmpty()) result.add(new Direction(time, mark, value, below(mark, placement)));
     }
 
-    private static void add(List<Direction> result, Time time, Mark mark, String text, String placement, TextStyle style) {
-        boolean below = switch (placement) {
+    private static boolean below(Mark mark, String placement) {
+        return switch (placement) {
             case "above", "up" -> false;
             case "below", "down" -> true;
             default -> mark == DYNAMIC || mark == CRESCENDO || mark == DIMINUENDO;
         };
-        String value = text.strip();
-        if (value.isEmpty() && (mark == CRESCENDO || mark == DIMINUENDO || mark == STOP)) value = "1";
-        if (!value.isEmpty()) result.add(new Direction(time, mark, value, below, style));
     }
 }

@@ -197,8 +197,11 @@ and `Svg.render(scene, font)`.
   the part. Untagged short notes in that voice retain individual flags.
   Grace groups and other voices can still use automatic beaming.
 * Notation shortens outward stems and reserves room for flags and inner beams.
-* Directions imports timed expressions and uniform bold, italic and size settings
-  for staff text. Expressions preserves line breaks in spoken instructions
+* Directions imports timed expressions, staff text and system text. NativeText
+  shares MuseScore inline formatting with lyrics. Adjacent MusicXML words
+  with boundary whitespace or explicit whitespace preservation are treated
+  as one phrase unless the next word has its own position. SVG and PDF
+  retain bold, italic and size changes. Expressions preserves line breaks in spoken instructions
   and other staff text, reserves space for each block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
   and leaves the narrow end open at a break. StaffShift moves notation
@@ -313,7 +316,6 @@ without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, mixed-style staff directions,
-automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
+spanners, automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

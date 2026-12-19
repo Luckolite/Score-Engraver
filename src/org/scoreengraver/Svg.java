@@ -42,10 +42,10 @@ public final class Svg extends Drawing {
         out.append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
     }
 
-    @Override void styled(Caption caption) {
-        startText(caption.x(), caption.y(), caption.align());
+    @Override void styled(StyledText content, double x, double y, Align align) {
+        startText(x, y, align);
         out.append("xml:space='preserve'>");
-        for (var run : caption.content().runs()) {
+        for (var run : content.runs()) {
             var style = run.style();
             out.append("<tspan style='font:");
             font(new Type(style.size(), style.bold(), style.italic()));

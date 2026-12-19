@@ -466,6 +466,7 @@ public final class Regression {
         repeatBoundaries();
         lyricPlacement();
         styledLyrics();
+        styledDirections();
         expressions();
         signatures();
         slurClearance();
@@ -761,6 +762,46 @@ public final class Regression {
         check(svg.contains("A &amp; B &lt; C") && !svg.contains("hidden"), "visible escaped words");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
                 && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
+    }
+
+    private static void styledDirections() throws Exception {
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <SystemText><text><b>Play </b><i><font size="15"/>softly<br/>  with</i> care</text></SystemText>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
+        var nativeScore = MuseScore.read(root, null);
+        var xml = parse("""
+                <measure><direction placement="below"><direction-type>
+                  <words font-weight="bold">Play </words>
+                  <words font-style="italic" font-size="15">softly&#10;  with</words><words> care</words>
+                  <words default-x="120" font-weight="bold">Separate</words>
+                </direction-type></direction>
+                <note><rest/><duration>4</duration><type>whole</type></note></measure>
+                """);
+        for (var score : new Score[]{nativeScore, xml}) {
+            var page = Layout.pages(score, Paper.A4).get(0).scene();
+            var labels = page.ink().stream().filter(Scene.Label.class::isInstance)
+                    .map(Scene.Label.class::cast).toList();
+            check(labels.size() == (score == xml ? 3 : 2), "distinct positioned staff text");
+            var first = labels.get(0);
+            var second = labels.get(1);
+            check(first.mark() == (score == xml ? Mark.WORDS : Mark.SYSTEM_TEXT)
+                    && first.value().equals("Play softly") && second.value().equals("  with care"),
+                    "mixed staff text keeps spacing across breaks");
+            check(first.x() == second.x() && second.y() - first.y() >= 3.75
+                    && (score == xml ? first.y() > page.anchors().get(0).top() + 4
+                                     : second.y() < page.anchors().get(0).top()), "staff text block clearance");
+            var runs = first.content().runs();
+            check(runs.size() == 2 && runs.get(0).style().bold() && runs.get(1).style().italic()
+                    && runs.get(1).style().size() == 3 && !second.content().runs().get(1).style().italic(),
+                    "mixed sizes and nested emphasis survive pagination");
+            String svg = Svg.render(page, new byte[0]);
+            check(svg.contains("font:bold 1.8px serif'>Play </tspan>")
+                    && svg.contains("font:italic 3.0px serif'>  with</tspan>"), "style continues across lines");
+        }
     }
 
     private static void styledLyrics() throws Exception {

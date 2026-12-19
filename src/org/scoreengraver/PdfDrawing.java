@@ -156,18 +156,17 @@ final class PdfDrawing extends Drawing {
                 (t.bold() ? Font.BOLD : 0) | (t.italic() ? Font.ITALIC : 0), EM));
     }
 
-    @Override void styled(Scene.Caption caption) {
-        var value = new AttributedString(caption.text());
+    @Override void styled(StyledText content, double x, double y, Align align) {
+        var value = new AttributedString(content.value());
         int start = 0;
-        for (var run : caption.content().runs()) {
+        for (var run : content.runs()) {
             var style = run.style();
             int end = start + run.text().length();
             Font face = font(new Type(style.size(), style.bold(), style.italic()));
             value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
             start = end;
         }
-        drawText(new TextLayout(value.getIterator(), CONTEXT), caption.x(), caption.y(),
-                caption.align(), 1.0 / EM, false);
+        drawText(new TextLayout(value.getIterator(), CONTEXT), x, y, align, 1.0 / EM, false);
     }
 
     private void drawText(TextLayout layout, double x, double y, Align align, double scale, boolean halo) {

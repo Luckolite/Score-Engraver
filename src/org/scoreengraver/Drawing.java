@@ -9,7 +9,7 @@ abstract class Drawing {
         Type(double size, boolean bold, boolean italic) { this(Face.SERIF, size, bold, italic); }
     }
     abstract void text(String value, double x, double y, Align align, Type type, boolean halo);
-    abstract void styled(Caption caption);
+    abstract void styled(StyledText content, double x, double y, Align align);
     abstract void rotate(double x, double y, double angle);
     abstract void restore();
     abstract void begin(String tag, double stroke, boolean filled, boolean dashed);
@@ -37,7 +37,7 @@ abstract class Drawing {
                 if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
                             new Type(c.size(), c.role() == Credits.Role.TITLE, c.role() == Credits.Role.MEASURE), false);
-                else styled(c);
+                else styled(c.content(), c.x(), c.y(), c.align());
             }
             else if (op instanceof Label l) label(l);
             else if (op instanceof Diagram d) DiagramPainter.draw(this, d);
@@ -205,6 +205,10 @@ abstract class Drawing {
     }
 
     private void label(Label label) {
+        if (!label.content().runs().isEmpty()) {
+            styled(label.content(), label.x(), label.y(), Align.LEFT);
+            return;
+        }
         String value = label.value();
         int code = label.mark() == Score.Mark.DYNAMIC ? dynamic(value) : 0;
         double x = label.x(), y = label.y();

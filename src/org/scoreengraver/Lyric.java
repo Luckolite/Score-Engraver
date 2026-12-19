@@ -3,7 +3,6 @@ package org.scoreengraver;
 import java.util.ArrayList;
 import java.util.List;
 import org.w3c.dom.Element;
-import org.w3c.dom.Node;
 import org.scoreengraver.Score.TextStyle;
 import org.xml.sax.SAXException;
 import static org.scoreengraver.Score.Time;
@@ -24,20 +23,6 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
 
     double halfWidth() { return content.width(SIZE) / 2; }
     double size() { return content.height(SIZE); }
-
-    private static void nativeRuns(Element parent, TextStyle style, StyledText.Builder words) {
-        for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
-            if (n instanceof Element child) {
-                if (child.getTagName().equals("font")) {
-                    style = new TextStyle(style.bold(), style.italic(),
-                            TextMetrics.staffSize(child.getAttribute("size"), style.size()));
-                }
-                nativeRuns(child, new TextStyle(style.bold() || child.getTagName().equals("b"),
-                        style.italic() || child.getTagName().equals("i"), style.size()), words);
-            } else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
-                words.append(n.getNodeValue(), style);
-        }
-    }
 
     static List<Lyric> musicXml(Element note) {
         List<Lyric> result = new ArrayList<>();
@@ -78,9 +63,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             String verse = Integer.toString(number(node, "no", 0) + 1);
             String length = Xml.text(node, "ticks_f");
             Time span = length.isEmpty() ? Time.ZERO : MuseScore.fraction(length);
-            var words = new StyledText.Builder();
-            for (Element text : children(node, "text")) nativeRuns(text, PLAIN, words);
-            result.add(new Lyric(verse, "above".equals(Xml.text(node, "placement")), words.build(PLAIN),
+            result.add(new Lyric(verse, "above".equals(Xml.text(node, "placement")), NativeText.read(node, PLAIN),
                     joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span));
         }
         return result;

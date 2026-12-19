@@ -108,12 +108,13 @@ final class Expressions {
                         ranges.add(new Range(center - half, center + half, y, y + size));
                         continue;
                     }
-                    String[] lines = switch (d.mark()) {
-                        case WORDS, SYSTEM_TEXT, EXPRESSION -> d.value().split("\\R");
-                        default -> new String[]{d.value()};
+                    List<StyledText> lines = switch (d.mark()) {
+                        case WORDS, SYSTEM_TEXT, EXPRESSION -> d.content().lines();
+                        default -> List.of(d.content());
                     };
+                    double size = d.content().height(d.style().size());
                     double width = 0;
-                    for (String line : lines) width = Math.max(width, width(d, line.length()));
+                    for (StyledText line : lines) width = Math.max(width, width(d, line));
                     double x = Math.max(left - 1, Math.min(item.x - (d.mark() == DYNAMIC ? width / 2 : .5),
                             right - width));
                     if (d.mark() == DYNAMIC) {
@@ -132,18 +133,19 @@ final class Expressions {
                         edge = d.below() ? Math.max(edge, top + height + 2) : Math.min(edge, top - 2);
                     if (d.mark() == HARMONY)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
-                    double leading = Math.max(2.35, 1.25 * d.style().size());
-                    double span = (lines.length - 1) * leading;
-                    double y = d.below() ? edge + 2.05 : edge - 1 - span;
-                    for (int i = 0; i < lines.length; i++)
-                        if (!lines[i].isBlank())
-                            ink.add(new Label(d.mark(), lines[i], x, y + i * leading, d.style()));
+                    double leading = Math.max(2.35, 1.25 * size);
+                    double span = (lines.size() - 1) * leading;
+                    double y = d.below() ? edge + Math.max(2.05, .8 * size + .4)
+                            : edge - Math.max(1, .25 * size + .35) - span;
+                    for (int i = 0; i < lines.size(); i++)
+                        if (!lines.get(i).value().isBlank())
+                            ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style()));
                     double ascent = switch (d.mark()) {
                         case TEMPO -> 2.75;
                         case REHEARSAL -> 2.55;
-                        default -> Math.max(1.65, .8 * d.style().size());
+                        default -> Math.max(1.65, .8 * size);
                     };
-                    ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + span + .65));
+                    ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + span + Math.max(.65, .25 * size)));
                 }
             }
         }
@@ -180,7 +182,9 @@ final class Expressions {
 
     static double rehearsalWidth(String value) { return 1.1 + 2.2 * TextMetrics.ems(value); }
 
-    private static double width(Direction d, int length) {
+    private static double width(Direction d, StyledText line) {
+        if (!line.runs().isEmpty()) return line.width(d.style().size());
+        int length = line.value().length();
         return switch (d.mark()) {
             case REHEARSAL -> rehearsalWidth(d.value());
             case HARMONY -> 1.25 * length;

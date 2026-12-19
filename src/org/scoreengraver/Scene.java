@@ -67,7 +67,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         double halfLabel() { return .5 * size() * TextMetrics.ems(label); }
     }
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
-    public record Label(Score.Mark mark, String value, double x, double y, Score.TextStyle style) implements Ink {
+    public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style) implements Ink {
+        public Label(Score.Mark mark, String value, double x, double y, Score.TextStyle style) {
+            this(mark, new StyledText(value), x, y, style);
+        }
+        public String value() { return content.value(); }
         public Label(Score.Mark mark, String value, double x, double y) {
             this(mark, value, x, y, Score.TextStyle.standard(mark));
         }
