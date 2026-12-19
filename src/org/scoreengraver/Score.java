@@ -7,15 +7,18 @@ import java.util.TreeMap;
 import java.util.Set;
 
 /** Sounding time and written duration are independent, particularly for tuplets. */
-public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form) {
+public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
+                    List<Credits.Entry> credits, Numbering numbering, PartNames names) {
     public enum Join { BRACE, BRACKET, LINE }
     public record Group(int first, int last, Join join) {}
 
     public Score(List<List<Bar>> staves) {
-        this(staves, List.of(), Set.of(), Paper.A4, Form.plain(staves.isEmpty() ? 0 : staves.get(0).size()));
+        this(staves, List.of(), Set.of(), Paper.A4, Form.plain(staves.isEmpty() ? 0 : staves.get(0).size()),
+                List.of(), Numbering.defaults(List.of()), new PartNames(List.of()));
     }
 
     public Score {
+        credits = List.copyOf(credits);
         joinedBarlines = Set.copyOf(joinedBarlines);
         for (int index : joinedBarlines)
             if (index < 0 || index + 1 >= staves.size()) throw new IllegalArgumentException("Invalid barline span");

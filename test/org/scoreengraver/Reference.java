@@ -16,6 +16,7 @@ public final class Reference {
             case DYNAMIC -> "Dynamic";
             case EXPRESSION -> "Expression";
             case WORDS -> "StaffText";
+            case ENDING -> "EndingLabel";
             case REHEARSAL -> "RehearsalMark";
             default -> throw new AssertionError("Unexpected label");
         };

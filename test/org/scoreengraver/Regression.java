@@ -33,6 +33,9 @@ public final class Regression {
         check(rest.headX() > rest.x(), "center whole measure rest independently of beat");
         String row = bar.replace("<measure>", "<measure><print new-system='yes'/>");
         var forced = Layout.pages(parse(bar + row + row.replace("new-system", "new-page")), 114, 160);
+        check(forced.get(1).scene().ink().stream().anyMatch(op -> op instanceof Scene.Caption c
+                && c.role() == Credits.Role.PAGE && c.text().equals("2") && c.align() == Scene.Align.LEFT),
+                "verso page number");
         check(forced.size() == 2 && forced.get(0).end() == 2, "explicit page break");
         var balanced = Layout.pages(parse(row.repeat(5)), 114, 48);
         check(balanced.size() == 2 && balanced.get(0).end() == 3, "avoid orphan system");
@@ -239,6 +242,17 @@ public final class Regression {
 
     static int verifyPages(Score score) {
         var prepared = Layout.prepare(score, score.paper());
+        for (var box : prepared.boxes()) {
+            check(box.minimumGap() >= 0 && box.minimumGap() <= 2.50001, "invalid system clearance");
+            double top = prepared.scene().anchors().subList(box.firstAnchor(), box.endAnchor()).stream()
+                    .mapToDouble(Scene.Anchor::top).min().orElse(box.bottom());
+            for (var op : prepared.scene().ink().subList(box.firstInk(), box.endInk())) {
+                if (op instanceof Scene.Caption c && switch (c.role()) {
+                    case TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER -> true;
+                    default -> false;
+                }) check(c.y() + c.size() * .25 < top, "heading touches music");
+            }
+        }
         var continuous = prepared.scene();
         var pages = prepared.pages();
         int expected = score.staves().stream().flatMap(java.util.List::stream)
@@ -260,8 +274,17 @@ public final class Regression {
                         && Math.abs((a.y() - a.top()) - (source.y() - source.top())) < 1e-7,
                         "page anchor position");
             }
-            for (var op : scene.ink())
+            for (var op : scene.ink()) {
+                if (op instanceof Scene.Caption c) {
+                    check(c.y() > 0 && c.y() < scene.height(), "caption outside page");
+                    if (c.role() == Credits.Role.PAGE) {
+                        check(c.y() + c.size() * .3 < score.paper().top(), "page number outside margin");
+                        continue;
+                    }
+                    if (c.role() == Credits.Role.TITLE) check(bar == 0, "title outside first page");
+                }
                 check(op.getClass() == continuous.ink().get(ink++).getClass(), "page primitive");
+            }
             bar = page.end();
         }
         check(bar == score.staves().get(0).size() && anchor == continuous.anchors().size()

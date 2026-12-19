@@ -11,7 +11,7 @@ import static org.scoreengraver.Xml.*;
 
 /** Staff indices are zero-based, with both endpoints included. */
 final class StaffGroups {
-    private record Part(int first, int last) {}
+    record Part(int first, int last) {}
     private record Open(int first, Join join) {}
 
     final java.util.Set<Integer> joinedBarlines = new java.util.HashSet<>();
@@ -63,6 +63,8 @@ final class StaffGroups {
         }
         groups.add(new Group(offset, offset + count - 1, Join.BRACE));
     }
+
+    PartNames names(Element root) { return PartNames.musicXml(root, parts); }
 
     List<Group> finish(Element root) {
         Map<String, Open> pending = new HashMap<>();

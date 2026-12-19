@@ -25,6 +25,16 @@ public final class Svg {
                 out.append("<text x='").append(g.x()).append("' y='").append(g.y())
                         .append("' font-size='").append(4 * g.scale()).append("'>&#")
                         .append(g.code()).append(";</text>");
+            } else if (op instanceof Caption c) {
+                String anchor = switch (c.align()) {
+                    case LEFT -> "start";
+                    case CENTER -> "middle";
+                    case RIGHT -> "end";
+                };
+                out.append("<text text-anchor='").append(anchor).append("' x='").append(c.x())
+                        .append("' y='").append(c.y()).append("' style='font:")
+                        .append(c.role() == Credits.Role.TITLE ? "bold " : c.role() == Credits.Role.MEASURE ? "italic " : "")
+                        .append(c.size()).append("px serif'>").append(escape(c.text())).append("</text>");
             } else if (op instanceof Label l) {
                 label(out, l);
             } else if (op instanceof Bracket b) {
@@ -111,9 +121,13 @@ public final class Svg {
                 out.append("<tspan style='font:3px music'>&#").append((int) value.charAt(0)).append(";</tspan>");
                 value = value.substring(1);
             }
-            out.append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
+            out.append(escape(value));
         }
         out.append("</text>");
+    }
+
+    private static String escape(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private static void bracket(StringBuilder out, Bracket b) {

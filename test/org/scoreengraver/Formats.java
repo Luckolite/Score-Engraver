@@ -30,9 +30,43 @@ final class Formats {
             <type>quarter</type></note></measure></part></score-partwise>
             """;
 
+    private static void credits(Path file) throws Exception {
+        String xml = XML.replace("<part>", """
+                <work><work-title>Metadata only</work-title></work>
+                <credit page="1"><credit-type>title</credit-type>
+                  <credit-words font-size="21">A &amp; </credit-words><credit-words>B</credit-words></credit>
+                <identification><creator type="composer">Composer</creator><rights>Copyright</rights></identification>
+                <part-list><score-part id="p"><part-name print-object="no">Hidden</part-name>
+                  <part-abbreviation>Vln.</part-abbreviation></score-part></part-list><part id="p">
+                """).replace("<measure>", "<measure number='71'>");
+        Files.writeString(file, xml);
+        var score = ScoreFiles.read(file);
+        require(score.credits().size() == 3);
+        require(score.credits().get(0).equals(new Credits.Entry(Credits.Role.TITLE, "A & B", 21)));
+        require(score.numbering().system(0).equals("71"));
+        require(score.names().indent(true, 100) == 0 && score.names().indent(false, 100) > 0);
+        var page = Layout.pages(score, Paper.A4).get(0).scene();
+        var captions = page.ink().stream().filter(Scene.Caption.class::isInstance)
+                .map(Scene.Caption.class::cast).toList();
+        require(captions.stream().noneMatch(c -> c.text().equals("Hidden")));
+        double top = page.anchors().get(0).top();
+        for (var caption : captions)
+            require(caption.role() == Credits.Role.RIGHTS ? caption.y() > top + 4 : caption.y() < top);
+        require(Svg.render(page, new byte[0]).contains("A &amp; B"));
+        Files.writeString(file, NATIVE.replace("<Staff>", """
+                <Part><Staff/><Instrument><longName>Violin</longName></Instrument></Part>
+                <Staff><VBox><Text><style>Title</style><text><font size="21"/>A &amp; B</text></Text></VBox>
+                """).replace("<Measure>", "<Measure><noOffset>70</noOffset>"));
+        var nativeScore = ScoreFiles.read(file);
+        require(nativeScore.credits().get(0).equals(score.credits().get(0)));
+        require(nativeScore.numbering().system(0).equals("71"));
+        require(nativeScore.names().indent(true, 100) > 0);
+    }
+
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
+            credits(file);
             legacy(file);
             tablature(file);
             Files.writeString(file, NATIVE.replace("</Measure>", "<LayoutBreak><subtype>page</subtype>"

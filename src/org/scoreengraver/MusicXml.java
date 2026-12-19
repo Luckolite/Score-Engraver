@@ -80,7 +80,7 @@ public final class MusicXml {
             for (Staff staff : group) result.add(staff.bars);
         }
         return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root),
-                form.finish(result.isEmpty() ? 0 : result.get(0).size()));
+                form.finish(result.isEmpty() ? 0 : result.get(0).size()), Credits.musicXml(root), Numbering.musicXml(root), groups.names(root));
     }
 
     private static final class Staff {

@@ -22,6 +22,12 @@ Call `Layout.pages(score, score.paper())` for page scenes, measure intervals and
 page-local playback anchors. Pass a custom `Paper` to override the print geometry.
 Oversized systems require a larger page or a smaller staff size.
 
+The default numbering uses the start of each system and alternating page
+corners after page one. Page numbers require at least three staff spaces of
+top margin. The renderer estimates serif text widths and uses regular browser
+fonts. Exact source fonts, mixed styles and arbitrary credit positions are
+not preserved.
+
 Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.
 The SVG embeds the supplied font. Keep the font's license and copyright notice
 with distributed copies. No fonts or third-party scores are included here.
@@ -41,6 +47,13 @@ with distributed copies. No fonts or third-party scores are included here.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans.
 * Chord plans displaced seconds, accidental columns and dot positions.
+* Credits and Heading select first-page titles and bylines, with catalogue
+  metadata as a fallback. Rights text follows the final system. PartNames
+  handles full instrument names and abbreviations. Numbering keeps printed
+  measure labels independent of zero-based event indices.
+* Skyline compares overlapping columns of notation to determine staff and
+  system clearance. The page planner can reduce whitespace before moving a
+  system to the next page.
 * Layout shares horizontal positions across staves and balances system widths.
 * Pagination balances whole systems between explicit page breaks, preserving
   slur continuations, brackets and playback coordinates.
@@ -104,6 +117,6 @@ are external to the Java library.
 
 Remaining work includes voice collision handling, transposition, additional
 spanners, lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
-percussion, advanced tablature, titles, headers, mirrored margins, PDF and Android
+percussion, advanced tablature, running headers, mirrored margins, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

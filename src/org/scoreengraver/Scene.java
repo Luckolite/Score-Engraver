@@ -9,7 +9,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, TupletMark, Bracket {}
+    public sealed interface Ink permits Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, TupletMark, Bracket {}
+    public enum Align { LEFT, CENTER, RIGHT }
+    public record Caption(Credits.Role role, String text, double x, double y, double size, Align align) implements Ink {}
     public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
     public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket) implements Ink {}
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}

@@ -37,7 +37,9 @@ final class MuseScore {
         }
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style),
-                form.finish(staves.isEmpty() ? 0 : staves.get(0).size()));
+                form.finish(staves.isEmpty() ? 0 : staves.get(0).size()), Credits.nativeScore(score),
+                Numbering.nativeScore(score, style == null ? score : style),
+                PartNames.nativeScore(score, style == null ? score : style, staves.size()));
     }
 
     private static final class Staff {

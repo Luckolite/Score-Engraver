@@ -14,6 +14,8 @@ final class StaffShift {
     }
 
     private static Ink shift(Ink op, double dy) {
+        if (op instanceof Caption c)
+            return new Caption(c.role(), c.text(), c.x(), c.y() + dy, c.size(), c.align());
         if (op instanceof Bracket b)
             return new Bracket(b.join(), b.x(), b.top() + dy, b.bottom() + dy);
         if (op instanceof Line l)

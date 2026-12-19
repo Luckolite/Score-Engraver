@@ -24,9 +24,9 @@ final class Expressions {
 
     void add(Direction direction, double x) { items.add(new Located(direction, x)); }
 
-    record Extent(double top, double bottom) {}
+    record Extent(double top, double bottom, Skyline skyline) {}
 
-    Extent finish(List<Ink> ink, int first, double left, double right, double top, double height) {
+    Extent finish(List<Ink> ink, int first, double left, double right, double top, double height, double widthLimit) {
         List<Range> ranges = new ArrayList<>();
         for (int i = first; i < ink.size(); i++) {
             Ink op = ink.get(i);
@@ -50,19 +50,28 @@ final class Expressions {
                         Math.min(b.y(), b.endY()) - .5, Math.max(b.y(), b.endY()) + .5));
             }
         }
-        if (octave != null) octave = new Shift(left, octave.label, octave.below);
-        items.sort(Comparator.comparingDouble(Located::x));
+        if (octave != null) octave = new Shift(left, "", octave.below);
+        items.sort(Comparator.comparingDouble(Located::x)
+                .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
+        // Octave lines hug the notes. Chord names and other text sit outside them.
+        for (Located item : items) {
+            Direction d = item.direction;
+            if (d.mark() == OCTAVE) octave = new Shift(item.x - .5, d.value(), d.below());
+            if (d.mark() == OCTAVE_END && octave != null) {
+                ottava(ink, ranges, item.x, true, top, height);
+                octave = null;
+            }
+        }
+        if (octave != null) ottava(ink, ranges, right, false, top, height);
         double harmonyTop = edge(ranges, left, right, false, top, height);
         double harmonyBottom = edge(ranges, left, right, true, top, height);
+        double dynamicAt = Double.NaN, afterDynamic = 0;
+        boolean dynamicBelow = false;
         open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true));
         for (Located item : items) {
             Direction d = item.direction;
             switch (d.mark()) {
-                case OCTAVE -> octave = new Shift(item.x - .5, d.value(), d.below());
-                case OCTAVE_END -> {
-                    if (octave != null) ottava(ink, ranges, item.x, true, top, height);
-                    octave = null;
-                }
+                case OCTAVE, OCTAVE_END -> { }
                 case CRESCENDO, DIMINUENDO ->
                         open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false));
                 case STOP -> {
@@ -73,10 +82,18 @@ final class Expressions {
                     double width = width(d);
                     double x = Math.max(left - 1, Math.min(item.x - (d.mark() == DYNAMIC ? width / 2 : .5),
                             right - width));
+                    if (d.mark() == DYNAMIC) {
+                        dynamicAt = item.x;
+                        dynamicBelow = d.below();
+                        afterDynamic = x + width + .9;
+                    } else if ((d.mark() == EXPRESSION || d.mark() == WORDS) && item.x == dynamicAt
+                            && d.below() == dynamicBelow && afterDynamic + width <= right) {
+                        x = afterDynamic;
+                    }
                     double edge = edge(ranges, x, x + width, d.below(), top, height);
                     if (d.mark() == HARMONY)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
-                    double y = d.below() ? edge + 2.15 : edge - 1.45;
+                    double y = d.below() ? edge + 2.05 : edge - 1;
                     ink.add(new Label(d.mark(), d.value(), x, y));
                     double ascent = d.mark() == TEMPO ? 2.75 : 1.65;
                     ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + .65));
@@ -84,14 +101,16 @@ final class Expressions {
             }
         }
         for (Pin pin : open.values()) wedge(ink, ranges, pin, right, true, top, height);
-        if (octave != null) ottava(ink, ranges, right, false, top, height);
         items.clear();
+        Skyline skyline = new Skyline(widthLimit, top, top + height);
+        skyline.include(0, left, top - 2, top + height + 2);
         double min = top - 2, max = top + height + 2;
         for (Range r : ranges) {
+            skyline.include(r.left, r.right, r.top, r.bottom);
             min = Math.min(min, r.top);
             max = Math.max(max, r.bottom);
         }
-        return new Extent(min, max);
+        return new Extent(min, max, skyline);
     }
 
     private static double width(Direction d) {
@@ -115,9 +134,12 @@ final class Expressions {
     private void ottava(List<Ink> ink, List<Range> ranges, double end, boolean stop, double top, double height) {
         if (end - octave.x < .25) return;
         double edge = edge(ranges, octave.x, end, octave.below, top, height);
-        double y = edge + (octave.below ? 2.25 : -1.5);
+        double padding = octave.label.isEmpty() && !stop ? .8 : 1.55;
+        double y = edge + (octave.below ? padding : -padding);
         ink.add(new Ottava(octave.label, octave.x, end, y, octave.below, stop));
-        ranges.add(new Range(octave.x, end, y - 1.7, y + 1.2));
+        ranges.add(new Range(octave.x, end, y - .15, y + .15));
+        if (!octave.label.isEmpty())
+            ranges.add(new Range(octave.x, octave.x + octave.label.length(), y - 1.25, y + 1.25));
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,
