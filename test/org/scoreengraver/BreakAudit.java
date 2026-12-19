@@ -97,12 +97,18 @@ public final class BreakAudit {
         var comparison = new Turns();
         var lines = new Counts();
         var pages = new Counts();
-        if (args.length < 1 || args.length > 2) throw new IllegalArgumentException("paths.txt [--reflow|--staves=mode]");
+        if (args.length < 1) throw new IllegalArgumentException("Missing paths file");
+        String staves = "--staves=source";
+        Double minimum = null;
+        for (int i = 1; i < args.length; i++) {
+            if (args[i].startsWith("--fit-staff-mm=")) minimum = Double.parseDouble(args[i].substring("--fit-staff-mm=".length()));
+            else if (args[i].startsWith("--staves=")) staves = args[i];
+            else throw new IllegalArgumentException("Unknown option " + args[i]);
+        }
         int keeps = 0, split = 0;
         for (String path : Files.readAllLines(Path.of(args[0]))) {
             if (path.isBlank()) continue;
-            Score score = ScoreFiles.read(Path.of(path));
-            if (args.length == 2) score = Main.applyStaves(score, args[1]);
+            Score score = Main.applyStaves(ScoreFiles.read(Path.of(path)), staves);
             var systems = new BitSet();
             var turns = new BitSet();
             var joined = new BitSet();
@@ -114,11 +120,13 @@ public final class BreakAudit {
                     if (before == Score.Break.PAGE) turns.set(i);
                 }
             }
-            var prepared = Layout.prepare(score, score.paper());
+            var fit = minimum == null ? null : StaffFit.choose(score, score.paper(), minimum,
+                    Pagination.Fill.SOURCE, Pagination.Turns.SOURCE);
+            var prepared = fit == null ? Layout.prepare(score, score.paper()) : fit.prepared();
             var printed = new BitSet();
             var starts = new BitSet();
             for (var row : prepared.boxes()) if (row.first() > 0) printed.set(row.first());
-            var original = prepared.pages();
+            var original = fit == null ? prepared.pages() : fit.print().pages();
             comparison.compare(score, prepared, original);
             for (var page : original) if (page.first() > 0) starts.set(page.first());
             joined.andNot(systems);

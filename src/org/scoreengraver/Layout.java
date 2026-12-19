@@ -323,7 +323,7 @@ public final class Layout {
             if (used > target) high = scale;
             else low = scale;
         }
-        if (low == 0) throw new IllegalArgumentException("Lyrics or chord diagrams exceed system width");
+        if (low == 0) throw new StaffFit.NoRoom("Lyrics or chord diagrams exceed system width");
         fitUnderlay(grids, first, end, low, header, lanes, true);
         return low;
     }
@@ -497,7 +497,7 @@ public final class Layout {
                     plans[first] = new SystemPlan(end, left, header, scale, right, compact, padding, trailer);
                 }
             }
-            if (plans[first] == null) throw new IllegalArgumentException("Measure too wide for page");
+            if (plans[first] == null) throw new StaffFit.NoRoom("Measure too wide for page");
         }
         return plans;
     }
@@ -548,7 +548,7 @@ public final class Layout {
     }
 
     private Scene systems(double width, boolean paged, double[] compression) {
-        if (!Double.isFinite(width) || width < 30) throw new IllegalArgumentException("Page too narrow");
+        if (!Double.isFinite(width) || width < 30) throw new StaffFit.NoRoom("Page too narrow");
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
         // With written turns, give spare height to the space between systems.

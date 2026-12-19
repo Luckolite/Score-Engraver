@@ -30,9 +30,10 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3)
-            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--staves=source|all|hide-empty|keep-first] [--turns=source|rests] [--fill=mode] [--last-system=source|justify|ragged]");
+            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--staff-mm=height|--fit-staff-mm=minimum] [--staves=source|all|hide-empty|keep-first] [--turns=source|rests] [--fill=mode] [--last-system=source|justify|ragged]");
         boolean paged = false;
         Pagination.Turns turns = Pagination.Turns.SOURCE;
+        Double staffMm = null, minimumMm = null;
         String staves = "--staves=source";
         LastSystem ending = LastSystem.SOURCE;
         Pagination.Fill fill = Pagination.Fill.SOURCE;
@@ -50,8 +51,12 @@ public final class Main {
                 case "--fill=ragged" -> fill = Pagination.Fill.RAGGED;
                 case "--fill=ragged-last" -> fill = Pagination.Fill.RAGGED_LAST;
                 default -> {
-                    if (!args[i].startsWith("--staves=")) throw new IllegalArgumentException("Unknown option " + args[i]);
-                    staves = args[i];
+                    if (args[i].startsWith("--staves=")) staves = args[i];
+                    else if (args[i].startsWith("--staff-mm="))
+                        staffMm = Double.parseDouble(args[i].substring("--staff-mm=".length()));
+                    else if (args[i].startsWith("--fit-staff-mm="))
+                        minimumMm = Double.parseDouble(args[i].substring("--fit-staff-mm=".length()));
+                    else throw new IllegalArgumentException("Unknown option " + args[i]);
                 }
             }
         }
@@ -63,19 +68,27 @@ public final class Main {
         if (!paged && !pdf && fill != Pagination.Fill.SOURCE)
             throw new IllegalArgumentException("Page fill requires PDF output or --pages");
         if (paged || pdf) {
-            var pages = Layout.pages(score, score.paper(), fill, turns);
+            Paper paper = staffMm == null ? score.paper() : score.paper().withStaffHeightMm(staffMm);
+            if (minimumMm != null && staffMm != null)
+                throw new IllegalArgumentException("Choose either fixed or fitted staff height");
+            var print = minimumMm == null ? new StaffFit(paper, Layout.pages(score, paper, fill, turns))
+                    : StaffFit.fit(score, paper, minimumMm, fill, turns);
+            paper = print.paper();
+            var pages = print.pages();
+            if (minimumMm != null) System.out.printf(java.util.Locale.ROOT, "Staff height %.3f mm%n", paper.spaceMm() * 4);
             if (pdf) {
-                Files.write(Path.of(args[2]), Pdf.render(pages, font, score.paper().spaceMm()));
+                Files.write(Path.of(args[2]), Pdf.render(pages, font, paper.spaceMm()));
             } else {
                 String base = args[2].replaceFirst("(?i)[.]svg$", "");
                 for (int i = 0; i < pages.size(); i++) {
-                    String svg = Svg.render(pages.get(i).scene(), font, score.paper().spaceMm());
+                    String svg = Svg.render(pages.get(i).scene(), font, paper.spaceMm());
                     Files.writeString(Path.of(base + "-" + (i + 1) + ".svg"), svg);
                 }
             }
             System.out.printf("%d pages%n", pages.size());
             return;
         }
+        if (staffMm != null || minimumMm != null) throw new IllegalArgumentException("Staff size requires PDF output or --pages");
         var scene = Layout.engrave(score, Layout.DEFAULT_WIDTH);
         Files.writeString(Path.of(args[2]), Svg.render(scene, font));
         System.out.printf("%d staves, %d measures, %d anchors%n",

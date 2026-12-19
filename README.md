@@ -98,6 +98,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | `build/score.svg` | Output file or base name for numbered pages |
 | `--pages` | Export one SVG per page |
 | `--last-system=mode` | Choose [final system width](docs/README.md#final-system-width) for SVG or PDF |
+| `--staff-mm=7` or `--fit-staff-mm=6.5` | Set [staff height](docs/README.md#staff-height) or fit written turns down to a minimum for PDF and paged SVG |
 | `--staves=mode` | Choose [which staves to show](docs/README.md#empty-staves) on each system |
 | `--turns=rests` | Prefer [page turns during rests](docs/README.md#page-turns) for PDF or paged SVG |
 | `--fill=mode` | Choose [vertical spacing](docs/README.md#page-fill) for PDF or paged SVG |
@@ -114,6 +115,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
 | Written system breaks | 181/181 scores matched | All 4,399 breaks at their original measures, with no added systems |
 | Written page turns | 165/168 scores matched | All 497 turns preserved, with 7 additional turns across 3 scores |
+| Written turns with [fitted staff height](docs/README.md#staff-height) | 168/168 scores matched | All 497 turns with `--staves=keep-first --fit-staff-mm=6.5` |
 | Written turns with [empty staves hidden](docs/README.md#empty-staves) | 167/168 scores matched | All 497 turns preserved, with 2 additional turns in 1 score using `--staves=keep-first` |
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One excerpt has an unclosed final tie |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |

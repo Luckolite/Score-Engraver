@@ -155,6 +155,16 @@ public final class Regression {
         check(pages.size() == 2 && pages.get(1).first() == 3, "share a small deficit across written systems");
         check(Layout.pages(written, Paper.A4.width(), used + 12 - 6).size() > 2,
                 "retain a turn when the page cannot fit safely");
+        var sheet = new Paper(Paper.A4.width(), used + 6, 4, 4, 6, 6, 1.75);
+        var fit = StaffFit.fit(written, sheet, 5, Pagination.Fill.SOURCE, Pagination.Turns.SOURCE);
+        check(fit.pages().size() == 2 && fit.pages().get(1).first() == 3
+                && fit.paper().spaceMm() >= 1.25 && fit.paper().spaceMm() < 1.75,
+                "fit the requested turn above minimum size");
+        var limited = StaffFit.fit(written, sheet, 6.99, Pagination.Fill.SOURCE, Pagination.Turns.SOURCE);
+        check(limited.pages().size() > 2 && limited.paper() == sheet, "keep largest scale on equal page counts");
+        var automatic = parse(played + line.repeat(3));
+        check(StaffFit.fit(automatic, sheet, 5, Pagination.Fill.SOURCE, Pagination.Turns.RESTS).paper() == sheet,
+                "no written page target leaves scale unchanged");
     }
 
     private static void manualPlacement() throws Exception {
@@ -644,6 +654,16 @@ public final class Regression {
         }
         var blank = new Scene(100, 100, java.util.List.of(), java.util.List.of());
         var small = new Paper(100, 40, 4, 4, 5, 5, 1.75, new Paper.Margins(4, 4, 12, 12));
+        var reduced = small.withStaffHeightMm(5);
+        check(reduced.spaceMm() == 1.25 && reduced.spacing().equals(small.spacing()), "five-line staff height");
+        for (int parity = 0; parity < 2; parity++) {
+            Paper original = small.side(parity), scaled = reduced.side(parity);
+            check(Math.abs(original.width() * original.spaceMm() - scaled.width() * scaled.spaceMm()) < 1e-8
+                    && Math.abs(original.height() * original.spaceMm() - scaled.height() * scaled.spaceMm()) < 1e-8
+                    && Math.abs(original.left() * original.spaceMm() - scaled.left() * scaled.spaceMm()) < 1e-8
+                    && Math.abs(original.capacity() * original.spaceMm() - scaled.capacity() * scaled.spaceMm()) < 1e-8,
+                    "print scale preserves sheet and two-sided margins");
+        }
         var turns = Pagination.fit(blank, rows, small, score.numbering());
         check(turns.size() == 4 && turns.get(2).first() == 2, "reserve taller recto for large system");
 

@@ -72,6 +72,20 @@ public record Paper(double width, double height, double left, double right,
         this(width, height, left, right, top, bottom, spaceMm, null);
     }
 
+    /** Set the distance between the outer rules of a five-line staff.
+     * Preserve the physical sheet and both sets of page margins. */
+    public Paper withStaffHeightMm(double heightMm) {
+        if (!(heightMm > 0) || !Double.isFinite(heightMm))
+            throw new IllegalArgumentException("Staff height must be positive and finite");
+        double space = heightMm / 4;
+        if (space == spaceMm) return this;
+        double ratio = spaceMm / space;
+        Margins reverse = even == null ? null : new Margins(even.left * ratio, even.right * ratio,
+                even.top * ratio, even.bottom * ratio);
+        return new Paper(width * ratio, height * ratio, left * ratio, right * ratio,
+                top * ratio, bottom * ratio, space, reverse, spacing);
+    }
+
     Paper side(int parity) {
         if (even == null || parity == 0) return this;
         return new Paper(width, height, even.left, even.right, even.top, even.bottom, spaceMm, null, spacing);

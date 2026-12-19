@@ -257,15 +257,15 @@ public final class Pagination {
             if (next[0][i] == 0 && next[sides.length - 1][i] == 0) {
                 double capacity = Math.max(paper.capacity(), sides[sides.length - 1].capacity());
                 if (systems.get(i).height() <= capacity)
-                    throw new IllegalArgumentException("No feasible turns for alternating page margins");
-                throw new IllegalArgumentException("System at measure " + (systems.get(i).first + 1)
+                    throw new StaffFit.NoRoom("No feasible turns for alternating page margins");
+                throw new StaffFit.NoRoom("System at measure " + (systems.get(i).first + 1)
                         + " needs page height of at least " + Math.ceil(systems.get(i).height() + height - capacity));
             }
         }
         int total = 0;
         for (int i = 0; i < n; total++) {
             i = next[total % sides.length][i];
-            if (i == 0) throw new IllegalArgumentException("No feasible turns for alternating page margins");
+            if (i == 0) throw new StaffFit.NoRoom("No feasible turns for alternating page margins");
         }
         List<Page> pages = new ArrayList<>(total);
         double priorGap = 0;

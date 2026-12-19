@@ -72,6 +72,26 @@ Run `java -cp build org.scoreengraver.PrintRegression Bravura.otf` to exercise
 page dimensions, shared symbols, compressed drawing commands, Unicode
 maps, right-to-left text, font switching and PDF offsets.
 
+### Staff height
+
+For PDF or paged SVG, `--staff-mm=7` sets the distance between the outer
+rules of a five-line staff to 7 mm. Page size and margins stay fixed,
+including separate even-page margins. In Java use
+`paper.withStaffHeightMm(7)` for layout and pass the returned paper’s
+`spaceMm()` to the renderer.
+
+To reduce extra page turns, use `--fit-staff-mm=6.5` instead. The engraver
+tries the original height first, then smaller sizes down to 6.5 mm. It keeps
+the largest tested height with the fewest extra turns. It never enlarges a
+smaller source. Without written page turns, it keeps the original height
+unless a system cannot fit. The search uses tenths of a millimetre and
+coarser steps for ranges over 3.2 mm. Each trial lays out the score again.
+
+```java
+var fit = StaffFit.fit(score, score.paper(), 6.5, Pagination.Fill.SOURCE, Pagination.Turns.SOURCE);
+Files.write(Path.of("score.pdf"), Pdf.render(fit.pages(), font, fit.paper().spaceMm()));
+```
+
 ### Empty staves
 
 In [Relay](../examples/relay.musicxml), flute and cello take turns playing
@@ -751,6 +771,9 @@ They span five, five and six pages here and six pages each in MuseScore.
 With `--staves=keep-first`, they span three, three and five pages. This
 matches all written page starts without extra turns in 167 of 168 scores.
 All 497 requested page breaks remain in place. One edition needs two extra turns.
+Adding `--fit-staff-mm=6.5` brings that edition from 7.15 to 6.7 mm and
+matches the written turns on all 168 scores. The same two options work
+with `BreakAudit`. These counts compare against the source instructions.
 Automatic system breaks can change page counts. One legacy piano score
 without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
