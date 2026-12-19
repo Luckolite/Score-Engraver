@@ -239,8 +239,27 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     /** Identity of the first attack of a beam crossing staves within a measure. */
     public record BeamLink(int staff, int index) {}
 
+    /** Manual engraving displacements in staff spaces, positive right and down. */
+    public record Offset(double x, double y) {
+        static final Offset ZERO = new Offset(0, 0);
+        public Offset {
+            if (!Double.isFinite(x) || !Double.isFinite(y)) throw new IllegalArgumentException("Invalid offset");
+        }
+    }
+
+    public record Placement(Offset chord, Offset head, Offset stem, Offset roll) {
+        static final Placement DEFAULT = new Placement(Offset.ZERO, Offset.ZERO, Offset.ZERO, Offset.ZERO);
+
+        double headX() { return chord.x + head.x; }
+        double headY() { return chord.y + head.y; }
+    }
+
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
-                        Roll roll, BeamLink bridge, Notehead head, boolean unpitched) {
+                        Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, Placement.DEFAULT);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                      Roll roll, BeamLink bridge) {
             this(mode, slash, endpoints, fret, lyrics, roll, bridge, Notehead.NORMAL, false);
@@ -266,7 +285,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                         String accidental, int value, int dots, int stem, boolean grace,
                         int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
         Event linked(BeamLink bridge, int side) {
-            Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll, bridge, style.head, style.unpitched);
+            Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
+                    bridge, style.head, style.unpitched, style.placement);
             return new Event(onset, duration, voice, step, alter, accidental, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }

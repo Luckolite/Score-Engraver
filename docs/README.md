@@ -150,6 +150,10 @@ and `Svg.render(scene, font)`.
   contour contributes to the slope. Opposing contours give a level beam.
   [Piano example](../examples/cross-staff.musicxml)
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
+  MuseScore chord, notehead, stem and arpeggio positions accept both `offset`
+  and legacy `pos` coordinates in staff spaces. Manual shifts move the printed
+  symbols and note anchors while preserving pitch and the shared onset grid.
+  Adjacent voices retain their horizontal order with minimum head clearance.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
   In 4/4, an attack sustained across beat three can complete a group of
   eighth notes on either side. Notation collects articulations across the

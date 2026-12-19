@@ -21,17 +21,20 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         for (Chord chord : chords) {
             Event e = chord.event();
             double column = position.applyAsDouble(e);
-            double x = column + chord.shift();
-            double high = top + chord.high(), low = top + chord.low();
+            Placement placement = e.style().placement();
+            double x = chord.origin(column);
+            double baseY = top + placement.chord().y();
+            double high = baseY + chord.high(), low = baseY + chord.low();
             double size = chord.size();
             LinkedHashSet<String> marks = null;
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
-                double y = top + h.y();
+                Offset head = note.style().placement().head();
+                double y = baseY + h.y() + head.y();
                 // Keep the onset on the shared grid while centering the printed measure rest.
                 boolean fullRest = note.step() == null && note.value() == 1 && note.onset().equals(Time.ZERO)
                         && note.duration().equals(measure.opening().meter().duration());
-                double origin = fullRest ? center : x;
+                double origin = (fullRest ? center : x) + head.x();
                 anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
                 if (!note.visible()) continue;
                 // MusicXML can repeat a chord marking or attach it only to an inner note.
@@ -40,8 +43,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     marks.addAll(note.marks());
                 }
                 if (measure.tab() && note.step() != null)
-                    ink.add(new TabNumber(x, y, note.style().fret().number()));
-                else head(note, chord, h, origin);
+                    ink.add(new TabNumber(origin, y, note.style().fret().number()));
+                else head(note, chord, h, origin, y);
             }
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
@@ -59,14 +62,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 }
                 continue;
             }
-            for (double y = top + measure.ruleInset() - 1; y >= high; y--)
-                ink.add(new Line(x + chord.left() - .92 * size, y, x + chord.right() + .92 * size, y, .16));
-            for (double y = top + 5 - measure.ruleInset(); y <= low; y++)
-                ink.add(new Line(x + chord.left() - .92 * size, y, x + chord.right() + .92 * size, y, .16));
+            double left = x + chord.left() - .92 * size, right = x + chord.right() + .92 * size;
+            for (double y = baseY + measure.ruleInset() - 1; y >= high; y--)
+                ink.add(new Line(left, y, right, y, .16));
+            for (double y = baseY + 5 - measure.ruleInset(); y <= low; y++)
+                ink.add(new Line(left, y, right, y, .16));
             int direction = chord.direction();
             if (marks != null) marks(marks, x, high, low, direction);
             if (e.value() == 1) continue;
-            Stem stem = new Stem(x, high, low, direction, size, e, Tuplets.division(measure, e));
+            Offset stemOffset = placement.stem();
+            Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
+                    direction, size, e, Tuplets.division(measure, e));
             if (e.style().bridge() == null) group.add(stem);
             else cross.add(bar, staff, top, stem);
         }
@@ -74,8 +80,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         tuplets.collect(measure, chords, position);
     }
 
-    private void head(Event note, Chord chord, Chord.Head h, double origin) {
-        double x = origin + h.offset(), y = top + h.y(), size = chord.size();
+    private void head(Event note, Chord chord, Chord.Head h, double origin, double y) {
+        double x = origin + h.offset(), size = chord.size();
         int value = note.value();
         if (note.step() == null) {
             if (value <= 2 && (y < top || y > top + 4))
@@ -97,7 +103,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         if (h.shared()) return;
         for (int i = 0; i < note.dots(); i++)
             ink.add(new Glyph(0xe1e7, origin + chord.right() + (.95 + i * .55) * size,
-                    top + h.dotY(), size));
+                    y + (h.dotY() - h.y()), size));
     }
 
     private void marks(Iterable<String> marks, double x, double high, double low, int sign) {

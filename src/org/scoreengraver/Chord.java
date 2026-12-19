@@ -11,8 +11,11 @@ import static org.scoreengraver.Score.*;
 /** One written attack. Coordinates are relative to the rhythmic column and staff top. */
 record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
              double left, double right, double before, double after, double shift) {
+    static final double SECOND_GAP = 1.06;
     private record Attack(String voice, Time onset, int grace) {}
     record Head(int index, double offset, double y, double accidental, double dotY, boolean shared) {}
+
+    double origin(double column) { return column + shift + event.style().placement().chord().x(); }
 
     Chord moveRest(double y) {
         var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, y - .5, false)).toList();
@@ -85,7 +88,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             }
             shifted = !shifted && Math.abs(y - previous) == .5;
             previous = y;
-            double offset = shifted ? direction * 1.06 * size : 0;
+            double offset = shifted ? direction * SECOND_GAP * size : 0;
             left = Math.min(left, offset);
             right = Math.max(right, offset);
             int lane = 0;

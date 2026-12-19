@@ -47,6 +47,46 @@ public final class Regression {
                 "retain a turn when the page cannot fit safely");
     }
 
+    private static void manualPlacement() throws Exception {
+        String music = """
+                <museScore><Score><Staff id="1"><Measure><voice>
+                  <Chord><durationType>quarter</durationType><StemDirection>up</StemDirection>
+                    <offset x="0.5" y="-0.5"/><Stem><offset x="0.25" y="0.5"/></Stem>
+                    <Note><pitch>64</pitch><tpc>18</tpc><%s x="1" y="2"/></Note>
+                    <Note><pitch>71</pitch><tpc>19</tpc></Note>
+                    <Arpeggio><%s x="3" y="-0.25"/></Arpeggio></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String tag : new String[]{"pos", "offset"}) {
+            var root = Xml.parse(new ByteArrayInputStream(music.formatted(tag, tag).getBytes(StandardCharsets.UTF_8)));
+            var score = MuseScore.read(root, null);
+            var events = score.staves().get(0).get(0).events();
+            check(events.get(0).step().equals(events.get(2).step()) && events.get(0).onset().equals(Time.ZERO),
+                    "written pitch and onset independent of placement");
+            var scene = Layout.engrave(score, 100);
+            var low = scene.anchors().stream().filter(a -> a.index() == 0).findFirst().orElseThrow();
+            var high = scene.anchors().stream().filter(a -> a.index() == 1).findFirst().orElseThrow();
+            check(low.x() == high.x() && Math.abs(low.headX() - low.x() - 1.5) < 1e-6
+                    && Math.abs(high.headX() - high.x() - .5) < 1e-6, "independent chord and head offsets");
+            check(low.y() - low.top() == 5.5 && high.y() - high.top() == 1.5, "vertical offsets");
+            check(scene.ink().stream().anyMatch(i -> i instanceof Scene.Line l && l.thickness() == .12
+                    && Math.abs(l.x() - low.x() - 1.28) < 1e-6 && l.y() - low.top() == 4), "independent stem");
+            check(scene.ink().stream().anyMatch(i -> i instanceof Scene.Arpeggio a
+                    && a.x() >= low.headX() + 1 && Math.abs(a.top() - high.y() + .87) < 1e-6), "displaced roll");
+        }
+
+        String voice = "<voice><Chord><durationType>quarter</durationType><offset x='%s'/>"
+                + "<Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord></voice>";
+        String duet = "<museScore><Score><Staff id='1'><Measure>" + voice.formatted("-.5", 65, 13)
+                + voice.formatted(".5", 64, 18) + "</Measure></Staff></Score></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(duet.getBytes(StandardCharsets.UTF_8)));
+        var heads = Layout.engrave(MuseScore.read(root, null), 100).anchors();
+        double gap = heads.get(1).headX() - heads.get(0).headX();
+        check(heads.get(0).x() == heads.get(1).x() && gap >= 1.05 && gap <= 1.1,
+                "offset seconds preserve authored order and minimum clearance");
+    }
+
     private static void automaticSystems() throws Exception {
         String bar = "<measure><note><pitch><step>D</step><octave>5</octave></pitch><duration>3</duration>"
                 + "<type>half</type><dot/></note><note><rest/><duration>1</duration><type>quarter</type></note></measure>";
@@ -511,6 +551,7 @@ public final class Regression {
         writtenSpacing();
         finalSystemSpacing();
         automaticSystems();
+        manualPlacement();
         inferredNotation();
         multipleRests();
         repeatBoundaries();

@@ -49,7 +49,9 @@ final class VoicePlan {
         }
         for (var column : simultaneous.values()) {
             if (column.size() < 2) continue;
-            column.sort(Comparator.comparingInt(i -> chords.get(i).direction()));
+            // Respect the engraved left/right order before separating adjacent voices.
+            column.sort(Comparator.<Integer>comparingDouble(i -> chords.get(i).event().style().placement().headX())
+                    .thenComparingInt(i -> chords.get(i).direction()));
             for (int j = 1; j < column.size(); j++) {
                 int index = column.get(j);
                 Chord chord = chords.get(index);
@@ -59,8 +61,12 @@ final class VoicePlan {
                     Chord prior = chords.get(column.get(k));
                     for (var a : chord.heads()) for (var b : prior.heads()) {
                         Event note = bar.events().get(a.index()), other = bar.events().get(b.index());
-                        if (!note.visible() || !other.visible() || Math.abs(a.y() - b.y()) > .5) continue;
-                        if (a.y() == b.y() && a.offset() == b.offset() + prior.shift()
+                        if (!note.visible() || !other.visible()) continue;
+                        Placement here = note.style().placement(), there = other.style().placement();
+                        double distance = Math.abs((a.y() + here.headY()) - (b.y() + there.headY()));
+                        if (distance > .5) continue;
+                        double separation = a.offset() + here.headX() - (b.offset() + there.headX() + prior.shift());
+                        if (distance == 0 && separation == 0
                                 && note.style().head() == other.style().head()
                                 && note.alter() == other.alter() && note.value() == other.value()
                                 && note.dots() == other.dots() && note.duration().equals(other.duration())
@@ -68,8 +74,10 @@ final class VoicePlan {
                             shared.add(a.index());
                             continue;
                         }
-                        double width = note.value() == 1 || other.value() == 1 ? 1.85 : 1.32;
-                        dx = Math.max(dx, prior.shift() + b.offset() + width - a.offset());
+                        boolean whole = note.value() == 1 || other.value() == 1;
+                        boolean second = distance == .5 && here.headX() != there.headX();
+                        double width = whole ? 1.85 : second ? Chord.SECOND_GAP : 1.32;
+                        dx = Math.max(dx, width - separation);
                     }
                 }
                 if (dx != 0 || !shared.isEmpty()) chords.set(index, chord.displace(dx, shared));

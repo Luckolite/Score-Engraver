@@ -24,9 +24,12 @@ final class Arpeggios {
     private static final class Span {
         final int origin, count;
         RollStyle style = RollStyle.NORMAL;
+        double dx, dy;
+        double right = Double.NEGATIVE_INFINITY;
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
         Span(int origin, int count) { this.origin = origin; this.count = count; }
         void include(Anchor a) {
+            right = Math.max(right, a.headX());
             high = Math.min(high, a.y());
             low = Math.max(low, a.y());
         }
@@ -54,6 +57,9 @@ final class Arpeggios {
                     : new Key(roll.part(), roll.number(), "");
             Span span = column.spans.computeIfAbsent(key, k -> new Span(a.staff(), roll.staffSpan()));
             if (roll.style() != RollStyle.NORMAL) span.style = roll.style();
+            var placement = event.style().placement();
+            span.dx = placement.chord().x() + placement.roll().x();
+            span.dy = placement.roll().y();
             span.include(a);
         }
         for (int bar = first; bar < end; bar++) {
@@ -64,8 +70,10 @@ final class Arpeggios {
                     // MSCX annotates only the initiating chord, not the lower staves.
                     for (Anchor a : column.notes)
                         if (a.staff() > span.origin && a.staff() - span.origin < span.count) span.include(a);
-                    double x = column.notes.get(0).x() - column.bearing - 1.48;
-                    ink.add(new Arpeggio(x, span.high - .62, span.low + .62, span.style));
+                    double x = column.notes.get(0).x() - column.bearing - 1.48 + span.dx;
+                    // A displaced roll on the far side must clear the printed head.
+                    if (x > span.right) x = Math.max(x, span.right + 1.15);
+                    ink.add(new Arpeggio(x, span.high - .62 + span.dy, span.low + .62 + span.dy, span.style));
                 }
             }
         }

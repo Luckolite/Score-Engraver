@@ -225,6 +225,7 @@ final class MuseScore {
                         } else {
                             boolean first = true;
                             var marks = marks(item);
+                            Placement placement = placement(item);
                             for (Element note : children(item, "Note")) {
                                 if (visible(item) && visible(note)) {
                                     int start = directions.size();
@@ -237,7 +238,7 @@ final class MuseScore {
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,
-                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit)));
+                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement)));
                                 first = false;
                             }
                         }
@@ -320,7 +321,41 @@ final class MuseScore {
         return new Pitch(7 * (Math.floorDiv(c + 6, 12) - 1) + degree, alter);
     }
 
-    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit) throws SAXException {
+    private static Offset offset(Element parent) {
+        // Legacy MSCX stored the same staff-space displacement as pos.
+        Element legacy = null;
+        for (var node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (!(node instanceof Element child)) continue;
+            if (child.getTagName().equals("offset")) return point(child);
+            if (child.getTagName().equals("pos")) legacy = child;
+        }
+        return legacy == null ? Offset.ZERO : point(legacy);
+    }
+
+    private static Offset point(Element item) {
+        double x = item.hasAttribute("x") ? Double.parseDouble(item.getAttribute("x")) : 0;
+        double y = item.hasAttribute("y") ? Double.parseDouble(item.getAttribute("y")) : 0;
+        return x == 0 && y == 0 ? Offset.ZERO : new Offset(x, y);
+    }
+
+    private static Placement placement(Element chord) {
+        Offset group = offset(chord), stem = Offset.ZERO, roll = Offset.ZERO;
+        for (var node = chord.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (!(node instanceof Element child)) continue;
+            switch (child.getTagName()) {
+                case "Stem" -> stem = offset(child);
+                case "Arpeggio" -> roll = offset(child);
+            }
+        }
+        if (group == Offset.ZERO && stem == Offset.ZERO && roll == Offset.ZERO) return Placement.DEFAULT;
+        return new Placement(group, Offset.ZERO, stem, roll);
+    }
+
+    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
+                               Placement placement) throws SAXException {
+        Offset position = offset(note);
+        if (position != Offset.ZERO)
+            placement = new Placement(placement.chord(), position, placement.stem(), placement.roll());
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;
@@ -353,7 +388,7 @@ final class MuseScore {
         Notehead head = hit != null && (name.isEmpty() || name.equals("auto")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(),
-                roll, null, head, hit != null);
+                roll, null, head, hit != null, placement);
     }
 
     private static void endpoints(Element parent, List<Endpoint> result) {

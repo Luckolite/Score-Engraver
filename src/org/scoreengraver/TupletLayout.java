@@ -46,7 +46,7 @@ final class TupletLayout {
             for (Chord chord : chords) {
                 Event e = chord.event();
                 if (!e.visible() || !fragment.contains(e)) continue;
-                double x = position.applyAsDouble(e) + chord.shift();
+                double x = chord.origin(position.applyAsDouble(e));
                 if (x - .55 < left) firstChord = chord;
                 if (x + .55 > right) lastChord = chord;
                 left = Math.min(left, x - .55);
