@@ -12,7 +12,7 @@ public final class SlurAudit {
         final boolean ties;
         Counts(boolean ties) { this.ties = ties; }
         int dots, signs, rules;
-        int total, heads, stems, beams, any, reversals, tall;
+        int total, heads, stems, beams, any, reversals, tall, wide, steep;
     }
 
     public static void main(String[] args) throws Exception {
@@ -32,6 +32,8 @@ public final class SlurAudit {
                 counts.total, counts.ties ? "ties" : "slurs", counts.any, counts.heads, counts.stems, counts.beams);
         System.out.printf("%d curvature reversals, %d arches taller than half their span%n",
                 counts.reversals, counts.tall);
+        if (!counts.ties) System.out.printf("%d/%d slurs at least four spaces wide exceed a mean tip angle of 50 degrees%n",
+                counts.steep, counts.wide);
         if (counts.ties) System.out.printf("%d dot, %d accidental and %d staff-line warnings%n",
                 counts.dots, counts.signs, counts.rules);
         if (counts.reversals + counts.tall + counts.any + counts.dots + counts.signs + counts.rules > 0
@@ -81,6 +83,16 @@ public final class SlurAudit {
             counts.total++;
             // Opposite turns at the two control points imply an inflection.
             double span = c.endX() - c.x(), middle = span - 2 * c.arm();
+            // Profile the tangents relative to the chord. A steep arch can be
+            // necessary to avoid obstacles, so this is a diagnostic only.
+            if (!counts.ties && span >= 4) {
+                counts.wide++;
+                double slope = Math.atan2(c.endY() - c.y(), span);
+                double left = Math.atan2(c.leftY() - c.y(), c.arm());
+                double right = Math.atan2(c.endY() - c.rightY(), c.arm());
+                if (Math.toDegrees(Math.abs(left - slope) + Math.abs(right - slope)) / 2 > 50)
+                    counts.steep++;
+            }
             double shoulderDelta = c.rightY() - c.leftY();
             double turnIn = c.arm() * shoulderDelta - middle * (c.leftY() - c.y());
             double turnOut = middle * (c.endY() - c.rightY()) - c.arm() * shoulderDelta;

@@ -332,7 +332,9 @@ and `Svg.render(scene, font)`.
   clear noteheads, stems, beams, articulations and nested spans. Longer phrases
   use proportionally shorter control arms to keep the endpoints rounded.
   The slur widens perpendicular to the line between tips so steep slurs
-  retain their weight. TieFit keeps
+  retain their weight. On steep stem-side slurs the fitter can move a tip
+  nearer its stem end and recalculate both shoulders against the obstacles.
+  Grace slurs keep their separate attachment rules. TieFit keeps
   ties near their pitch, trims tips beside dots and accidentals, and moves
   blocked attachments around other voices. Only automatic ties within one
   system can switch sides.
@@ -595,7 +597,13 @@ A missing, unreadable or reversed output slur outline fails the shape check
 when encountered. Use SpanAudit to detect omitted segments.
 
 In the 184-score run, all 4,390 output slur outlines passed. MuseScore supplied
-4,390 measurable curves and seven empty paths. For spans of at least 40 staff
+4,390 measurable curves and seven empty paths. Of the 2,298 printed slurs
+at least four spaces wide, 53 had a mean tip angle above 50° relative to
+the chord, down from 112 before the stem attachment adjustment. This
+measurement in `SlurAudit --pages` flags candidates for visual review.
+A high arch can be necessary to clear intervening notes.
+
+For spans of at least 40 staff
 spaces the median endpoint angle was 26.5° here and 24.5° in MuseScore
 (138 curves each). On the 99 MusicXML files the medians were 26.5° here
 (71 curves) and 30.0° in reference_renderer (80 curves). Different breaks and spacing

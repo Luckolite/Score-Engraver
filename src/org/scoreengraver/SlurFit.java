@@ -17,6 +17,7 @@ final class SlurFit {
             if (other.cost < fit.cost) fit = other;
         }
         if (fit.x >= fit.endX) return null;
+        if (!grace) fit.relaxShoulders(line, from, to);
         return new Curve(CurveKind.SLUR, fit.x, fit.sign * fit.start, fit.endX, fit.sign * fit.end,
                 fit.sign * fit.left, fit.sign * fit.right, fit.thickness);
     }
@@ -44,11 +45,51 @@ final class SlurFit {
         double outside = sign * (line.top() + halfHeight) + (halfHeight + .8);
         start = from == null ? outside : attachment(line, from, grace ? .63 : .83);
         end = to == null ? outside : attachment(line, to, .83);
-        left = right = natural;
         if (from != null && from.stem() == direction) cost += .85;
         if (to != null && to.stem() == direction) cost += .65;
         double original = start + end;
+        shape(line);
+        if (grace) {
+            double shift = Math.min(.45, Math.max(0, Math.abs(start - end) - .72 * length));
+            if (start > end) end += shift;
+            else start += shift;
+        }
+        clearStaffRule(line);
+        cost += 2 * (start + end - original) + left + right - 2 * natural;
+    }
 
+    private void relaxShoulders(SystemLine line, Anchor from, Anchor to) {
+        // Keep small arches intact. On longer slurs reconsider shoulders
+        // rising more than about 49 degrees above a horizontal baseline.
+        double span = endX - x;
+        if (span < 4 || (left + right) / 2 <= 1.15 * armRatio * span) return;
+        double a = stemTip(line, from, start);
+        double b = stemTip(line, to, end);
+        if (a == start && b == end) return;
+        start = a;
+        end = b;
+        shape(line);
+        clearStaffRule(line);
+    }
+
+    // A slur on the stem side may arch over several stems. Leave the tip
+    // beside its own stem instead of taking the entire rise in the handle.
+    private double stemTip(SystemLine line, Anchor tip, double current) {
+        if (tip == null || tip.stem() != -sign) return current;
+        double axis = Notation.Stem.axis(tip.headX(), tip.stem(), 1);
+        for (Ink op : line.obstacles()) {
+            if (op instanceof Line stem && stem.x() == stem.endX() && stem.thickness() == .12
+                    && Math.abs(stem.x() - axis) < .01 && sign * (stem.endY() - stem.y()) > 2
+                    && Math.abs(stem.y() - tip.y()) < .01) {
+                double edge = sign * stem.endY();
+                if (edge - current > 1.5) return avoidRule(line, edge - .35);
+            }
+        }
+        return current;
+    }
+
+    private void shape(SystemLine line) {
+        left = right = natural;
         for (Ink op : line.obstacles()) {
             if (op instanceof Line l && l.x() == l.endX() && l.thickness() <= .12) {
                 clear(l.x(), Math.max(sign * l.y(), sign * l.endY()) + .38);
@@ -93,13 +134,6 @@ final class SlurFit {
         double ratio = armRatio / (1 - armRatio);
         left = Math.max(left, right * ratio);
         right = Math.max(right, left * ratio);
-        if (grace) {
-            double shift = Math.min(.45, Math.max(0, Math.abs(start - end) - .72 * length));
-            if (start > end) end += shift;
-            else start += shift;
-        }
-        clearStaffRule(line);
-        cost += 2 * (start + end - original) + left + right - 2 * natural;
     }
 
     // A near-horizontal crest disappears against a staff line. Lift only the
@@ -132,7 +166,10 @@ final class SlurFit {
         double height = sign * tip.y();
         for (Anchor other : line.notes())
             if (other.x() == tip.x()) height = Math.max(height, sign * other.y());
-        height += gap;
+        return avoidRule(line, height + gap);
+    }
+
+    private double avoidRule(SystemLine line, double height) {
         // Avoid losing a tapered end on a staff rule.
         double relative = sign * height - line.top();
         if (relative > -.12 && relative < line.height() + .12 && Math.abs(relative - line.nearestRule(relative)) < .14)

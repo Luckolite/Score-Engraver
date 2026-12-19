@@ -938,6 +938,20 @@ public final class Regression {
     }
 
     private static void slurClearance() throws Exception {
+        for (int side : new int[]{1, -1}) {
+            double y = 2 + side * 3;
+            var start = new Scene.Anchor(0, 0, 0, 1, y, 0, 1, side);
+            var stop = new Scene.Anchor(0, 0, 2, 11, y, 0, 11, side);
+            var stems = new java.util.ArrayList<Scene.Ink>();
+            for (int x : new int[]{1, 6, 11}) {
+                double axis = Notation.Stem.axis(x, side, 1);
+                stems.add(new Scene.Line(axis, y, axis, y - side * 3.5, .12));
+            }
+            var system = new Curves.SystemLine(0, 14, 0, List.of(start, stop), stems);
+            var arc = SlurFit.fit(system, start, stop, side, false, false);
+            check((y - arc.y()) * side > 2.9 && (y - arc.endY()) * side > 2.9, "slur beside stem ends");
+            check(Math.abs(arc.leftLift() + arc.rightLift()) < 2 * arc.arm(), "moderate stem-side arch");
+        }
         var line = new Curves.SystemLine(0, 80, 0, List.of(), List.of());
         for (double span : new double[]{2, 8, 12, 20, 32, 54}) {
             var a = new Scene.Anchor(0, 0, 0, 1, -1, 0, 1, -1);
