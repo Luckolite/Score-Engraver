@@ -247,13 +247,25 @@ threshold is a house style choice. Add `--pages` to exercise source paper sizes 
 rendered segment counts with imported starts and continuations. These checks
 cannot establish optical quality or detect spans omitted during import.
 
+Run `python tools/geometry.py --batch build/references.tsv` with the same
+manifest as `Reference --batch`. Compile the Java tests first and use
+`--classpath` if the classes are outside `build`. The checker streams SVG
+pages from Java and reports each input, including files it cannot compare.
+An incomplete comparison, different page turns, unmatched heads or close
+pairs produce a nonzero exit status. Run `python tools/test_geometry.py`
+for synthetic scale, ledger, rest-page and stream checks.
+
 For five-line staves, run
 `python tools/geometry.py build/score.svg build/reference.svg` with Python 3.10+.
 For multiple pages append `--more-output page-2.svg page-3.svg` and
 `--more-reference ref-2.svg ref-3.svg` in reading order. A different page turn
 fails the comparison. Different system counts preclude row-by-row matching.
 The tool compares written heights and relative horizontal positions against a
-flattened MuseScore SVG. It estimates notehead centres from path bounds, assigns
+flattened MuseScore SVG. It measures glyph size relative to local staff
+spacing, assuming MuseScore’s 1200 dpi SVG coordinates. Heads match by count
+within each staff row, written height and size class. Horizontal errors are
+reported separately, so a match does not establish rhythmic alignment or
+note order. The tool estimates notehead centres from path bounds, assigns
 ledger notes to nearby staff grids and flags close notehead pairs. These heuristics
 can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
 

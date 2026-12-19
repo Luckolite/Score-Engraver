@@ -55,7 +55,28 @@ public final class Reference {
         boolean exact() { return pages == referencePages && pageErrors == 0; }
     }
 
+    /** Send one score at a time to geometry.py without keeping a second SVG library on disk. */
+    private static void streamPages(Path manifest) throws Exception {
+        var out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(System.out));
+        for (String row : Files.readAllLines(manifest)) {
+            if (row.isBlank()) continue;
+            var score = ScoreFiles.read(Path.of(row.split("\t", 2)[0]));
+            var pages = Layout.pages(score, score.paper());
+            out.writeInt(pages.size());
+            for (var page : pages) {
+                byte[] svg = Svg.render(page.scene(), new byte[0]).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                out.writeInt(svg.length);
+                out.write(svg);
+            }
+            out.flush();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && args[0].equals("--stream")) {
+            streamPages(Path.of(args[1]));
+            return;
+        }
         if (args.length == 2 && args[0].equals("--batch")) {
             int total = 0, exact = 0, aggregate = 0, references = 0;
             for (String row : Files.readAllLines(Path.of(args[1]))) {

@@ -103,10 +103,13 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | MuseScore page layout | 154/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
-| Notehead positions | 1,325/1,325 matched | Written height and staff on those seven pages |
+| MuseScore noteheads | 131,805/131,805 matched | Counts by staff row, height and size class in 156 comparable files |
 | reference_renderer 2.26 | 23/24 pages matched | Staff rows, written notehead heights and six symbol counts on nine scores |
 
-Across the 23 comparable pages, 4,759 noteheads matched by staff, height and size class.
+The MuseScore geometry check excluded 26 files with different staff-row counts and two with tablature.
+Of the 156 compared, 146 also matched page turns. Horizontal spacing is measured separately.
+
+Across the 23 comparable reference_renderer pages, 4,759 noteheads matched by staff, height and size class.
 On one piano page reference_renderer added two systems and a slur fragment.
 [Comparison method and limits](docs/README.md#verification)
 

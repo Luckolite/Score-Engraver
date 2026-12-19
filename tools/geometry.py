@@ -1,5 +1,7 @@
 """Compare SVG pages against MuseScore or tagged reference_renderer SVG."""
 import argparse
+import io
+import subprocess
 import re
 import statistics
 from collections import defaultdict
@@ -51,7 +53,13 @@ def reference_renderer(item, lines, heads):
             heads.append(Head(x + .65 * scale, y, scale, int(item.get("data-staff", "0"))))
 
 
-def extract(path, reference):
+# MuseScore SVG coordinates use 1200 dpi and scale the glyphs from a
+# 1.75 mm staff space. A smaller page-wide scale is not a cue-note size.
+MUSESCORE_SPACE = 1200 * 1.75 / 25.4
+
+
+def extract(path, reference, allow_empty=False):
+    musescore = False
     lines, heads, stems = [], [], []
     for item in ET.parse(path).iter():
         if reference:
@@ -62,6 +70,7 @@ def extract(path, reference):
             elif item.get("class") == "StaffLines":
                 lines.append(numbers(item.attrib["points"]))
             elif item.get("class") == "Note":
+                musescore = True
                 heads.append(reference_head(item))
         elif item.get("stroke-width") == "0.11":
             lines.append(numbers(item.attrib["d"]))
@@ -70,15 +79,17 @@ def extract(path, reference):
             offset = float(item.get("data-head-radius", .85 if item.text == "\ue0a2" else .59))
             heads.append(Head(float(item.attrib["x"]) + offset * scale, float(item.attrib["y"]), scale))
     lines.sort(key=lambda line: line[1])
-    if not lines or len(lines) % 5 or not heads:
+    if not lines or len(lines) % 5 or (not heads and not allow_empty):
         raise ValueError("Expected five-line staves with notes")
     staves = []
     for i in range(0, len(lines), 5):
         left, top, right, _ = lines[i]
         space = (lines[i + 4][1] - top) / 4
+        if space <= 0 or any(abs(lines[i + k][1] - top - k * space) > .02 * space for k in range(1, 4)):
+            raise ValueError("Expected evenly spaced five-line staves")
         staves.append((left, top, right, space))
     rows = [[] for _ in staves]
-    staff_count = max(h.staff for h in heads)
+    staff_count = max((h.staff for h in heads), default=0)
     if staff_count and len(rows) % staff_count:
         raise ValueError("Tagged comparison requires the same staff roster in each system")
     for head in heads:
@@ -88,11 +99,14 @@ def extract(path, reference):
         eligible = range(head.staff - 1, len(rows), staff_count) if head.staff else range(len(rows))
         nearest = min(abs(positions[j] - 2) for j in eligible)
         candidates = [j for j in eligible if abs(positions[j] - 2) <= nearest + .75]
-        row = min(candidates, key=lambda j: (abs(positions[j] * 2 - round(positions[j] * 2)),
-                                              abs(positions[j] - 2)))
-        # For a ledger note off the nearest grid, trace a directly attached
+        # SVG rounding can favour a farther staff by a fraction of a pixel.
+        def residual(j):
+            return abs(positions[j] * 2 - round(positions[j] * 2))
+
+        row = min(candidates, key=lambda j: (max(.01, residual(j)), abs(positions[j] - 2)))
+        # For a distant ledger note, trace a directly attached
         # vertical stem towards a staff. Only accept a precise half-space match.
-        if stems and nearest > 3 and abs(positions[row] * 2 - round(positions[row] * 2)) > .15:
+        if stems and nearest > 3:
             space = staves[row][3]
             for x, y, end_x, end_y in stems:
                 if x != end_x or abs(x - head.x) > .85 * space:
@@ -101,11 +115,12 @@ def extract(path, reference):
                     continue
                 tip = end_y if abs(y - head.y) < abs(end_y - head.y) else y
                 target = min(eligible, key=lambda j: abs((tip - staves[j][1]) / staves[j][3] - 2))
-                if abs(positions[target] * 2 - round(positions[target] * 2)) < .05:
+                if residual(target) < .05:
                     row = target
                     break
         left, top, right, space = staves[row]
-        rows[row].append(Head((head.x - left) / space, (head.y - top) / space, head.size))
+        size = head.size * MUSESCORE_SPACE / space if musescore else head.size
+        rows[row].append(Head((head.x - left) / space, (head.y - top) / space, size))
     return rows, [(r - l) / space for l, _, r, space in staves]
 
 
@@ -120,14 +135,29 @@ def collect(paths, reference):
     """Join pages in reading order while retaining the staff index of each turn."""
     rows, widths, turns = [], [], []
     for path in paths:
-        page, spans = extract(path, reference)
+        page, spans = extract(path, reference, allow_empty=len(paths) > 1)
         rows.extend(page)
         widths.extend(spans)
         turns.append(len(rows))
+    if not any(rows):
+        raise ValueError("No noteheads found across pages")
     return rows, widths, turns[:-1]
 
 
-def compare(output, reference, more_output=(), more_reference=()):
+@dataclass(frozen=True)
+class Result:
+    matched: int
+    total: int
+    unmatched: int
+    overlaps: int
+    same_turns: bool
+
+    @property
+    def exact(self):
+        return not (self.unmatched or self.overlaps) and self.same_turns
+
+
+def measure(output, reference, more_output=(), more_reference=()):
     rows, widths, turns = collect([output, *more_output], False)
     refs, ref_widths, ref_turns = collect([reference, *more_reference], True)
     if turns != ref_turns:
@@ -157,14 +187,71 @@ def compare(output, reference, more_output=(), more_reference=()):
     print(f"{len(errors)}/{total} matched, {unmatched} unmatched heads, {overlaps} close pairs")
     if errors:
         print(f"Horizontal error in staff widths: median {statistics.median(errors):.2%}, max {max(errors):.2%}")
-    return bool(unmatched or overlaps or turns != ref_turns)
+    return Result(len(errors), total, unmatched, overlaps, turns == ref_turns)
+
+
+def compare(output, reference, more_output=(), more_reference=()):
+    return not measure(output, reference, more_output, more_reference).exact
+
+
+def read_block(stream, size):
+    data = stream.read(size)
+    if len(data) != size:
+        raise EOFError("Truncated page stream from Reference")
+    return data
+
+
+def read_count(stream):
+    count = int.from_bytes(read_block(stream, 4), "big")
+    if not count:
+        raise ValueError("Empty page or score from Reference")
+    return count
+
+
+def batch(manifest, classpath):
+    with open(manifest, encoding="utf-8") as source:
+        entries = [line.rstrip("\r\n").split("\t") for line in source if line.strip()]
+    if not entries or any(len(entry) < 2 for entry in entries):
+        raise ValueError("Expected one score and at least one reference page per row")
+    command = ["java", "-cp", classpath, "org.scoreengraver.Reference", "--stream", manifest]
+    compared = exact = aligned = matched = total = overlaps = 0
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
+        for i, (_, *refs) in enumerate(entries, 1):
+            pages = [io.BytesIO(read_block(proc.stdout, read_count(proc.stdout)))
+                     for _ in range(read_count(proc.stdout))]
+            print(f"Input {i}")
+            try:
+                result = measure(pages[0], refs[0], pages[1:], refs[1:])
+            except (ValueError, ET.ParseError) as exc:
+                print(f"Cannot compare: {exc}")
+                continue
+            compared += 1
+            exact += result.exact
+            aligned += not result.unmatched
+            matched += result.matched
+            total += result.total
+            overlaps += result.overlaps
+        if proc.stdout.read(1) or proc.wait():
+            raise RuntimeError("Unexpected output or failure from Reference")
+    print(f"{compared}/{len(entries)} comparable, {aligned} matched all heads, "
+          f"{exact} passed including page turns and close pairs")
+    print(f"{matched}/{total} output heads matched, {overlaps} close pairs")
+    return exact != len(entries)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output")
-    parser.add_argument("reference")
+    parser.add_argument("output", nargs="?")
+    parser.add_argument("reference", nargs="?")
+    parser.add_argument("--batch", help="Reference TSV manifest of scores and reference pages")
+    parser.add_argument("--classpath", default="build", help="Java classes for batch rendering")
     parser.add_argument("--more-output", nargs="+", default=[], help="Remaining output pages in order")
     parser.add_argument("--more-reference", nargs="+", default=[], help="Remaining reference pages in order")
     args = parser.parse_args()
+    if args.batch:
+        if args.output or args.reference or args.more_output or args.more_reference:
+            parser.error("--batch takes a manifest instead of page arguments")
+        raise SystemExit(batch(args.batch, args.classpath))
+    if not args.output or not args.reference:
+        parser.error("provide both SVG pages or use --batch")
     raise SystemExit(compare(args.output, args.reference, args.more_output, args.more_reference))
