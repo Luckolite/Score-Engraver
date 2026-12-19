@@ -9,6 +9,9 @@ public final class Pagination {
 
     private Pagination() {}
 
+    /** Prefer a shared rest at automatic turns when requested. */
+    public enum Turns { SOURCE, RESTS }
+
     /** Controls how unused vertical space is shared after choosing page turns. */
     public enum Fill {
         /** Use the paper's spacing and spread limits. */
@@ -183,6 +186,11 @@ public final class Pagination {
 
     static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering,
                           SystemLayout hints, Fill fill) {
+        return fit(scene, systems, paper, numbering, hints, fill, TurnWindows.NONE);
+    }
+
+    static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering,
+                          SystemLayout hints, Fill fill, TurnWindows windows) {
         double height = paper.height();
         Paper[] sides = paper.even() == null ? new Paper[]{paper} : new Paper[]{paper, paper.side(1)};
         int n = systems.size();
@@ -237,6 +245,8 @@ public final class Pagination {
                         if (j < n - 1) penalty += .5 * spare * spare * (n - 1 - j) / n;
                         else if (i > 0 && i != j) penalty += Math.max(0, spare - .5);
                     }
+                    if (j + 1 < n && !systems.get(j + 1).pageBreak)
+                        penalty += windows.penalty(box.end);
                     double cost = 1 + penalty + best[other][j + 1];
                     if (Double.isFinite(cost) && cost <= best[side][i]) {
                         best[side][i] = cost;

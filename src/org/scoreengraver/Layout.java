@@ -32,13 +32,21 @@ public final class Layout {
     }
 
     public static List<Pagination.Page> pages(Score score, Paper paper, Pagination.Fill fill) {
-        return prepare(score, paper).pages(fill);
+        return pages(score, paper, fill, Pagination.Turns.SOURCE);
+    }
+
+    public static List<Pagination.Page> pages(Score score, Paper paper, Pagination.Fill fill, Pagination.Turns turns) {
+        var prepared = prepare(score, paper);
+        return prepared.pages(fill, turns == Pagination.Turns.RESTS ? TurnWindows.measure(score) : TurnWindows.NONE);
     }
 
     record Prepared(Scene scene, List<Pagination.SystemBox> boxes, Paper paper, Numbering numbering, SystemLayout hints) {
         List<Pagination.Page> pages() { return pages(Pagination.Fill.SOURCE); }
         List<Pagination.Page> pages(Pagination.Fill fill) {
-            return Pagination.fit(scene, boxes, paper, numbering, hints, fill);
+            return pages(fill, TurnWindows.NONE);
+        }
+        List<Pagination.Page> pages(Pagination.Fill fill, TurnWindows windows) {
+            return Pagination.fit(scene, boxes, paper, numbering, hints, fill, windows);
         }
     }
 

@@ -651,7 +651,18 @@ public final class Regression {
         automaticTurns(score.numbering());
     }
 
-    private static void automaticTurns(Numbering numbering) {
+    private static void turnWindows() throws Exception {
+        String pitch = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+        String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        String part = "<measure>" + pitch + rest + "</measure><measure>" + rest + pitch + "</measure>";
+        var gap = TurnWindows.measure(parse(part));
+        check(gap.quarters(1) == 2 && gap.penalty(1) == 0, "join rests across the page turn");
+        var held = parse(part + "</part><part>" + part.replace(rest, pitch));
+        check(TurnWindows.measure(held).quarters(1) == 0, "all staves must be free");
+        check(TurnWindows.measure(parse(part.replace(rest, ""))).quarters(1) == 0, "no padding for pickups");
+    }
+
+    private static void automaticTurns(Numbering numbering) throws Exception {
         var rows = new java.util.ArrayList<Pagination.SystemBox>();
         var ink = new java.util.ArrayList<Scene.Ink>();
         for (int i = 0; i < 12; i++) {
@@ -673,6 +684,12 @@ public final class Regression {
         var turns = Pagination.fit(scene, rows, roomy, numbering);
         check(turns.stream().map(page -> page.end() - page.first()).toList().equals(List.of(5, 4, 3)),
                 "avoid leaving a sparse final page after two full pages");
+        String note = "<measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>";
+        String pause = "<measure><note><rest/><duration>2</duration><type>half</type></note></measure>";
+        var windows = TurnWindows.measure(parse((note.repeat(3) + pause).repeat(3)));
+        var quiet = Pagination.fit(scene, rows, roomy, numbering, SystemLayout.EMPTY, Pagination.Fill.SOURCE, windows);
+        check(quiet.stream().map(Pagination.Page::end).toList().equals(List.of(4, 8, 12)),
+                "prefer turns on rests when the page balance permits");
         var last = turns.get(2).scene().ink();
         check(((Scene.Line) last.get(1)).y() - ((Scene.Line) last.get(0)).y() == 22,
                 "limit automatic spread to one extra allowance per gap");
@@ -827,6 +844,7 @@ public final class Regression {
         gestures();
         rollsAndSlides();
         verticalSpacing();
+        turnWindows();
         phraseBreaks();
         keepMeasures();
         pageSpacing();

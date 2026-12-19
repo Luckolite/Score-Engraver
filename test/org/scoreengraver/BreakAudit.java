@@ -26,6 +26,37 @@ public final class BreakAudit {
         }
     }
 
+    private static final class Turns {
+        int free, sourceRests, selectedRests, changedCounts;
+
+        void compare(Score score, Layout.Prepared prepared, java.util.List<Pagination.Page> original) {
+            var windows = TurnWindows.measure(score);
+            var selected = prepared.pages(Pagination.Fill.SOURCE, windows);
+            if (selected.size() != original.size()) changedCounts++;
+            var required = new BitSet();
+            for (var box : prepared.boxes()) if (box.pageBreak()) required.set(box.first());
+            free += original.size() - 1 - required.get(1, score.staves().get(0).size()).cardinality();
+            int anchors = 0;
+            for (var page : original) {
+                anchors += page.scene().anchors().size();
+                if (page.first() > 0 && !required.get(page.first()) && windows.quarters(page.first()) >= 1)
+                    sourceRests++;
+            }
+            for (var page : selected) {
+                anchors -= page.scene().anchors().size();
+                if (page.first() > 0 && !required.get(page.first()) && windows.quarters(page.first()) >= 1)
+                    selectedRests++;
+                required.clear(page.first());
+            }
+            if (!required.isEmpty() || anchors != 0) throw new AssertionError("Turn lost a break or anchor");
+        }
+
+        void report() {
+            System.out.printf("%d automatic turns, quarter rests %d to %d, %d scores changed page count%n",
+                    free, sourceRests, selectedRests, changedCounts);
+        }
+    }
+
     private static Score.Bar release(Score.Bar bar) {
         if (!bar.before().forced()) return bar;
         return new Score.Bar(bar.signatures(), Score.Break.AUTO, bar.tabLines(), bar.events(), bar.directions(),
@@ -33,6 +64,7 @@ public final class BreakAudit {
     }
 
     private static void reflow(Path paths) throws Exception {
+        var comparison = new Turns();
         int scores = 0, systems = 0, pages = 0, splits = 0, anchors = 0;
         for (String path : Files.readAllLines(paths)) {
             if (path.isBlank()) continue;
@@ -44,7 +76,9 @@ public final class BreakAudit {
             var crossings = Curves.crossings(staves.stream().map(Curves::new).toList(), staves.get(0).size());
             for (var row : prepared.boxes()) splits += crossings[row.first()];
             systems += prepared.boxes().size();
-            for (var page : prepared.pages()) {
+            var original = prepared.pages();
+            comparison.compare(score, prepared, original);
+            for (var page : original) {
                 pages++;
                 anchors += page.scene().anchors().size();
             }
@@ -52,6 +86,7 @@ public final class BreakAudit {
         }
         System.out.printf("%d scores, %d systems, %d pages, %d curve crossings, %d anchors%n",
                 scores, systems, pages, splits, anchors);
+        comparison.report();
     }
 
     public static void main(String[] args) throws Exception {
@@ -59,6 +94,7 @@ public final class BreakAudit {
             reflow(Path.of(args[0]));
             return;
         }
+        var comparison = new Turns();
         var lines = new Counts();
         var pages = new Counts();
         int keeps = 0, split = 0;
@@ -80,7 +116,9 @@ public final class BreakAudit {
             var printed = new BitSet();
             var starts = new BitSet();
             for (var row : prepared.boxes()) if (row.first() > 0) printed.set(row.first());
-            for (var page : prepared.pages()) if (page.first() > 0) starts.set(page.first());
+            var original = prepared.pages();
+            comparison.compare(score, prepared, original);
+            for (var page : original) if (page.first() > 0) starts.set(page.first());
             joined.andNot(systems);
             keeps += joined.cardinality();
             joined.and(printed);
@@ -88,6 +126,7 @@ public final class BreakAudit {
             lines.compare(systems, printed);
             pages.compare(turns, starts);
         }
+        comparison.report();
         lines.report("Systems");
         pages.report("Pages");
         System.out.printf("Kept together %d/%d boundaries%n", keeps - split, keeps);

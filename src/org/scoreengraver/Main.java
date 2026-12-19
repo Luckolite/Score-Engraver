@@ -20,13 +20,16 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3)
-            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--fill=mode] [--last-system=source|justify|ragged]");
+            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--turns=source|rests] [--fill=mode] [--last-system=source|justify|ragged]");
         boolean paged = false;
+        Pagination.Turns turns = Pagination.Turns.SOURCE;
         LastSystem ending = LastSystem.SOURCE;
         Pagination.Fill fill = Pagination.Fill.SOURCE;
         for (int i = 3; i < args.length; i++) {
             switch (args[i]) {
                 case "--pages" -> paged = true;
+                case "--turns=source" -> turns = Pagination.Turns.SOURCE;
+                case "--turns=rests" -> turns = Pagination.Turns.RESTS;
                 case "--last-system=source" -> ending = LastSystem.SOURCE;
                 case "--last-system=justify" -> ending = LastSystem.JUSTIFY;
                 case "--last-system=ragged" -> ending = LastSystem.RAGGED;
@@ -41,10 +44,12 @@ public final class Main {
         var score = ending.apply(ScoreFiles.read(Path.of(args[0])));
         byte[] font = Files.readAllBytes(Path.of(args[1]));
         boolean pdf = args[2].toLowerCase(java.util.Locale.ROOT).endsWith(".pdf");
+        if (!paged && !pdf && turns != Pagination.Turns.SOURCE)
+            throw new IllegalArgumentException("Page turns require PDF output or --pages");
         if (!paged && !pdf && fill != Pagination.Fill.SOURCE)
             throw new IllegalArgumentException("Page fill requires PDF output or --pages");
         if (paged || pdf) {
-            var pages = Layout.pages(score, score.paper(), fill);
+            var pages = Layout.pages(score, score.paper(), fill, turns);
             if (pdf) {
                 Files.write(Path.of(args[2]), Pdf.render(pages, font, score.paper().spaceMm()));
             } else {

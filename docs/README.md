@@ -72,6 +72,22 @@ Run `java -cp build org.scoreengraver.PrintRegression Bravura.otf` to exercise
 page dimensions, shared symbols, compressed drawing commands, Unicode
 maps, right-to-left text, font switching and PDF offsets.
 
+### Page turns
+
+Use `--turns=rests` to favor automatic page turns where all staves have time
+off. The planner adds the silence at the end of one measure to the silence
+at the start of the next. Two quarter notes earn the full preference.
+Held notes and tie continuations count as playing. The estimate uses written
+durations and does not account for tempo, pedal or repeats.
+
+```sh
+java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/part.pdf --turns=rests --fill=balanced
+```
+
+The Java equivalent is `Layout.pages(score, score.paper(), Pagination.Fill.BALANCED, Pagination.Turns.RESTS)`.
+The default `--turns=source` uses spacing alone for automatic turns. Both
+modes honor explicit breaks. Page counts can vary with the score.
+
 ### Page fill
 
 For PDF or numbered SVG pages, choose how to distribute extra height between
@@ -539,6 +555,12 @@ scores, the curve preference reduced crossings from 279 to 247. Four scores
 used one more system each (3,223 to 3,227 total). Every score retained
 its reflowed page count and event anchor count (519 pages and 155,587
 anchors total). The normal import preserves written breaks.
+
+Both runs also compare automatic turns with at least a quarter note of
+shared silence. With written breaks retained, the rest preference improved
+the count from 0 to 1 out of 28 automatic turns. In the reflow test, it
+improved from 12 to 49 out of 335. Neither run changed any score’s page
+count when the preference was enabled.
 
 Run `java -cp build org.scoreengraver.SpanAudit build/paths.txt` to count
 fragments independently for each system. The check pairs imported endpoints

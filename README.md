@@ -98,6 +98,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | `build/score.svg` | Output file or base name for numbered pages |
 | `--pages` | Export one SVG per page |
 | `--last-system=mode` | Choose [final system width](docs/README.md#final-system-width) for SVG or PDF |
+| `--turns=rests` | Prefer [page turns during rests](docs/README.md#page-turns) for PDF or paged SVG |
 | `--fill=mode` | Choose [vertical spacing](docs/README.md#page-fill) for PDF or paged SVG |
 | `build/score.pdf` | Use a PDF filename for a single print document |
 
