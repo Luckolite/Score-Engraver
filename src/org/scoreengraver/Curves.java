@@ -75,7 +75,7 @@ final class Curves {
                 continue;
             }
             Curve curve = span.kind == CurveKind.TIE
-                    ? tie(line, from, to, item)
+                    ? TieFit.fit(line, bars.get(first), from, to, item.height, item.direction, span.direction == 0)
                     : SlurFit.fit(line, from, to, item.direction,
                             span.direction == 0 && from != null && to != null,
                             from != null && bars.get(from.bar()).events().get(from.index()).grace());
@@ -117,19 +117,5 @@ final class Curves {
         SlideStyle style = item.span.slide;
         if (from == null && !style.label().isEmpty()) style = new SlideStyle(style.line(), "");
         return new Slide(x + leftInset, startY + slope * leftInset, right - rightInset, endY - slope * rightInset, style);
-    }
-
-    private static Curve tie(SystemLine line, Anchor from, Anchor to, Continuation item) {
-        double x = from == null ? line.left : from.headX() + .68;
-        double right = to == null ? line.right : to.headX() - .68;
-        if (right <= x) return null;
-        double y = line.top + item.height - item.direction * .32;
-        double endY = to == null ? y : to.y() - item.direction * .32;
-        // A continuation may have less than a staff space between the key
-        // signature and its note. Limit the tangent angle and taper short ties.
-        double width = right - x;
-        double lift = -item.direction * Math.min(.32 * width, Math.min(1.2, .36 + Math.sqrt(width) * .36));
-        double thickness = Math.min(.155, .08 + width * .035);
-        return new Curve(CurveKind.TIE, x, y, right, endY, lift, lift, thickness);
     }
 }

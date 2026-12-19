@@ -160,10 +160,7 @@ final class SlurFit {
         double baseline = start + (end - start) * fraction;
         if (required <= baseline) return;
 
-        // Invert the increasing cubic x coordinate for quarter-length control arms.
-        double t = fraction;
-        for (int i = 0; i < 3; i++)
-            t -= (t * (.75 + t * (.75 - .5 * t)) - fraction) / (.75 + 1.5 * t * (1 - t));
+        double t = Curve.parameter(fraction, .25);
         double u = 1 - t;
         double a = 3 * t * u * u, b = 3 * t * t * u;
         double shortfall = required - baseline - a * left - b * right;

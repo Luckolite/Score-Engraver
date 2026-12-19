@@ -102,6 +102,7 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Written page turns | 165/168 scores matched | All 497 turns preserved, with 7 additional turns across 3 scores |
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One excerpt has an unclosed final tie |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
+| Tie geometry | 4,508/4,508 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 708 pages |
 | MuseScore across the library | 181/184 files matched | Total counts of checked symbols across 744 reference pages |
 | MuseScore page layout | 157/184 files matched | Page count and checked symbol counts on every page |

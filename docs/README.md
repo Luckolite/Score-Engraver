@@ -167,7 +167,10 @@ and `Svg.render(scene, font)`.
   eighth notes on either side. Notation collects articulations across the
   visible notes of a chord and prints shared marks once.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
-  clear noteheads, stems, beams, articulations and nested spans.
+  clear noteheads, stems, beams, articulations and nested spans. TieFit keeps
+  ties near their pitch, trims tips beside dots and accidentals, and moves
+  blocked attachments around other voices. Only automatic ties within one
+  system can switch sides.
 * DiagramReader converts MusicXML frames and MuseScore fret diagrams into
   a common string order and fret range. The layout shares lyric spacing
   constraints with diagrams and reserves vertical space for each chord box.
@@ -333,7 +336,11 @@ centrelines against notehead ellipses, stem shafts and beam polygons. The audit 
 checks for curvature reversals and flags an arch if the midpoint deviates
 from the line between tips by more than half the horizontal span. This
 threshold is a house style choice. Add `--pages` to exercise source paper sizes and compare
-rendered segment counts with imported starts and continuations. These checks
+rendered slur counts with imported starts and continuations.
+
+Add `--ties` to check ties instead. The tie audit also estimates clearance at
+dot and accidental centres and flags level tie crests within 0.15 staff spaces
+of a staff line. Use `SpanAudit` to check tie fragment counts. These checks
 cannot establish optical quality or detect spans omitted during import.
 
 Run `python tools/geometry.py --batch build/references.tsv` with the same

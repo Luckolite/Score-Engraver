@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.List;
 import static org.scoreengraver.Score.*;
 
 public final class Regression {
@@ -395,6 +396,25 @@ public final class Regression {
                 "staff text formatting survives pagination");
     }
 
+    private static void tieClearance() throws Exception {
+        Bar bar = parse("<measure><note><rest/><duration>1</duration></note></measure>").staves().get(0).get(0);
+        var from = new Scene.Anchor(0, 0, 0, 10, 4.5, 0, 10, -1);
+        var to = new Scene.Anchor(0, 0, 1, 40, 4.5, 0, 40, -1);
+        var voices = new Curves.SystemLine(0, 50, 0, List.of(from, to), List.of(
+                new Scene.Glyph(0xe0a4, 10.73, 4.5, 1),
+                new Scene.Line(10.79, 4.5, 10.79, 7, .12),
+                new Scene.Beam(10.7, 7, 20, 5, -.5)));
+        var below = TieFit.fit(voices, bar, from, to, 4.5, -1, false);
+        check(below.yAtX(10.79) > 7.2 && below.endY() < 5, "clear second voice without moving far tip");
+        var signs = new Curves.SystemLine(0, 50, 0, List.of(from, to), List.of(
+                new Scene.Glyph(0xe1e7, 10.95, 4, 1), new Scene.Glyph(0xe262, 38.12, 4.5, 1)));
+        var above = TieFit.fit(signs, bar, from, to, 4.5, 1, false);
+        check(above.x() > 11.35 && above.endX() < 38.12, "tie between dot and accidental");
+        var shortLine = new Curves.SystemLine(0, 11.5, 0, List.of(from), List.of());
+        var tip = TieFit.fit(shortLine, bar, from, null, 4.5, 1, false);
+        check(tip.yAt(.5) < tip.y() && Math.abs(tip.yAt(.5) - 4) >= .15, "short tie clear of staff line");
+    }
+
     private static void voices() throws Exception {
         String pitch = "<pitch><step>B</step><octave>4</octave></pitch>";
         String upper = "<note>" + pitch + "<duration>1</duration><voice>1</voice><type>quarter</type></note>";
@@ -590,6 +610,7 @@ public final class Regression {
         nativeCrossBeams();
         Formats.run();
         voices();
+        tieClearance();
         verticalSpace();
         technique();
         gestures();
