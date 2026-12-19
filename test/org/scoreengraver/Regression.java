@@ -16,6 +16,37 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void verticalSpacing() throws Exception {
+        String rest = "<Rest><durationType>measure</durationType></Rest>";
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String bar = "<Measure><voice>%s</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>";
+        String xml = "<museScore><Score><Style><hideEmptyStaves>1</hideEmptyStaves>"
+                + "<dontHideStavesInFirstSystem>1</dontHideStavesInFirstSystem></Style>"
+                + "<Staff id='1'>" + bar.formatted(rest).repeat(2) + bar.formatted(note) + "</Staff>"
+                + "<Staff id='2'>" + bar.formatted(note).repeat(2) + bar.formatted(rest) + "</Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var layout = Layout.prepare(score, score.paper());
+        check(layout.boxes().stream().map(Pagination.SystemBox::visibleStaves).toList()
+                .equals(java.util.List.of(2, 1, 1)), "keep full opening then hide either silent staff");
+        check(layout.scene().anchors().size() == 6, "hidden staves retain silent anchors");
+        for (var row : layout.boxes()) {
+            var ops = layout.scene().ink().subList(row.firstInk(), row.endInk());
+            check(ops.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .11).count()
+                    == row.visibleStaves() * 5L, "only visible staff rules");
+        }
+        String played = "<measure><note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>4</duration><type>whole</type></note></measure>";
+        String line = played.replace("<measure>", "<measure><print new-system='yes'/>");
+        Score written = parse(played + line.repeat(2) + line.replace("new-system", "new-page"));
+        var rows = Layout.prepare(written, Paper.A4).boxes();
+        double used = rows.subList(0, 3).stream().mapToDouble(Pagination.SystemBox::height).sum()
+                + rows.get(1).minimumGap() + rows.get(2).minimumGap();
+        var pages = Layout.pages(written, Paper.A4.width(), used + 12 - 1);
+        check(pages.size() == 2 && pages.get(1).first() == 3, "share a small deficit across written systems");
+        check(Layout.pages(written, Paper.A4.width(), used + 12 - 6).size() > 2,
+                "retain a turn when the page cannot fit safely");
+    }
+
     private static void writtenSpacing() throws Exception {
         String rest = "<note><rest measure='yes'/><duration>4</duration><type>whole</type></note></measure>";
         String row = "<measure><print new-system='yes'/>" + rest + ("<measure>" + rest).repeat(15);
@@ -252,7 +283,7 @@ public final class Regression {
         var rows = new java.util.ArrayList<Pagination.SystemBox>();
         for (int h : new int[]{10, 10, 22, 10}) {
             int i = rows.size();
-            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, h, 2, 0, 0, 0, 0));
+            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, h, 2, 0, 0, 0, 0, 1));
         }
         var blank = new Scene(100, 100, java.util.List.of(), java.util.List.of());
         var small = new Paper(100, 40, 4, 4, 5, 5, 1.75, new Paper.Margins(4, 4, 12, 12));
@@ -261,9 +292,9 @@ public final class Regression {
 
         var rules = new Scene(100, 100, java.util.List.of(new Scene.Line(4, 0, 96, 0, .1),
                 new Scene.Line(4, 0, 96, 0, .1), new Scene.Line(4, 0, 96, 0, .1)), java.util.List.of());
-        var mixed = java.util.List.of(new Pagination.SystemBox(0, 1, false, 0, 10, 0, 0, 1, 0, 0),
-                new Pagination.SystemBox(1, 2, false, 0, 10, 7, 1, 2, 0, 0),
-                new Pagination.SystemBox(2, 3, false, 0, 10, 1, 2, 3, 0, 0));
+        var mixed = java.util.List.of(new Pagination.SystemBox(0, 1, false, 0, 10, 0, 0, 1, 0, 0, 1),
+                new Pagination.SystemBox(1, 2, false, 0, 10, 7, 1, 2, 0, 0, 1),
+                new Pagination.SystemBox(2, 3, false, 0, 10, 1, 2, 3, 0, 0, 1));
         var compact = new Paper(100, 49, 4, 4, 5, 5, 1.75);
         var fitted = Pagination.fit(rules, mixed, compact, score.numbering()).get(0).scene().ink();
         check(((Scene.Line) fitted.get(1)).y() == 22 && ((Scene.Line) fitted.get(2)).y() == 34,
@@ -354,6 +385,7 @@ public final class Regression {
         technique();
         gestures();
         rollsAndSlides();
+        verticalSpacing();
         writtenSpacing();
         multipleRests();
         repeatBoundaries();

@@ -37,15 +37,16 @@ final class Barlines {
         positions[boundary - first] = x;
     }
 
-    void draw(List<Ink> ink, double[] tops, double[] bottoms, java.util.Set<Integer> joins) {
+    void draw(List<Ink> ink, double[] tops, double[] bottoms, java.util.Set<Integer> joins,
+              java.util.BitSet visible) {
         for (int i = 0; i < positions.length; i++) {
             double x = positions[i];
             if (Double.isNaN(x)) continue; // Inside a multi-measure rest.
             boolean forward = i + 1 < positions.length && form.forwards().contains(first + i);
             Rule rule = i == 0 ? Rule.NONE : form.at(first + i);
-            for (int staff = 0; staff < tops.length; staff++) {
+            for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1)) {
                 double top = tops[staff], bottom = bottoms[staff];
-                double start = joins.contains(staff - 1) ? bottoms[staff - 1] : top;
+                double start = joins.contains(staff - 1) && visible.get(staff - 1) ? bottoms[staff - 1] : top;
                 double center = (top + bottom) / 2;
                 if (forward) {
                     boolean shared = rule == Rule.BACKWARD || rule == Rule.FINAL;

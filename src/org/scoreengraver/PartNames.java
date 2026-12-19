@@ -63,13 +63,16 @@ public record PartNames(List<Part> parts) {
         return Math.min(width, available * .27);
     }
 
-    void draw(List<Scene.Ink> ink, boolean first, double x, double indent, double[] tops, double[] bottoms) {
+    void draw(List<Scene.Ink> ink, boolean first, double x, double indent, double[] tops, double[] bottoms,
+              java.util.BitSet visible) {
         if (indent <= CLEARANCE) return;
         for (Part part : parts) {
             String text = first ? part.name : part.abbreviation;
             if (text.isEmpty()) continue;
             double size = Math.min(SIZE, (indent - CLEARANCE) / TextMetrics.ems(text));
-            double middle = (tops[part.first] + bottoms[part.last]) / 2;
+            int start = visible.nextSetBit(part.first), end = visible.previousSetBit(part.last);
+            if (start < 0 || end < start) continue;
+            double middle = (tops[start] + bottoms[end]) / 2;
             ink.add(new Scene.Caption(Credits.Role.INSTRUMENT, text, x - CLEARANCE,
                     middle + size * .32, size, Scene.Align.RIGHT));
         }

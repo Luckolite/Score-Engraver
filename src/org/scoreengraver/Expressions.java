@@ -22,6 +22,8 @@ final class Expressions {
     private final Map<String, Pin> open = new HashMap<>();
     private final List<Located> items = new ArrayList<>();
 
+    boolean continues() { return octave != null || !open.isEmpty(); }
+
     void add(Direction direction, double x) { items.add(new Located(direction, x)); }
 
     record Extent(double top, double bottom, Skyline skyline) {}

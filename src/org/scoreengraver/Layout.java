@@ -36,7 +36,13 @@ public final class Layout {
 
     static Prepared prepare(Score score, Paper paper) {
         Layout layout = new Layout(score, 10, paper.systemArea());
-        return new Prepared(layout.systems(paper.width(), true), List.copyOf(layout.boxes), paper, score.numbering());
+        Scene scene = layout.systems(paper.width(), true, null);
+        double[] compression = Pagination.compression(layout.boxes, paper);
+        if (compression != null) {
+            layout = new Layout(score, 10, paper.systemArea());
+            scene = layout.systems(paper.width(), true, compression);
+        }
+        return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering());
     }
 
     private Layout(Score score, double staffDistance, Paper paper) {
@@ -47,7 +53,7 @@ public final class Layout {
     }
 
     public static Scene engrave(Score score, double width) {
-        return new Layout(score, 16, Paper.A4).systems(width, false);
+        return new Layout(score, 16, Paper.A4).systems(width, false, null);
     }
 
     private record Column(Time onset, int grace) implements Comparable<Column> {
@@ -352,7 +358,7 @@ public final class Layout {
         }
     }
 
-    private Scene systems(double width, boolean paged) {
+    private Scene systems(double width, boolean paged, double[] compression) {
         if (!Double.isFinite(width) || width < 30) throw new IllegalArgumentException("Page too narrow");
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
@@ -368,6 +374,7 @@ public final class Layout {
         for (int first = 0; first < grids.size();) {
             int firstInk = ink.size(), firstAnchor = anchors.size();
             double inkTop = y, minimumGap = 0;
+            double tighten = compression == null ? 0 : compression[boxes.size()];
             SystemPlan plan = plans[first];
             int end = plan.end;
             if (plan.compact) {
@@ -375,11 +382,13 @@ public final class Layout {
                     if (!rests.interior(i)) grids.set(i, grids.get(i).compact());
             }
             double left = plan.left, header = plan.header, scale = justify(grids, first, end, plan.scale), right = plan.right;
+            var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
+            int leading = visible.nextSetBit(0);
             double[] tops = new double[count], bottoms = new double[count];
             var barlines = new Barlines(score.form(), first, end, left + header);
             double bottomLine = y;
             for (int staff = 0; staff < count; staff++) {
-                double top = y;
+                double top = visible.get(staff) || staff < leading ? y : tops[visible.previousSetBit(staff)];
                 int rowStart = ink.size();
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
@@ -414,7 +423,12 @@ public final class Layout {
                         measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks, tuplets);
                     }
                     x += span + Barlines.closing(score.form(), i + 1);
-                    if (staff == 0) barlines.set(i + 1, x);
+                    if (staff == leading) barlines.set(i + 1, x);
+                }
+                if (!visible.get(staff)) {
+                    // Keep the timing grid and event identities of silent bars.
+                    ink.subList(rowStart, ink.size()).clear();
+                    continue;
                 }
                 tuplets.draw(ink, inkStart, top, start.height(), left + header, right);
                 var line = new Curves.SystemLine(left + header, right, top,
@@ -430,7 +444,7 @@ public final class Layout {
                 extent = lyrics.get(staff).draw(ink, extent, left + header, right);
                 Skyline skyline = extent.skyline();
                 double edge = extent.top();
-                if (staff == 0) {
+                if (staff == leading) {
                     String label = score.numbering().system(first);
                     if (!label.isEmpty()) {
                         ink.add(new Caption(Credits.Role.MEASURE, label, left, top - 1.6, 1.5, Align.LEFT));
@@ -444,21 +458,20 @@ public final class Layout {
                     if (previous != null) {
                         double extra = previous.separation(skyline) - (edge - previousBottom);
                         // Adjacent envelopes can interlock wherever their ink clears.
-                        // Keep at least seven spaces between the outermost staff rules.
                         double padding = previousBottom - previousRule + top - edge;
-                        minimumGap = Math.max(7 - padding, 1.5 - extra);
+                        minimumGap = Math.max(7 - tighten - padding, Math.max(.65, 1.5 - tighten) - extra);
                     }
                 }
-                double needed = staff == 0 ? previousBottom + 4 - edge : 2 - previous.separation(skyline);
+                double needed = staff == leading ? previousBottom + 4 - edge : 2 - tighten - previous.separation(skyline);
                 // Move the complete staff, including anchors. Coarse rounding here
                 // accumulates across dense ensembles and can force a page turn.
                 needed = Math.max(needed, cross.clearance(staff, tops));
                 double shift = Math.max(0, Math.ceil(16 * needed) / 16);
                 if (shift > 0) {
-                    StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(anchorStart, anchors.size()), shift);
+                    StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(staff == leading ? firstAnchor : anchorStart, anchors.size()), shift);
                     top += shift;
                 }
-                if (staff == 0) {
+                if (staff == leading) {
                     inkTop = edge + shift;
                 }
                 bottomLine = top + start.height();
@@ -467,7 +480,7 @@ public final class Layout {
                 skyline.move(shift);
                 previous = skyline;
                 previousBottom = extent.bottom() + shift;
-                y = top + staffDistance;
+                y = top + staffDistance - tighten;
             }
             cross.draw(ink, tops);
             arpeggios.draw(score, anchors.subList(firstAnchor, anchors.size()), first, end, ink);
@@ -478,14 +491,14 @@ public final class Layout {
                 tops[staff] += inset;
                 bottoms[staff] -= inset;
             }
-            barlines.draw(ink, tops, bottoms, score.joinedBarlines());
-            score.names().draw(ink, first == 0, left, left - paper.left(), tops, bottoms);
-            StaffGroups.draw(score.groups(), ink, left, tops, bottoms);
-            ink.add(new Line(left, tops[0], left, bottoms[count - 1], .16));
+            barlines.draw(ink, tops, bottoms, score.joinedBarlines(), visible);
+            score.names().draw(ink, first == 0, left, left - paper.left(), tops, bottoms, visible);
+            StaffGroups.draw(score.groups(), ink, left, tops, bottoms, visible);
+            ink.add(new Line(left, tops[leading], left, bottoms[visible.length() - 1], .16));
             if (end == grids.size() && !(paged && score.numbering().running().suppliesRights()))
                 previousBottom = heading.below(ink, previousBottom);
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
-                    inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size()));
+                    inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), visible.cardinality()));
             previousRule = bottomLine;
             y = bottomLine + 16;
             first = end;

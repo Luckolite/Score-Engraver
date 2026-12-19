@@ -68,7 +68,7 @@ final class MuseScore {
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style),
                 form.finish(staves.isEmpty() ? 0 : staves.get(0).size()), Credits.nativeScore(score),
                 Numbering.nativeScore(score, style == null ? score : style),
-                PartNames.nativeScore(score, style == null ? score : style, staves.size()));
+                PartNames.nativeScore(score, styles, staves.size()), StaffVisibility.nativeStyle(styles));
     }
 
     private static final class Staff {

@@ -29,6 +29,8 @@ final class LyricLayout {
     private Time start = Time.ZERO;
     private static final double ROW = 2.6;
 
+    boolean continues() { return !links.isEmpty(); }
+
     void measure(Bar bar, List<Anchor> notes, Time duration) {
         if (!active) return;
         for (var a : notes) {

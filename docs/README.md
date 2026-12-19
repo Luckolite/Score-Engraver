@@ -157,9 +157,15 @@ and `Svg.render(scene, font)`.
   systems, it reserves space for short notes before distributing the remaining
   width. A run of whole-measure rests can contract while keeping each bar
   separately numbered and playable.
+* StaffVisibility reads MuseScore’s empty-staff and first-system settings.
+  Staff labels and brackets follow the visible staves. A hidden rest keeps
+  its event coordinates on a visible staff for playback. Open slurs,
+  hairpins, octave lines and lyric continuations keep their staff visible.
 * Skyline compares overlapping columns of notation to determine staff and
   system clearance. The page planner can reduce whitespace before moving a
-  system to the next page.
+  system to the next page. On crowded written pages a second pass shares the
+  shortfall across visible staves and system gaps, checking ink clearance
+  again without changing the paper size or music scale.
 * Layout shares horizontal positions across staves and balances system widths.
 * Pagination balances whole systems between explicit page breaks, preserving
   slur continuations, brackets and playback coordinates.
@@ -251,6 +257,8 @@ from reference_converter 2.26 and adds staff identifiers to distinguish ledger n
 Use trusted files only. reference_renderer can execute Scheme code. These optional tools
 are external to the Java library.
 
+Three duet editions need additional page turns with silent staves visible.
+They span five, five and six pages here and six pages each in MuseScore.
 Automatic system breaks can change page counts. One legacy piano score
 without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.

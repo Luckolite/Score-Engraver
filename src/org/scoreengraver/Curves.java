@@ -53,6 +53,8 @@ final class Curves {
         pending = new ArrayDeque<>(spans);
     }
 
+    boolean continues() { return !active.isEmpty(); }
+
     void draw(SystemLine line, int first, int end, List<Ink> ink) {
         if (active.isEmpty() && (pending.isEmpty() || pending.peek().from.bar >= end)) return;
         Map<Point, Anchor> notes = new HashMap<>();

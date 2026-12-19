@@ -13,9 +13,33 @@ public final class Pagination {
     public record Page(int first, int end, Scene scene) {}
 
     record SystemBox(int first, int end, boolean pageBreak, double top, double bottom, double minimumGap,
-                     int firstInk, int endInk, int firstAnchor, int endAnchor) {
+                     int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves) {
         double height() { return bottom - top; }
         double preferredGap() { return Math.max(minimumGap, PREFERRED_GAP); }
+    }
+
+    // A written page can be just too tall even at the tightest system gaps.
+    // Share the shortfall between staves and systems, using a second layout
+    // pass only where the ink envelopes could plausibly absorb the difference.
+    static double[] compression(List<SystemBox> systems, Paper paper) {
+        if (systems.stream().skip(1).noneMatch(SystemBox::pageBreak)) return null;
+        double[] result = null;
+        for (int i = 0, page = 0; i < systems.size(); page++) {
+            int start = i;
+            int gaps = systems.get(i).visibleStaves - 1;
+            double used = systems.get(i++).height();
+            while (i < systems.size() && !systems.get(i).pageBreak) {
+                SystemBox row = systems.get(i++);
+                gaps += row.visibleStaves;
+                used += row.height() + row.minimumGap;
+            }
+            double excess = used - paper.side(page % 2).capacity();
+            if (gaps <= 0 || excess <= 0 || excess > 1.5 * gaps) continue;
+            if (result == null) result = new double[systems.size()];
+            double amount = Math.min(1.5, excess / gaps + .125);
+            java.util.Arrays.fill(result, start, i, amount);
+        }
+        return result;
     }
 
     static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering) {

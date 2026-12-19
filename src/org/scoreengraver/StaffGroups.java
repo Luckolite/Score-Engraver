@@ -103,14 +103,17 @@ final class StaffGroups {
         };
     }
 
-    static void draw(List<Group> groups, List<Scene.Ink> ink, double x, double[] tops, double[] bottoms) {
+    static void draw(List<Group> groups, List<Scene.Ink> ink, double x, double[] tops, double[] bottoms,
+                     java.util.BitSet visible) {
         if (groups.isEmpty()) return;
         double[] used = new double[tops.length];
         for (Group group : groups.stream().sorted(Comparator.comparingInt(g -> g.last() - g.first())).toList()) {
+            int first = visible.nextSetBit(group.first()), last = visible.previousSetBit(group.last());
+            if (first < 0 || last < first || first == last && group.first() != group.last()) continue;
             double offset = 0;
             for (int i = group.first(); i <= group.last(); i++) offset = Math.max(offset, used[i]);
             double gap = group.join() == Join.BRACKET ? 1.2 : .45;
-            ink.add(new Scene.Bracket(group.join(), x - offset - gap, tops[group.first()], bottoms[group.last()]));
+            ink.add(new Scene.Bracket(group.join(), x - offset - gap, tops[first], bottoms[last]));
             for (int i = group.first(); i <= group.last(); i++)
                 used[i] = offset + gap + (group.join() == Join.BRACE ? 1.7 : .4);
         }

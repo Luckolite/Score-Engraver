@@ -20,7 +20,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <details>
 <summary>🎹 &nbsp; Piano, violin &amp; ensembles</summary>
 
-- **Parts and staves** — Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts.
+- **Parts and staves** — Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts. Follow MuseScore’s setting for hiding empty staves.
 - **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Pitch and rhythm** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
@@ -96,9 +96,9 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | --- | --- | --- |
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
 | Written system breaks | 181/181 scores matched | All 4,399 breaks at their original measures, with no added systems |
-| Written page turns | 157/168 scores matched | All 497 turns preserved, with 22 additional turns across 11 scores |
+| Written page turns | 165/168 scores matched | All 497 turns preserved, with 7 additional turns across 3 scores |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
-| Vector PDF | 184/184 parsed | Page count and paper dimensions across 724 pages |
+| Vector PDF | 184/184 parsed | Page count and paper dimensions across 709 pages |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | Notehead positions | 1,325/1,325 matched | Written height and staff on those seven pages |
 | reference_renderer 2.26 | 23/24 pages matched | Staff rows, written notehead heights and six symbol counts on nine scores |

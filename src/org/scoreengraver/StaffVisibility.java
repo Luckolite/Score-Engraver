@@ -1,0 +1,44 @@
+package org.scoreengraver;
+
+import java.util.BitSet;
+import java.util.List;
+import org.w3c.dom.Element;
+import static org.scoreengraver.Xml.*;
+
+/** Score-level policy for hiding completely silent staves within a system. */
+public enum StaffVisibility {
+    ALL, HIDE_EMPTY, KEEP_FIRST_SYSTEM;
+
+    static StaffVisibility nativeStyle(Element styles) {
+        for (Element style : children(styles, "Style")) {
+            if (number(style, "hideEmptyStaves", 0) != 0)
+                return number(style, "dontHideStavesInFirstSystem", 1) == 0 ? HIDE_EMPTY : KEEP_FIRST_SYSTEM;
+        }
+        return ALL;
+    }
+
+    BitSet select(Score score, int first, int end, List<Curves> curves,
+                  List<Expressions> marks, List<LyricLayout> lyrics) {
+        int count = score.staves().size();
+        BitSet visible = new BitSet(count);
+        visible.set(0, count);
+        if (count == 1 || this == ALL || first == 0 && this == KEEP_FIRST_SYSTEM) return visible;
+        for (int staff = 0; staff < count; staff++) {
+            if (curves.get(staff).continues() || marks.get(staff).continues() || lyrics.get(staff).continues())
+                continue;
+            var bars = score.staves().get(staff).subList(first, end);
+            if (bars.stream().allMatch(StaffVisibility::silent)) visible.clear(staff);
+        }
+        if (visible.isEmpty()) visible.set(0);
+        return visible;
+    }
+
+    private static boolean silent(Score.Bar bar) {
+        if (!bar.directions().isEmpty() || !bar.tuplets().isEmpty() || bar.signatures().size() > 1) return false;
+        for (var note : bar.events()) {
+            if (note.step() != null || !note.marks().isEmpty() || !note.style().lyrics().isEmpty()
+                    || !note.style().endpoints().isEmpty()) return false;
+        }
+        return true;
+    }
+}

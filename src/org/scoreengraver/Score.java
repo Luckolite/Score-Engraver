@@ -8,7 +8,12 @@ import java.util.Set;
 
 /** Sounding time and written duration are independent, particularly for tuplets. */
 public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
-                    List<Credits.Entry> credits, Numbering numbering, PartNames names) {
+                    List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility) {
+    public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
+                 List<Credits.Entry> credits, Numbering numbering, PartNames names) {
+        this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, StaffVisibility.ALL);
+    }
+
     public enum Join { BRACE, BRACKET, LINE }
     public record Group(int first, int last, Join join) {}
 
