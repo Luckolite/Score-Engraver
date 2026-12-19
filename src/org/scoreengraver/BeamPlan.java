@@ -6,6 +6,9 @@ import static org.scoreengraver.Score.*;
 
 /** Decide a shared stem side before placing displaced heads, articulations and curves. */
 final class BeamPlan {
+    private static final Time EIGHTH = new Time(1, 2);
+    private static final Time BEFORE_MIDDLE = new Time(3, 2);
+    private static final Time AFTER_MIDDLE = new Time(5, 2);
     private record Lane(String voice, Time graceOnset) {}
     record Member(int group, int direction) {}
     private record Previous(Event event, Member member) {}
@@ -59,13 +62,19 @@ final class BeamPlan {
         return beat(a.onset(), meter.unit(), pulse) == beat(b.onset(), meter.unit(), pulse);
     }
 
-    // An eighth rest can replace the first or last attack of a half-bar group.
+    // A rest may bookend the group. In common time a syncopation
+    // spanning the half-bar boundary also occupies its outer eighth.
     private static boolean regularEighths(Bar bar, Event middle, long start, int count) {
-        Time half = new Time(1, 2);
         int found = 0;
         for (Event e : bar.events()) {
-            if (!e.voice().equals(middle.voice()) || e.grace() || e.value() != 8
-                    || e.style().mode() != BeamMode.AUTO || !e.beams().isEmpty() || !e.duration().equals(half)) continue;
+            if (!e.voice().equals(middle.voice()) || e.grace()) continue;
+            if (count == 4 && e.duration().compareTo(EIGHTH) > 0) {
+                if (start == 0 && e.onset().equals(BEFORE_MIDDLE)) found |= 1 << 3;
+                if (start == 2 && e.onset().plus(e.duration()).equals(AFTER_MIDDLE)) found |= 1;
+                continue;
+            }
+            if (e.value() != 8 || e.style().mode() != BeamMode.AUTO
+                    || !e.beams().isEmpty() || !e.duration().equals(EIGHTH)) continue;
             if (2 % e.onset().denominator() != 0) continue;
             long i = e.onset().numerator() * (2 / e.onset().denominator()) - start * 2;
             if (i >= 0 && i < count && (i == 0 || i == count - 1 || e.step() != null)) found |= 1 << i;

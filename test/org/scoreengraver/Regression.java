@@ -338,6 +338,15 @@ public final class Regression {
         String start = "<measure><attributes><divisions>4</divisions>";
         String pitch = "<note><pitch><step>C</step><octave>4</octave></pitch>";
         String eighth = pitch + "<duration>2</duration><type>eighth</type>";
+        String attack = eighth + "</note>";
+        String held = pitch + "<duration>4</duration><type>quarter</type></note>";
+        String sync = start + "</attributes>" + attack.repeat(3) + held + attack.repeat(3) + "</measure>";
+        var pulses = Chord.plan(parse(sync).staves().get(0).get(0));
+        check(pulses.stream().map(Chord::group).toList().equals(java.util.List.of(0, 0, 0, 1, 2, 2, 2)),
+                "syncopation occupies the outside eighth of each half bar");
+        String broken = sync.replaceFirst("<type>eighth</type>", "<type>eighth</type><beam>end</beam>");
+        var separated = Chord.plan(parse(broken).staves().get(0).get(0));
+        check(separated.get(0).group() != separated.get(1).group(), "respect explicit beam boundary");
         String tagged = start + "</attributes>" + eighth + "<beam>begin</beam></note>" + eighth
                 + "<beam>end</beam></note></measure>";
         String bare = start + "</attributes>" + (eighth + "</note>").repeat(2) + "</measure>";
@@ -626,6 +635,16 @@ public final class Regression {
     }
 
     private static void expressions() throws Exception {
+        String pitch = "<pitch><step>%s</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>";
+        String tenuto = "<notations><articulations><tenuto/></articulations></notations>";
+        String chord = "<measure><note>" + pitch.formatted("C") + tenuto + "</note><note><chord/>"
+                + pitch.formatted("E") + tenuto + "</note></measure>";
+        for (String input : new String[]{chord, chord.replaceFirst(tenuto, "")}) {
+            var marked = Layout.engrave(parse(input), 80);
+            check(marked.ink().stream().filter(op -> op instanceof Scene.Glyph g
+                    && (g.code() == 0xe4a4 || g.code() == 0xe4a5)).count() == 1,
+                    "one tenuto for a chord regardless of which head carries it");
+        }
         Score score = parse("""
                 <measure><attributes><divisions>4</divisions></attributes>
                   <direction placement="above"><direction-type><words>A &amp; B &lt; C</words></direction-type></direction>
@@ -647,7 +666,8 @@ public final class Regression {
         check(wedges.size() == 2, "hairpin split");
         var a = scene.anchors();
         check(Math.abs(wedges.get(0).x() - (a.get(0).x() + a.get(1).x()) / 2) < 1e-6, "direction offset");
-        check(wedges.get(0).leftGap() == 0 && wedges.get(1).rightGap() > wedges.get(1).leftGap(),
+        check(wedges.get(0).leftGap() == 0 && wedges.get(0).rightGap() == wedges.get(1).rightGap()
+                && wedges.get(1).leftGap() > 0 && wedges.get(1).rightGap() > wedges.get(1).leftGap(),
                 "hairpin opening");
         String stacked = "<direction placement='above'><direction-type><words>espr.</words>"
                 + "</direction-type></direction>";

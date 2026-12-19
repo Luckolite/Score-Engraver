@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
@@ -23,6 +24,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double x = column + chord.shift();
             double high = top + chord.high(), low = top + chord.low();
             double size = chord.size();
+            LinkedHashSet<String> marks = null;
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 double y = top + h.y();
@@ -32,6 +34,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 double origin = fullRest ? center : x;
                 anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
                 if (!note.visible()) continue;
+                // MusicXML can repeat a chord marking or attach it only to an inner note.
+                if (!note.marks().isEmpty()) {
+                    if (marks == null) marks = new LinkedHashSet<>();
+                    marks.addAll(note.marks());
+                }
                 if (measure.tab() && note.step() != null)
                     ink.add(new TabNumber(x, y, note.style().fret().number()));
                 else head(note, chord, h, origin);
@@ -57,7 +64,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             for (double y = top + 5 - measure.ruleInset(); y <= low; y++)
                 ink.add(new Line(x + chord.left() - .92 * size, y, x + chord.right() + .92 * size, y, .16));
             int direction = chord.direction();
-            marks(e, x, high, low, direction);
+            if (marks != null) marks(marks, x, high, low, direction);
             if (e.value() == 1) continue;
             Stem stem = new Stem(x, high, low, direction, size, e, Tuplets.division(measure, e));
             if (e.style().bridge() == null) group.add(stem);
@@ -93,9 +100,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     top + h.dotY(), size));
     }
 
-    private void marks(Event note, double x, double high, double low, int sign) {
+    private void marks(Iterable<String> marks, double x, double high, double low, int sign) {
         double y = sign == 1 ? Math.max(top + 4, low) + 1 : Math.min(top, high) - 1;
-        for (String mark : note.marks()) {
+        for (String mark : marks) {
             int glyph = switch (mark) {
                 case "accent" -> 0xe4a0;
                 case "staccato" -> 0xe4a2;

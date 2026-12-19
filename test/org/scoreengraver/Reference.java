@@ -63,6 +63,7 @@ public final class Reference {
             try (var input = Files.newInputStream(Path.of(args[i]))) {
                 var nodes = Xml.parse(input).getElementsByTagName("*");
                 var rolls = new RollPaths();
+                var wedges = new WedgePaths();
                 for (int j = 0; j < nodes.getLength(); j++) {
                     var tag = nodes.item(j).getAttributes().getNamedItem("class");
                     if (tag != null && tag.getNodeValue().equals("OttavaSegment")
@@ -76,6 +77,7 @@ public final class Reference {
                     // Unfinished legacy slurs may export as a single move with no drawn segment.
                     if (name.equals("SlurSegment") && nodes.item(j) instanceof org.w3c.dom.Element path
                             && path.getAttribute("d").matches("[Mm][-0-9.eE+, ]+")) continue;
+                    if (name.equals("HairpinSegment") && wedges.secondArm((org.w3c.dom.Element) nodes.item(j))) continue;
                     if (name.equals("Arpeggio") && rolls.continues((org.w3c.dom.Element) nodes.item(j))) continue;
                     // Transparent reference_renderer grobs keep their class but draw no paths.
                     if (nodes.item(j) instanceof org.w3c.dom.Element group && group.getNodeName().equals("g")
@@ -96,6 +98,28 @@ public final class Reference {
         }
         if (errors != 0) throw new AssertionError(errors + " category differences");
         System.out.println(pages.size() + " pages matched" + (strict ? " individually" : " in aggregate"));
+    }
+
+    /** A wedge open at both ends exports as two opposed lines with one horizontal span. */
+    private static final class WedgePaths {
+        private double[] first;
+
+        boolean secondArm(org.w3c.dom.Element path) {
+            String[] values = path.getAttribute("points").trim().split("[, ]+");
+            if (values.length != 4) {
+                first = null;
+                return false;
+            }
+            double[] line = java.util.Arrays.stream(values).mapToDouble(Double::parseDouble).toArray();
+            if (first != null && first[0] == line[0] && first[2] == line[2]
+                    && Math.abs(first[1] + line[1] - first[3] - line[3]) < .1
+                    && (first[1] - line[1]) * (first[3] - line[3]) > 0) {
+                first = null;
+                return true;
+            }
+            first = line;
+            return false;
+        }
     }
 
     /** MuseScore emits each wave of a rolled chord as a separate rotated glyph. */

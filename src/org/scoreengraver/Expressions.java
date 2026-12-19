@@ -206,8 +206,10 @@ final class Expressions {
                               boolean continues, double top, double height) {
         if (end - pin.x < .25) return;
         double y = edge(ranges, pin.x, end, pin.below, top, height) + (pin.below ? 1.7 : -1.7);
-        double left = pin.continuation ? .34 : pin.growing ? 0 : .6;
-        double right = continues ? .34 : pin.growing ? .6 : 0;
+        // Keep the wide end open on every system. Only a continued
+        // narrow end has a small gap instead of a closed point.
+        double left = pin.growing ? (pin.continuation ? .25 : 0) : .6;
+        double right = pin.growing ? .6 : (continues ? .25 : 0);
         ink.add(new Hairpin(pin.x, end, y, left, right));
         ranges.add(new Range(pin.x, end, y - .6, y + .6));
     }

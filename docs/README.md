@@ -121,6 +121,9 @@ and `Svg.render(scene, font)`.
   [Piano example](../examples/cross-staff.musicxml)
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
+  In 4/4, an attack sustained across beat three can complete a group of
+  eighth notes on either side. Notation collects articulations across the
+  visible notes of a chord and prints shared marks once.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans.
 * DiagramReader converts MusicXML frames and MuseScore fret diagrams into
@@ -176,7 +179,9 @@ and `Svg.render(scene, font)`.
 * Notation shortens outward stems and reserves room for flags and inner beams.
 * Directions imports timed expressions and uniform bold, italic and size settings
   for staff text. Expressions places labels and splits hairpins
-  across systems. StaffShift moves notation and anchors together for vertical clearance.
+  across systems. Each segment keeps a full opening on its wide side
+  and leaves the narrow end open at a break. StaffShift moves notation
+  and anchors together for vertical clearance.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
 * Drawing converts a scene into paths and styled text shared by Svg and PdfDrawing.
   Pdf writes the page tree, compressed streams and reusable symbol outlines.
@@ -204,7 +209,8 @@ with MuseScore SVG exports of the same input. This compares counts of noteheads,
 rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, fingerings,
 slides, arpeggios,
 dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplet labels and bracket strokes, staff brackets and octave labels.
-Lyric text counts are checked separately from notes. Append `--pages` for
+The checker pairs opposing strokes with a shared span when MuseScore
+exports an open hairpin as two lines. It counts lyric text separately from notes. Append `--pages` for
 strict page count and per-page comparisons in the supplied order. Matching
 counts do not establish placement, appearance or exact extender lengths.
 
