@@ -13,6 +13,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public static final double DEFAULT_SPACING_RATIO = 1.5;
     public static final double DEFAULT_LAST_SYSTEM_FILL = .3;
 
+    /** Override the occupied fraction below which the last system keeps natural spacing.
+     * Zero justifies even short endings. One keeps spare room at the right margin. */
+    public Score withLastSystemFillLimit(double fraction) {
+        if (fraction == lastSystemFillLimit) return this;
+        return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
+                visibility, spacingRatio, fraction, systemLayout);
+    }
+
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                  List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
                  double spacingRatio, double lastSystemFillLimit) {

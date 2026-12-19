@@ -76,11 +76,12 @@ public final class Reference {
     }
 
     /** Send one score at a time to geometry.py without keeping a second SVG library on disk. */
-    private static void streamPages(Path manifest, boolean roster, Pagination.Fill fill) throws Exception {
+    private static void streamPages(Path manifest, boolean roster, Pagination.Fill fill,
+                                    Main.LastSystem ending) throws Exception {
         var out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(System.out));
         for (String row : Files.readAllLines(manifest)) {
             if (row.isBlank()) continue;
-            var score = ScoreFiles.read(Path.of(row.split("\t", 2)[0]));
+            var score = ending.apply(ScoreFiles.read(Path.of(row.split("\t", 2)[0])));
             var layout = Layout.prepare(score, score.paper());
             if (roster) {
                 int count = score.staves().size();
@@ -99,9 +100,10 @@ public final class Reference {
     }
 
     public static void main(String[] args) throws Exception {
-        if ((args.length == 2 || args.length == 3) && (args[0].equals("--stream") || args[0].equals("--stream-roster"))) {
-            var fill = args.length == 3 ? Pagination.Fill.valueOf(args[2]) : Pagination.Fill.SOURCE;
-            streamPages(Path.of(args[1]), args[0].equals("--stream-roster"), fill);
+        if (args.length >= 2 && args.length <= 4 && (args[0].equals("--stream") || args[0].equals("--stream-roster"))) {
+            var fill = args.length >= 3 ? Pagination.Fill.valueOf(args[2]) : Pagination.Fill.SOURCE;
+            var ending = args.length == 4 ? Main.LastSystem.valueOf(args[3]) : Main.LastSystem.SOURCE;
+            streamPages(Path.of(args[1]), args[0].equals("--stream-roster"), fill, ending);
             return;
         }
         if (args.length == 2 && args[0].equals("--batch")) {

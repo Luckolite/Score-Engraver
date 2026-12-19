@@ -6,14 +6,30 @@ import java.nio.file.Path;
 public final class Main {
     private Main() {}
 
+    enum LastSystem {
+        SOURCE, JUSTIFY, RAGGED;
+
+        Score apply(Score score) {
+            return switch (this) {
+                case SOURCE -> score;
+                case JUSTIFY -> score.withLastSystemFillLimit(0);
+                case RAGGED -> score.withLastSystemFillLimit(1);
+            };
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length < 3)
-            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--fill=mode]");
+            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--fill=mode] [--last-system=source|justify|ragged]");
         boolean paged = false;
+        LastSystem ending = LastSystem.SOURCE;
         Pagination.Fill fill = Pagination.Fill.SOURCE;
         for (int i = 3; i < args.length; i++) {
             switch (args[i]) {
                 case "--pages" -> paged = true;
+                case "--last-system=source" -> ending = LastSystem.SOURCE;
+                case "--last-system=justify" -> ending = LastSystem.JUSTIFY;
+                case "--last-system=ragged" -> ending = LastSystem.RAGGED;
                 case "--fill=source" -> fill = Pagination.Fill.SOURCE;
                 case "--fill=balanced" -> fill = Pagination.Fill.BALANCED;
                 case "--fill=justify" -> fill = Pagination.Fill.JUSTIFY;
@@ -22,7 +38,7 @@ public final class Main {
                 default -> throw new IllegalArgumentException("Unknown option " + args[i]);
             }
         }
-        var score = ScoreFiles.read(Path.of(args[0]));
+        var score = ending.apply(ScoreFiles.read(Path.of(args[0])));
         byte[] font = Files.readAllBytes(Path.of(args[1]));
         boolean pdf = args[2].toLowerCase(java.util.Locale.ROOT).endsWith(".pdf");
         if (!paged && !pdf && fill != Pagination.Fill.SOURCE)

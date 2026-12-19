@@ -8,14 +8,16 @@ import java.util.TreeMap;
 /** Exercise a private list of inputs without logging file paths or score content. */
 public final class Corpus {
     public static void main(String[] args) throws Exception {
-        if (args.length != 1) throw new IllegalArgumentException("Expected a UTF-8 list of local paths");
+        if (args.length < 1 || args.length > 2)
+            throw new IllegalArgumentException("Expected a UTF-8 list of local paths and optional last system mode");
+        var ending = args.length == 2 ? Main.LastSystem.valueOf(args[1]) : Main.LastSystem.SOURCE;
         int total = 0, passed = 0, anchors = 0, pages = 0;
         Map<String, Integer> failures = new TreeMap<>();
         for (String path : Files.readAllLines(Path.of(args[0]))) {
             if (path.isBlank()) continue;
             total++;
             try {
-                var score = ScoreFiles.read(Path.of(path));
+                var score = ending.apply(ScoreFiles.read(Path.of(path)));
                 anchors += Regression.verify(score);
                 pages += Regression.verifyPages(score);
                 passed++;

@@ -275,13 +275,15 @@ def manifest_entries(manifest):
     return entries
 
 
-def render_batch(manifest, entries, classpath, trace_staves=None, fill=None):
+def render_batch(manifest, entries, classpath, trace_staves=None, fill=None, last_system=None):
     """Yield one score at a time, keeping the renderer and page buffers local."""
     auto = trace_staves == "auto"
     mode = "--stream-roster" if auto else "--stream"
     command = ["java", "-cp", classpath, "org.scoreengraver.Reference", mode, manifest]
-    if fill:
-        command.append(fill.upper().replace("-", "_"))
+    if fill or last_system:
+        command.append((fill or "source").upper().replace("-", "_"))
+    if last_system:
+        command.append(last_system.upper())
     with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
         for i, (_, *refs) in enumerate(entries, 1):
             roster = int.from_bytes(read_block(proc.stdout, 4), "big") if auto else trace_staves
@@ -292,12 +294,12 @@ def render_batch(manifest, entries, classpath, trace_staves=None, fill=None):
             raise RuntimeError("Unexpected output or failure from Reference")
 
 
-def batch(manifest, classpath, trace_staves=None, fill=None):
+def batch(manifest, classpath, trace_staves=None, fill=None, last_system=None):
     entries = manifest_entries(manifest)
     traces = []
     compared = exact = aligned = matched = total = overlaps = 0
     vertical = []
-    for i, pages, refs, roster in render_batch(manifest, entries, classpath, trace_staves, fill):
+    for i, pages, refs, roster in render_batch(manifest, entries, classpath, trace_staves, fill, last_system):
         print(f"Input {i}")
         try:
             result = measure(pages[0], refs[0], pages[1:], refs[1:], roster, traces=traces)
@@ -336,9 +338,11 @@ if __name__ == "__main__":
                         help="Trace head sequences across line breaks for fixed N-staff systems")
     parser.add_argument("--fill", choices=("source", "balanced", "justify", "ragged", "ragged-last"),
                         help="Page fill mode for batch rendering")
+    parser.add_argument("--last-system", choices=("source", "justify", "ragged"),
+                        help="Final system width for batch rendering")
     args = parser.parse_args()
-    if args.fill and not args.batch:
-        parser.error("page fill requires --batch")
+    if (args.fill or args.last_system) and not args.batch:
+        parser.error("layout options require --batch")
     if args.trace_staves == "auto":
         if not args.batch:
             parser.error("automatic staff counts require --batch")
@@ -349,7 +353,7 @@ if __name__ == "__main__":
     if args.batch:
         if args.output or args.reference or args.more_output or args.more_reference:
             parser.error("--batch takes a manifest instead of page arguments")
-        raise SystemExit(batch(args.batch, args.classpath, args.trace_staves, args.fill))
+        raise SystemExit(batch(args.batch, args.classpath, args.trace_staves, args.fill, args.last_system))
     if not args.output or not args.reference:
         parser.error("provide both SVG pages or use --batch")
     raise SystemExit(compare(args.output, args.reference, args.more_output, args.more_reference, args.trace_staves))

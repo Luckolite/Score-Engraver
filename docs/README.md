@@ -98,6 +98,26 @@ reserves one space between adjacent staff envelopes inside each system. A note
 reaching the third ledger line toward the other staff increases that allowance
 to two spaces. Tight pages can still compress to preserve a written turn.
 
+### Final system width
+
+Choose how the last line of music uses the available **horizontal** space.
+This works in continuous SVG, paged SVG and PDF. You can combine it with
+any vertical page fill mode.
+
+| Command line | Java | Effect |
+| --- | --- | --- |
+| `--last-system=source` | `score` | Keep the imported threshold or the default of 30%. |
+| `--last-system=justify` | `score.withLastSystemFillLimit(0)` | Spread even a short ending to the right margin. |
+| `--last-system=ragged` | `score.withLastSystemFillLimit(1)` | Keep natural spacing when the ending has spare room. |
+
+The Java method returns an immutable score with the chosen threshold. Values
+between 0 and 1 set the minimum occupied fraction for stretching the last
+system. Dense endings still compress to fit.
+
+```sh
+java -cp build org.scoreengraver.Main examples/changes.musicxml Bravura.otf build/ending.pdf --last-system=ragged --fill=balanced
+```
+
 ## Java API
 
 ```java
@@ -497,6 +517,8 @@ simultaneous timing, page boundaries and preservation of drawing operations.
 It checks printed augmentation dots against notehead ellipses within each
 system. The library replay covered 9,435 dots. The check ignores stems, flags
 and other symbols near the dot. It does not compare to a reference.
+Append `JUSTIFY` or `RAGGED` to exercise a final system override. Both
+passed on all 184 files with 155,587 anchors and 709 pages each.
 
 Run `java -cp build org.scoreengraver.BreakAudit build/paths.txt` to compare
 system and page starts with the imported measure boundaries. Each check
@@ -542,9 +564,18 @@ dot and accidental centres and flags level tie crests within 0.15 staff spaces
 of a staff line. Use `SpanAudit` to check tie fragment counts. These checks
 cannot establish optical quality or detect spans omitted during import.
 
+The largest horizontal differences in four reference_renderer comparisons came from
+line layout. In three scores, filling a short last system reduced the largest
+difference from 22.41–22.48% to 3.90–4.18% of staff width. In the fourth,
+`reference_converter` joined lines of spoken text. A separate reference render with
+the two original line breaks restored reduced the largest difference from
+24.13% to 3.79%. Page turns still differed. The default benchmarks retain
+the original references and imported spacing settings.
+
 Run `python tools/geometry.py --batch build/references.tsv` with the same
 manifest as `Reference --batch`. Add `--fill=balanced` or another page fill
-option to measure that layout against the same reference pages. Compile the Java tests first and use
+option to measure that layout against the same reference pages.
+Use `--last-system=justify` for a full-width ending. Compile the Java tests first and use
 `--classpath` if the classes are outside `build`. The checker streams SVG
 pages from Java and reports each input, including files it cannot compare.
 An incomplete comparison, different page turns, unmatched heads or close

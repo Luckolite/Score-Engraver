@@ -174,6 +174,17 @@ public final class Regression {
                 var notes = scene.anchors();
                 double gap = notes.get(1).headX() - notes.get(0).headX();
                 boolean filled = limit.equals("0") || (!caption.isEmpty() && !limit.equals("1"));
+                check(Main.LastSystem.SOURCE.apply(score) == score, "preserve imported spacing by default");
+                for (var mode : List.of(Main.LastSystem.JUSTIFY, Main.LastSystem.RAGGED)) {
+                    var copy = mode.apply(score);
+                    check(copy.staves().equals(score.staves()) && copy.systemLayout() == score.systemLayout(),
+                            "preserve notation and layout hints");
+                    var rendered = Layout.pages(copy, copy.paper(), Pagination.Fill.BALANCED).get(0).scene();
+                    var positions = rendered.anchors();
+                    double step = positions.get(1).headX() - positions.get(0).headX();
+                    check(mode == Main.LastSystem.JUSTIFY ? step > 12 : Math.abs(step - 3.5) < 1e-6,
+                            "last system override independent of page fill");
+                }
                 double end = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
                         .filter(l -> l.y() == l.endY()).mapToDouble(Scene.Line::endX).max().orElseThrow();
                 if (filled) {
