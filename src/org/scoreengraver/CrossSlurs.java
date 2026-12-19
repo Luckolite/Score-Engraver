@@ -1,0 +1,140 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.Scene.*;
+
+/** Resolve part-wide slurs before local pairing, then fit them after staff spacing. */
+final class CrossSlurs {
+    private record Key(int scope, int number) {}
+    private record Tip(int staff, int bar, int index, Event event, Endpoint mark) {
+        Anchor find(List<Anchor> notes) {
+            for (var a : notes)
+                if (staff == a.staff() && bar == a.bar() && index == a.index()) return a;
+            return null;
+        }
+    }
+    private record Span(Tip from, Tip to) {
+        boolean intersects(int first, int end) { return from.bar < end && to.bar >= first; }
+    }
+
+    private final Set<Endpoint> routed = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<Span> spans = new ArrayList<>();
+    private final Map<Span, Integer> directions = new IdentityHashMap<>();
+    final List<Curves> local;
+    private final int[] rowStart;
+
+    void startRow(int staff, int index) { rowStart[staff] = index; }
+
+    CrossSlurs(Score score) {
+        var staves = score.staves();
+        rowStart = new int[staves.size() + 1];
+        if (staves.size() > 1) {
+            List<Tip> tips = new ArrayList<>();
+            Map<Key, List<Tip>> open = new HashMap<>();
+            for (int bar = 0; bar < staves.get(0).size(); bar++) {
+                tips.clear();
+                for (int staff = 0; staff < staves.size(); staff++) {
+                    var events = staves.get(staff).get(bar).events();
+                    for (int i = 0; i < events.size(); i++) {
+                        var event = events.get(i);
+                        for (var mark : event.style().endpoints())
+                            if (mark.kind() == CurveKind.SLUR && mark.number() >= 0)
+                                tips.add(new Tip(staff, bar, i, event, mark));
+                    }
+                }
+                tips.sort(Comparator.comparing((Tip t) -> new Layout.Column(t.event))
+                        .thenComparing(t -> t.mark.start()));
+                for (Tip tip : tips) {
+                    var key = new Key(tip.mark.slurScope(), tip.mark.number());
+                    if (tip.mark.start()) open.computeIfAbsent(key, k -> new ArrayList<>()).add(tip);
+                    else if (open.containsKey(key)) {
+                        var starts = open.get(key);
+                        pair(starts, tip);
+                        if (starts.isEmpty()) open.remove(key);
+                    }
+                }
+            }
+        }
+        local = staves.stream().map(bars -> new Curves(bars, routed)).toList();
+    }
+
+    private void pair(List<Tip> starts, Tip to) {
+        int best = -1, rank = -1;
+        for (int i = starts.size() - 1; i >= 0; i--) {
+            Tip t = starts.get(i);
+            int value = (t.staff == to.staff ? 2 : 0) + (t.event.voice().equals(to.event.voice()) ? 1 : 0);
+            if (value > rank) {
+                best = i;
+                rank = value;
+            }
+        }
+        Tip from = starts.remove(best);
+        if (from.staff == to.staff) return;
+        routed.add(from.mark);
+        routed.add(to.mark);
+        spans.add(new Span(from, to));
+    }
+
+    boolean contains(Endpoint mark) { return routed.contains(mark); }
+
+    int fragments(int first, int end) {
+        int count = 0;
+        for (var span : spans) if (span.intersects(first, end)) count++;
+        return count;
+    }
+
+    int[] crossings(int count) {
+        int[] changes = new int[count + 1];
+        for (var span : spans) {
+            changes[span.from.bar + 1]++;
+            changes[span.to.bar + 1]--;
+        }
+        return Curves.crossings(local, changes);
+    }
+
+    void show(BitSet visible, int first, int end) {
+        for (var span : spans) if (span.intersects(first, end)) {
+            if (span.from.bar >= first || span.to.bar >= end) visible.set(span.from.staff);
+            if (span.to.bar < end) visible.set(span.to.staff);
+        }
+    }
+
+    void draw(Score score, int first, int end, double left, double right, double[] tops,
+              List<Anchor> notes, List<Ink> ink) {
+        for (var span : spans) {
+            if (!span.intersects(first, end)) continue;
+            Anchor a = span.from.find(notes), b = span.to.find(notes);
+            int staff = a == null && b != null ? span.to.staff : span.from.staff;
+            Bar bar = score.staves().get(staff).get(first);
+            // A flute part above the piano, for example, cannot constrain its slurs.
+            int low = Math.min(span.from.staff, span.to.staff);
+            int high = Math.max(span.from.staff, span.to.staff);
+            if (a == null || b == null) low = high = staff;
+            var obstacles = new ArrayList<>(ink.subList(rowStart[low], rowStart[high + 1]));
+            for (int i = rowStart[tops.length]; i < ink.size(); i++) {
+                Ink item = ink.get(i);
+                if (item instanceof Beam beam && beam.y() >= tops[low] - 2 && beam.y() <= tops[high] + 6
+                        || item instanceof Curve c && c.y() >= tops[low] - 2 && c.y() <= tops[high] + 6)
+                    obstacles.add(item);
+            }
+            var line = new Curves.SystemLine(left, right, tops[staff], bar.height(), bar.ruleSpacing(), notes, obstacles);
+            int direction = span.from.mark.direction();
+            if (direction == 0) {
+                if (a != null) directions.put(span, a.stem() > 0 ? -1 : 1);
+                direction = directions.getOrDefault(span, 1);
+            }
+            Curve curve = SlurFit.fit(line, a, b, direction,
+                    span.from.mark.direction() == 0 && a != null && b != null, a != null && span.from.event.grace());
+            if (curve != null) ink.add(curve.withStroke(span.from.mark.stroke()));
+        }
+    }
+}

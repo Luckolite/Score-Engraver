@@ -61,7 +61,7 @@ final class Curves {
         return open.pop();
     }
 
-    Curves(List<Bar> bars) {
+    Curves(List<Bar> bars, java.util.Set<Endpoint> routed) {
         this.bars = bars;
         Map<Key, ArrayDeque<Start>> open = new HashMap<>();
         List<Span> spans = new ArrayList<>();
@@ -74,6 +74,7 @@ final class Curves {
             for (int i : indices) {
                 Event event = events.get(i);
                 for (Endpoint end : event.style().endpoints()) {
+                    if (routed.contains(end)) continue;
                     Integer pitch = end.kind() == CurveKind.TIE ? event.step() : null;
                     String voice = end.kind() == CurveKind.SLUR ? "" : event.voice();
                     Key key = new Key(voice, end.kind(), end.number(), pitch);
@@ -119,8 +120,7 @@ final class Curves {
     }
 
     /** Count paired curves over each barline before the systems consume the pending spans. */
-    static int[] crossings(List<Curves> staves, int count) {
-        int[] changes = new int[count + 1];
+    static int[] crossings(List<Curves> staves, int[] changes) {
         for (var staff : staves) {
             for (Span span : staff.pending) {
                 if (span.from.bar == span.to.bar) continue;
@@ -128,7 +128,7 @@ final class Curves {
                 changes[span.to.bar + 1]--;
             }
         }
-        for (int i = 1; i <= count; i++) changes[i] += changes[i - 1];
+        for (int i = 1; i < changes.length; i++) changes[i] += changes[i - 1];
         return changes;
     }
 

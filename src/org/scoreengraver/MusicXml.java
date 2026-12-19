@@ -216,7 +216,7 @@ public final class MusicXml {
         return voices;
     }
 
-    private static boolean endpoint(Element item, List<Endpoint> endpoints) {
+    private static boolean endpoint(Element item, List<Endpoint> endpoints, int part) {
         CurveKind kind = switch (item.getTagName()) {
             case "slur" -> CurveKind.SLUR;
             case "tied" -> CurveKind.TIE;
@@ -253,7 +253,7 @@ public final class MusicXml {
         }
         endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
                 direction, slide, technique, null, start && (kind == CurveKind.SLUR || kind == CurveKind.TIE)
-                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID));
+                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID, kind == CurveKind.SLUR ? part : 0));
         return true;
     }
 
@@ -320,12 +320,12 @@ public final class MusicXml {
                     roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0, shape);
                     continue;
                 }
-                if (endpoint(group, endpoints)) continue;
+                if (endpoint(group, endpoints, part)) continue;
                 if (group.getTagName().equals("technical")) {
                     if (has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
                     if (has(group, "bend")) bend = Bend.musicXml(group);
-                    for (var technique : children(group, null)) endpoint(technique, endpoints);
+                    for (var technique : children(group, null)) endpoint(technique, endpoints, part);
                     continue;
                 }
                 for (Element mark : children(group, null)) {

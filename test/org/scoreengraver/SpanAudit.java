@@ -34,6 +34,12 @@ public final class SpanAudit {
         var layout = Layout.prepare(score, score.paper());
         var systems = layout.boxes();
         var expected = systems.stream().map(s -> new EnumMap<Kind, Integer>(Kind.class)).toList();
+        var bridges = new CrossSlurs(score);
+        for (int row = 0; row < systems.size(); row++) {
+            var system = systems.get(row);
+            int count = bridges.fragments(system.first(), system.end());
+            if (count > 0) expected.get(row).put(Kind.SLUR, count);
+        }
         for (var staff : score.staves()) {
             var open = new HashMap<Key, ArrayDeque<Start>>();
             var signs = new java.util.HashSet<String>();
@@ -46,6 +52,7 @@ public final class SpanAudit {
                         // One printed arc can carry both an explicit slur and a technical label.
                         Map<Start, Boolean> arrivals = new HashMap<>();
                         for (Endpoint end : event.style().endpoints()) {
+                            if (bridges.contains(end)) continue;
                             Kind kind = switch (end.kind()) {
                                 case SLUR, HAMMER_ON, PULL_OFF -> Kind.SLUR;
                                 case TIE -> Kind.TIE;

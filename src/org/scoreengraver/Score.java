@@ -299,7 +299,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         boolean wavy() { return line == SlideLine.WAVY; }
     }
     public record Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide,
-                           String technique, GuitarBend bend, StrokePattern stroke) {
+                           String technique, GuitarBend bend, StrokePattern stroke, int slurScope) {
+        public Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide,
+                        String technique, GuitarBend bend, StrokePattern stroke) {
+            this(kind, start, number, direction, slide, technique, bend, stroke, 0);
+        }
         public Endpoint(CurveKind kind, boolean start, int number, int direction, SlideStyle slide,
                         String technique, GuitarBend bend) {
             this(kind, start, number, direction, slide, technique, bend, StrokePattern.SOLID);

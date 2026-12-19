@@ -73,7 +73,7 @@ public final class BreakAudit {
             var score = new Score(staves, s.groups(), s.joinedBarlines(), s.paper(), s.form(), s.credits(),
                     s.numbering(), s.names(), s.visibility(), s.spacingRatio(), s.lastSystemFillLimit(), s.systemLayout());
             var prepared = Layout.prepare(score, score.paper());
-            var crossings = Curves.crossings(staves.stream().map(Curves::new).toList(), staves.get(0).size());
+            var crossings = new CrossSlurs(score).crossings(staves.get(0).size());
             for (var row : prepared.boxes()) splits += crossings[row.first()];
             systems += prepared.boxes().size();
             var original = prepared.pages();

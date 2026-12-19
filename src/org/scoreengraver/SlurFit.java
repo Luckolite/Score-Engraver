@@ -186,7 +186,7 @@ final class SlurFit {
     private double attachment(SystemLine line, Anchor tip, double gap) {
         double height = sign * tip.y();
         for (Anchor other : line.notes())
-            if (other.x() == tip.x()) height = Math.max(height, sign * other.y());
+            if (other.staff() == tip.staff() && other.x() == tip.x()) height = Math.max(height, sign * other.y());
         return avoidRule(line, height + gap);
     }
 

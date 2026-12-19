@@ -22,6 +22,7 @@ final class MuseScore {
         Element score = scores.get(0);
         FormReader form = new FormReader();
         StaffMoves moves = new StaffMoves();
+        NativeSpanners spanners = new NativeSpanners();
         Element styles = style == null ? score : style;
         var diagramDefaults = DiagramReader.Defaults.read(styles);
         var rehearsal = Enclosure.rehearsalStyle(styles);
@@ -41,7 +42,7 @@ final class MuseScore {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
-            var scan = new Staff(moves, i, diagramDefaults, rehearsal);
+            var scan = new Staff(moves, i, diagramDefaults, rehearsal, spanners);
             scan.division = division;
             scan.recording = true;
             scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
@@ -49,7 +50,7 @@ final class MuseScore {
                 if (!has(measure, "multiMeasureRest")) scan.bar(measure);
         }
         for (Element staff : sources) {
-            var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal);
+            var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal, spanners);
             state.division = division;
             if (root.getAttribute("version").startsWith("2."))
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
@@ -127,14 +128,16 @@ final class MuseScore {
         private final DiagramReader.Defaults diagramDefaults;
         private final TextStyle rehearsal;
 
-        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults, TextStyle rehearsal) {
+        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults, TextStyle rehearsal,
+              NativeSpanners spanners) {
+            this.spanners = spanners;
             this.rehearsal = rehearsal;
             this.diagramDefaults = diagramDefaults;
             this.moves = moves;
             this.staff = staff;
         }
 
-        final NativeSpanners spanners = new NativeSpanners();
+        private final NativeSpanners spanners;
         Instrument initialInstrument = Instrument.DEFAULT;
         InstrumentTrack changes;
         boolean recording, concert;
@@ -262,7 +265,8 @@ final class MuseScore {
                                 Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 var sign = hit == null ? Accidental.nativeNote(note) : Accidental.NONE;
-                                var endpoints = spanners.read(first ? item : null, note, voice, barIndex, cursor, graceIndex);
+                                var endpoints = spanners.read(first ? item : null, note,
+                                        staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, graceIndex);
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,

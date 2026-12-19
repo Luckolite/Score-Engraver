@@ -375,12 +375,11 @@ public final class Layout {
     }
 
     /** Minimize uneven density across a passage, respecting all written breaks. */
-    private SystemPlan[] planSystems(List<Grid> grids, double width, List<Curves> curves) {
+    private SystemPlan[] planSystems(List<Grid> grids, double width, int[] crossings) {
         int count = grids.size();
         var plans = new SystemPlan[count];
         var costs = new double[count + 1];
         var splitKeeps = new int[count + 1];
-        var crossings = Curves.crossings(curves, count);
         var trailers = new Signatures.Boundary[count + 1];
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
@@ -556,8 +555,9 @@ public final class Layout {
         // Automatic pagination uses the roomier clearance when costing page breaks.
         boolean fixedPages = paged && paper.spacing().staves() == null
                 && grids.stream().skip(1).anyMatch(grid -> grid.before == Break.PAGE);
-        var curves = score.staves().stream().map(Curves::new).toList();
-        SystemPlan[] plans = planSystems(grids, width, curves);
+        var bridges = new CrossSlurs(score);
+        var curves = bridges.local;
+        SystemPlan[] plans = planSystems(grids, width, bridges.crossings(grids.size()));
         var heading = new Heading(score.credits(), paper, width);
         var lyrics = score.staves().stream().map(LyricLayout::new).toList();
         double y = 10, previousBottom = 0, previousRule = 0;
@@ -578,6 +578,7 @@ public final class Layout {
             double left = plan.left, header = plan.header;
             double scale = justify(grids, first, end, plan, header, lyrics);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
+            bridges.show(visible, first, end);
             int leading = visible.nextSetBit(0);
             double[] tops = new double[count], bottoms = new double[count];
             var barlines = new Barlines(score.form(), first, end, left + header, plan.trailer.doubleRule());
@@ -587,6 +588,7 @@ public final class Layout {
             for (int staff = 0; staff < count; staff++) {
                 double top = visible.get(staff) || staff < leading ? y : tops[visible.previousSetBit(staff)];
                 int rowStart = ink.size();
+                bridges.startRow(staff, rowStart);
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
                 double clearance = 2 - tighten;
@@ -711,7 +713,19 @@ public final class Layout {
                 previousBottom = extent.bottom() + shift;
                 y = top + staffDistance - tighten;
             }
+            bridges.startRow(count, ink.size());
             cross.draw(ink, tops);
+            int beforeSlurs = ink.size();
+            bridges.draw(score, first, end, left + header, plan.right, tops,
+                    anchors.subList(firstAnchor, anchors.size()), ink);
+            for (int i = beforeSlurs; i < ink.size(); i++) {
+                Curve curve = (Curve) ink.get(i);
+                for (int j = 0; j <= 16; j++) {
+                    double at = curve.yAt(j / 16.0);
+                    inkTop = Math.min(inkTop, at - curve.thickness());
+                    previousBottom = Math.max(previousBottom, at + curve.thickness());
+                }
+            }
             arpeggios.draw(score, anchors.subList(firstAnchor, anchors.size()), first, end, ink);
             // Keep the five-line coordinate grid for note placement, even on
             // reduced drum staves. Barline ends follow the visible rules.

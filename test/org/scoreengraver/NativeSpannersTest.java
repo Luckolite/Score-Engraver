@@ -31,6 +31,7 @@ final class NativeSpannersTest {
 
     static void run(Path file) throws Exception {
         crossVoice(file);
+        crossStaff(file);
         String next = "<location><fractions>1/2</fractions></location>";
         String prev = "<location><fractions>-1/2</fractions></location>";
         var score = read(file, chord(start("up", next)) + chord(start("down", next))
@@ -91,9 +92,42 @@ final class NativeSpannersTest {
         checkVoices(ScoreFiles.read(file));
     }
 
+    private static void crossStaff(Path file) throws Exception {
+        String staff = "<Staff><Measure><voice>%s</voice></Measure></Staff>";
+        String two = "<museScore version='4.0'><Score>" + staff + staff + "</Score></museScore>";
+        String link = "<location><staves>%d</staves><fractions>%d/4</fractions></location>";
+        // The lower staff is serialized last, so its outgoing slur arrives after its stop.
+        Files.writeString(file, two.formatted(chord("") + chord(stop(link.formatted(1, -1))),
+                chord(start("down", link.formatted(-1, 1))) + chord("")));
+        var reverse = arcs(ScoreFiles.read(file));
+        require(reverse.size() == 1 && reverse.get(0).leftLift() > 0 && reverse.get(0).y() > reverse.get(0).endY());
+
+        Files.writeString(file, two.formatted(chord(start("up", link.formatted(0, 1)))
+                + chord("<staffMove>1</staffMove>" + stop(link.formatted(0, -1))), ""));
+        var moved = arcs(ScoreFiles.read(file));
+        require(moved.size() == 1 && moved.get(0).y() < moved.get(0).endY());
+
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><staff>%d</staff><notations><slur type='%s'/></notations></note>";
+        String open = note.formatted(1, "start");
+        String close = note.formatted(2, "stop");
+        String part = "<part><measure><attributes><staves>2</staves></attributes>%s</measure>"
+                + "<measure><print new-system='yes'/>%s</measure></part>";
+        Files.writeString(file, "<score-partwise>" + part.formatted(open, close) + "</score-partwise>");
+        var split = ScoreFiles.read(file);
+        require(new CrossSlurs(split).crossings(2)[1] == 1 && arcs(split).size() == 2);
+        Files.writeString(file, "<score-partwise>" + part.formatted(open, "") + part.formatted("", close)
+                + "</score-partwise>");
+        require(arcs(ScoreFiles.read(file)).isEmpty());
+    }
+
+    private static List<Scene.Curve> arcs(Score score) {
+        return Layout.engrave(score, 110).ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+    }
+
     private static void checkVoices(Score score) {
-        var scene = Layout.engrave(score, 110);
-        var curves = scene.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        var curves = arcs(score);
         require(curves.size() == 2 && curves.get(0).endX() < curves.get(1).x());
         require(curves.get(0).leftLift() < 0 && curves.get(1).leftLift() > 0);
         require(score.staves().get(0).get(1).events().get(1).voice().equals("1"));

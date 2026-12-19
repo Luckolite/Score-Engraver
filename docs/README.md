@@ -681,8 +681,11 @@ the most recent open slur in the same voice ends first.
 between two voices on one staff. Native and MusicXML imports follow musical
 time even when the second voice is stored after the end of the first.
 MusicXML slurs use the written number and prefer a matching voice if that
-number is reused simultaneously. Cross-staff slurs, other overlapping native
-spans and some legacy markings still need work.
+number is reused simultaneously. [Changing Hands](../examples/hands.musicxml) moves
+each phrase between piano staves. CrossSlurs pairs the ends within each part
+in musical order and fits the curves after staff spacing. MuseScore can encode
+the change with a staff move or a link to a different staff. Both are covered
+by synthetic tests. Dense crossings and legacy markings still need visual review.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 For an independent reference_renderer reference, convert a trusted MusicXML file locally
