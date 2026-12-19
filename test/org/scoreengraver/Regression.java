@@ -244,6 +244,39 @@ public final class Regression {
                 "compress only gaps with spare room");
     }
 
+    private static void nativeCrossBeams() throws Exception {
+        String xml = """
+                <museScore version="4.0"><Score>
+                  <Staff id="1"><Measure><voice>
+                    <Chord><staffMove>1</staffMove><BeamMode>begin</BeamMode><durationType>16th</durationType>
+                      <Note><pitch>48</pitch><tpc>14</tpc></Note></Chord>
+                    <Chord><staffMove>1</staffMove><BeamMode>mid</BeamMode><durationType>16th</durationType>
+                      <Note><pitch>52</pitch><tpc>18</tpc></Note></Chord>
+                    <Chord><BeamMode>mid</BeamMode><durationType>16th</durationType>
+                      <Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                    <Chord><BeamMode>end</BeamMode><durationType>16th</durationType>
+                      <Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                  </voice></Measure></Staff>
+                  <Staff id="2"><Measure><voice><Clef><concertClefType>F</concertClefType></Clef></voice></Measure></Staff>
+                </Score></museScore>
+                """;
+        for (String input : new String[]{xml, xml.replace("staffMove", "move")}) {
+            var root = Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.engrave(MuseScore.read(root, null), 96);
+            check(scene.anchors().stream().filter(a -> a.staff() == 1).count() == 2, "native staff moves");
+            var beams = scene.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
+            check(beams.size() == 2 && beams.stream().allMatch(b -> Math.abs(b.endY() - b.y() + .5) < 1e-8),
+                    "both beams follow hand contours");
+            for (var beam : beams) {
+                long stems = scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()
+                        && l.x() >= beam.x() && l.x() <= beam.endX()
+                        && Math.min(l.y(), l.endY()) <= beam.yAt(l.x()) + Math.max(0, beam.thickness())
+                        && Math.max(l.y(), l.endY()) >= beam.yAt(l.x()) + Math.min(0, beam.thickness())).count();
+                check(stems == 4, "each cross-staff stem touches both beams");
+            }
+        }
+    }
+
     private static void beamGroups() throws Exception {
         String start = "<measure><attributes><divisions>4</divisions>";
         String pitch = "<note><pitch><step>C</step><octave>4</octave></pitch>";
@@ -277,6 +310,10 @@ public final class Regression {
                 a.staff() == 0 ? a.stem() == -1 && a.y() < beams.get(0).top()
                         : a.stem() == 1 && a.y() > beams.get(0).bottom()), "opposed stems");
         check(scene.ink().stream().noneMatch(i -> i instanceof Scene.Glyph g && g.flag()), "no extra flags");
+        var main = beams.get(0);
+        var hook = beams.get(1);
+        check(main.endY() < main.y() && Math.abs((main.endY() - main.y()) / (main.endX() - main.x())
+                - (hook.endY() - hook.y()) / (hook.endX() - hook.x())) < 1e-8, "parallel rising beam and hook");
         var separate = Layout.engrave(parse(bridge.replaceFirst("<voice>5", "<voice>6")), 96);
         check(separate.ink().stream().noneMatch(Scene.Beam.class::isInstance), "independent voices");
     }
@@ -284,6 +321,7 @@ public final class Regression {
     public static void main(String[] files) throws Exception {
         duplex();
         beamGroups();
+        nativeCrossBeams();
         Formats.run();
         voices();
         verticalSpace();

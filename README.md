@@ -21,6 +21,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <summary>🎹 &nbsp; Piano, violin &amp; ensembles</summary>
 
 - **Parts and staves** — Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts.
+- **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Pitch and rhythm** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.

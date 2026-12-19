@@ -11,12 +11,13 @@ import static org.scoreengraver.Scene.*;
 /** Solve the beam corridor between opposing stems as staff positions become final. */
 final class CrossBeams {
     private record Key(int bar, Score.BeamLink link) {}
-    private record Placed(int staff, double top, Stem stem) {
-        double limit(double shift) {
-            int side = stem.direction();
-            return stem.edge(side) + shift - side * (2.35 + .78 * (Notation.levels(stem) - 1)) * stem.size();
-        }
+    private record Placed(int staff, double top, Stem stem) {}
+
+    private static double limit(Stem stem) {
+        int side = stem.direction();
+        return stem.edge(side) - side * (2.35 + .78 * (Notation.levels(stem) - 1)) * stem.size();
     }
+
     private final Map<Key, List<Placed>> groups = new LinkedHashMap<>();
 
     void add(int bar, int staff, double top, Stem stem) {
@@ -24,42 +25,97 @@ final class CrossBeams {
         groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Placed(staff, top, stem));
     }
 
+    private record Fit(List<Stem> stems, double slope, double above, double below) {}
+
+    // Project both stem-length bounds to the first stem's axis. During
+    // spacing, only the preceding staves have their final positions.
+    private static Fit fit(List<Placed> group, double[] tops, int positioned) {
+        List<Stem> stems = new ArrayList<>(group.size());
+        for (Placed p : group) {
+            Stem s = p.stem;
+            double dy = p.staff < positioned ? tops[p.staff] - p.top : 0;
+            stems.add(new Stem(s.x(), s.high() + dy, s.low() + dy, s.direction(), s.size(), s.note(), s.division()));
+        }
+        stems.sort(Comparator.comparingDouble(Stem::x));
+        double start = stems.get(0).axis();
+        double slope = fitSlope(stems);
+        double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
+        for (Stem s : stems) {
+            double intercept = limit(s) - slope * (s.axis() - start);
+            if (s.direction() < 0) above = Math.max(above, intercept);
+            else below = Math.min(below, intercept);
+        }
+        return new Fit(stems, slope, above, below);
+    }
+
     double clearance(int staff, double[] tops) {
         double extra = 0;
         for (var group : groups.values()) {
-            double above = Double.NEGATIVE_INFINITY;
-            for (Placed p : group) {
-                if (p.staff < staff && p.stem.direction() < 0)
-                    above = Math.max(above, p.limit(tops[p.staff] - p.top));
-                if (p.staff == staff && p.stem.direction() > 0)
-                    extra = Math.max(extra, above - p.limit(0));
-            }
+            if (group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff) continue;
+            Fit fit = fit(group, tops, staff);
+            extra = Math.max(extra, fit.above - fit.below);
         }
         return extra;
     }
 
     void draw(List<Ink> ink, double[] tops) {
         for (var group : groups.values()) {
-            double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
-            List<Stem> stems = new ArrayList<>();
-            for (Placed p : group) {
-                Stem s = p.stem;
-                double dy = tops[p.staff] - p.top;
-                if (s.direction() < 0) above = Math.max(above, p.limit(dy));
-                else below = Math.min(below, p.limit(dy));
-                stems.add(new Stem(s.x(), s.high() + dy, s.low() + dy, s.direction(), s.size(), s.note(), s.division()));
-            }
-            stems.sort(Comparator.comparingDouble(Stem::x));
-            double center = (above + below) / 2;
+            Fit fit = fit(group, tops, tops.length);
+            List<Stem> stems = fit.stems;
+            double start = stems.get(0).axis();
+            double slope = fit.slope;
             // A TAB staff can render its own rhythm or suppress stems entirely.
-            if (!Double.isFinite(center)) {
+            if (!Double.isFinite(fit.above) || !Double.isFinite(fit.below)) {
                 Notation.flush(ink, stems, tops[group.get(0).staff]);
                 continue;
             }
-            for (Stem s : stems)
-                ink.add(new Line(s.axis(), s.edge(-s.direction()), s.axis(), center, .12 * s.size()));
-            Notation.drawBeams(ink, stems, 1, stems.get(0).axis(), 0, center - .25 * stems.get(0).size());
+            double center = (fit.above + fit.below) / 2;
+            int first = ink.size();
+            Notation.drawBeams(ink, stems, 1, start, slope, center - .25 * stems.get(0).size());
+            int end = ink.size();
+            for (Stem s : stems) {
+                double x = s.axis(), tip = center + slope * (x - start);
+                // Secondary beams may run past the primary on the opposite
+                // side of a stem. Extend to the last strip crossing this axis.
+                for (int i = first; i < end; i++) {
+                    if (!(ink.get(i) instanceof Beam beam) || x < Math.min(beam.x(), beam.endX())
+                            || x > Math.max(beam.x(), beam.endX())) continue;
+                    double mid = beam.yAt(x) + beam.thickness() / 2;
+                    tip = s.direction() > 0 ? Math.min(tip, mid) : Math.max(tip, mid);
+                }
+                ink.add(new Line(x, s.edge(-s.direction()), x, tip, .12 * s.size()));
+            }
         }
         groups.clear();
+    }
+
+    private static double fitSlope(List<Stem> stems) {
+        Stem first = stems.get(0);
+        double width = stems.get(stems.size() - 1).axis() - first.axis();
+        if (width <= 0) return 0;
+        double rise;
+        if (stems.size() == 2) {
+            // With one attack per staff the pitch interval includes the
+            // staff gap. Use a gentle incline in quarter-space increments.
+            double steps = Math.max(1, Math.round(width / 2.5));
+            rise = -first.direction() * Math.min(1.5, steps / 4);
+        } else {
+            // Compare pitches within each hand, independent of staff spacing.
+            double a = contour(stems, 1), b = contour(stems, -1);
+            if (a * b < 0) return 0;
+            double motion = Math.abs(a) < Math.abs(b) ? a : b;
+            if (motion == 0) motion = a + b;
+            rise = Math.copySign(Math.min(1.5, Math.abs(motion) / 2), motion);
+        }
+        return Math.copySign(Math.min(.22, Math.abs(rise) / width), rise);
+    }
+
+    private static double contour(List<Stem> stems, int side) {
+        double first = Double.NaN, last = 0;
+        for (Stem s : stems) if (s.direction() == side) {
+            last = s.edge(side);
+            if (Double.isNaN(first)) first = last;
+        }
+        return Double.isNaN(first) ? 0 : last - first;
     }
 }

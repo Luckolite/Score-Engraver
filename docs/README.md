@@ -116,7 +116,9 @@ and `Svg.render(scene, font)`.
   and explicit staff distances to resolve MusicXML octave and rest placement.
   LegacyBeams translates numbered groups into beam markers. BeamLinks keeps
   attacks together across piano staves. CrossBeams reserves space between
-  the staves and draws opposing stems after staff placement.
+  the staves using the beam slope and minimum stem lengths. Each hand's
+  contour contributes to the slope. Opposing contours give a level beam.
+  [Piano example](../examples/cross-staff.musicxml)
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
@@ -240,8 +242,11 @@ from reference_converter 2.26 and adds staff identifiers to distinguish ledger n
 Use trusted files only. reference_renderer can execute Scheme code. These optional tools
 are external to the Java library.
 
+Automatic system breaks can change page counts. One legacy piano score
+without authored breaks takes five pages here and six in MuseScore.
+
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, sloped cross-staff beams, mixed-style lyrics, horizontal chord diagrams, rich text,
+spanners, mixed-style lyrics, horizontal chord diagrams, rich text,
 automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

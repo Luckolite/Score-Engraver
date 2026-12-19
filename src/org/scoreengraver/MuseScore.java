@@ -205,7 +205,7 @@ final class MuseScore {
                                 first = false;
                             }
                         }
-                        int move = number(item, "move", 0);
+                        int move = number(item, "staffMove", number(item, "move", 0));
                         if (move != 0) moves.add(barIndex, staff, move, firstEvent, events.size());
                         cursor = cursor.plus(duration);
                     }
