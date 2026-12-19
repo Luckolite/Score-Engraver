@@ -23,6 +23,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **Parts and staves** — Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Pitch and rhythm** — Place chords, rests, accidentals, grace notes and beams around changes in clef, key and meter.
+- **[Tuplets](examples/tuplets.musicxml)** — Nest groups, print ratios and continue brackets across measures and page turns.
 - **Phrasing and dynamics** — Fit tapered slurs around notes and beams. Carry ties, hairpins and octave lines across systems.
 - **Playing technique** — Show fingerings, bow marks, fermatas, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
 - **Multi-measure rests** — Draw a counted rest while retaining playback positions for each silent bar.

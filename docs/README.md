@@ -126,6 +126,10 @@ and `Svg.render(scene, font)`.
   constraints with diagrams and reserves vertical space for each chord box.
   DiagramPainter draws string markers, fingering dots, barres and first fret
   numbers in SVG and PDF. See [the four-chord example](../examples/frames.musicxml).
+* Tuplets keeps MusicXML sounding durations separate from printed ratios and
+  scales native notes by each enclosing group's ratio. TupletLayout joins
+  same-system fragments, stacks inner brackets first and leaves continuation
+  hooks open at line breaks. [Nested example](../examples/tuplets.musicxml)
 * DrumMap reads staff positions, stem directions and notehead shapes from
   MuseScore instrument definitions. MusicXML unpitched display steps use the
   same centered grid. Unmapped native hits default to the center line.
@@ -172,7 +176,7 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 ## Verification
 
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
-to compare staff signatures, written pitches, notehead shapes, onset times, durations and grace order.
+to compare staff signatures, written pitches, notehead shapes, tuplet boundaries and ratios, onset times, durations and grace order.
 This also checks lyric text and onset, barlines, repeats, endings, chord names,
 chord offsets, fret diagrams and staff grouping independently of layout, voice numbering and
 note order.
@@ -229,7 +233,7 @@ Use trusted files only. reference_renderer can execute Scheme code. These option
 are external to the Java library.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, sloped cross-staff beams, mixed-style lyrics, horizontal chord diagrams, rich text, nested and cross-bar tuplets,
+spanners, sloped cross-staff beams, mixed-style lyrics, horizontal chord diagrams, rich text, sloped tuplet brackets,
 automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

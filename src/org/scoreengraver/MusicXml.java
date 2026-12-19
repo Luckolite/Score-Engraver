@@ -93,7 +93,10 @@ public final class MusicXml {
             }
             form.musicXml(part);
             groups.part(part, result.size(), group.size());
-            for (Staff staff : group) result.add(staff.bars);
+            for (Staff staff : group) {
+                staff.tuplets.finishPart(staff.bars);
+                result.add(staff.bars);
+            }
         }
         return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root),
                 form.finish(result.isEmpty() ? 0 : result.get(0).size()), Credits.musicXml(root), Numbering.musicXml(root), groups.names(root));
@@ -160,7 +163,7 @@ public final class MusicXml {
         }
 
         void finish(Break before) {
-            bars.add(track.finish(before, staffLines, events, directions, tuplets.finish()));
+            bars.add(track.finish(before, staffLines, events, directions, tuplets.finish(events)));
             directions.clear();
             events.clear();
         }

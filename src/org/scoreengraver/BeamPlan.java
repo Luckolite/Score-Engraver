@@ -40,6 +40,11 @@ final class BeamPlan {
         if (!a.onset().plus(a.duration()).equals(b.onset())) return false;
         Meter meter = bar.at(a.onset()).meter();
         if (!meter.equals(bar.at(b.onset()).meter())) return false;
+        // A compact tuplet can straddle a beat inside a larger subdivision.
+        // Preserve its beam after checking explicit breaks and written beam tags.
+        for (Tuplet span : bar.tuplets())
+            if (span.contains(a) && span.contains(b) && span.end().compareTo(span.start().plus(new Time(1, 1))) <= 0)
+                return true;
         // A sustained attack crossing the pulse leaves no chord on which to break the beam.
         if (meter.beats() == 4 && meter.unit() == 4 && a.value() == 8 && b.onset().denominator() != 1
                 && beat(a.onset(), 4, 2) == beat(b.onset(), 4, 2)) return true;

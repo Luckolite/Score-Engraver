@@ -288,6 +288,7 @@ public final class Regression {
         slurClearance();
         chordSymbols();
         octavesAndTuplets();
+        tupletBreaks();
         String pitch = "<pitch><step>C</step><octave>4</octave></pitch>";
         String note = "<note>" + pitch + "<duration>1</duration><type>16th</type></note>";
         String attributes = "<attributes><divisions>4</divisions></attributes>";
@@ -385,6 +386,45 @@ public final class Regression {
                 && l.mark() == Mark.HARMONY && l.value().equals("B♭m7/D")), "slash chord");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Bracket b
                 && b.join() == Join.BRACE && b.bottom() - b.top() > 16), "grand staff brace");
+    }
+
+    private static void tupletBreaks() throws Exception {
+        String opening = "<measure><attributes><divisions>3</divisions></attributes>";
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type>";
+        String start = note + "<notations><tuplet type='start' placement='below' bracket='yes' show-number='both'/>"
+                + "</notations></note>";
+        String stop = note + "<notations><tuplet type='stop'/></notations></note>";
+        String joined = opening + start + "</measure><measure>" + note + "</note>" + stop + "</measure>";
+        Scene scene = Layout.engrave(parse(joined), 110);
+        var marks = scene.ink().stream().filter(Scene.TupletMark.class::isInstance)
+                .map(Scene.TupletMark.class::cast).toList();
+        check(marks.size() == 1 && marks.get(0).label().equals("3:2") && !marks.get(0).above()
+                && marks.get(0).leftHook() && marks.get(0).rightHook(), "joined tuplet across barline");
+        var pages = Layout.pages(parse(joined.replace("</measure><measure>", "</measure><measure><print new-page='yes'/>")),
+                110, 80);
+        check(pages.size() == 2, "tuplet page turn");
+        for (var page : pages) {
+            var mark = page.scene().ink().stream().filter(Scene.TupletMark.class::isInstance)
+                    .map(Scene.TupletMark.class::cast).findFirst().orElseThrow();
+            check(mark.leftHook() == (page.first() == 0) && mark.rightHook() == (page.first() == 1)
+                    && mark.label().isEmpty() == (page.first() == 1), "open fragment ends and single label");
+        }
+        Score truncated = parse(joined.replace(stop, note + "</note>"));
+        check(truncated.staves().get(0).stream().allMatch(b -> b.tuplets().isEmpty()), "unclosed MusicXML span");
+        String hidden = joined.replace("bracket='yes'", "bracket='no'").replace("'both'", "'none'");
+        check(Layout.engrave(parse(hidden), 110).ink().stream().noneMatch(Scene.TupletMark.class::isInstance),
+                "explicitly suppressed tuplet");
+        String inner = "<tuplet type='start' number='2' bracket='yes' show-number='both' placement='below'>"
+                + "<tuplet-actual><tuplet-number>5</tuplet-number></tuplet-actual>"
+                + "<tuplet-normal><tuplet-number>4</tuplet-number></tuplet-normal></tuplet>";
+        String nested = opening + start + note + "<notations>" + inner + "</notations></note>"
+                + (note + "</note>").repeat(3) + note + "<notations><tuplet number='2' type='stop'/></notations></note>"
+                + stop + "</measure>";
+        var layer = Layout.engrave(parse(nested), 110).ink().stream().filter(Scene.TupletMark.class::isInstance)
+                .map(Scene.TupletMark.class::cast).toList();
+        check(layer.size() == 2 && layer.get(0).label().equals("5:4") && layer.get(1).label().equals("3:2")
+                && layer.get(1).y() - layer.get(0).y() > 2, "separate inner and outer brackets");
     }
 
     private static void octavesAndTuplets() throws Exception {

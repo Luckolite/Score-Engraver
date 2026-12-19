@@ -35,6 +35,8 @@ public final class Compare {
             for (int j = 0; j < a.size(); j++) {
                 Bar x = a.get(j), y = b.get(j);
                 if (x.lines() != y.lines()) throw new AssertionError("Staff line count");
+                if (!tuplets(x).equals(tuplets(y)))
+                    throw new AssertionError("Tuplet mismatch at staff " + i + ", measure " + j);
                 if (!lyrics(x).equals(lyrics(y)))
                     throw new AssertionError("Lyric mismatch at staff " + i + ", measure " + j);
                 if (!harmonies(x).equals(harmonies(y)))
@@ -43,6 +45,16 @@ public final class Compare {
                     throw new AssertionError("Signature mismatch at staff " + i + ", measure " + j);
             }
         }
+    }
+
+    private record Group(Time start, Time end, int actual, int normal, boolean continued, boolean continues) {}
+
+    private static Map<Group, Integer> tuplets(Bar bar) {
+        Map<Group, Integer> groups = new HashMap<>();
+        for (Tuplet span : bar.tuplets())
+            groups.merge(new Group(span.start(), span.end(), span.actual(), span.normal(),
+                    span.continued(), span.continues()), 1, Integer::sum);
+        return groups;
     }
 
     private record Syllable(Time onset, String verse, String text, boolean above, boolean hyphen) {}

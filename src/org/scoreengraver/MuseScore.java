@@ -1,6 +1,5 @@
 package org.scoreengraver;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import org.w3c.dom.Element;
@@ -61,6 +60,7 @@ final class MuseScore {
                 form.nativeMeasure(measure, bars.size());
                 bars.add(state.bar(measure));
             }
+            state.tuplets.checkClosed();
             staves.add(bars);
         }
         moves.apply(staves);
@@ -90,7 +90,7 @@ final class MuseScore {
         int staffLines, division;
         DrumMap drums;
         Time measureStart = Time.ZERO;
-        final List<Tuplet> tuplets = new ArrayList<>();
+        final Tuplets tuplets = new Tuplets();
         final List<Direction> directions = new ArrayList<>();
         Break before = Break.AUTO;
 
@@ -102,8 +102,7 @@ final class MuseScore {
             if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
             String length = measure.getAttribute("len");
             measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
-            Bar bar = track.finish(before, staffLines, events, directions, tuplets);
-            tuplets.clear();
+            Bar bar = track.finish(before, staffLines, events, directions, tuplets.finish(events));
             directions.clear();
             before = Break.AUTO;
             for (Element b : children(measure, "LayoutBreak")) {
@@ -118,9 +117,7 @@ final class MuseScore {
         void voice(Element layer, String id, String length, List<Event> events) throws SAXException {
             Time cursor = Time.ZERO;
             int graceIndex = 0;
-            var ratios = new ArrayDeque<Time>();
             var beams = LegacyBeams.read(layer);
-            var starts = new ArrayDeque<Tuplets.Start>();
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
                     case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
@@ -151,16 +148,8 @@ final class MuseScore {
                     case "location" -> {
                         if (has(item, "fractions")) cursor = cursor.plus(fraction(text(item, "fractions")));
                     }
-                    case "Tuplet" -> {
-                        int normal = number(item, "normalNotes", 2), actual = number(item, "actualNotes", 3);
-                        ratios.push(new Time(normal, actual));
-                        starts.push(new Tuplets.Start(cursor, id, actual, normal, "1".equals(text(item, "bracketType"))));
-                    }
-                    case "endTuplet" -> {
-                        if (ratios.isEmpty()) throw new SAXException("Unmatched tuplet end");
-                        ratios.pop();
-                        tuplets.add(starts.pop().end(cursor));
-                    }
+                    case "Tuplet" -> tuplets.begin(item, cursor, id);
+                    case "endTuplet" -> tuplets.end(cursor, id);
                     case "Chord", "Rest" -> {
                         int firstEvent = events.size();
                         if (visible(item)) {
@@ -188,9 +177,7 @@ final class MuseScore {
                             else duration = fraction(encoded.getTextContent().trim());
                         }
                         if (grace) duration = Time.ZERO;
-                        for (Time ratio : ratios)
-                            duration = new Time(Math.multiplyExact(duration.numerator(), ratio.numerator()),
-                                    Math.multiplyExact(duration.denominator(), ratio.denominator()));
+                        duration = tuplets.scale(duration, id);
                         int direction = switch (text(item, "StemDirection")) {
                             case "up" -> 1;
                             case "down" -> -1;
@@ -224,7 +211,6 @@ final class MuseScore {
                     }
                 }
             }
-            if (!ratios.isEmpty()) throw new SAXException("Unclosed tuplet");
         }
 
     }

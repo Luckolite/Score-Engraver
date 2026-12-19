@@ -8,14 +8,13 @@ import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
-record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross) {
+record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
         double axis() { return x + direction * .53 * size; }
     }
 
     void draw(Bar measure, List<Chord> chords, double center, ToDoubleFunction<Event> position) {
-        int inkStart = ink.size();
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
         for (Chord chord : chords) {
             Event e = chord.event();
@@ -64,7 +63,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             else cross.add(bar, staff, top, stem);
         }
         groups.values().forEach(group -> flush(ink, group, top));
-        Tuplets.draw(measure, chords, position, ink, inkStart, top);
+        tuplets.collect(measure, chords, position);
     }
 
     private void head(Event note, Chord chord, Chord.Head h, double origin) {

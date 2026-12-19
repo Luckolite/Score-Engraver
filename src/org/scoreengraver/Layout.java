@@ -302,9 +302,9 @@ public final class Layout {
     }
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span,
-                         int staff, int i, double top, LyricLayout lyrics, Expressions marks) {
+                         int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets) {
         int noteStart = anchors.size();
-        new Notation(ink, anchors, staff, i, top, cross).draw(bar, grid.chords.get(staff),
+        new Notation(ink, anchors, staff, i, top, cross, tuplets).draw(bar, grid.chords.get(staff),
                 origin + span / 2,
                 event -> origin + grid.offsets.get(new Column(event)).at(scale));
         var notes = anchors.subList(noteStart, anchors.size());
@@ -357,6 +357,7 @@ public final class Layout {
                 Signatures.opening(bars, first, true).draw(ink, left, top);
                 int inkStart = ink.size();
                 Expressions marks = expressions.get(staff);
+                var tuplets = new TupletLayout();
                 int anchorStart = anchors.size();
                 double x = left + header;
                 for (int i = first; i < end; i++) {
@@ -376,11 +377,12 @@ public final class Layout {
                         for (Direction d : bars.get(i).directions()) marks.add(d, origin + 1.4);
                         i += restCount - 1;
                     } else {
-                        measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks);
+                        measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks, tuplets);
                     }
                     x += span + Barlines.closing(score.form(), i + 1);
                     if (staff == 0) barlines.set(i + 1, x);
                 }
+                tuplets.draw(ink, inkStart, top, start.height(), left + header, right);
                 var line = new Curves.SystemLine(left + header, right, top,
                         anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())));
                 curves.get(staff).draw(line, first, end, ink);

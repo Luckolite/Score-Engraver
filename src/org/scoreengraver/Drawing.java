@@ -77,19 +77,22 @@ abstract class Drawing {
 
     private void tuplet(TupletMark t) {
         double center = (t.left() + t.right()) / 2;
-        String value = Integer.toString(t.actual());
+        String value = t.label();
         if (t.bracket()) {
-            double gap = value.length() * .65 + .25;
+            double gap = value.isEmpty() ? 0 : Math.min((t.right() - t.left()) * .47, t.halfLabel() + .35);
             begin("", .12, false, false);
             for (int side : new int[]{-1, 1}) {
                 double start = side < 0 ? t.left() : t.right();
-                move(start, t.y() + (t.above() ? .65 : -.65));
-                line(start, t.y());
+                if (side < 0 ? t.leftHook() : t.rightHook()) {
+                    move(start, t.y() + (t.above() ? .65 : -.65));
+                    line(start, t.y());
+                } else move(start, t.y());
                 line(center + side * gap, t.y());
             }
             end();
         }
-        text(value, center, t.y() + .58, Align.CENTER, new Type(1.85, true, true), false);
+        if (!value.isEmpty())
+            text(value, center, t.y() + .32 * t.size(), Align.CENTER, new Type(t.size(), true, true), false);
     }
 
     private void octave(Ottava o) {

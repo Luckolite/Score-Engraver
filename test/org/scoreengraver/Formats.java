@@ -109,6 +109,32 @@ final class Formats {
         require(margins(pages.get(1).scene()).equals(java.util.List.of("Study $P", "iv")));
     }
 
+    private static void nestedRhythm(Path file) throws Exception {
+        String open = "<museScore version='4.00'><Score><Staff><Measure><voice>";
+        String close = "</voice></Measure></Staff></Score></museScore>";
+        String quarter = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note></Chord>";
+        String sixteenth = quarter.replace("quarter", "16th");
+        String outer = "<Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes>"
+                + "<bracketType>1</bracketType><direction>up</direction></Tuplet>";
+        String inner = outer.replace(">2<", ">4<").replace(">3<", ">5<")
+                .replace("</Tuplet>", "<Number><text>5:4</text></Number></Tuplet>");
+        String notes = outer + quarter + inner + sixteenth.repeat(5) + "<endTuplet/>" + quarter + "<endTuplet/>";
+        Files.writeString(file, open + notes + close);
+        Score score = ScoreFiles.read(file);
+        var bar = score.staves().get(0).get(0);
+        require(bar.events().get(1).duration().equals(new Time(2, 15)));
+        require(bar.events().get(6).onset().equals(new Time(4, 3)));
+        require(bar.tuplets().size() == 2 && bar.tuplets().get(1).end().equals(new Time(2, 1)));
+        var scene = Layout.engrave(score, 105);
+        require(scene.ink().stream().filter(Scene.Beam.class::isInstance).count() == 2);
+        require(scene.ink().stream().anyMatch(i -> i instanceof Scene.TupletMark t && t.label().equals("5:4")));
+        Files.writeString(file, open + outer + quarter + "</voice></Measure><Measure><voice>"
+                + quarter.repeat(2) + "<endTuplet/>" + quarter + close);
+        var bars = ScoreFiles.read(file).staves().get(0);
+        require(bars.get(1).events().get(0).duration().equals(new Time(2, 3)));
+        require(bars.get(1).events().get(2).duration().equals(new Time(1, 1)));
+    }
+
     private static void diagrams(Path file) throws Exception {
         String harmony = """
                 <harmony><root><root-step>A</root-step></root><kind>minor</kind><frame>
@@ -262,6 +288,7 @@ final class Formats {
             runningText(file);
             percussion(file);
             diagrams(file);
+            nestedRhythm(file);
             String empty = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
             Files.writeString(file, "<museScore version='4.00'><Score><Staff>" + empty
                     + empty.replace("<Measure>", "<Measure><multiMeasureRest>2</multiMeasureRest>")

@@ -58,8 +58,13 @@ final class SlurFit {
                 glyph(g);
             } else if (op instanceof TupletMark t) {
                 double center = (t.left() + t.right()) / 2;
-                clear(center - .48, sign * t.y() + 1);
-                clear(center + .48, sign * t.y() + 1);
+                double half = t.halfLabel();
+                clear(center - half, sign * t.y() + 1);
+                clear(center + half, sign * t.y() + 1);
+                if (t.bracket()) {
+                    clear(t.left(), sign * t.y() + .35);
+                    clear(t.right(), sign * t.y() + .35);
+                }
             }
         }
         clearStaffRule(line.top());

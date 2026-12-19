@@ -32,7 +32,17 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public enum Align { LEFT, CENTER, RIGHT }
     public record Caption(Credits.Role role, String text, double x, double y, double size, Align align) implements Ink {}
     public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
-    public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket) implements Ink {}
+    public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
+                             String label, boolean leftHook, boolean rightHook) implements Ink {
+        public TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket) {
+            this(actual, left, right, y, above, bracket, Integer.toString(actual), true, true);
+        }
+        double size() {
+            if (label.isEmpty()) return 0;
+            return Math.min(1.85, (right - left) * .8 / TextMetrics.ems(label));
+        }
+        double halfLabel() { return .5 * size() * TextMetrics.ems(label); }
+    }
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
     public record Label(Score.Mark mark, String value, double x, double y, Score.TextStyle style) implements Ink {
         public Label(Score.Mark mark, String value, double x, double y) {

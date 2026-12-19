@@ -116,7 +116,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Tuplet(Time start, Time end, String voice, int actual, int normal, boolean bracket) {
+    public enum TupletBracket { AUTO, SHOW, HIDE }
+    public record TupletStyle(TupletBracket bracket, int side, String label) {}
+    /** A local fragment of a logical tuplet. Positive group IDs are scoped to one staff. */
+    public record Tuplet(Time start, Time end, String voice, int actual, int normal,
+                         TupletStyle style, int group, boolean continued, boolean continues) {
+        public Tuplet(Time start, Time end, String voice, int actual, int normal, boolean bracket) {
+            this(start, end, voice, actual, normal, new TupletStyle(
+                    bracket ? TupletBracket.SHOW : TupletBracket.AUTO, 0, Integer.toString(actual)), 0, false, false);
+        }
+        public boolean bracket() { return style.bracket == TupletBracket.SHOW; }
         boolean contains(Event event) {
             return voice.equals(event.voice()) && start.compareTo(event.onset()) <= 0
                     && event.onset().compareTo(end) < 0 && !event.grace();
