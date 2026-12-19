@@ -83,7 +83,7 @@ final class VoiceMarks {
         // rightmost head, including any displaced note in another voice.
         double dotColumn = 0;
         for (var n : notes) {
-            double radius = Notehead.radius(n.note.style().head().glyph(n.note.value()));
+            double radius = n.note.style().head().printedRadius(n.note.value());
             dotColumn = Math.max(dotColumn, n.x + radius + .36);
         }
         var dots = new ArrayList<Dot>();
@@ -104,7 +104,7 @@ final class VoiceMarks {
                     }
                     for (int dot = 0; dot < note.dots(); dot++)
                         dots.add(new Dot(x + dx + .55 * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
-                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + dx + Chord.extraRadius(note) + .55 * note.dots());
+                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + dx + Chord.dotReserve(note) + .55 * note.dots());
                 }
                 heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
                         dx, y, h.shared()));

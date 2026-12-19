@@ -68,7 +68,15 @@ final class Expressions {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
-                if (Notehead.radius(g.code()) > 0) skyline.note(g.y(), top, top + height);
+                double radius = Notehead.radius(g.code());
+                if (radius > 0) skyline.note(g.y(), top, top + height);
+                if (Notehead.opticalScaleForGlyph(g.code()) != 1) {
+                    // Reserve the actual head and a fixed vertical clearance.
+                    // Scaling a generic symbol box also scales its empty margins.
+                    double half = .5 * g.scale() + .2;
+                    ranges.add(new Range(g.x(), g.x() + 2 * radius * g.scale(), g.y() - half, g.y() + half));
+                    continue;
+                }
                 var ornament = Articulations.ornament(g.code());
                 double width = ornament == null ? 1.4 : ornament.width();
                 if (g.noteAccidental()) width = Math.max(width, Accidental.advance(g.code()));

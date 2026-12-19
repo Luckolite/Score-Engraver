@@ -33,12 +33,19 @@ final class StemTest {
                 + CHORD.formatted("up", -1, "left") + CHORD.formatted("down", 1.5, "left")
                 + CHORD.formatted("down", -1, "right")));
         var lines = stems(adjusted);
+        var heads = adjusted.ink().stream().filter(op -> op instanceof Glyph g && g.code() == 0xe0a4)
+                .map(Glyph.class::cast).toList();
         double[] lengths = {5, 2.5, -4, -1.5};
         for (int i = 0; i < lengths.length; i++) {
             var a = adjusted.anchors().get(i);
             var line = lines.get(i);
             near(line.y() - line.endY(), lengths[i]);
-            near(a.headX() - line.x(), i == 0 || i == 3 ? .53 : -.53);
+            Glyph head = heads.get(i);
+            double radius = Notehead.radius(head.code()) * head.scale();
+            near(2 * radius, 1.2744);
+            near(head.x() + radius, a.headX());
+            double inset = radius - line.thickness() / 2;
+            near(a.headX() - line.x(), i == 0 || i == 3 ? inset : -inset);
             near(a.y(), line.y());
         }
 

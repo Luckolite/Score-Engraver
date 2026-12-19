@@ -112,7 +112,9 @@ def extract(path, reference, allow_empty=False, *, tops=None):
         row = min(candidates, key=lambda j: (max(.01, residual(j)), abs(positions[j] - 2)))
         # On closely spaced systems a distant head can be nearer the wrong staff.
         # Require a complete run of ledger lines on the candidate grid.
-        if ledgers and nearest > 3 and residual(row) > .01:
+        # Two staves can both be exactly on the half-space grid. A complete
+        # ledger chain still disambiguates them when the grid residual is zero.
+        if ledgers and nearest > 3:
             supported = []
             for j in eligible:
                 pos = positions[j]

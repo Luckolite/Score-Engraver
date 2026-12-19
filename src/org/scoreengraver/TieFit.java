@@ -41,8 +41,8 @@ record TieFit(double top, double spacing, int lines) {
         for (double move = .25; move <= limit; move += .25) {
             double delta = -direction * move;
             // A tip below a beam belongs by the stem foot, not a head-width away.
-            double a = move >= 2 && from != null && from.stem() == direction ? from.headX() + direction * .53 + .18 : x;
-            double b = move >= 2 && to != null && to.stem() == direction ? to.headX() + direction * .53 - .18 : right;
+            double a = move >= 2 && from != null && from.stem() == direction ? Notation.Stem.axis(from.headX(), direction, 1) + .18 : x;
+            double b = move >= 2 && to != null && to.stem() == direction ? Notation.Stem.axis(to.headX(), direction, 1) - .18 : right;
             Curve left = rules.arch(a, right, start + delta, end, direction);
             if (!blocked(line, left)) return left;
             Curve last = rules.arch(x, b, start, end + delta, direction);

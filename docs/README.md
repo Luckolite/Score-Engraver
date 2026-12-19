@@ -411,7 +411,11 @@ and `Svg.render(scene, font)`.
   The display step on an unpitched event does not identify its MIDI sound.
 * Notehead selects duration-specific normal, X, circled X, plus, diamond,
   square and upright or inverted triangle glyphs. The slur fitter and geometry
-  checks use the same head widths as the renderer.
+  checks use the same head widths as the renderer. With Bravura, the
+  standard filled head spans 1.27 staff spaces. Half and filled heads use
+  108% of the base glyph size and whole heads use 105%. The chord layout
+  centres them on the original pitch and moves the stem to the outer edge.
+  Flags, staff rules and stem thickness keep their original weight.
 * Arpeggios reserves a shared column for rolled chords, then joins the marked
   notes across staves after vertical placement. MusicXML numbers are local
   to the part. Native spans are measured in voice tracks. Directional arrows
@@ -605,10 +609,8 @@ can be necessary when the music exceeds the available space.
 Append `--reflow` to remove forced system and page breaks in memory for
 a separate automatic layout test. It retains keep instructions and counts
 each paired curve once per system boundary it crosses. Across 184 private
-scores, the curve preference reduced crossings from 279 to 247. Four scores
-used one more system each (3,223 to 3,227 total). Every score retained
-its reflowed page count and event anchor count (519 pages and 155,587
-anchors total). The normal import preserves written breaks.
+scores, automatic reflow produced 3,228 systems and 247 curve crossings
+on 519 pages, with 155,587 event anchors. The normal import preserves written breaks.
 
 Both runs also compare automatic turns with at least a quarter note of
 shared silence. With written breaks retained, the rest preference improved
@@ -645,16 +647,14 @@ when encountered. Use SpanAudit to detect omitted segments.
 
 In the 184-score run, all 4,390 output slur outlines passed. MuseScore supplied
 4,390 measurable curves and seven empty paths. Of the 2,298 printed slurs
-at least four spaces wide, 19 had a mean tip angle above 50° relative to
-the chord. Moving attachments toward the stem ends reduced that count
-from 112 to 53. Refitting after beam and staff clearance reduced it to 19. This
-measurement in `SlurAudit --pages` flags candidates for visual review.
+at least four spaces wide, 21 had a mean tip angle above 50° relative to
+the chord. The previous head size produced 19. This measurement in `SlurAudit --pages` flags candidates for visual review.
 A high arch can be necessary to clear intervening notes.
 
 For spans of at least 40 staff
-spaces the median endpoint angle was 26.5° here and 24.5° in MuseScore
-(138 curves each). On the 99 MusicXML files the medians were 26.5° here
-(71 curves) and 30.0° in reference_renderer (80 curves). Different breaks and spacing
+spaces the median endpoint angle was 26.6° here and 24.5° in MuseScore
+(140 and 138 curves respectively). On the 99 MusicXML files the medians were 26.7° here
+(73 curves) and 30.0° in reference_renderer (80 curves). Different breaks and spacing
 can move slurs between groups. The groups compare distributions by span.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at

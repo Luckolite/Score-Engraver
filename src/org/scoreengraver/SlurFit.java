@@ -180,7 +180,8 @@ final class SlurFit {
 
     private static double tipX(Anchor anchor, int direction, int inward) {
         boolean insideStem = anchor.stem() == direction && direction == inward;
-        return insideStem ? anchor.headX() + inward * .87 : anchor.headX() + inward * .12;
+        return insideStem ? Notation.Stem.axis(anchor.headX(), direction, 1) + inward * .34
+                : anchor.headX() + inward * .12;
     }
 
     private double attachment(SystemLine line, Anchor tip, double gap) {
@@ -211,8 +212,11 @@ final class SlurFit {
         double y = sign * g.y();
         if (Notehead.radius(code) > 0) {
             double radius = Notehead.radius(code) * g.scale();
+            // Keep the clearance proportional to the written note size.
+            // Only the ink itself grows with the optical enlargement.
+            double gap = .3 * g.scale() / Notehead.opticalScaleForGlyph(code);
             for (int i = -1; i <= 1; i++)
-                clear(g.x() + radius * (1 + .7 * i), y + (i == 0 ? .8 : .64) * g.scale());
+                clear(g.x() + radius * (1 + .7 * i), y + gap + (i == 0 ? .5 : .34) * g.scale());
         } else if (g.flag()) {
             for (int i = 0; i < 3; i++)
                 clear(g.x() + (.1 + .5 * i) * g.scale(), y + g.reach(sign) + .25);

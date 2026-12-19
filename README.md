@@ -128,14 +128,14 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore staff placement | 0.963 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
+| MuseScore staff placement | 0.955 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 | reference_renderer 2.26 symbols | 93/99 scores matched | Total counts of six symbol types across 400 reference pages |
 | reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |
 | reference_renderer note order | 98/98 five-line scores matched | 71,655 noteheads by staff, written height and size class |
 | reference_renderer staff rows | 85/98 scores matched | Same row inventory and page turns, with no close notehead pairs |
-| reference_renderer staff placement | 4.101 staff spaces mean absolute difference | Default spacing across 2,890 staff rows in 85 aligned scores. Median 1.892 spaces |
-| reference_renderer with [balanced spacing](docs/README.md#page-fill) | 2.051 staff spaces mean absolute difference | Same rows with `--fill=balanced`. Median 1.688 spaces |
+| reference_renderer staff placement | 4.100 staff spaces mean absolute difference | Default spacing across 2,890 staff rows in 85 aligned scores. Median 1.890 spaces |
+| reference_renderer with [balanced spacing](docs/README.md#page-fill) | 2.052 staff spaces mean absolute difference | Same rows with `--fill=balanced`. Median 1.690 spaces |
 | reference_renderer guitar tablature | 695/695 frets matched | Three pages after correcting the converter’s tuning in the reference |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,
@@ -149,7 +149,7 @@ All 158 files with comparable staff rows matched every notehead by row,
 written height and size class. Page turns also matched in 148 files.
 In a six-page piano score with changing meters, all 27 systems and page
 turns matched. The median horizontal difference across its 1,651 noteheads
-was 1.09% of the staff width. The largest difference was 5.87%.
+was 1.09% of the staff width. The largest difference was 5.94%.
 
 The ten remaining page-turn differences cover five pairs of editions. Two
 files have automatic turns throughout. The other eight retain all written

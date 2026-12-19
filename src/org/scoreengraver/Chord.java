@@ -11,11 +11,23 @@ import static org.scoreengraver.Score.*;
 /** One written attack. Coordinates are relative to the rhythmic column and staff top. */
 record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
              double left, double right, double before, double after, double shift) {
-    static final double SECOND_GAP = 1.06;
-    static final double STANDARD_RADIUS = .59;
+    static final double STANDARD_RADIUS = Notehead.radius(Notehead.NORMAL.glyph(4));
+    static final double STEM_OFFSET = Notehead.NORMAL.printedRadius(4) - .06;
+    static final double SECOND_GAP = 2 * STEM_OFFSET;
+
+    static double stemOffset(Event note) {
+        return note.style().head() == Notehead.NORMAL ? STEM_OFFSET : STANDARD_RADIUS - .06;
+    }
 
     static double extraRadius(Event e) {
-        return Math.max(0, Notehead.radius(e.style().head().glyph(e.value())) - STANDARD_RADIUS);
+        return e.step() == null ? 0 : Math.max(0, e.style().head().printedRadius(e.value()) - STANDARD_RADIUS);
+    }
+
+    // A standard dotted attack already reserves the dot column. Only wider
+    // heads (for example whole notes) need extra rhythmic space.
+    static double dotReserve(Event e) {
+        return e.step() == null ? 0 : Math.max(0, e.style().head().printedRadius(e.value())
+                - Notehead.NORMAL.printedRadius(4));
     }
 
     static double signClearance(Event e, double y, Bar bar) {
@@ -134,7 +146,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             };
             previous = y;
             // Whole notes have no shared stem and need the full head width.
-            double separation = note.value() == 1 ? 1.24 + 2 * extraRadius(note) : SECOND_GAP;
+            double separation = note.value() == 1 ? 1.24 + 2 * extraRadius(note) : 2 * stemOffset(note);
             double offset = opposite ? direction * separation * size : 0;
             left = Math.min(left, offset);
             right = Math.max(right, offset);
@@ -144,7 +156,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 int step = placement.dotSide().step(direction);
                 while (!dots.add(dotY)) dotY += step;
                 for (int dot = 0; dot < note.dots(); dot++)
-                    after = Math.max(after, size * (extraRadius(note) + .55 * (dot + 1)) + placement.dot(dot).x());
+                    after = Math.max(after, size * (dotReserve(note) + .55 * (dot + 1)) + placement.dot(dot).x());
             }
             heads.add(new Head(i, offset, y, sign, 0, dotY, false));
         }

@@ -49,6 +49,16 @@ class GeometryTest(unittest.TestCase):
         self.assertFalse(rows[0])
         self.assertAlmostEqual(rows[1][0].y, -4)
 
+    def test_ledger_chain_between_two_exact_grids(self):
+        rules = "".join(f'<path stroke-width="0.11" d="M0 {top + i} L20 {top + i}"/>'
+                        for top in (0, 11.5) for i in range(5))
+        ledger = "".join(f'<path stroke-width="0.16" d="M4 {y} L6 {y}"/>' for y in (5, 6, 7, 8))
+        note = '<text x="4.36" y="8" font-size="4.32">&#xE0A4;</text>'
+        svg = '<svg xmlns="http://www.w3.org/2000/svg">' + rules + ledger + note + "</svg>"
+        rows, _ = geometry.extract(io.StringIO(svg), False)
+        self.assertEqual(rows[0][0].y, 8)
+        self.assertFalse(rows[1])
+
     def test_vertical_positions_use_staff_spaces(self):
         tops = []
         geometry.collect([page([(4, 1)], (3, 14.5)), page([(2, 1)], (1,))], True, tops=tops)

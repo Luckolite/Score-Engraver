@@ -12,8 +12,8 @@ import static org.scoreengraver.Score.*;
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
         double edge(int sign) { return sign > 0 ? high : low; }
-        double axis() { return axis(x, direction, size); }
-        static double axis(double x, int direction, double size) { return x + direction * .53 * size; }
+        double axis() { return x + direction * Chord.stemOffset(note) * size; }
+        static double axis(double x, int direction, double size) { return x + direction * Chord.STEM_OFFSET * size; }
     }
 
     void draw(Bar measure, List<Chord> chords, double center, ToDoubleFunction<Event> position) {
@@ -61,7 +61,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         ink.add(new Line(x, base, x, base + 1.75, .12));
                         continue;
                     }
-                    Stem rhythm = new Stem(x + .53, base, base, -1, 1, e, Tuplets.division(measure, e));
+                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e));
                     group.add(rhythm);
                 }
                 continue;
@@ -94,8 +94,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ink.add(new Line(x - .92, y, x + .92, y, .16));
             ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - .55 * size, y, size));
         } else {
-            int glyph = note.style().head().glyph(value);
-            if (!h.shared()) ink.add(new Glyph(glyph, x - Notehead.radius(glyph) * size, y, size));
+            Notehead shape = note.style().head();
+            if (!h.shared()) ink.add(new Glyph(shape.glyph(value), x - shape.printedRadius(value) * size,
+                    y, shape.opticalScale(value) * size));
             if (h.accidental() != 0)
                 note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size);
         }

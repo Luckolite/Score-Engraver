@@ -191,7 +191,7 @@ public final class Regression {
                     && Math.abs(high.headX() - high.x() - .5) < 1e-6, "independent chord and head offsets");
             check(low.y() - low.top() == 5.5 && high.y() - high.top() == 1.5, "vertical offsets");
             check(scene.ink().stream().anyMatch(i -> i instanceof Scene.Line l && l.thickness() == .12
-                    && Math.abs(l.x() - low.x() - 1.28) < 1e-6 && l.y() - low.top() == 4), "independent stem");
+                    && Math.abs(l.x() - low.x() - .75 - Chord.STEM_OFFSET) < 1e-6 && l.y() - low.top() == 4), "independent stem");
             check(scene.ink().stream().anyMatch(i -> i instanceof Scene.Arpeggio a
                     && a.x() >= low.headX() + 1 && Math.abs(a.top() - high.y() + .87) < 1e-6), "displaced roll");
         }
@@ -203,7 +203,7 @@ public final class Regression {
         var root = Xml.parse(new ByteArrayInputStream(duet.getBytes(StandardCharsets.UTF_8)));
         var heads = Layout.engrave(MuseScore.read(root, null), 100).anchors();
         double gap = heads.get(1).headX() - heads.get(0).headX();
-        check(heads.get(0).x() == heads.get(1).x() && gap >= 1.05 && gap <= 1.1,
+        check(heads.get(0).x() == heads.get(1).x() && Math.abs(gap - (2 * Notehead.NORMAL.printedRadius(4) - .12)) < .001,
                 "offset seconds preserve authored order and minimum clearance");
     }
 

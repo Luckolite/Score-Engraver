@@ -486,8 +486,9 @@ final class Formats {
         var head = scene.anchors().get(0);
         var dots = scene.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe1e7)
                 .map(Scene.Glyph.class::cast).toList();
-        require(dots.size() == 2 && Math.abs(dots.get(0).x() - head.headX() - 2.2) < .001
-                && Math.abs(dots.get(1).x() - head.headX() - 3) < .001);
+        double edge = head.headX() + Notehead.NORMAL.printedRadius(4);
+        require(dots.size() == 2 && Math.abs(dots.get(0).x() - edge - .36 - 1.25) < .001
+                && Math.abs(dots.get(1).x() - edge - .36 - .55 - 1.5) < .001);
         require(Math.abs(dots.get(1).y() - dots.get(0).y() - .25) < .001);
     }
 

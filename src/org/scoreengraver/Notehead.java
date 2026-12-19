@@ -28,6 +28,22 @@ public enum Notehead {
 
     int glyph(int value) { return codes[value == 1 ? 0 : value == 2 ? 1 : 2]; }
 
+    // Bravura's filled head is 1.18 spaces wide. Enlarge standard heads
+    // around their centres while keeping the staff, flags and rests at pitch scale.
+    static double opticalScaleForGlyph(int code) {
+        return switch (code) {
+            case 0xe0a2 -> 1.05;
+            case 0xe0a3, 0xe0a4 -> 1.08;
+            default -> 1;
+        };
+    }
+
+    double opticalScale(int value) { return opticalScaleForGlyph(glyph(value)); }
+
+    double printedRadius(int value) {
+        return radius(glyph(value)) * opticalScale(value);
+    }
+
     static double radius(int code) {
         return code >= FIRST && code - FIRST < WIDTHS.length ? WIDTHS[code - FIRST] : 0;
     }
