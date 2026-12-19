@@ -260,7 +260,7 @@ final class MuseScore {
         private void annotation(Element item, Time cursor) throws SAXException {
             switch (item.getTagName()) {
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
-                case "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                case "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions);
                 case "Ottava" -> {
                     ottavas.add(item.getAttribute("id"));

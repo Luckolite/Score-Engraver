@@ -55,6 +55,7 @@ public final class Reference {
             if (Notehead.radius(code) > 0) return "Note";
             if (code >= 0xe4e3 && code <= 0xe4ea) return "Rest";
             if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
+            if (code >= 0xe4ce && code <= 0xe4d5) return "Breath";
             if (code >= 0xe4c0 && code <= 0xe4cd || code == 0xe4d6) return "Fermata";
             if (code == 0xe610 || code == 0xe612) return "Articulation";
             if (code == 0xe1e7) return "NoteDot";
@@ -262,7 +263,7 @@ public final class Reference {
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
+                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = lily ? switch (key) {
                 case "Note" -> "NoteHead";

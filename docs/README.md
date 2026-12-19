@@ -172,6 +172,9 @@ and `Svg.render(scene, font)`.
   leaves space for flags and beams and draws strokes as filled polygons,
   including on stemless whole notes. Buzz rolls use the SMuFL buzz glyph.
   Alternating tremolos across staves or barlines are unsupported.
+* Breath places four breath marks and four caesura styles at note releases.
+  The widest simultaneous sign sets the gap across staves. Grace notes
+  retain their order and the pause adds no beats to the measure.
 * Fermata maps eight shapes across MusicXML and MuseScore, including the
   two Henze variants and the curlew. Holds follow their note or rest, or
   centre over a barline excluding repeat dots. Matching holds at the same
@@ -325,7 +328,7 @@ note order.
 
 Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
 with MuseScore SVG exports of the same input. This compares counts of noteheads,
-rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, fingerings,
+rests, dots, slurs, ties, grace slashes, flags, beams, articulations, ornaments, fermatas, breath marks, caesuras, fingerings,
 slides, arpeggios,
 dynamics, staff text, tempo paths, rehearsal marks, expressions, hairpins, tuplet labels and bracket strokes, staff brackets and octave labels.
 The checker counts individual tremolo strokes, including multiple subpaths

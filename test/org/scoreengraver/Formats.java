@@ -498,6 +498,7 @@ final class Formats {
             ExtensionsTest.run(file);
             TremoloTest.run(file);
             FermataTest.run(file);
+            BreathTest.run(file);
             systemLayout(file);
             credits(file);
             staffChanges(file);

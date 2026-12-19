@@ -62,6 +62,11 @@ public final class Layout {
 
     private record Column(Time onset, int grace) implements Comparable<Column> {
         Column(Event e) { this(e.onset(), e.graceIndex()); }
+        static Column afterPause(Bar bar, Direction d) {
+            int grace = d.eventIndex() < 0 ? 0 : bar.events().get(d.eventIndex()).graceIndex();
+            return new Column(d.time(), grace + 1);
+        }
+
         @Override public int compareTo(Column other) {
             int order = onset.compareTo(other.onset);
             if (order != 0) return order;
@@ -78,11 +83,12 @@ public final class Layout {
     }
 
     private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
-                        Map<Time, Space> changes, double prefix, Space width, Time duration, Break before, Underlay words) {
+                        Map<Time, Space> changes, Map<Column, Double> pauseInsets,
+                        double prefix, Space width, Time duration, Break before, Underlay words) {
         Grid compact() {
             offsets.replaceAll((column, space) -> space.compact());
             changes.replaceAll((time, space) -> space.compact());
-            return new Grid(offsets, chords, changes, prefix, width.compact(), duration, before, words);
+            return new Grid(offsets, chords, changes, pauseInsets, prefix, width.compact(), duration, before, words);
         }
 
         // A final double rule already provides a visual stop. Keep the last
@@ -93,6 +99,12 @@ public final class Layout {
             double free = BAR_PADDING + (width.rhythmic - last.rhythmic) * scale
                     - (width.reserve - last.reserve);
             return Math.max(0, Math.min(free, rule + BAR_PADDING * scale));
+        }
+
+        double breath(Column release, double scale, double span) {
+            var next = offsets.ceilingEntry(release);
+            double right = next == null ? span : next.getValue().at(scale);
+            return right - pauseInsets.get(next == null ? new Column(release.onset, 0) : next.getKey());
         }
 
         double position(Time time, double scale, double span) {
@@ -113,7 +125,7 @@ public final class Layout {
 
     private Grid grid(int bar) {
         if (rests.interior(bar))
-            return new Grid(new TreeMap<>(), List.of(), Map.of(), 0, new Space(0, 0), Time.ZERO, Break.AUTO, null);
+            return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), 0, new Space(0, 0), Time.ZERO, Break.AUTO, null);
         var columns = new TreeMap<Column, Double>();
         var rolled = new java.util.HashSet<Column>();
         var trailing = new TreeMap<Column, Double>();
@@ -122,6 +134,7 @@ public final class Layout {
         var extensions = new java.util.HashSet<Column>();
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
+        Map<Column, Double> pauses = null;
         double prefix = 0, stretch = 1;
         Break before = Break.AUTO;
         Time duration = Time.ZERO;
@@ -137,6 +150,11 @@ public final class Layout {
             }
             // Chord boxes share the same centered spacing constraints as syllables.
             for (Direction d : measure.directions()) {
+                if (d.mark() == Mark.BREATH) {
+                    if (pauses == null) pauses = new TreeMap<>();
+                    // The widest simultaneous mark reserves space once across the ensemble.
+                    pauses.merge(Column.afterPause(measure, d), Breath.from(d).width, Math::max);
+                }
                 if (d.diagram() == null) continue;
                 Column column = new Column(d.time(), 0);
                 columns.putIfAbsent(column, 0.0);
@@ -179,6 +197,18 @@ public final class Layout {
                 trailing.merge(column, chord.after(), Math::max);
             }
         }
+        // Resolve each release against all voices, including grace notes at the same beat.
+        Map<Column, Double> pauseWidths = pauses == null ? Map.of() : new TreeMap<>();
+        Map<Column, Double> pauseInsets = pauses == null ? Map.of() : new TreeMap<>();
+        if (pauses != null) for (var pause : pauses.entrySet()) {
+            Time time = pause.getKey().onset;
+            Column next = columns.ceilingKey(pause.getKey());
+            if (next == null || !next.onset.equals(time)) {
+                next = new Column(time, 0);
+                if (time.compareTo(duration) < 0) columns.putIfAbsent(next, 0.0);
+            }
+            pauseWidths.merge(next, pause.getValue(), Math::max);
+        }
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
         double fixed = 1.6, rhythmic = 0, reserve = 0;
@@ -197,6 +227,12 @@ public final class Layout {
                     rhythmic += Math.max(minimum, gap * stretch);
                 }
             }
+            // Fix the gap before grace notes, inline signatures and accidentals.
+            // Store its centre relative to the next attack so lyric fitting and
+            // system justification can move the column without losing the mark.
+            Double pause = pauseWidths.get(current);
+            if (pause != null) fixed += pause + .85;
+            double boundary = fixed;
             Double change = widths.remove(current.onset);
             if (change != null) {
                 changes.put(current.onset, new Space(fixed - .65, rhythmic, reserve));
@@ -207,9 +243,15 @@ public final class Layout {
                 fixed += Arpeggios.WIDTH;
             }
             fixed += entry.getValue();
+            if (pause != null) pauseInsets.put(current, fixed - boundary + pause / 2 + .95);
             offsets.put(current, new Space(fixed, rhythmic, reserve));
             fixed += trailing.getOrDefault(current, 0.0);
             last = current;
+        }
+        for (var pause : pauseWidths.entrySet()) {
+            if (pauseInsets.containsKey(pause.getKey())) continue;
+            fixed += pause.getValue() + .85;
+            pauseInsets.put(pause.getKey(), pause.getValue() / 2 + .55);
         }
         double remaining = last == null ? 0 : duration.quarters() - last.onset.quarters();
         double tail = last == null ? 1.25 : Math.max(1.2, rhythm(remaining) - BAR_PADDING);
@@ -221,7 +263,7 @@ public final class Layout {
         int count = rests.count(bar);
         if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
         double padding = words == null ? 0 : words.fit(.68, 0, null, null).extra;
-        return new Grid(offsets, plans, changes, prefix, new Space(width.fixed + padding, width.rhythmic, width.reserve),
+        return new Grid(offsets, plans, changes, pauseInsets, prefix, new Space(width.fixed + padding, width.rhythmic, width.reserve),
                 duration, before, words);
     }
 
@@ -272,7 +314,7 @@ public final class Layout {
             leading = fit.trailing;
             if (apply) {
                 Space width = new Space(grid.words.width.fixed + fit.extra, grid.width.rhythmic);
-                grids.set(i, new Grid(offsets, grid.chords, grid.changes, grid.prefix, width,
+                grids.set(i, new Grid(offsets, grid.chords, grid.changes, grid.pauseInsets, grid.prefix, width,
                         grid.duration, grid.before, null));
             }
         }
@@ -433,7 +475,9 @@ public final class Layout {
         lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
             double at = origin + grid.position(d.time(), scale, span);
-            if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
+            if (d.mark() == Mark.BREATH) {
+                at = origin + grid.breath(Column.afterPause(bar, d), scale, span);
+            } else if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
                 at = barlines.center(d.mark() == Mark.LEFT_FERMATA ? i : i + 1);
             } else if (d.mark() == Mark.FERMATA && d.eventIndex() < 0) {
                 // Native fermatas precede the event at the cursor. A full rest

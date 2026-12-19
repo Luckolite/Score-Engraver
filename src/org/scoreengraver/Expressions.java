@@ -44,9 +44,9 @@ final class Expressions {
 
     void add(Direction direction, double x) {
         if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
-        if (Fermata.isHold(direction.mark())) {
+        if (Fermata.isHold(direction.mark()) || direction.mark() == BREATH) {
             for (Located old : items)
-                if (old.x == x && Fermata.isHold(old.direction.mark()) && old.direction.below() == direction.below()
+                if (old.x == x && old.direction.mark() == direction.mark() && old.direction.below() == direction.below()
                         && old.direction.value().equals(direction.value())) return;
         }
         items.add(new Located(direction, x));
@@ -94,7 +94,9 @@ final class Expressions {
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
         for (Located item : items) {
             Mark mark = item.direction.mark();
-            if (mark == FINGERING || mark == BOW || Fermata.isHold(mark))
+            if (mark == BREATH)
+                Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
+            else if (mark == FINGERING || mark == BOW || Fermata.isHold(mark))
                 technique(ink, ranges, item, top, height);
         }
         // Octave lines hug the notes. Chord names and other text sit outside them.
@@ -123,7 +125,7 @@ final class Expressions {
                     if (d.below()) below = sign;
                     else above = sign;
                 }
-                case FINGERING, BOW, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
+                case BREATH, FINGERING, BOW, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));
                 }

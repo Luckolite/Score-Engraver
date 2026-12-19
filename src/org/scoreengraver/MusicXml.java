@@ -98,7 +98,7 @@ public final class MusicXml {
                                 event = event.spelled(event.step() + 5 - staff.staffLines, "");
                             staff.events.add(event);
                             if (!chord && group.size() > 1) links.accept(result.size() + target, staff.events);
-                            if (event.visible()) Directions.note(e, onset, staff.directions, staff.events.size() - 1);
+                            if (event.visible()) Directions.note(e, event, staff.directions, staff.events.size() - 1);
                             staff.tuplets.accept(e, event);
                         }
                     }
@@ -305,6 +305,7 @@ public final class MusicXml {
                         }
                         String side = mark.getAttribute("placement");
                         String name = mark.getTagName();
+                        if (name.equals("breath-mark") || name.equals("caesura")) continue;
                         if (name.equals("detached-legato")) {
                             marks.add(Articulations.placed("staccato", side));
                             name = "tenuto";

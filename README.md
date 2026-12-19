@@ -30,7 +30,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **Phrasing and dynamics** — Fit tapered slurs around notes and beams. Carry ties, hairpins and octave lines across systems.
 - **[Pedals, trills and text lines](examples/echoes.musicxml)** — Draw pedal changes, extend trills over their final note and continue instructions across page turns.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
-- **Playing technique** — Show fingerings, bow marks, fermatas, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
+- **Playing technique** — Show fingerings, bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
 - **Multi-measure rests** — Draw a counted rest while retaining playback positions for each silent bar.
 - **Repeats and endings** — Draw repeat signs and numbered endings across line and page breaks.
 

@@ -81,9 +81,17 @@ final class Directions {
         }
     }
 
-    static void note(Element note, Time time, List<Direction> result, int eventIndex) {
+    static void note(Element note, Event event, List<Direction> result, int eventIndex) {
+        Time time = event.onset();
         int start = result.size();
         for (Element notation : children(note, "notations")) {
+            for (Element group : children(notation, "articulations")) {
+                for (Element item : children(group, null)) {
+                    if ((item.getTagName().equals("breath-mark") || item.getTagName().equals("caesura"))
+                            && !"no".equals(item.getAttribute("print-object")))
+                        result.add(Breath.musicXml(item, time.plus(event.duration())));
+                }
+            }
             for (Element ornaments : children(notation, "ornaments"))
                 ExtensionReader.ornaments(ornaments, time, result);
             for (Element fermata : children(notation, "fermata")) {
@@ -109,6 +117,8 @@ final class Directions {
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
         switch (item.getTagName()) {
+            case "Breath" -> result.add(new Direction(time, BREATH, text(item, "symbol"),
+                    placement.equals("below") || placement.equals("down")));
             case "Fingering" -> add(result, time, FINGERING, richText(item), placement);
             case "Ornament", "Fermata", "Articulation" -> {
                 String subtype = text(item, "subtype");
