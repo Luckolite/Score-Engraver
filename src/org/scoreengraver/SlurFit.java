@@ -80,6 +80,35 @@ final class SlurFit {
             return;
         }
         clearStaffRule(line, true);
+        // A small outward tip shift can replace excessive handle rise.
+        // Retry the obstacle fit at fixed candidate tips and retain a
+        // candidate only if both tips stay clear and the shoulder rise falls.
+        double originalStart = start, originalEnd = end;
+        double bestStart = start, bestEnd = end, bestLeft = left, bestRight = right;
+        double best = left + right;
+        if (best / 2 > 1.15 * armRatio * span) {
+            for (double shift : new double[]{.25, .5, .75}) {
+                double aTip = avoidRule(line, originalStart + shift);
+                double bTip = avoidRule(line, originalEnd + shift);
+                start = aTip;
+                end = bTip;
+                shape(line);
+                if (start != aTip || end != bTip) continue;
+                clearStaffRule(line, true);
+                double score = left + right + .65 * shift;
+                if (score < best) {
+                    best = score;
+                    bestStart = start;
+                    bestEnd = end;
+                    bestLeft = left;
+                    bestRight = right;
+                }
+            }
+            start = bestStart;
+            end = bestEnd;
+            left = bestLeft;
+            right = bestRight;
+        }
     }
 
     // A slur on the stem side may arch over several stems. Leave the tip
