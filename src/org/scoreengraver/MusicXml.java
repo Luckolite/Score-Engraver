@@ -32,11 +32,14 @@ public final class MusicXml {
             for (Element measure : children(part, "measure")) {
                 Time cursor = Time.ZERO, onset = cursor;
                 int graceIndex = 0;
-                boolean newSystem = false;
+                Break before = Break.AUTO;
                 for (Element e : children(measure, null)) {
                     switch (e.getTagName()) {
-                        case "print" -> newSystem |= "yes".equals(e.getAttribute("new-system"))
-                                || "yes".equals(e.getAttribute("new-page"));
+                        case "print" -> {
+                            if ("yes".equals(e.getAttribute("new-page"))) before = Break.PAGE;
+                            else if (before == Break.AUTO && "yes".equals(e.getAttribute("new-system")))
+                                before = Break.SYSTEM;
+                        }
                         case "attributes" -> {
                             divisions = number(e, "divisions", divisions);
                             int count = number(e, "staves", group.size());
@@ -69,12 +72,12 @@ public final class MusicXml {
                         }
                     }
                 }
-                for (Staff staff : group) staff.finish(newSystem);
+                for (Staff staff : group) staff.finish(before);
             }
             groups.part(part, result.size(), group.size());
             for (Staff staff : group) result.add(staff.bars);
         }
-        return new Score(result, groups.finish(root));
+        return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root));
     }
 
     private static final class Staff {
@@ -109,7 +112,7 @@ public final class MusicXml {
             }
         }
 
-        void finish(boolean newSystem) {
+        void finish(Break before) {
             // MusicXML pitch includes ottava playback. MSCX already stores the written octave.
             var shifts = new java.util.TreeMap<Time, Integer>();
             shifts.put(Time.ZERO, octaveShift);
@@ -124,7 +127,7 @@ public final class MusicXml {
             if (shifts.size() > 1 || octaveShift != 0)
                 events.replaceAll(e -> e.step() == null ? e
                         : e.spelled(e.step() + 7 * shifts.floorEntry(e.onset()).getValue(), e.accidental()));
-            bars.add(track.finish(newSystem, strings, events, directions, tuplets.finish()));
+            bars.add(track.finish(before, strings, events, directions, tuplets.finish()));
             directions.clear();
             events.clear();
         }

@@ -9,7 +9,7 @@ import java.util.TreeMap;
 public final class Corpus {
     public static void main(String[] args) throws Exception {
         if (args.length != 1) throw new IllegalArgumentException("Expected a UTF-8 list of local paths");
-        int total = 0, passed = 0, anchors = 0;
+        int total = 0, passed = 0, anchors = 0, pages = 0;
         Map<String, Integer> failures = new TreeMap<>();
         for (String path : Files.readAllLines(Path.of(args[0]))) {
             if (path.isBlank()) continue;
@@ -17,6 +17,7 @@ public final class Corpus {
             try {
                 var score = ScoreFiles.read(Path.of(path));
                 anchors += Regression.verify(score);
+                pages += Regression.verifyPages(score);
                 passed++;
             } catch (Exception | AssertionError error) {
                 String cause = error.getClass().getSimpleName();
@@ -30,7 +31,7 @@ public final class Corpus {
                 System.err.printf("Input %d: %s%n", total, cause);
             }
         }
-        System.out.printf("%d/%d scores passed, %d anchors%n", passed, total, anchors);
+        System.out.printf("%d/%d scores passed, %d anchors, %d pages%n", passed, total, anchors, pages);
         failures.forEach((cause, count) -> System.out.printf("%d %s%n", count, cause));
         if (passed != total || total == 0) throw new AssertionError("Corpus incomplete");
     }

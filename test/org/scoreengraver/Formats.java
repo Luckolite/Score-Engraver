@@ -35,6 +35,19 @@ final class Formats {
         try {
             legacy(file);
             tablature(file);
+            Files.writeString(file, NATIVE.replace("</Measure>", "<LayoutBreak><subtype>page</subtype>"
+                    + "</LayoutBreak></Measure><Measure><voice><Rest><durationType>whole</durationType>"
+                    + "</Rest></voice></Measure>"));
+            require(Layout.pages(ScoreFiles.read(file), 114, 160).get(1).first() == 1);
+            Files.writeString(file, NATIVE.replace("<Score>", "<Score><Style><pageWidth>8.5</pageWidth>"
+                    + "<pageHeight>11</pageHeight><spatium>1.5</spatium></Style>"));
+            Paper letter = ScoreFiles.read(file).paper();
+            require(Math.abs(letter.width() * letter.spaceMm() - 215.9) < .001);
+            Files.writeString(file, XML.replace("<part>", "<defaults><scaling><millimeters>8</millimeters>"
+                    + "<tenths>40</tenths></scaling><page-layout><page-width>1050</page-width>"
+                    + "<page-height>1485</page-height></page-layout></defaults><part>"));
+            Paper a4 = ScoreFiles.read(file).paper();
+            require(a4.width() == 105 && a4.height() == 148.5 && a4.spaceMm() == 2);
             Files.writeString(file, NATIVE);
             Score plain = ScoreFiles.read(file);
             var notes = plain.staves().get(0).get(0).events();

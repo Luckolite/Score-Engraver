@@ -12,17 +12,38 @@ import static org.scoreengraver.Scene.*;
 public final class Layout {
     /** Approximate A4 width at a 7.4 mm staff height. */
     public static final double DEFAULT_WIDTH = 114;
-    private static final double MARGIN = 4;
-    private static final double STAFF_DISTANCE = 16;
+    private final Paper paper;
+    private final double staffDistance;
     private final List<Ink> ink = new ArrayList<>();
     private final List<Anchor> anchors = new ArrayList<>();
     private final Score score;
+    private final List<Pagination.SystemBox> boxes = new ArrayList<>();
 
-    private Layout(Score score) { this.score = score; }
+    public static List<Pagination.Page> pages(Score score, double width, double height) {
+        return pages(score, new Paper(width, height, 4, 4, 6, 6, Paper.A4.spaceMm()));
+    }
+
+    public static List<Pagination.Page> pages(Score score, Paper paper) {
+        return prepare(score, paper).pages();
+    }
+
+    record Prepared(Scene scene, List<Pagination.SystemBox> boxes, Paper paper) {
+        List<Pagination.Page> pages() { return Pagination.fit(scene, boxes, paper); }
+    }
+
+    static Prepared prepare(Score score, Paper paper) {
+        Layout layout = new Layout(score, 10, paper);
+        return new Prepared(layout.systems(paper.width()), List.copyOf(layout.boxes), paper);
+    }
+
+    private Layout(Score score, double staffDistance, Paper paper) {
+        this.paper = paper;
+        this.score = score;
+        this.staffDistance = staffDistance;
+    }
 
     public static Scene engrave(Score score, double width) {
-        if (!Double.isFinite(width) || width < 30) throw new IllegalArgumentException("Page too narrow");
-        return new Layout(score).systems(width);
+        return new Layout(score, 16, Paper.A4).systems(width);
     }
 
     private record Column(Time onset, int grace) implements Comparable<Column> {
@@ -41,7 +62,7 @@ public final class Layout {
     }
 
     private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
-                        Map<Time, Space> changes, double prefix, Space width, Time duration, boolean lineBreak) {
+                        Map<Time, Space> changes, double prefix, Space width, Time duration, Break before) {
         double position(Time time, double scale) {
             var column = new Column(time, 0);
             var before = offsets.floorEntry(column);
@@ -64,11 +85,11 @@ public final class Layout {
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
         double prefix = 0;
-        boolean lineBreak = false;
+        Break before = Break.AUTO;
         Time duration = Time.ZERO;
         for (var staff : score.staves()) {
             Bar measure = staff.get(bar);
-            lineBreak |= measure.newSystem();
+            if (measure.before().compareTo(before) > 0) before = measure.before();
             prefix = Math.max(prefix, Signatures.opening(staff, bar, false).width());
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
@@ -107,7 +128,7 @@ public final class Layout {
             last = current;
         }
         double tail = last == null ? 1.25 : Math.max(1.2, rhythm(duration.quarters() - last.onset.quarters()) - 1);
-        return new Grid(offsets, plans, changes, prefix, new Space(fixed + 1, rhythmic + tail), duration, lineBreak);
+        return new Grid(offsets, plans, changes, prefix, new Space(fixed + 1, rhythmic + tail), duration, before);
     }
 
     private static double rhythm(double quarters) {
@@ -120,36 +141,65 @@ public final class Layout {
                 false, bar.height(), bar.tab());
     }
 
+    private record SystemPlan(int end, double header, double scale, double right) {}
+
+    /** Minimize uneven density across a passage, respecting all written breaks. */
+    private SystemPlan[] planSystems(List<Grid> grids, double width) {
+        int count = grids.size();
+        var plans = new SystemPlan[count];
+        var costs = new double[count + 1];
+        for (int first = count - 1; first >= 0; first--) {
+            double header = 0;
+            for (var staff : score.staves())
+                header = Math.max(header, Signatures.opening(staff, first, true).width());
+            double available = width - paper.left() - paper.right() - header;
+            double fixed = 0, rhythmic = 0;
+            costs[first] = Double.POSITIVE_INFINITY;
+            for (int i = first; i < count; i++) {
+                Grid next = grids.get(i);
+                if (i != first && next.before != Break.AUTO) break;
+                fixed += next.width.fixed + (i == first ? 0 : next.prefix);
+                rhythmic += next.width.rhythmic;
+                if (fixed >= available) break;
+                int end = i + 1;
+                double scale = (available - fixed) / rhythmic;
+                // Allow modest extra compression to keep an explicitly ended line intact.
+                boolean written = end < count && grids.get(end).before != Break.AUTO;
+                if (i > first && scale < (written ? .68 : .83)) {
+                    if (scale < .68) break;
+                    continue;
+                }
+                double spare = (available - fixed - rhythmic) / available;
+                double penalty = spare * spare * (spare < 0 ? 2 : 1);
+                if (end == count && spare > 0) penalty *= .75;
+                if (end == count && spare > .7) scale = Math.min(scale, 1.6);
+                double cost = 1 + penalty + costs[end];
+                if (cost <= costs[first]) {
+                    costs[first] = cost;
+                    plans[first] = new SystemPlan(end, header, scale, paper.left() + header + fixed + rhythmic * scale);
+                }
+            }
+            if (plans[first] == null) throw new IllegalArgumentException("Measure too wide for page");
+        }
+        return plans;
+    }
+
     private Scene systems(double width) {
+        if (!Double.isFinite(width) || width < 30) throw new IllegalArgumentException("Page too narrow");
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
+        SystemPlan[] plans = planSystems(grids, width);
         var curves = score.staves().stream().map(Curves::new).toList();
         double y = 10, previousBottom = 0;
         int count = score.staves().size();
         List<Expressions> expressions = new ArrayList<>();
         for (int i = 0; i < count; i++) expressions.add(new Expressions());
         for (int first = 0; first < grids.size();) {
-            int end = first;
-            double header = 0;
-            for (var staff : score.staves()) {
-                header = Math.max(header, Signatures.opening(staff, first, true).width());
-            }
-            double available = width - 2 * MARGIN - header;
-            double fixed = 0, rhythmic = 0;
-            while (end < grids.size()) {
-                Grid next = grids.get(end);
-                double required = next.width.fixed + (end == first ? 0 : next.prefix);
-                if (end > first && (next.lineBreak || fixed + required
-                        + (rhythmic + next.width.rhythmic) / 1.20 > available)) break;
-                fixed += required;
-                rhythmic += next.width.rhythmic;
-                end++;
-            }
-            if (fixed >= available) throw new IllegalArgumentException("Measure too wide for page");
-            boolean shortFinal = end == grids.size() && fixed + rhythmic < available * .3;
-            double scale = Math.min((available - fixed) / rhythmic, shortFinal ? 1.6 : Double.POSITIVE_INFINITY);
-
-            double right = MARGIN + header + fixed + rhythmic * scale;
+            int firstInk = ink.size(), firstAnchor = anchors.size();
+            double inkTop = y;
+            SystemPlan plan = plans[first];
+            int end = plan.end;
+            double header = plan.header, scale = plan.scale, right = plan.right;
             double[] tops = new double[count], bottoms = new double[count];
             double systemTop = y;
             double bottomLine = y;
@@ -161,13 +211,14 @@ public final class Layout {
                 int lines = start.tab() ? start.tabLines() : 5;
                 for (int i = 0; i < lines; i++) {
                     double line = top + i * start.height() / (lines - 1);
-                    ink.add(new Line(MARGIN, line, right, line, .11));
+                    ink.add(new Line(paper.left(), line, right, line, .11));
                 }
-                Signatures.opening(bars, first, true).draw(ink, MARGIN, top);
+                Signatures.opening(bars, first, true).draw(ink, paper.left(), top);
                 int inkStart = ink.size();
                 Expressions marks = expressions.get(staff);
                 int anchorStart = anchors.size();
-                double x = MARGIN + header;
+                List<Double> barlines = new ArrayList<>();
+                double x = paper.left() + header;
                 for (int i = first; i < end; i++) {
                     Grid grid = grids.get(i);
                     if (i != first && grid.prefix > 0) {
@@ -178,16 +229,18 @@ public final class Layout {
                         inline(bars.get(i), time).draw(ink, x + grid.changes.get(time).at(scale), top);
                     double origin = x;
                     new Notation(ink, anchors, staff, i, top).draw(bars.get(i), grid.chords.get(staff),
+                            origin + grid.width.at(scale) / 2,
                             event -> origin + grid.offsets.get(new Column(event)).at(scale));
                     for (Direction d : bars.get(i).directions())
                         marks.add(d, origin + grid.position(d.time(), scale));
                     x += grid.width.at(scale);
                     ink.add(new Line(x, top, x, top + start.height(), .16));
+                    if (score.joinedBarlines().contains(staff - 1)) barlines.add(x);
                 }
-                var line = new Curves.SystemLine(MARGIN + header, right, top,
+                var line = new Curves.SystemLine(paper.left() + header, right, top,
                         anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())));
                 curves.get(staff).draw(line, first, end, ink);
-                var extent = marks.finish(ink, inkStart, MARGIN + header, right, top, start.height());
+                var extent = marks.finish(ink, inkStart, paper.left() + header, right, top, start.height());
                 double gap = staff == 0 ? 4 : 2;
                 // Round to half spaces to preserve the staff grid after moving the row.
                 double shift = Math.max(0, Math.ceil(2 * (previousBottom + gap - extent.top())) / 2);
@@ -195,19 +248,26 @@ public final class Layout {
                     StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(anchorStart, anchors.size()), shift);
                     top += shift;
                 }
-                if (staff == 0) systemTop = top;
+                for (double at : barlines)
+                    ink.add(new Line(at, bottoms[staff - 1], at, top, .16));
+                if (staff == 0) {
+                    systemTop = top;
+                    inkTop = extent.top() + shift;
+                }
                 bottomLine = top + start.height();
                 tops[staff] = top;
                 bottoms[staff] = bottomLine;
                 previousBottom = extent.bottom() + shift;
-                y = top + STAFF_DISTANCE;
+                y = top + staffDistance;
             }
-            StaffGroups.draw(score.groups(), ink, MARGIN, tops, bottoms);
-            ink.add(new Line(MARGIN, systemTop, MARGIN, bottomLine, .16));
-            y = bottomLine + STAFF_DISTANCE;
+            StaffGroups.draw(score.groups(), ink, paper.left(), tops, bottoms);
+            ink.add(new Line(paper.left(), systemTop, paper.left(), bottomLine, .16));
+            boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
+                    inkTop, previousBottom, firstInk, ink.size(), firstAnchor, anchors.size()));
+            y = bottomLine + 16;
             first = end;
         }
-        return new Scene(width, Math.max(y - 6, previousBottom + MARGIN), ink, anchors);
+        return new Scene(width, Math.max(y - 6, previousBottom + 4), ink, anchors);
     }
 
 }

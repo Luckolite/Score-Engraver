@@ -7,7 +7,15 @@ public final class Svg {
     private Svg() {}
 
     public static String render(Scene scene, byte[] font) {
-        var out = new StringBuilder("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ");
+        return render(scene, font, 0);
+    }
+
+    public static String render(Scene scene, byte[] font, double spaceMm) {
+        var out = new StringBuilder("<svg xmlns='http://www.w3.org/2000/svg'");
+        if (spaceMm > 0)
+            out.append(" width='").append(scene.width() * spaceMm).append("mm' height='")
+                    .append(scene.height() * spaceMm).append("mm'");
+        out.append(" viewBox='0 0 ");
         out.append(scene.width()).append(' ').append(scene.height()).append("'>")
                 .append("<style>@font-face{font-family:music;src:url(data:font/otf;base64,")
                 .append(Base64.getEncoder().encodeToString(font)).append(")}text{font-family:music}</style>")

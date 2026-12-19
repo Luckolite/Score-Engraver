@@ -16,11 +16,41 @@ public final class SlurAudit {
         Counts counts = new Counts();
         for (String path : Files.readAllLines(Path.of(args[0]))) {
             if (path.isBlank()) continue;
-            check(Layout.engrave(ScoreFiles.read(Path.of(path)), Layout.DEFAULT_WIDTH), counts);
+            var score = ScoreFiles.read(Path.of(path));
+            if (args.length == 2 && args[1].equals("--pages")) {
+                var layout = Layout.prepare(score, score.paper());
+                int before = counts.total;
+                for (var page : layout.pages()) check(page.scene(), counts);
+                if (counts.total - before != expectedSegments(score, layout))
+                    throw new AssertionError("Rendered slur count differs from imported endpoints");
+            } else check(Layout.engrave(score, Layout.DEFAULT_WIDTH), counts);
         }
         System.out.printf("%d slurs, %d intersecting (%d heads, %d stems, %d beams)%n",
                 counts.total, counts.any, counts.heads, counts.stems, counts.beams);
         if (counts.any > 0 || counts.total == 0) throw new AssertionError("Slur audit failed");
+    }
+
+    // Count starts plus each active slur at a system boundary independently of curve fitting.
+    private static int expectedSegments(Score score, Layout.Prepared layout) {
+        int expected = 0;
+        for (var staff : score.staves()) {
+            int open = 0;
+            for (var system : layout.boxes()) {
+                expected += open;
+                for (var bar : staff.subList(system.first(), system.end()))
+                    for (var event : bar.events())
+                        for (var endpoint : event.style().endpoints()) {
+                            if (endpoint.kind() != Score.CurveKind.SLUR) continue;
+                            if (endpoint.start()) {
+                                open++;
+                                expected++;
+                            } else open--;
+                        }
+                if (open < 0) throw new AssertionError("Slur ends before start");
+            }
+            if (open != 0) throw new AssertionError("Unbalanced slur endpoints");
+        }
+        return expected;
     }
 
     static boolean clear(Scene scene) {

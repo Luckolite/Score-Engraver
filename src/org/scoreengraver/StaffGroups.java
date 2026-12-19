@@ -14,6 +14,15 @@ final class StaffGroups {
     private record Part(int first, int last) {}
     private record Open(int first, Join join) {}
 
+    final java.util.Set<Integer> joinedBarlines = new java.util.HashSet<>();
+
+    static java.util.Set<Integer> nativeBarlines(List<Element> definitions, int count) {
+        var joins = new java.util.HashSet<Integer>();
+        for (int i = 0; i < definitions.size() && i + 1 < count; i++)
+            if (number(definitions.get(i), "barLineSpan", 0) > 0) joins.add(i);
+        return joins;
+    }
+
     private final List<Group> groups = new ArrayList<>();
     private final Map<String, Part> parts = new HashMap<>();
 
@@ -39,6 +48,7 @@ final class StaffGroups {
     void part(Element part, int offset, int count) {
         parts.put(part.getAttribute("id"), new Part(offset, offset + count - 1));
         if (count < 2) return;
+        for (int i = offset; i < offset + count - 1; i++) joinedBarlines.add(i);
         for (Element measure : children(part, "measure")) {
             for (Element attributes : children(measure, "attributes")) {
                 for (Element symbol : children(attributes, "part-symbol")) {

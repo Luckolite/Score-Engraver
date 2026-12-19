@@ -12,7 +12,7 @@ import static org.scoreengraver.Xml.*;
 final class MuseScore {
     private MuseScore() {}
 
-    static Score read(Element root) throws SAXException {
+    static Score read(Element root, Element style) throws SAXException {
         List<Element> scores = children(root, "Score");
         if (scores.isEmpty()) throw new SAXException("Missing Score");
         List<List<Bar>> staves = new ArrayList<>();
@@ -31,7 +31,8 @@ final class MuseScore {
             for (Element measure : children(staff, "Measure")) bars.add(state.bar(measure));
             staves.add(bars);
         }
-        return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()));
+        return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
+                StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style));
     }
 
     private static final class Staff {
@@ -40,7 +41,7 @@ final class MuseScore {
         Time measureStart = Time.ZERO;
         final List<Tuplet> tuplets = new ArrayList<>();
         final List<Direction> directions = new ArrayList<>();
-        boolean newSystem;
+        Break before = Break.AUTO;
 
         Bar bar(Element measure) throws SAXException {
             List<Event> events = new ArrayList<>();
@@ -50,11 +51,15 @@ final class MuseScore {
             if (voice == 0) voice(measure, "1", measure.getAttribute("len"), events);
             String length = measure.getAttribute("len");
             measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
-            Bar bar = track.finish(newSystem, strings, events, directions, tuplets);
+            Bar bar = track.finish(before, strings, events, directions, tuplets);
             tuplets.clear();
             directions.clear();
-            newSystem = children(measure, "LayoutBreak").stream()
-                    .anyMatch(b -> !text(b, "subtype").equals("nobreak"));
+            before = Break.AUTO;
+            for (Element b : children(measure, "LayoutBreak")) {
+                String type = text(b, "subtype");
+                if (type.equals("page")) before = Break.PAGE;
+                else if (before == Break.AUTO && !type.equals("nobreak")) before = Break.SYSTEM;
+            }
             return bar;
         }
 

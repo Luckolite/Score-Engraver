@@ -14,6 +14,8 @@ final class StaffShift {
     }
 
     private static Ink shift(Ink op, double dy) {
+        if (op instanceof Bracket b)
+            return new Bracket(b.join(), b.x(), b.top() + dy, b.bottom() + dy);
         if (op instanceof Line l)
             return new Line(l.x(), l.y() + dy, l.endX(), l.endY() + dy, l.thickness());
         if (op instanceof Glyph g) return new Glyph(g.code(), g.x(), g.y() + dy, g.scale());

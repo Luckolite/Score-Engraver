@@ -34,7 +34,7 @@ final class SignatureTrack {
         return first == null || first.meter == null ? current.meter() : first.meter;
     }
 
-    Bar finish(boolean newSystem, int strings, List<Event> events, List<Direction> directions,
+    Bar finish(Score.Break before, int strings, List<Event> events, List<Direction> directions,
                List<Tuplet> tuplets) {
         TreeMap<Time, Signature> result = new TreeMap<>();
         result.put(Time.ZERO, current);
@@ -52,6 +52,6 @@ final class SignatureTrack {
         }
         pending.clear();
         boolean tab = result.firstEntry().getValue().clef().glyph() == 0xe06d;
-        return new Bar(result, newSystem, tab ? strings : 0, events, directions, tuplets);
+        return new Bar(result, before, tab ? strings : 0, events, directions, tuplets);
     }
 }

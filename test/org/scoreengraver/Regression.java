@@ -27,6 +27,14 @@ public final class Regression {
         String note = "<note>" + pitch + "<duration>1</duration><type>16th</type></note>";
         String attributes = "<attributes><divisions>4</divisions></attributes>";
         String bar = "<measure>" + attributes + note.repeat(8) + "</measure>";
+        var restScore = parse("<measure><note><rest measure='yes'/><duration>4</duration></note></measure>");
+        var rest = Layout.engrave(restScore, 60).anchors().get(0);
+        check(rest.headX() > rest.x(), "center whole measure rest independently of beat");
+        String row = bar.replace("<measure>", "<measure><print new-system='yes'/>");
+        var forced = Layout.pages(parse(bar + row + row.replace("new-system", "new-page")), 114, 160);
+        check(forced.size() == 2 && forced.get(0).end() == 2, "explicit page break");
+        var balanced = Layout.pages(parse(row.repeat(5)), 114, 48);
+        check(balanced.size() == 2 && balanced.get(0).end() == 3, "avoid orphan system");
         var score = parse(bar);
         var scene = Layout.engrave(score, Layout.DEFAULT_WIDTH);
         check(scene.ink().stream().filter(Scene.Beam.class::isInstance).count() == 4, "beat groups");
@@ -196,6 +204,38 @@ public final class Regression {
         check(svg.contains("A &amp; B &lt; C") && !svg.contains("hidden"), "visible escaped words");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
                 && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
+    }
+
+    static int verifyPages(Score score) {
+        var prepared = Layout.prepare(score, score.paper());
+        var continuous = prepared.scene();
+        var pages = prepared.pages();
+        int expected = score.staves().stream().flatMap(java.util.List::stream)
+                .mapToInt(b -> b.events().size()).sum();
+        check(expected == continuous.anchors().size(), "missing events before pagination");
+        int bar = 0, anchor = 0, ink = 0;
+        for (var page : pages) {
+            check(page.first() == bar && page.end() > bar, "non-contiguous pages");
+            for (var staff : score.staves())
+                for (int i = bar + 1; i < page.end(); i++)
+                    check(staff.get(i).before() != Break.PAGE, "missed page break");
+            var scene = page.scene();
+            for (var a : scene.anchors()) {
+                var source = continuous.anchors().get(anchor++);
+                check(a.bar() >= bar && a.bar() < page.end() && a.bar() == source.bar()
+                        && a.staff() == source.staff() && a.index() == source.index(), "wrong page anchor");
+                check(a.y() > 0 && a.y() < scene.height() && a.x() == source.x()
+                        && a.x() > 0 && a.x() < scene.width()
+                        && Math.abs((a.y() - a.top()) - (source.y() - source.top())) < 1e-7,
+                        "page anchor position");
+            }
+            for (var op : scene.ink())
+                check(op.getClass() == continuous.ink().get(ink++).getClass(), "page primitive");
+            bar = page.end();
+        }
+        check(bar == score.staves().get(0).size() && anchor == continuous.anchors().size()
+                && ink == continuous.ink().size(), "lost page content");
+        return pages.size();
     }
 
     static int verify(Score score) {

@@ -14,7 +14,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double axis(int sign) { return x + sign * .53 * size; }
     }
 
-    void draw(Bar measure, List<Chord> chords, ToDoubleFunction<Event> position) {
+    void draw(Bar measure, List<Chord> chords, double center, ToDoubleFunction<Event> position) {
         int inkStart = ink.size();
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
         for (Chord chord : chords) {
@@ -25,11 +25,15 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 double y = top + h.y();
-                anchors.add(new Anchor(staff, bar, h.index(), x, y, top, x + h.offset(), chord.direction()));
+                // Keep the onset on the shared grid while centering the printed measure rest.
+                boolean fullRest = note.step() == null && note.value() == 1 && note.onset().equals(Time.ZERO)
+                        && note.duration().equals(measure.opening().meter().duration());
+                double origin = fullRest ? center : x;
+                anchors.add(new Anchor(staff, bar, h.index(), x, y, top, origin + h.offset(), chord.direction()));
                 if (!note.visible()) continue;
                 if (measure.tab() && note.step() != null)
                     ink.add(new TabNumber(x, y, note.style().fret().number()));
-                else head(note, chord, h, x);
+                else head(note, chord, h, origin);
             }
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());

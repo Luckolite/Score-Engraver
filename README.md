@@ -11,7 +11,16 @@ From the repository root in PowerShell with JDK 17 or newer:
 javac --release 17 -d build (Get-ChildItem src,test -Recurse -Filter *.java)
 java -cp build org.scoreengraver.Regression
 java -cp build org.scoreengraver.Main input.musicxml Bravura.otf build/score.svg
+java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/page.svg --pages
 ```
+
+The optional `--pages` flag writes numbered SVGs such as `page-1.svg`. Use a fresh
+output prefix for each edition. The default is a continuous SVG. Page mode reads
+MusicXML page layout and scaling, MuseScore inline style or score_style.mss.
+It uses odd-page margins throughout, with A4 defaults for unspecified geometry.
+Call `Layout.pages(score, score.paper())` for page scenes, measure intervals and
+page-local playback anchors. Pass a custom `Paper` to override the print geometry.
+Oversized systems require a larger page or a smaller staff size.
 
 Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.
 The SVG embeds the supplied font. Keep the font's license and copyright notice
@@ -28,7 +37,9 @@ with distributed copies. No fonts or third-party scores are included here.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans.
 * Chord plans displaced seconds, accidental columns and dot positions.
-* Layout shares horizontal positions across staves and respects requested system starts.
+* Layout shares horizontal positions across staves and balances system widths.
+* Pagination balances whole systems between explicit page breaks, preserving
+  slur continuations, brackets and playback coordinates.
 * Notation draws staff-relative symbols and groups beams by voice.
 * Directions imports timed expressions. Expressions places labels and splits hairpins
   across systems. StaffShift moves notation and anchors together for vertical clearance.
@@ -40,7 +51,7 @@ anchor bounds and rhythmic alignment. Keep private scores and renders outside Gi
 
 ## Coverage
 
-The prototype produces a continuous SVG. It supports conventional G, F and C
+The prototype supports conventional G, F and C
 clefs, basic signatures, notes, chords, rests, grace spacing, ledger lines,
 selected articulations, explicit or inferred beams, grace slashes, slurs and ties. Unsupported markings can
 currently be omitted. Use trusted input only. Do not use for performance editions yet.
@@ -58,11 +69,13 @@ Matching counts do not establish placement or appearance.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
 list of input paths, one per line. This checks parsing, event anchors, bounds and
-simultaneous timing. It does not check all notation or compare to a reference.
+simultaneous timing, page boundaries and preservation of drawing operations. It does not check all notation or compare to a reference.
 
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur
 centrelines against notehead ellipses, stem shafts and beam polygons. This is
-a collision check. It cannot establish optical quality or verify missing spans.
+a collision check. Add `--pages` to exercise source paper sizes and compare
+rendered segment counts with imported starts and continuations. These checks
+cannot establish optical quality or detect spans omitted during import.
 
 For single pages with five-line staves, run
 `python tools/geometry.py build/score.svg build/reference.svg` with Python 3.10+.
@@ -86,6 +99,6 @@ are external to the Java library.
 
 Remaining work includes voice collision handling, transposition, additional
 spanners, lyrics, chord diagrams, rich text, nested and cross-bar tuplets,
-percussion, advanced tablature, page breaking, PDF and Android
+percussion, advanced tablature, titles, headers, mirrored margins, PDF and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

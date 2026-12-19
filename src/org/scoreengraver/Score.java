@@ -4,15 +4,19 @@ import java.util.Collections;
 import java.util.List;
 import java.util.NavigableMap;
 import java.util.TreeMap;
+import java.util.Set;
 
 /** Sounding time and written duration are independent, particularly for tuplets. */
-public record Score(List<List<Bar>> staves, List<Group> groups) {
+public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper) {
     public enum Join { BRACE, BRACKET, LINE }
     public record Group(int first, int last, Join join) {}
 
-    public Score(List<List<Bar>> staves) { this(staves, List.of()); }
+    public Score(List<List<Bar>> staves) { this(staves, List.of(), Set.of(), Paper.A4); }
 
     public Score {
+        joinedBarlines = Set.copyOf(joinedBarlines);
+        for (int index : joinedBarlines)
+            if (index < 0 || index + 1 >= staves.size()) throw new IllegalArgumentException("Invalid barline span");
         groups = List.copyOf(groups);
         for (Group group : groups)
             if (group.first() < 0 || group.first() > group.last() || group.last() >= staves.size())
@@ -93,7 +97,9 @@ public record Score(List<List<Bar>> staves, List<Group> groups) {
         }
     }
 
-    public record Bar(NavigableMap<Time, Signature> signatures, boolean newSystem,
+    public enum Break { AUTO, SYSTEM, PAGE }
+
+    public record Bar(NavigableMap<Time, Signature> signatures, Break before,
                       int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets) {
         public Bar {
             if (tabLines != 0 && (tabLines < 2 || tabLines > 12))

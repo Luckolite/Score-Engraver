@@ -23,16 +23,20 @@ public final class ScoreFiles {
             input.mark(2);
             boolean archive = input.read() == 'P' && input.read() == 'K';
             input.reset();
-            Element root = archive ? archive(path) : parse(input, MAX_SCORE);
-            return switch (root.getTagName()) {
-                case "score-partwise" -> MusicXml.read(root);
-                case "museScore" -> MuseScore.read(root);
-                default -> throw new SAXException("Unsupported score root " + root.getTagName());
-            };
+            if (archive) return archive(path);
+            return read(parse(input, MAX_SCORE), null);
         }
     }
 
-    private static Element archive(Path path) throws IOException, SAXException, ParserConfigurationException {
+    private static Score read(Element root, Element style) throws SAXException {
+        return switch (root.getTagName()) {
+            case "score-partwise" -> MusicXml.read(root);
+            case "museScore" -> MuseScore.read(root, style);
+            default -> throw new SAXException("Unsupported score root " + root.getTagName());
+        };
+    }
+
+    private static Score archive(Path path) throws IOException, SAXException, ParserConfigurationException {
         try (var zip = new ZipFile(path.toFile())) {
             ZipEntry manifest = zip.getEntry("META-INF/container.xml");
             if (manifest == null) throw new IOException("Missing score manifest");
@@ -45,7 +49,10 @@ public final class ScoreFiles {
                             && !lower.endsWith(".xml")) continue;
                     ZipEntry entry = zip.getEntry(name);
                     if (entry == null) throw new IOException("Missing score member");
-                    return parse(zip.getInputStream(entry), MAX_SCORE);
+                    Element root = parse(zip.getInputStream(entry), MAX_SCORE);
+                    ZipEntry style = zip.getEntry("score_style.mss");
+                    return read(root, style == null || !lower.endsWith(".mscx")
+                            ? null : parse(zip.getInputStream(style), 2 * 1024 * 1024));
                 }
             }
             throw new IOException("No score member in manifest");
