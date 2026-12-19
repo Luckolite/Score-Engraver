@@ -465,6 +465,7 @@ public final class Regression {
         multipleRests();
         repeatBoundaries();
         lyricPlacement();
+        styledLyrics();
         expressions();
         signatures();
         slurClearance();
@@ -762,6 +763,43 @@ public final class Regression {
                 && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
     }
 
+    private static void styledLyrics() throws Exception {
+        var xml = parse("""
+                <measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>
+                  <type>whole</type>
+                  <lyric><text font-weight="bold">  Day</text><elision/><text font-style="italic"
+                    font-size="15">break &amp; dawn  </text></lyric>
+                  <lyric number="2"><text font-size="8">Sky</text></lyric>
+                </note></measure>
+                """);
+        String nativeXml = """
+                <museScore><Score><Staff id="1"><Measure><voice><Chord><durationType>whole</durationType>
+                  <Note><pitch>60</pitch><tpc>14</tpc></Note>
+                  <Lyrics><text><b>Day</b>‿<i><font size="15"/>break &amp; dawn</i></text></Lyrics>
+                  <Lyrics><no>1</no><text><font size="8"/>Sky</text></Lyrics>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
+        var nativeScore = MuseScore.read(root, null);
+        var words = xml.staves().get(0).get(0).events().get(0).style().lyrics();
+        check(words.equals(nativeScore.staves().get(0).get(0).events().get(0).style().lyrics()),
+                "matching styled verses across formats");
+        for (Score score : new Score[]{xml, nativeScore}) {
+            var page = Layout.pages(score, Paper.A4).get(0).scene();
+            var captions = page.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            var first = captions.get(0);
+            check(first.text().equals("Day‿break & dawn") && first.size() == 3
+                    && first.content().runs().size() == 3 && first.x() == page.anchors().get(0).x(),
+                    "single centered caption retains styled runs after pagination");
+            check(captions.get(1).size() == 1.6 && captions.get(1).y() - first.y() > 2.5,
+                    "verse clearance accounts for enlarged syllables");
+            String svg = Svg.render(page, new byte[0]);
+            check(svg.contains("font:bold 2.0px serif'>Day</tspan>")
+                    && svg.contains("font:italic 3.0px serif'>break &amp; dawn</tspan>"), "styled SVG runs");
+        }
+    }
+
     private static void lyricPlacement() throws Exception {
         String note = "<note><pitch><step>C</step><octave>4</octave></pitch>"
                 + "<duration>1</duration><type>quarter</type>";
@@ -877,7 +915,7 @@ public final class Regression {
             for (var op : scene.ink()) {
                 if (op instanceof Scene.Caption c) {
                     if (c.role() == Credits.Role.LYRIC) {
-                        double half = TextMetrics.ems(c.text()) * c.size() / 2;
+                        double half = c.halfWidth();
                         check(c.x() - half >= lyricEnds.getOrDefault(c.y(), 0.0)
                                 && c.x() + half <= scene.width(), "overlapping lyric");
                         lyricEnds.put(c.y(), c.x() + half);

@@ -30,7 +30,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public enum Align { LEFT, CENTER, RIGHT }
-    public record Caption(Credits.Role role, String text, double x, double y, double size, Align align) implements Ink {}
+    public record Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align) implements Ink {
+        public Caption(Credits.Role role, String text, double x, double y, double size, Align align) {
+            this(role, new StyledText(text), x, y, size, align);
+        }
+        public String text() { return content.value(); }
+        double halfWidth() { return content.width(size) / 2; }
+    }
     public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
     public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
                              String label, boolean leftHook, boolean rightHook, double rise) implements Ink {

@@ -4,6 +4,8 @@ import java.awt.Font;
 import java.awt.Shape;
 import java.awt.font.FontRenderContext;
 import java.awt.font.TextLayout;
+import java.awt.font.TextAttribute;
+import java.text.AttributedString;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.PathIterator;
 import java.math.BigDecimal;
@@ -146,10 +148,29 @@ final class PdfDrawing extends Drawing {
             value = value.substring(1);
         }
         if (value.isEmpty()) return;
-        Font font = fonts.computeIfAbsent(type, t -> new Font(t.face() == Face.SANS ? Font.SANS_SERIF : Font.SERIF,
+        drawText(new TextLayout(value, font(type), CONTEXT), x, y, align, type.size() / EM, halo);
+    }
+
+    private Font font(Type type) {
+        return fonts.computeIfAbsent(type, t -> new Font(t.face() == Face.SANS ? Font.SANS_SERIF : Font.SERIF,
                 (t.bold() ? Font.BOLD : 0) | (t.italic() ? Font.ITALIC : 0), EM));
-        var layout = new TextLayout(value, font, CONTEXT);
-        double scale = type.size() / EM;
+    }
+
+    @Override void styled(Scene.Caption caption) {
+        var value = new AttributedString(caption.text());
+        int start = 0;
+        for (var run : caption.content().runs()) {
+            var style = run.style();
+            int end = start + run.text().length();
+            Font face = font(new Type(style.size(), style.bold(), style.italic()));
+            value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
+            start = end;
+        }
+        drawText(new TextLayout(value.getIterator(), CONTEXT), caption.x(), caption.y(),
+                caption.align(), 1.0 / EM, false);
+    }
+
+    private void drawText(TextLayout layout, double x, double y, Align align, double scale, boolean halo) {
         var transform = AffineTransform.getTranslateInstance(x - offset(align, layout.getAdvance() * scale), y);
         transform.scale(scale, scale);
         Shape shape = layout.getOutline(transform);

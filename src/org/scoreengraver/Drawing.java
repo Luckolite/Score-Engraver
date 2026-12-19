@@ -9,6 +9,7 @@ abstract class Drawing {
         Type(double size, boolean bold, boolean italic) { this(Face.SERIF, size, bold, italic); }
     }
     abstract void text(String value, double x, double y, Align align, Type type, boolean halo);
+    abstract void styled(Caption caption);
     abstract void rotate(double x, double y, double angle);
     abstract void restore();
     abstract void begin(String tag, double stroke, boolean filled, boolean dashed);
@@ -32,9 +33,12 @@ abstract class Drawing {
     final void draw(Scene scene) {
         for (Ink op : scene.ink()) {
             if (op instanceof Glyph g) music(g.code(), g.x(), g.y(), 4 * g.scale());
-            else if (op instanceof Caption c)
-                text(c.text(), c.x(), c.y(), c.align(),
-                        new Type(c.size(), c.role() == Credits.Role.TITLE, c.role() == Credits.Role.MEASURE), false);
+            else if (op instanceof Caption c) {
+                if (c.content().runs().isEmpty())
+                    text(c.text(), c.x(), c.y(), c.align(),
+                            new Type(c.size(), c.role() == Credits.Role.TITLE, c.role() == Credits.Role.MEASURE), false);
+                else styled(c);
+            }
             else if (op instanceof Label l) label(l);
             else if (op instanceof Diagram d) DiagramPainter.draw(this, d);
             else if (op instanceof Bracket b) bracket(b);

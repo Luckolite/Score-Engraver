@@ -27,11 +27,9 @@ final class Directions {
                         }
                     }
                     case "words" -> {
-                        boolean italic = "italic".equals(item.getAttribute("font-style"));
-                        boolean bold = "bold".equals(item.getAttribute("font-weight"));
-                        Mark mark = italic && placement.equals("below") ? EXPRESSION : WORDS;
-                        add(result, time, mark, item.getTextContent(), placement,
-                                new TextStyle(bold, italic, size(item.getAttribute("font-size"))));
+                        TextStyle style = TextMetrics.musicXmlStyle(item, 1.8);
+                        Mark mark = style.italic() && placement.equals("below") ? EXPRESSION : WORDS;
+                        add(result, time, mark, item.getTextContent(), placement, style);
                     }
                     case "rehearsal" -> add(result, time, REHEARSAL, item.getTextContent(), placement);
                     case "metronome" -> {
@@ -117,7 +115,7 @@ final class Directions {
                 boolean bold = item.getElementsByTagName("b").getLength() > 0;
                 boolean italic = mark == EXPRESSION || item.getElementsByTagName("i").getLength() > 0;
                 add(result, time, mark, richText(item), placement,
-                        new TextStyle(bold, italic, font == null ? 1.8 : size(font.getAttribute("size"))));
+                        new TextStyle(bold, italic, font == null ? 1.8 : TextMetrics.staffSize(font.getAttribute("size"), 1.8)));
             }
             case "Tempo" -> {
                 // Older scores often hide playback-only tempo ramps with white ink.
@@ -187,18 +185,6 @@ final class Directions {
 
     private static void add(List<Direction> result, Time time, Mark mark, String text, String placement) {
         add(result, time, mark, text, placement, TextStyle.standard(mark));
-    }
-
-    private static double size(String points) {
-        if (!points.isBlank()) {
-            try {
-                double value = Double.parseDouble(points);
-                if (value > 0 && Double.isFinite(value)) return Math.min(8, value / 5);
-            } catch (NumberFormatException ignored) {
-                // Relative font names inherit the default staff text size.
-            }
-        }
-        return 1.8;
     }
 
     private static void add(List<Direction> result, Time time, Mark mark, String text, String placement, TextStyle style) {

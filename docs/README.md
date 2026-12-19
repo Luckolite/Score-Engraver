@@ -111,6 +111,12 @@ and `Svg.render(scene, font)`.
   header or into unused space before a barline. Continuing hyphens, sustained
   syllables and chord diagrams retain their clearance. TextMetrics provides
   shared width estimates.
+* StyledText keeps changes of weight, italics and numeric point size within a
+  syllable. MusicXML text and elision elements and MuseScore inline tags
+  produce the same runs. SVG uses a single anchored text element with spans.
+  PDF shapes the full syllable as one attributed string. The tallest run in
+  each verse sets its clearance. Font family, color and underline overrides
+  are still unsupported.
 * When MuseScore requests counted rests without storing display measures,
   RestGroups finds runs of full-measure silence and applies the minimum
   length and manual rest breaks. Explicit rest groups take priority.
@@ -304,7 +310,7 @@ without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, instrument changes, additional
-spanners, mixed-style lyrics, horizontal chord diagrams, rich text,
+spanners, horizontal chord diagrams, mixed-style staff directions,
 automatic drum selection for missing maps, advanced tablature, searchable PDF text and Android
 rendering. Parity requires both structural checks and visual comparison with
 MuseScore and reference_renderer on representative scores.

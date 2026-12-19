@@ -21,6 +21,10 @@ public final class PrintRegression {
         byte[] font = Files.readAllBytes(Path.of(args[0]));
         var scene = new Scene(120, 160, List.of(
                 new Glyph(0xe0a4, 15, 34, 1), new Glyph(0xe0a4, 26, 35, .65),
+                new Caption(Credits.Role.LYRIC, new StyledText("Daylight", List.of(
+                        new StyledText.Run("Day", new Score.TextStyle(true, false, 2)),
+                        new StyledText.Run("light", new Score.TextStyle(false, true, 3)))),
+                        26, 45, 3, Align.CENTER),
                 new Caption(Credits.Role.TITLE, "Étude (I)", 60, 9, 4, Align.CENTER),
                 new Curve(Score.CurveKind.SLUR, 15, 33, 26, 34, -2, -2, .2),
                 new TabNumber(30, 70, 12), new Ottava("8va", 31, 48, 20, false, true)), List.of());

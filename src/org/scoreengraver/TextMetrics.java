@@ -14,6 +14,23 @@ final class TextMetrics {
         return fallback;
     }
 
+    static double staffSize(String points, double fallback) {
+        if (!points.isBlank()) {
+            try {
+                double value = Double.parseDouble(points);
+                if (value > 0 && Double.isFinite(value)) return Math.min(8, value / 5);
+            } catch (NumberFormatException ignored) {
+                // Relative font names inherit the default staff text size.
+            }
+        }
+        return fallback;
+    }
+
+    static Score.TextStyle musicXmlStyle(org.w3c.dom.Element item, double fallback) {
+        return new Score.TextStyle("bold".equals(item.getAttribute("font-weight")),
+                "italic".equals(item.getAttribute("font-style")), staffSize(item.getAttribute("font-size"), fallback));
+    }
+
     // Conservative serif advances keep the layout independent of desktop font APIs.
     static double ems(String text) {
         return text.codePoints().mapToDouble(c -> {

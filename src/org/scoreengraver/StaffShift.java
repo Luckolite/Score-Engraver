@@ -23,7 +23,7 @@ final class StaffShift {
         if (op instanceof Slide s) return new Slide(s.x() + dx, s.y() + dy, s.endX() + dx, s.endY() + dy, s.style());
         if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy, a.style());
         if (op instanceof Caption c)
-            return new Caption(c.role(), c.text(), c.x() + dx, c.y() + dy, c.size(), c.align());
+            return new Caption(c.role(), c.content(), c.x() + dx, c.y() + dy, c.size(), c.align());
         if (op instanceof Bracket b)
             return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy);
         if (op instanceof Line l)

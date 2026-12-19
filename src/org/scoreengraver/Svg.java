@@ -27,9 +27,37 @@ public final class Svg extends Drawing {
         return out.append("</svg>").toString();
     }
 
-    @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {
+    private void startText(double x, double y, Align align) {
         out.append("<text x='").append(x).append("' y='").append(y).append("' ");
         if (align != Align.LEFT) out.append("text-anchor='").append(align == Align.CENTER ? "middle" : "end").append("' ");
+    }
+
+    private void font(Type type) {
+        if (type.italic()) out.append("italic ");
+        if (type.bold()) out.append("bold ");
+        out.append(type.size()).append("px ").append(type.face() == Face.SANS ? "sans-serif" : "serif");
+    }
+
+    private void escaped(String value) {
+        out.append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
+    }
+
+    @Override void styled(Caption caption) {
+        startText(caption.x(), caption.y(), caption.align());
+        out.append("xml:space='preserve'>");
+        for (var run : caption.content().runs()) {
+            var style = run.style();
+            out.append("<tspan style='font:");
+            font(new Type(style.size(), style.bold(), style.italic()));
+            out.append("'>");
+            escaped(run.text());
+            out.append("</tspan>");
+        }
+        out.append("</text>");
+    }
+
+    @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {
+        startText(x, y, align);
         if (type.face() == Face.MUSIC) {
             double radius = value.length() == 1 ? Notehead.radius(value.charAt(0)) : 0;
             if (radius > 0) out.append("data-head-radius='").append(radius).append("' ");
@@ -37,16 +65,14 @@ public final class Svg extends Drawing {
             value.codePoints().forEach(code -> out.append("&#").append(code).append(';'));
         } else {
             out.append("xml:space='preserve' style='font:");
-            if (type.italic()) out.append("italic ");
-            if (type.bold()) out.append("bold ");
-            out.append(type.size()).append("px ").append(type.face() == Face.SANS ? "sans-serif" : "serif");
+            font(type);
             if (halo) out.append(";paint-order:stroke;stroke:white;stroke-width:.28");
             out.append("'>");
             if (tempoGlyph(value)) {
                 out.append("<tspan style='font:3px music'>&#").append((int) value.charAt(0)).append(";</tspan>");
                 value = value.substring(1);
             }
-            out.append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
+            escaped(value);
         }
         out.append("</text>");
     }

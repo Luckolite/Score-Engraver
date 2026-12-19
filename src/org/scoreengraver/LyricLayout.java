@@ -27,7 +27,6 @@ final class LyricLayout {
     }
 
     private Time start = Time.ZERO;
-    private static final double ROW = 2.6;
 
     boolean continues() { return !links.isEmpty(); }
 
@@ -47,31 +46,34 @@ final class LyricLayout {
 
     Expressions.Extent draw(List<Ink> ink, Expressions.Extent extent, double left, double right) {
         if (!active) return extent;
-        var lanes = new java.util.LinkedHashSet<>(links.keySet());
+        Map<Lane, Double> lanes = new LinkedHashMap<>();
+        for (Lane lane : links.keySet()) lanes.put(lane, Lyric.SIZE);
         for (var item : items)
-            if (item.lyric != null) lanes.add(new Lane(item.lyric.verse(), item.voice, item.lyric.above()));
+            if (item.lyric != null) lanes.merge(new Lane(item.lyric.verse(), item.voice, item.lyric.above()),
+                    item.lyric.size(), Math::max);
         if (lanes.isEmpty()) {
             items.clear();
             return extent;
         }
         items.sort(Comparator.comparing(Item::time).thenComparingDouble(Item::x));
         double top = extent.top(), bottom = extent.bottom();
-        for (Lane lane : lanes.stream().sorted(Comparator.comparingInt(Lane::number)
+        for (Lane lane : lanes.keySet().stream().sorted(Comparator.comparingInt(Lane::number)
                 .thenComparing(Lane::verse).thenComparing(Lane::voice)).toList()) {
-            double y = lane.above ? top - .95 : bottom + 1.85;
+            double size = lanes.get(lane);
+            double y = lane.above ? top - .475 * size : bottom + .925 * size;
             int first = ink.size();
             drawLane(ink, lane, y, left, right);
             if (first == ink.size()) continue;
             for (int i = first; i < ink.size(); i++) {
                 if (ink.get(i) instanceof Caption c) {
-                    double half = TextMetrics.ems(c.text()) * c.size() / 2;
-                    extent.skyline().include(c.x() - half, c.x() + half, y - 1.55, y + .48);
+                    double half = c.halfWidth();
+                    extent.skyline().include(c.x() - half, c.x() + half, y - .775 * c.size(), y + .24 * c.size());
                 } else if (ink.get(i) instanceof Line l) {
                     extent.skyline().include(l.x(), l.endX(), l.y() - .1, l.y() + .1);
                 }
             }
-            if (lane.above) top -= ROW;
-            else bottom += ROW;
+            if (lane.above) top -= 1.3 * size;
+            else bottom += 1.3 * size;
         }
         items.clear();
         return new Expressions.Extent(top, bottom, extent.skyline());
@@ -103,7 +105,7 @@ final class LyricLayout {
             }
             double half = lyric.halfWidth();
             if (link != null) connect(ink, link, item.x - half - .25, y);
-            ink.add(new Caption(Credits.Role.LYRIC, lyric.text(), item.x, y, Lyric.SIZE, Align.CENTER));
+            ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
             double from = item.x + half + .25;
             link = switch (lyric.extension()) {
                 case TIMED -> new Link(from, false, item.time.plus(lyric.span()), false);
