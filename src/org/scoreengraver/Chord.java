@@ -13,19 +13,28 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
              double left, double right, double before, double after, double shift) {
     static final double SECOND_GAP = 1.06;
     private record Attack(String voice, Time onset, int grace) {}
-    record Head(int index, double offset, double y, double accidental, double dotY, boolean shared) {}
+    record Head(int index, double offset, double y, double accidental, double dotShift, double dotY, boolean shared) {
+        double dotX(Chord chord, int number) {
+            return chord.right + dotShift + (.95 + number * .55) * chord.size;
+        }
+    }
 
     double origin(double column) { return column + shift + event.style().placement().chord().x(); }
 
     Chord moveRest(double y) {
-        var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, y - .5, false)).toList();
+        var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, 0, y - .5, false)).toList();
         return new Chord(event, moved, group, direction, size, y, y, left, right, before, after, shift);
     }
 
     Chord displace(double dx, List<Integer> shared) {
-        var moved = heads.stream().map(h -> new Head(h.index, h.offset, h.y, h.accidental - dx,
-                h.dotY, dx == 0 && shared.contains(h.index))).toList();
+        var moved = heads.stream().map(h -> new Head(h.index, h.offset, h.y, h.accidental,
+                h.dotShift, h.dotY, dx == 0 && shared.contains(h.index))).toList();
         return new Chord(event, moved, group, direction, size, high, low, left, right, before, after + dx, dx);
+    }
+
+    Chord withMarks(List<Head> updated, double leading, double trailing) {
+        return new Chord(event, updated, group, direction, size, high, low, left, right,
+                Math.max(before, leading), Math.max(after, trailing), shift);
     }
 
     static List<Chord> plan(Bar bar) {
@@ -75,7 +84,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         if (indices.size() > 1)
             indices.sort(Comparator.comparingDouble(i -> -direction * height(bar, notes.get(i))));
         List<Head> heads = new ArrayList<>(indices.size());
-        List<Double> lanes = new ArrayList<>();
+        var lanes = new Accidentals.Columns();
         var dots = new HashSet<Double>();
         double previous = Double.NaN, left = 0, right = 0, after = 0;
         boolean shifted = false;
@@ -83,7 +92,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             Event note = notes.get(i);
             double y = height(bar, note);
             if (!note.visible()) {
-                heads.add(new Head(i, 0, y, 0, y, false));
+                heads.add(new Head(i, 0, y, 0, 0, y, false));
                 continue;
             }
             shifted = !shifted && Math.abs(y - previous) == .5;
@@ -91,20 +100,16 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             double offset = shifted ? direction * SECOND_GAP * size : 0;
             left = Math.min(left, offset);
             right = Math.max(right, offset);
-            int lane = 0;
-            if (!bar.tab() && !note.accidental().isEmpty()) {
-                while (lane < lanes.size() && Math.abs(y - lanes.get(lane)) < 3) lane++;
-                if (lane == lanes.size()) lanes.add(y);
-                else lanes.set(lane, y);
-            }
+            double sign = bar.tab() || note.accidental().isEmpty() ? 0 : lanes.place(y) * size;
             double dotY = y % 1 == 0 ? y - .5 : y;
             if (note.dots() > 0) {
                 while (!dots.add(dotY)) dotY -= direction;
-                after = Math.max(after, size * .55 * note.dots());
+                for (int dot = 0; dot < note.dots(); dot++)
+                    after = Math.max(after, size * .55 * (dot + 1) + note.style().placement().dot(dot).x());
             }
-            heads.add(new Head(i, offset, y, -(1.88 + 1.18 * lane) * size, dotY, false));
+            heads.add(new Head(i, offset, y, sign, 0, dotY, false));
         }
-        double before = -left + (lanes.isEmpty() ? 0 : (1.4 + 1.18 * (lanes.size() - 1)) * size);
+        double before = -left + lanes.width() * size;
         return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after, 0);
     }
 }

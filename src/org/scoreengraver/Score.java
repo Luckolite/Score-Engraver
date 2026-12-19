@@ -297,7 +297,15 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Placement(Offset chord, Offset head, Offset stem, Offset roll) {
+    public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll) {
+            this(chord, head, stem, roll, List.of());
+        }
+
+        public Placement { dots = List.copyOf(dots); }
+
+        Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
+
         static final Placement DEFAULT = new Placement(Offset.ZERO, Offset.ZERO, Offset.ZERO, Offset.ZERO);
 
         double headX() { return chord.x + head.x; }

@@ -52,6 +52,14 @@ final class VoicePlan {
             // Respect the engraved left/right order before separating adjacent voices.
             column.sort(Comparator.<Integer>comparingDouble(i -> chords.get(i).event().style().placement().headX())
                     .thenComparingInt(i -> chords.get(i).direction()));
+            // Adjacent voices can put both stems between the heads when
+            // the upper note stems up and the lower note stems down.
+            if (column.size() == 2) {
+                Chord down = chords.get(column.get(0)), up = chords.get(column.get(1));
+                if (down.direction() < 0 && up.direction() > 0 && down.high() - up.low() == .5
+                        && down.event().style().placement().headX() == up.event().style().placement().headX())
+                    java.util.Collections.swap(column, 0, 1);
+            }
             for (int j = 1; j < column.size(); j++) {
                 int index = column.get(j);
                 Chord chord = chords.get(index);
@@ -82,6 +90,7 @@ final class VoicePlan {
                 }
                 if (dx != 0 || !shared.isEmpty()) chords.set(index, chord.displace(dx, shared));
             }
+            VoiceMarks.resolve(bar, chords, column);
         }
     }
 

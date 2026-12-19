@@ -1,0 +1,94 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+
+/** Place the signs and dots of simultaneous voices after the heads have moved. */
+final class VoiceMarks {
+    private VoiceMarks() {}
+
+    private record Positioned(Chord chord, Chord.Head head, Event note, double x, double y) {}
+    private record Sign(double y, String name) {}
+    private record Dot(double x, double y) {}
+
+    static void resolve(Bar bar, List<Chord> chords, List<Integer> column) {
+        boolean marked = false;
+        for (int i : column) {
+            for (var h : chords.get(i).heads()) {
+                var e = bar.events().get(h.index());
+                if (e.visible() && (!e.accidental().isEmpty() || e.dots() > 0)) marked = true;
+            }
+        }
+        if (!marked) return;
+
+        List<Positioned> notes = new ArrayList<>();
+        double left = 0;
+        for (int i : column) {
+            var c = chords.get(i);
+            for (var h : c.heads()) {
+                var e = bar.events().get(h.index());
+                if (!e.visible()) continue;
+                var p = e.style().placement();
+                double x = c.shift() + p.headX() + h.offset();
+                notes.add(new Positioned(c, h, e, x, p.headY() + h.y()));
+                left = Math.min(left, x);
+            }
+        }
+
+        var signs = new HashSet<Sign>();
+        var lanes = new Accidentals.Columns();
+        var offsets = new HashMap<Integer, Double>();
+        notes.sort(Comparator.comparingDouble(Positioned::y));
+        for (var n : notes) {
+            if (n.note.accidental().isEmpty()) continue;
+            var sign = new Sign(n.y, n.note.accidental());
+            // The glyph origin is relative to its own chord. All voices use
+            // a common left edge, including a displaced second in a chord.
+            double origin = n.x - n.head.offset() + n.chord.left();
+            double dx = signs.add(sign) ? left + lanes.place(n.y) - origin : 0;
+            offsets.put(n.head.index(), dx);
+        }
+
+        // A dot column belongs to the entire attack. Align it to the
+        // rightmost head, including any displaced note in another voice.
+        double dotColumn = 0;
+        for (var n : notes) {
+            double radius = Notehead.radius(n.note.style().head().glyph(n.note.value()));
+            dotColumn = Math.max(dotColumn, n.x + radius + .36);
+        }
+        var dots = new ArrayList<Dot>();
+        for (int index : column) {
+            var chord = chords.get(index);
+            var heads = new ArrayList<Chord.Head>(chord.heads().size());
+            double after = 0;
+            for (var h : chord.heads()) {
+                var note = bar.events().get(h.index());
+                double dx = 0, y = h.dotY();
+                if (note.visible() && !h.shared() && note.dots() > 0) {
+                    var p = note.style().placement();
+                    double x = chord.shift() + p.headX() + h.dotX(chord, 0);
+                    if (p.dots().isEmpty()) {
+                        dx = Math.max(0, dotColumn - x);
+                        while (occupied(dots, x + dx, y + p.headY(), note.dots())) y -= chord.direction();
+                    }
+                    for (int dot = 0; dot < note.dots(); dot++)
+                        dots.add(new Dot(x + dx + .55 * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
+                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + dx + .55 * note.dots());
+                }
+                heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
+                        dx, y, h.shared()));
+            }
+            chords.set(index, chord.withMarks(heads, lanes.width() - left, after));
+        }
+    }
+
+    private static boolean occupied(List<Dot> dots, double x, double y, int count) {
+        for (var dot : dots)
+            if (Math.abs(dot.y - y) < .5 && dot.x > x - .5 && dot.x < x + .55 * count) return true;
+        return false;
+    }
+}

@@ -446,9 +446,27 @@ final class Formats {
         }
     }
 
+    private static void dotOffsets(Path file) throws Exception {
+        String xml = """
+                <museScore><Score><Staff><Measure><Chord><dots>2</dots><durationType>quarter</durationType>
+                <Note><NoteDot><pos x="1.25" y="-.15"/></NoteDot>
+                <NoteDot><offset x="1.5" y=".1"/></NoteDot><pitch>69</pitch></Note>
+                </Chord></Measure></Staff></Score></museScore>
+                """;
+        Files.writeString(file, xml);
+        var scene = Layout.engrave(ScoreFiles.read(file), 90);
+        var head = scene.anchors().get(0);
+        var dots = scene.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                .map(Scene.Glyph.class::cast).toList();
+        require(dots.size() == 2 && Math.abs(dots.get(0).x() - head.headX() - 2.2) < .001
+                && Math.abs(dots.get(1).x() - head.headX() - 3) < .001);
+        require(Math.abs(dots.get(1).y() - dots.get(0).y() - .25) < .001);
+    }
+
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
+            dotOffsets(file);
             ExtensionsTest.run(file);
             systemLayout(file);
             credits(file);

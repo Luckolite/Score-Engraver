@@ -410,6 +410,32 @@ public final class Regression {
             var pair = Layout.engrave(parse(start + other + "</measure>"), 100).anchors();
             check(Math.abs(pair.get(0).headX() - pair.get(1).headX()) > 1, "displaced voices");
         }
+        String pair = start + lower + "</measure>";
+        String sharp = pair.replace("</step>", "</step><alter>1</alter>")
+                .replace("</note>", "<accidental>sharp</accidental></note>");
+        var same = Layout.engrave(parse(sharp), 100);
+        check(same.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe262).count() == 1,
+                "shared unison prints one sharp");
+        var close = Layout.engrave(parse(sharp.replaceFirst("step>B", "step>C")
+                .replaceFirst("octave>4", "octave>5")), 100);
+        var signs = close.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe262)
+                .map(Scene.Glyph.class::cast).toList();
+        check(signs.size() == 2 && Math.abs(signs.get(0).x() - signs.get(1).x()) > 1,
+                "accidentals in neighbouring voices use separate lanes");
+        check(close.anchors().get(0).headX() < close.anchors().get(1).headX(), "seconds use inside stems");
+        String dotted = pair.replaceFirst("</note>", "<dot/></note>");
+        var unequal = Layout.engrave(parse(dotted), 100);
+        var dot = unequal.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(unequal.anchors().stream().allMatch(h -> dot.x() > h.headX() + .8),
+                "dot clears both heads of a split unison");
+        var seconds = Layout.engrave(parse(pair.replaceFirst("step>B", "step>C").replaceFirst("octave>4", "octave>5")
+                .replace("</note>", "<dot/></note>")), 100);
+        var dots = seconds.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                .map(Scene.Glyph.class::cast).toList();
+        check(dots.size() == 2 && Math.abs(dots.get(0).x() - dots.get(1).x()) < .001
+                && Math.abs(dots.get(0).y() - dots.get(1).y()) >= 1, "dots align in separate spaces");
+
         var rest = Layout.engrave(parse(start + lower.replace(pitch, "<rest/>") + "</measure>"), 100).anchors();
         check(rest.get(1).y() - rest.get(0).y() >= 2, "lower rest clears upper voice");
         String begin = "<tied type='start'/>", end = "<tied type='stop'/>";
@@ -1120,13 +1146,29 @@ public final class Regression {
         check(Svg.render(pages.get(0).scene(), new byte[0]).contains("1 &amp; 2"), "escaped ending");
     }
 
+    // Expand the notehead ellipse by the Bravura dot radius. Both glyph
+    // origins are on their left edge, so compare centres in staff spaces.
+    private static void verifyDot(Scene.Glyph dot, java.util.List<Scene.Ink> system) {
+        double r = .2 * dot.scale();
+        for (var op : system) {
+            if (!(op instanceof Scene.Glyph head)) continue;
+            double radius = Notehead.radius(head.code()) * head.scale();
+            if (radius == 0) continue;
+            double dx = (head.x() + radius - dot.x() - r) / (radius + r);
+            double dy = (head.y() - dot.y()) / (.5 * head.scale() + r);
+            check(dx * dx + dy * dy >= 1, "augmentation dot overlaps notehead");
+        }
+    }
+
     static int verifyPages(Score score) {
         var prepared = Layout.prepare(score, score.paper());
         for (var box : prepared.boxes()) {
             check(Double.isFinite(box.minimumGap()) && box.minimumGap() <= 3.00001, "invalid system clearance");
             double top = prepared.scene().anchors().subList(box.firstAnchor(), box.endAnchor()).stream()
                     .mapToDouble(Scene.Anchor::top).min().orElse(box.bottom());
-            for (var op : prepared.scene().ink().subList(box.firstInk(), box.endInk())) {
+            var system = prepared.scene().ink().subList(box.firstInk(), box.endInk());
+            for (var op : system) {
+                if (op instanceof Scene.Glyph g && g.code() == 0xe1e7) verifyDot(g, system);
                 if (op instanceof Scene.Caption c && switch (c.role()) {
                     case TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER -> true;
                     default -> false;

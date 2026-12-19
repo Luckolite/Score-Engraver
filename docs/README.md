@@ -155,7 +155,10 @@ and `Svg.render(scene, font)`.
   contour contributes to the slope. Opposing contours give a level beam.
   [Piano example](../examples/cross-staff.musicxml)
 * VoicePlan sets stem preferences and rest positions, then separates conflicting heads.
-  MuseScore chord, notehead, stem and arpeggio positions accept both `offset`
+  VoiceMarks puts accidentals from simultaneous voices into common columns,
+  prints matching signs once and aligns automatic dots beyond the rightmost
+  head. Shared unisons retain a playback anchor for each voice.
+  MuseScore chord, notehead, dot, stem and arpeggio positions accept both `offset`
   and legacy `pos` coordinates in staff spaces. Manual shifts move the printed
   symbols and note anchors while preserving pitch and the shared onset grid.
   Adjacent voices retain their horizontal order with minimum head clearance.
@@ -304,7 +307,10 @@ which the MuseScore reference retains 29. Score Engraver retains all 33.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
 list of input paths, one per line. This checks parsing, event anchors, bounds and
-simultaneous timing, page boundaries and preservation of drawing operations. It does not check all notation or compare to a reference.
+simultaneous timing, page boundaries and preservation of drawing operations.
+It checks printed augmentation dots against notehead ellipses within each
+system. The library replay covered 9,435 dots. The check ignores stems, flags
+and other symbols near the dot. It does not compare to a reference.
 
 Run `java -cp build org.scoreengraver.BreakAudit build/paths.txt` to compare
 system and page starts with the imported measure boundaries. Each check

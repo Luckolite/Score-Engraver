@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -11,6 +12,21 @@ import static org.scoreengraver.Score.*;
 /** Key signature defaults apply to every octave. Local changes apply only to a written step. */
 final class Accidentals {
     private Accidentals() {}
+
+    /** Feed signs in vertical order so only the last pitch in each lane can conflict. */
+    static final class Columns {
+        private final List<Double> last = new ArrayList<>();
+
+        double place(double y) {
+            int lane = 0;
+            while (lane < last.size() && Math.abs(y - last.get(lane)) < 3) lane++;
+            if (lane == last.size()) last.add(y);
+            else last.set(lane, y);
+            return -1.88 - 1.18 * lane;
+        }
+
+        double width() { return last.isEmpty() ? 0 : 1.4 + 1.18 * (last.size() - 1); }
+    }
 
     static List<Event> resolve(List<Event> events, NavigableMap<Time, Signature> signatures) {
         int fifths = Integer.MIN_VALUE;

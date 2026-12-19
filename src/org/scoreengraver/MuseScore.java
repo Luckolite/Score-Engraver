@@ -241,7 +241,7 @@ final class MuseScore {
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         hit == null ? accidental(note) : "", value, dots, direction, grace, graceIndex,
-                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement)));
+                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first, hit, placement, dots)));
                                 first = false;
                             }
                         }
@@ -355,10 +355,12 @@ final class MuseScore {
     }
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
-                               Placement placement) throws SAXException {
+                               Placement placement, int dotCount) throws SAXException {
         Offset position = offset(note);
-        if (position != Offset.ZERO)
-            placement = new Placement(placement.chord(), position, placement.stem(), placement.roll());
+        List<Offset> dots = dotCount == 0 ? List.of()
+                : children(note, "NoteDot").stream().limit(dotCount).map(MuseScore::offset).toList();
+        if (position != Offset.ZERO || !dots.isEmpty())
+            placement = new Placement(placement.chord(), position, placement.stem(), placement.roll(), dots);
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;

@@ -98,12 +98,14 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 case "flat-flat" -> 0xe264;
                 default -> 0;
             };
-            if (accidental != 0) ink.add(new Glyph(accidental, origin + chord.left() + h.accidental(), y, size));
+            if (accidental != 0 && h.accidental() != 0) ink.add(new Glyph(accidental, origin + chord.left() + h.accidental(), y, size));
         }
         if (h.shared()) return;
-        for (int i = 0; i < note.dots(); i++)
-            ink.add(new Glyph(0xe1e7, origin + chord.right() + (.95 + i * .55) * size,
-                    y + (h.dotY() - h.y()), size));
+        for (int i = 0; i < note.dots(); i++) {
+            Offset offset = note.style().placement().dot(i);
+            ink.add(new Glyph(0xe1e7, origin + h.dotX(chord, i) + offset.x(),
+                    y + (h.dotY() - h.y()) + offset.y(), size));
+        }
     }
 
     private void marks(Iterable<String> marks, double x, double high, double low, int sign) {
