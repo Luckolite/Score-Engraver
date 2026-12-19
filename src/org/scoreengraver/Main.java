@@ -15,6 +15,7 @@ public final class Main {
             switch (args[i]) {
                 case "--pages" -> paged = true;
                 case "--fill=source" -> fill = Pagination.Fill.SOURCE;
+                case "--fill=balanced" -> fill = Pagination.Fill.BALANCED;
                 case "--fill=justify" -> fill = Pagination.Fill.JUSTIFY;
                 case "--fill=ragged" -> fill = Pagination.Fill.RAGGED;
                 case "--fill=ragged-last" -> fill = Pagination.Fill.RAGGED_LAST;

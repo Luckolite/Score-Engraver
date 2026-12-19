@@ -18,7 +18,9 @@ public final class Pagination {
         /** Keep natural system gaps on every page. */
         RAGGED,
         /** Justify all pages except the last. */
-        RAGGED_LAST
+        RAGGED_LAST,
+        /** Justify earlier pages and carry their spacing onto a shorter final page. */
+        BALANCED
     }
 
     /** Zero-based measure interval [first, end). Coordinates belong to this page. */
@@ -73,12 +75,14 @@ public final class Pagination {
         return result;
     }
 
+    private record SystemGaps(double[] offsets, double common) {}
+
     // Equalize rule-to-rule distances. A tall mark can force a larger gap,
     // so reserve those gaps first and divide the rest among unconstrained pairs.
-    private static double[] ruleDistances(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
-                                          SystemLayout hints, Fill fill, boolean lastPage) {
+    private static SystemGaps ruleDistances(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
+                                          SystemLayout hints, Fill fill, boolean lastPage, double priorGap) {
         double[] gaps = new double[rows.size() - 1];
-        if (gaps.length == 0) return gaps;
+        if (gaps.length == 0) return new SystemGaps(gaps, priorGap);
         double minimum = 0, requested = 0;
         for (int i = 0; i < gaps.length; i++) {
             SystemBox next = rows.get(i + 1);
@@ -102,12 +106,13 @@ public final class Pagination {
             case SOURCE -> spreadLimit(rows, spacing);
             case JUSTIFY -> Double.POSITIVE_INFINITY;
             case RAGGED -> spacing.systemGap();
+            case BALANCED -> lastPage ? Math.max(spacing.systemGap(), priorGap) : Double.POSITIVE_INFINITY;
             case RAGGED_LAST -> lastPage ? spacing.systemGap() : Double.POSITIVE_INFINITY;
         };
         double common = ruleDistance(budget, limit, gaps.clone());
         for (int i = 0; i < gaps.length; i++)
             gaps[i] = Math.max(gaps[i], common) - rows.get(i).below - rows.get(i + 1).above;
-        return gaps;
+        return new SystemGaps(gaps, common);
     }
 
     private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing) {
@@ -207,6 +212,7 @@ public final class Pagination {
             if (i == 0) throw new IllegalArgumentException("No feasible turns for alternating page margins");
         }
         List<Page> pages = new ArrayList<>(total);
+        double priorGap = 0;
         for (int i = 0; i < n;) {
             int side = pages.size() % sides.length;
             Paper sheet = sides[side];
@@ -229,13 +235,14 @@ public final class Pagination {
             }
             double inset = upper + lower;
             double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum) / inset));
-            double[] gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints, fill, end == n);
+            var gaps = ruleDistances(rows, spare - fraction * inset, spacing, hints, fill, end == n, priorGap);
+            priorGap = gaps.common();
             double y = sheet.top() + upper * fraction;
             var ink = new ArrayList<Scene.Ink>();
             var anchors = new ArrayList<Scene.Anchor>();
             for (int index = 0; index < rows.size(); index++) {
                 var row = rows.get(index);
-                if (index > 0) y += gaps[index - 1];
+                if (index > 0) y += gaps.offsets()[index - 1];
                 int op = ink.size(), note = anchors.size();
                 ink.addAll(scene.ink().subList(row.firstInk, row.endInk));
                 anchors.addAll(scene.anchors().subList(row.firstAnchor, row.endAnchor));

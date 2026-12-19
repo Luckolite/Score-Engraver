@@ -117,13 +117,14 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,362/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore staff placement | 1.02 staff spaces mean absolute difference | 6,120 staff rows across 147 aligned scores |
+| MuseScore staff placement | 0.957 staff spaces mean absolute difference | 6,120 staff rows across 147 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 | reference_renderer 2.26 symbols | 93/99 scores matched | Total counts of six symbol types across 400 reference pages |
 | reference_renderer page layout | 90/99 scores matched | Page count and six symbol counts on every page |
 | reference_renderer note order | 98/98 five-line scores matched | 71,655 noteheads by staff, written height and size class |
 | reference_renderer staff rows | 85/98 scores matched | Same row inventory and page turns, with no close notehead pairs |
-| reference_renderer staff placement | 1.92 staff spaces median absolute difference | 2,890 staff rows across 85 aligned scores, with a mean difference of 4.17 staff spaces |
+| reference_renderer staff placement | 4.108 staff spaces mean absolute difference | Default spacing across 2,890 staff rows in 85 aligned scores. Median 1.892 spaces |
+| reference_renderer with [balanced spacing](docs/README.md#page-fill) | 2.055 staff spaces mean absolute difference | Same rows with `--fill=balanced`. Median 1.695 spaces |
 | reference_renderer guitar tablature | 695/695 frets matched | Three pages after correcting the converter’s tuning in the reference |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,

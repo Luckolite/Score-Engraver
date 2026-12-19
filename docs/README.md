@@ -71,16 +71,18 @@ maps, right-to-left text, font switching and PDF offsets.
 ### Page fill
 
 For PDF or numbered SVG pages, choose how to distribute extra height between
-systems. The default keeps the paper’s spread limits. For a short final page,
-try `--fill=ragged-last` to keep its systems together.
+systems. The default keeps the paper’s spread limits. Use `--fill=balanced` to carry
+the spacing of a full page onto a short final page. Use `--fill=ragged-last`
+for a more compact ending.
 
 ```sh
-java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/part.pdf --fill=ragged-last
+java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/part.pdf --fill=balanced
 ```
 
 | Command line | Java (`Pagination.Fill`) | Spacing |
 | --- | --- | --- |
 | `--fill=source` | `SOURCE` | Respect the paper’s limits on expansion. |
+| `--fill=balanced` | `BALANCED` | Fill earlier pages and limit the last page’s expansion to the previous common system gap. |
 | `--fill=justify` | `JUSTIFY` | Spread systems to fill every page, including sparse pages. |
 | `--fill=ragged` | `RAGGED` | Keep natural gaps and leave extra space at the bottom. |
 | `--fill=ragged-last` | `RAGGED_LAST` | Justify earlier pages and keep natural gaps on the last. |
@@ -88,6 +90,13 @@ java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/part.pdf --fi
 Pass the mode as the third argument to `Layout.pages(score, score.paper(), Pagination.Fill.JUSTIFY)`.
 All modes preserve page turns, horizontal positions and clearance around notation.
 A single system stays at the top because there are no gaps to expand.
+Balanced spacing skips those pages when looking for a previous gap. A single-page
+score uses natural spacing. Written distances and ink clearance still take priority.
+
+On scores with written page turns and no native staff spacing style, the layout
+reserves one space between adjacent staff envelopes inside each system. A note
+reaching the third ledger line toward the other staff increases that allowance
+to two spaces. Tight pages can still compress to preserve a written turn.
 
 ## Java API
 
@@ -465,7 +474,8 @@ of a staff line. Use `SpanAudit` to check tie fragment counts. These checks
 cannot establish optical quality or detect spans omitted during import.
 
 Run `python tools/geometry.py --batch build/references.tsv` with the same
-manifest as `Reference --batch`. Compile the Java tests first and use
+manifest as `Reference --batch`. Add `--fill=balanced` or another page fill
+option to measure that layout against the same reference pages. Compile the Java tests first and use
 `--classpath` if the classes are outside `build`. The checker streams SVG
 pages from Java and reports each input, including files it cannot compare.
 An incomplete comparison, different page turns, unmatched heads or close

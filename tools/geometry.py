@@ -267,7 +267,7 @@ def read_count(stream):
     return count
 
 
-def batch(manifest, classpath, trace_staves=None):
+def batch(manifest, classpath, trace_staves=None, fill=None):
     with open(manifest, encoding="utf-8") as source:
         entries = [line.rstrip("\r\n").split("\t") for line in source if line.strip()]
     if not entries or any(len(entry) < 2 for entry in entries):
@@ -276,6 +276,8 @@ def batch(manifest, classpath, trace_staves=None):
     traces = []
     mode = "--stream-roster" if auto else "--stream"
     command = ["java", "-cp", classpath, "org.scoreengraver.Reference", mode, manifest]
+    if fill:
+        command.append(fill.upper().replace("-", "_"))
     compared = exact = aligned = matched = total = overlaps = 0
     vertical = []
     with subprocess.Popen(command, stdout=subprocess.PIPE) as proc:
@@ -321,7 +323,11 @@ if __name__ == "__main__":
     parser.add_argument("--more-reference", nargs="+", default=[], help="Remaining reference pages in order")
     parser.add_argument("--trace-staves", metavar="N|auto",
                         help="Trace head sequences across line breaks for fixed N-staff systems")
+    parser.add_argument("--fill", choices=("source", "balanced", "justify", "ragged", "ragged-last"),
+                        help="Page fill mode for batch rendering")
     args = parser.parse_args()
+    if args.fill and not args.batch:
+        parser.error("page fill requires --batch")
     if args.trace_staves == "auto":
         if not args.batch:
             parser.error("automatic staff counts require --batch")
@@ -332,7 +338,7 @@ if __name__ == "__main__":
     if args.batch:
         if args.output or args.reference or args.more_output or args.more_reference:
             parser.error("--batch takes a manifest instead of page arguments")
-        raise SystemExit(batch(args.batch, args.classpath, args.trace_staves))
+        raise SystemExit(batch(args.batch, args.classpath, args.trace_staves, args.fill))
     if not args.output or not args.reference:
         parser.error("provide both SVG pages or use --batch")
     raise SystemExit(compare(args.output, args.reference, args.more_output, args.more_reference, args.trace_staves))

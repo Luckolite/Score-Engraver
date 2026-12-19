@@ -57,6 +57,7 @@ final class Expressions {
 
     Extent finish(List<Ink> ink, int first, double left, double right, double top, double height, double widthLimit) {
         List<Range> ranges = new ArrayList<>();
+        Skyline skyline = new Skyline(widthLimit, top, top + height);
         for (int i = first; i < ink.size(); i++) {
             Ink op = ink.get(i);
             if (op instanceof MultiRest r) {
@@ -67,6 +68,7 @@ final class Expressions {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
+                if (Notehead.radius(g.code()) > 0) skyline.note(g.y(), top, top + height);
                 var ornament = Articulations.ornament(g.code());
                 double width = ornament == null ? 1.4 : ornament.width();
                 ranges.add(new Range(g.x(), g.x() + width * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
@@ -197,7 +199,6 @@ final class Expressions {
         for (Pin pin : open.values()) wedge(ink, ranges, pin, right, null, true, top, height);
         if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
-        Skyline skyline = new Skyline(widthLimit, top, top + height);
         double min = top - HEADER_PADDING, max = top + height + HEADER_PADDING;
         skyline.include(0, left, min, max);
         for (Range r : ranges) {

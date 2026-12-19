@@ -8,6 +8,18 @@ final class Skyline {
     private final double[] upper = new double[COLUMNS], lower = new double[COLUMNS];
     private final double scale;
     private double offset;
+    private boolean highLedger, lowLedger;
+
+    void note(double y, double top, double bottom) {
+        highLedger |= y <= top - 3 + 1e-6;
+        lowLedger |= y >= bottom + 3 - 1e-6;
+    }
+
+    // Notes on the third ledger line can sit halfway between ordinary staves.
+    // Keep a wider gap there to disambiguate which staff they belong to.
+    double staffClearance(Skyline next, double tighten) {
+        return Math.max(.5, (lowLedger || next.highLedger ? 2 : 1) - tighten);
+    }
 
     Skyline(double width, double top, double bottom) {
         scale = COLUMNS / width;

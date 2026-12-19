@@ -538,6 +538,10 @@ public final class Layout {
         if (!Double.isFinite(width) || width < 30) throw new IllegalArgumentException("Page too narrow");
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
+        // With written turns, give spare height to the space between systems.
+        // Automatic pagination uses the roomier clearance when costing page breaks.
+        boolean fixedPages = paged && paper.spacing().staves() == null
+                && grids.stream().skip(1).anyMatch(grid -> grid.before == Break.PAGE);
         SystemPlan[] plans = planSystems(grids, width);
         var heading = new Heading(score.credits(), paper, width);
         var lyrics = score.staves().stream().map(LyricLayout::new).toList();
@@ -668,6 +672,8 @@ public final class Layout {
                         minimumGap = Math.max(7 - tighten - padding, Math.max(.65, 1.5 - tighten) - extra);
                     }
                 }
+                if (staff != leading && fixedPages)
+                    clearance = previous.staffClearance(skyline, tighten);
                 double needed = staff == leading ? previousBottom + 4 - edge : clearance - previous.separation(skyline);
                 // On compressed pages even sixteenth-space rounding can add a page.
                 // Keep exact clearance when moving the complete staff and its anchors.

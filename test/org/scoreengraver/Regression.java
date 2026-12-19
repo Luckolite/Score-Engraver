@@ -44,6 +44,18 @@ public final class Regression {
     }
 
     private static void staffSpacing() throws Exception {
+        var upper = new Skyline(100, 0, 4);
+        var lower = new Skyline(100, 10, 14);
+        upper.note(6.5, 0, 4);
+        lower.note(7.5, 10, 14);
+        check(upper.staffClearance(lower, 0) == 1, "normal clearance within a written page");
+        upper.note(7, 0, 4);
+        check(upper.staffClearance(lower, 0) == 2, "third ledger line below upper staff");
+        upper = new Skyline(100, 0, 4);
+        lower.note(7, 10, 14);
+        check(upper.staffClearance(lower, 0) == 2 && upper.staffClearance(lower, 1.5) == .5,
+                "third ledger line above lower staff and compression floor");
+
         String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
         String style = "<staffDistance>9</staffDistance><akkoladeDistance>7</akkoladeDistance>"
                 + "<minStaffSpread>4</minStaffSpread><maxStaffSpread>8</maxStaffSpread>"
@@ -629,7 +641,7 @@ public final class Regression {
                 double natural = i == 0 ? 8.5 : 12;
                 double gap = switch (fill) {
                     case SOURCE -> 20.5;
-                    case JUSTIFY -> 68;
+                    case JUSTIFY, BALANCED -> 68;
                     case RAGGED -> natural;
                     case RAGGED_LAST -> i == 0 ? 68 : natural;
                 };
@@ -638,6 +650,20 @@ public final class Regression {
                         "page gap for " + fill + " on page " + (i + 1));
             }
         }
+
+        // Three systems on page one and two on page two. Carry the rule gap,
+        // even though the last page has enough room for a much larger gap.
+        ink.add(new Scene.Line(4, 0, 96, 0, .1));
+        rows.clear();
+        for (int i = 0; i < 5; i++)
+            rows.add(new Pagination.SystemBox(i, i + 1, i == 3, 0, 4, 2, i, i + 1, 0, 0, 1, 0, 0));
+        var five = new Scene(100, 100, ink, List.of());
+        var balanced = Pagination.fit(five, rows, sheet, numbering, SystemLayout.EMPTY, Pagination.Fill.BALANCED);
+        check(balanced.size() == 2 && balanced.get(1).first() == 3, "retain short final page");
+        for (var page : balanced)
+            check(((Scene.Line) page.scene().ink().get(1)).y() == 48, "carry the preceding system gap");
+        var single = Pagination.fit(five, rows.subList(0, 2), sheet, numbering, SystemLayout.EMPTY, Pagination.Fill.BALANCED);
+        check(((Scene.Line) single.get(0).scene().ink().get(1)).y() == 24.5, "natural gap on single page");
     }
 
     private static void nativeCrossBeams() throws Exception {
