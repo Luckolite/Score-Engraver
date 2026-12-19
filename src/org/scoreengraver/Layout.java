@@ -49,7 +49,7 @@ public final class Layout {
             Column current = entry.getKey();
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
-                x += last.grace > 0 ? 1.55 : 2.0 + 2.4 * Math.sqrt(span);
+                x += last.grace > 0 ? 2.15 : 2.0 + 2.4 * Math.sqrt(span);
             }
             x += entry.getValue();
             entry.setValue(x);
@@ -61,6 +61,7 @@ public final class Layout {
     private Scene systems(double width) {
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
+        Curves curves = new Curves(ink);
         double y = 10;
         int count = score.staves().size();
         for (int first = 0; first < grids.size();) {
@@ -88,6 +89,7 @@ public final class Layout {
                     ink.add(new Line(MARGIN, top + i, right, top + i, .11));
                 var bars = score.staves().get(staff);
                 signature(bars.get(first), top, first == 0);
+                int anchorStart = anchors.size();
                 double x = MARGIN + header;
                 for (int i = first; i < end; i++) {
                     Grid grid = grids.get(i);
@@ -97,10 +99,12 @@ public final class Layout {
                     x += grid.width * scale;
                     ink.add(new Line(x, top, x, top + 4, .16));
                 }
+                curves.add(staff, MARGIN + header, right, top, anchors.subList(anchorStart, anchors.size()));
             }
             y += STAFF_DISTANCE * count + 4;
             first = end;
         }
+        curves.draw(score);
         return new Scene(width, y - 6, ink, anchors);
     }
 

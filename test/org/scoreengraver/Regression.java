@@ -24,8 +24,28 @@ public final class Regression {
         String bar = "<measure>" + attributes + note.repeat(8) + "</measure>";
         var score = parse(bar);
         var scene = Layout.engrave(score, 160);
-        check(scene.ink().stream().filter(Scene.Beam.class::isInstance).count() == 12, "beat groups");
+        check(scene.ink().stream().filter(Scene.Beam.class::isInstance).count() == 4, "beat groups");
         check(scene.equals(Layout.engrave(score, 160)), "stable drawing");
+        String shortEnd = note.replace("16th", "32nd");
+        String pulse = attributes.replace(">4<", ">8<") + note.replace(">1<", ">2<").repeat(2);
+        var mixed = Layout.engrave(parse("<measure>" + pulse + shortEnd + "</measure>"), 100);
+        check(mixed.ink().stream().filter(Scene.Beam.class::isInstance).count() == 4, "secondary break");
+        String start = note.replace("</note>", "<notations><slur type='start' placement='above'/>"
+                + "<tied type='start'/></notations></note>");
+        String stop = start.replace("'start'", "'stop'");
+        var split = Layout.engrave(parse("<measure>" + attributes + start + "</measure>"
+                + "<measure><print new-system='yes'/>" + stop + "</measure>"), 100);
+        check(split.ink().stream().filter(Scene.Curve.class::isInstance).count() == 4, "split spans");
+        String grace = "<note><grace slash='yes'/>" + pitch + "<type>eighth</type></note>";
+        var interrupted = Layout.engrave(parse("<measure>" + attributes + note + grace + note + "</measure>"), 90);
+        check(interrupted.ink().stream().filter(Scene.Beam.class::isInstance).count() == 2, "beam through grace");
+        check(interrupted.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .anyMatch(l -> l.x() != l.endX() && l.y() != l.endY()), "grace slash");
+        String declared = "<score-partwise><identification><encoding><supports element='beam' type='yes'/>"
+                + "</encoding></identification><part>" + bar + "</part></score-partwise>";
+        var flagged = Layout.engrave(MusicXml.read(new ByteArrayInputStream(
+                declared.getBytes(StandardCharsets.UTF_8))), 90);
+        check(flagged.ink().stream().noneMatch(Scene.Beam.class::isInstance), "declared beam support");
         var compact = Layout.engrave(parse(bar.repeat(3)), 100);
         check(compact.anchors().stream().map(Scene.Anchor::y).distinct().count() == 1, "avoid orphan bar");
         var poly = parse("<measure>" + attributes + "<note><grace/>" + pitch + "<type>eighth</type></note>"

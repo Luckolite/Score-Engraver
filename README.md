@@ -34,15 +34,20 @@ anchor bounds and rhythmic alignment. Keep private scores and renders outside Gi
 
 The prototype produces a continuous SVG. It supports conventional G, F and C
 clefs, basic signatures, notes, chords, rests, grace spacing, ledger lines,
-selected articulations and explicit or inferred beams. Unsupported markings can
+selected articulations, explicit or inferred beams, grace slashes, slurs and ties. Unsupported markings can
 currently be omitted. Use trusted input only. Do not use for performance editions yet.
 
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
 to compare staff signatures, written pitches, onset times, durations and grace order.
 This checks musical data independently of layout, voice numbering and note order.
 
+Use `java -cp build org.scoreengraver.Reference score.mscz page-1.svg page-2.svg`
+with MuseScore SVG exports of the same input. This compares counts of noteheads,
+rests, dots, slurs, ties, grace slashes, flags, beams, articulations and ornaments.
+Matching counts do not establish placement or appearance.
+
 MuseScore import covers basic concert-pitch scores using measure/voice elements.
-Native beam overrides, transposition, some markings and legacy variants still need work.
+Transposition, overlapping native spans, some markings and legacy variants still need work.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 Remaining work includes changes within measures, voice collision handling,

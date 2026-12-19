@@ -44,10 +44,18 @@ public record Score(List<List<Bar>> staves) {
         public Bar { events = Accidentals.resolve(events, fifths); }
     }
 
+    public enum CurveKind { SLUR, TIE }
+    public record Endpoint(CurveKind kind, boolean start, int number, int direction) {}
+    public enum BeamMode { AUTO, START, JOIN, SINGLE, BREAK_SECONDARY, BREAK_TERTIARY }
+    public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints) {
+        static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of());
+        public Style { endpoints = List.copyOf(endpoints); }
+    }
+
     /** Step is diatonic from C0. A null step denotes a rest. */
     public record Event(Time onset, Time duration, String voice, Integer step, int alter,
                         String accidental, int value, int dots, int stem, boolean grace,
-                        int graceIndex, boolean visible, List<String> beams, List<String> marks) {
+                        int graceIndex, boolean visible, List<String> beams, List<String> marks, Style style) {
         public Event {
             beams = List.copyOf(beams);
             marks = List.copyOf(marks);

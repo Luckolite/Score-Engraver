@@ -37,7 +37,7 @@ final class Accidentals {
                 default -> throw new IllegalArgumentException("Unsupported alteration " + e.alter());
             };
             ordered[index] = new Event(e.onset(), e.duration(), e.voice(), e.step(), e.alter(), sign,
-                    e.value(), e.dots(), e.stem(), e.grace(), e.graceIndex(), e.visible(), e.beams(), e.marks());
+                    e.value(), e.dots(), e.stem(), e.grace(), e.graceIndex(), e.visible(), e.beams(), e.marks(), e.style());
         }
         return List.of(ordered);
     }

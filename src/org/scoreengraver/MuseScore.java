@@ -86,13 +86,16 @@ final class MuseScore {
                         };
                         if (item.getTagName().equals("Rest")) {
                             events.add(new Event(cursor, duration, id, null, 0, "", value, dots,
-                                    direction, false, 0, visible(item), List.of(), List.of()));
+                                    direction, false, 0, visible(item), List.of(), List.of(), Style.DEFAULT));
                         } else {
+                            boolean first = true;
+                            var marks = marks(item);
                             for (Element note : children(item, "Note")) {
                                 Pitch p = pitch(note);
                                 events.add(new Event(cursor, duration, id, p.step, p.alter,
                                         accidental(note), value, dots, direction, grace, graceIndex,
-                                        visible(item) && visible(note), List.of(), marks(item)));
+                                        visible(item) && visible(note), List.of(), marks, style(item, note, first)));
+                                first = false;
                             }
                         }
                         cursor = cursor.plus(duration);
@@ -136,6 +139,37 @@ final class MuseScore {
         int c = midi - alter - NATURAL[degree];
         if (c % 12 != 0) throw new SAXException("Inconsistent tonal pitch class");
         return new Pitch(7 * (c / 12 - 1) + degree, alter);
+    }
+
+    private static Style style(Element chord, Element note, boolean first) {
+        BeamMode mode = switch (text(chord, "BeamMode")) {
+            case "begin" -> BeamMode.START;
+            case "mid" -> BeamMode.JOIN;
+            case "no" -> BeamMode.SINGLE;
+            case "begin16" -> BeamMode.BREAK_SECONDARY;
+            case "begin32" -> BeamMode.BREAK_TERTIARY;
+            default -> BeamMode.AUTO;
+        };
+        List<Endpoint> endpoints = new ArrayList<>();
+        if (first) endpoints(chord, CurveKind.SLUR, endpoints);
+        endpoints(note, CurveKind.TIE, endpoints);
+        return new Style(mode, has(chord, "acciaccatura"), endpoints);
+    }
+
+    private static void endpoints(Element parent, CurveKind kind, List<Endpoint> result) {
+        String name = kind == CurveKind.SLUR ? "Slur" : "Tie";
+        for (Element span : children(parent, "Spanner")) {
+            if (!name.equals(span.getAttribute("type"))) continue;
+            int direction = 0;
+            for (Element detail : children(span, name))
+                direction = switch (text(detail, "up")) {
+                    case "up" -> 1;
+                    case "down" -> -1;
+                    default -> 0;
+                };
+            if (has(span, "prev")) result.add(new Endpoint(kind, false, 1, 0));
+            if (has(span, "next")) result.add(new Endpoint(kind, true, 1, direction));
+        }
     }
 
     private static boolean visible(Element item) {

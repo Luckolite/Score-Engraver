@@ -21,6 +21,18 @@ public final class Svg {
                 out.append("<path stroke='black' stroke-width='").append(l.thickness())
                         .append("' d='M").append(l.x()).append(' ').append(l.y())
                         .append('L').append(l.endX()).append(' ').append(l.endY()).append("'/>");
+            } else if (op instanceof Curve c) {
+                double dx = (c.endX() - c.x()) / 3;
+                double dy = (c.endY() - c.y()) / 3;
+                double left = c.y() + dy + c.lift(), right = c.endY() - dy + c.lift();
+                out.append("<path class='").append(c.kind()).append("' d='M")
+                        .append(c.x()).append(' ').append(c.y())
+                        .append('C').append(c.x() + dx).append(' ').append(left).append(' ')
+                        .append(c.endX() - dx).append(' ').append(right).append(' ')
+                        .append(c.endX()).append(' ').append(c.endY())
+                        .append('C').append(c.endX() - dx).append(' ').append(right + c.thickness()).append(' ')
+                        .append(c.x() + dx).append(' ').append(left + c.thickness()).append(' ')
+                        .append(c.x()).append(' ').append(c.y()).append("Z'/>");
             } else if (op instanceof Beam b) {
                 out.append("<path d='M").append(b.x()).append(' ').append(b.y())
                         .append('L').append(b.endX()).append(' ').append(b.endY())

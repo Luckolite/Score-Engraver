@@ -19,6 +19,10 @@ public final class MusicXml {
 
     static Score read(Element root) throws SAXException {
         if (!root.getTagName().equals("score-partwise")) throw new SAXException("Expected score-partwise");
+        boolean explicitBeams = children(root, "identification").stream()
+                .flatMap(i -> children(i, "encoding").stream())
+                .flatMap(e -> children(e, "supports").stream())
+                .anyMatch(s -> "beam".equals(s.getAttribute("element")) && "yes".equals(s.getAttribute("type")));
         List<List<Bar>> result = new ArrayList<>();
         for (Element part : children(root, "part")) {
             List<Staff> group = new ArrayList<>();
@@ -53,7 +57,7 @@ public final class MusicXml {
                                 cursor = cursor.plus(duration);
                                 graceIndex = grace ? graceIndex + 1 : 0;
                             }
-                            group.get(number(e, "staff", 1) - 1).events.add(note(e, onset, duration, graceIndex));
+                            group.get(number(e, "staff", 1) - 1).events.add(note(e, onset, duration, graceIndex, explicitBeams));
                         }
                     }
                 }
@@ -99,7 +103,7 @@ public final class MusicXml {
         }
     }
 
-    private static Event note(Element e, Time onset, Time duration, int graceIndex) {
+    private static Event note(Element e, Time onset, Time duration, int graceIndex, boolean explicitBeams) {
         Integer step = null;
         int alter = 0;
         if (!has(e, "rest")) {
@@ -111,11 +115,30 @@ public final class MusicXml {
         int value = Durations.value(text(e, "type"));
         int stem = switch (text(e, "stem")) { case "up" -> 1; case "down" -> -1; default -> 0; };
         List<String> marks = new ArrayList<>();
+        List<Endpoint> endpoints = new ArrayList<>();
+        boolean slash = children(e, "grace").stream().anyMatch(g -> "yes".equals(g.getAttribute("slash")));
         for (Element notation : children(e, "notations"))
-            for (Element group : children(notation, null))
-                for (Element mark : children(group, null)) marks.add(mark.getTagName());
+            for (Element group : children(notation, null)) {
+                if (group.getTagName().equals("slur") || group.getTagName().equals("tied")) {
+                    String type = group.getAttribute("type");
+                    if (!type.equals("start") && !type.equals("stop")) continue;
+                    String number = group.getAttribute("number");
+                    int direction = switch (group.getAttribute("placement")) {
+                        case "above" -> 1;
+                        case "below" -> -1;
+                        default -> 0;
+                    };
+                    endpoints.add(new Endpoint(group.getTagName().equals("slur") ? CurveKind.SLUR : CurveKind.TIE,
+                            type.equals("start"), number.isEmpty() ? 1 : Integer.parseInt(number), direction));
+                } else {
+                    for (Element mark : children(group, null)) marks.add(mark.getTagName());
+                }
+            }
+        List<String> beams = children(e, "beam").stream().map(Node::getTextContent).toList();
+        BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
         return new Event(onset, duration, text(e, "voice"), step, alter, text(e, "accidental"),
                 value, children(e, "dot").size(), stem, has(e, "grace"), graceIndex,
-                !"no".equals(e.getAttribute("print-object")), children(e, "beam").stream().map(Node::getTextContent).toList(), marks);
+                !"no".equals(e.getAttribute("print-object")), beams, marks,
+                new Style(mode, slash, endpoints));
     }
 }
