@@ -83,6 +83,28 @@ public final class Regression {
             double wide = notes.get(5).x() - notes.get(4).x();
             check(Math.abs(wide / plain - 1.5) < 1e-8, "native relative measure spacing");
         }
+        String eighth = chord.replace("quarter", "eighth");
+        String mixed = "<Measure><voice>" + eighth + chord + eighth + chord.repeat(2) + "</voice></Measure>";
+        String source = "<museScore><Score>%s<Staff id='1'>%s</Staff></Score></museScore>";
+        for (double ratio : new double[]{1, 1.1, 1.5, 2}) {
+            String style = "<Style><measureSpacing>" + ratio + "</measureSpacing></Style>";
+            String xml = source.formatted(style, mixed);
+            var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var notes = Layout.engrave(MuseScore.read(root, null), 96).anchors();
+            double shortGap = notes.get(1).headX() - notes.get(0).headX();
+            double longGap = notes.get(2).headX() - notes.get(1).headX();
+            check(Math.abs(longGap / shortGap - ratio) < 1e-8, "duration doubling uses saved spacing ratio");
+        }
+        String dense = "<Measure><voice>" + chord.replace("quarter", "16th").repeat(16) + "</voice></Measure>";
+        String section = dense.repeat(3) + dense.replace("<voice>", "<LayoutBreak><subtype>line</subtype></LayoutBreak><voice>");
+        String xml = source.formatted("", section + dense);
+        String external = "<museScore><Style><measureSpacing>1.15</measureSpacing></Style></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var style = Xml.parse(new ByteArrayInputStream(external.getBytes(StandardCharsets.UTF_8)));
+        var styled = MuseScore.read(root, style);
+        var wide = new Paper(128, 160, 4, 4, 6, 6, Paper.A4.spaceMm());
+        check(styled.spacingRatio() == 1.15 && Layout.prepare(styled, wide).boxes().get(0).end() == 4,
+                "flat external spacing keeps a dense written line intact");
     }
 
     private static void inferredNotation() throws Exception {

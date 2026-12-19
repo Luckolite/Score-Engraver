@@ -8,7 +8,15 @@ import java.util.Set;
 
 /** Sounding time and written duration are independent, particularly for tuplets. */
 public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
-                    List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility) {
+                    List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
+                    double spacingRatio) {
+    public static final double DEFAULT_SPACING_RATIO = 1.5;
+
+    public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
+                 List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility) {
+        this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, visibility, DEFAULT_SPACING_RATIO);
+    }
+
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                  List<Credits.Entry> credits, Numbering numbering, PartNames names) {
         this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, StaffVisibility.ALL);
@@ -23,6 +31,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public Score {
+        if (!(spacingRatio >= 1 && spacingRatio <= 2))
+            throw new IllegalArgumentException("Spacing ratio must be between uniform and proportional");
         credits = List.copyOf(credits);
         joinedBarlines = Set.copyOf(joinedBarlines);
         for (int index : joinedBarlines)

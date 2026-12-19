@@ -159,7 +159,10 @@ and `Svg.render(scene, font)`.
   metadata as a fallback. Rights text follows the final system. PartNames
   handles full instrument names and abbreviations. Numbering keeps printed
   measure labels independent of zero-based event indices.
-* Layout reads current and legacy MuseScore measure stretch. In tight written
+* Layout reads current and legacy MuseScore measure stretch. It also reads
+  `measureSpacing` from embedded and packaged styles. Doubling a duration
+  multiplies its nominal gap by this ratio, from uniform spacing (1) to
+  proportional spacing (2). The default is 1.5. In tight written
   systems, it reserves space for short notes before distributing the remaining
   width. A run of whole-measure rests can contract while keeping each bar
   separately numbered and playable.

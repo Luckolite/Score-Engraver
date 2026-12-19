@@ -65,10 +65,19 @@ final class MuseScore {
         }
         moves.apply(staves);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
-                StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style),
+                StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles), Credits.nativeScore(score),
-                Numbering.nativeScore(score, style == null ? score : style),
-                PartNames.nativeScore(score, styles, staves.size()), StaffVisibility.nativeStyle(styles));
+                Numbering.nativeScore(score, styles),
+                PartNames.nativeScore(score, styles, staves.size()), StaffVisibility.nativeStyle(styles),
+                spacingRatio(styles));
+    }
+
+    private static double spacingRatio(Element styles) {
+        for (Element style : children(styles, "Style")) {
+            double ratio = decimal(style, "measureSpacing", Score.DEFAULT_SPACING_RATIO);
+            if (ratio >= 1 && ratio <= 2) return ratio;
+        }
+        return Score.DEFAULT_SPACING_RATIO;
     }
 
     private static final class Staff {

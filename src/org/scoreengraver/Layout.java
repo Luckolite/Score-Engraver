@@ -17,6 +17,7 @@ public final class Layout {
     private final List<Ink> ink = new ArrayList<>();
     private final List<Anchor> anchors = new ArrayList<>();
     private final Score score;
+    private final double spacingExponent;
     private final RestGroups rests;
     private final CrossBeams cross = new CrossBeams();
     private final Arpeggios arpeggios = new Arpeggios();
@@ -48,6 +49,7 @@ public final class Layout {
     private Layout(Score score, double staffDistance, Paper paper) {
         this.paper = paper;
         this.score = score;
+        spacingExponent = Math.log(score.spacingRatio()) / Math.log(2);
         rests = new RestGroups(score);
         this.staffDistance = staffDistance;
     }
@@ -176,7 +178,7 @@ public final class Layout {
                     double gap = rhythm(span);
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
-                    double minimum = Math.max(1.45, .55 * gap);
+                    double minimum = minimumGap(gap, span, 1.45);
                     reserve += minimum;
                     rhythmic += Math.max(minimum, gap * stretch);
                 }
@@ -195,10 +197,11 @@ public final class Layout {
             fixed += trailing.getOrDefault(current, 0.0);
             last = current;
         }
-        double tail = last == null ? 1.25 : Math.max(1.2, rhythm(duration.quarters() - last.onset.quarters()) - 1);
+        double remaining = last == null ? 0 : duration.quarters() - last.onset.quarters();
+        double tail = last == null ? 1.25 : Math.max(1.2, rhythm(remaining) - 1);
         boolean silent = columns.size() <= 1 && plans.stream().flatMap(List::stream)
                 .allMatch(c -> c.event().step() == null);
-        double minimumTail = silent ? Math.min(tail, 2.35) : Math.max(1.1, .55 * tail);
+        double minimumTail = silent ? Math.min(tail, 2.35) : minimumGap(tail, remaining, 1.1);
         Space width = new Space(fixed + 1, rhythmic + Math.max(minimumTail, tail * stretch), reserve + minimumTail);
         Underlay words = syllables.isEmpty() ? null : new Underlay(offsets, syllables, extensions, width);
         int count = rests.count(bar);
@@ -269,9 +272,15 @@ public final class Layout {
         return low;
     }
 
-    private static double rhythm(double quarters) {
-        // A duration doubling gives roughly 50% more space. Keep short notes legible.
-        return Math.max(1.7, 2.15 * Math.pow(quarters * 4, .58));
+    // A flatter spacing curve gives brief notes more room at normal density.
+    // Their glyphs still fit at the same minimum on a crowded written line.
+    private static double minimumGap(double gap, double quarters, double bearing) {
+        return quarters <= .25 ? bearing : Math.max(bearing, .55 * gap);
+    }
+
+    private double rhythm(double quarters) {
+        // Anchor the quarter note. Each doubling multiplies its gap by the score's spacing ratio.
+        return Math.max(1.7, 4.8 * Math.pow(quarters, spacingExponent));
     }
 
     private static Signatures inline(Bar bar, Time time) {
