@@ -27,9 +27,12 @@ public record PartNames(List<Part> parts) {
             }
             offset = end;
         }
-        if (parts.size() == 1 && offset == count)
+        if (parts.size() == 1 && offset == count) {
+            boolean hide = score.getParentNode() instanceof Element root && root.getAttribute("version").startsWith("2.");
             for (Element style : children(styles, "Style"))
-                if (number(style, "hideInstrumentNameIfOneInstrument", 0) != 0) parts.clear();
+                hide = number(style, "hideInstrumentNameIfOneInstrument", hide ? 1 : 0) != 0;
+            if (hide) parts.clear();
+        }
         return new PartNames(parts);
     }
 

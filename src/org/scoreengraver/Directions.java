@@ -110,23 +110,32 @@ final class Directions {
             }
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
             case "Expression", "StaffText" -> {
-                Mark mark = item.getTagName().equals("Expression") ? EXPRESSION : WORDS;
+                Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
+                        : text(item, "style").equals("System") ? SYSTEM_TEXT : WORDS;
                 var font = (Element) item.getElementsByTagName("font").item(0);
                 boolean bold = item.getElementsByTagName("b").getLength() > 0;
                 boolean italic = mark == EXPRESSION || item.getElementsByTagName("i").getLength() > 0;
                 add(result, time, mark, richText(item), placement,
                         new TextStyle(bold, italic, font == null ? 1.8 : size(font.getAttribute("size"))));
             }
-            case "Tempo" -> add(result, time, TEMPO, richText(item), placement);
+            case "Tempo" -> {
+                // Older scores often hide playback-only tempo ramps with white ink.
+                for (Element color : children(item, "color")) {
+                    if ("0".equals(color.getAttribute("a")) || ("255".equals(color.getAttribute("r"))
+                            && "255".equals(color.getAttribute("g")) && "255".equals(color.getAttribute("b")))) return;
+                }
+                add(result, time, TEMPO, richText(item), placement);
+            }
             case "RehearsalMark" -> add(result, time, REHEARSAL, richText(item), placement);
+            case "Ottava" -> {
+                String label = text(item, "subtype");
+                if (label.matches("(8v|15m|22m)[ab]"))
+                    result.add(new Direction(time, OCTAVE, label, label.endsWith("b")));
+            }
             case "Spanner" -> {
                 if ("Ottava".equals(item.getAttribute("type"))) {
                     if (has(item, "prev")) add(result, time, OCTAVE_END, "stop", placement);
-                    for (Element ottava : children(item, "Ottava")) {
-                        String label = text(ottava, "subtype");
-                        if (label.matches("(8v|15m|22m)[ab]"))
-                            result.add(new Direction(time, OCTAVE, label, label.endsWith("b")));
-                    }
+                    for (Element ottava : children(item, "Ottava")) nativeItem(ottava, time, result);
                     return;
                 }
                 if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) return;
@@ -149,7 +158,7 @@ final class Directions {
                 if (n.getNodeName().equals("sym")) {
                     value.append(switch (n.getTextContent()) {
                         case "metNoteHalfUp" -> beat("half");
-                        case "metNoteQuarterUp" -> beat("quarter");
+                        case "unicodeNoteQuarterUp", "metNoteQuarterUp" -> beat("quarter");
                         case "metNote8thUp" -> beat("eighth");
                         case "metAugmentationDot" -> ".";
                         default -> "";

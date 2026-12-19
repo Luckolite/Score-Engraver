@@ -18,11 +18,12 @@ final class MuseScore {
         List<List<Bar>> staves = new ArrayList<>();
         Element score = scores.get(0);
         FormReader form = new FormReader();
+        StaffMoves moves = new StaffMoves();
         Element styles = style == null ? score : style;
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         for (Element staff : children(score, "Staff")) {
-            var state = new Staff();
+            var state = new Staff(moves, staves.size());
             if (!concert && staves.size() < definitions.size()) {
                 var part = (Element) definitions.get(staves.size()).getParentNode();
                 for (Element instrument : children(part, "Instrument")) {
@@ -32,12 +33,16 @@ final class MuseScore {
                 }
             }
             state.division = number(score, "Division", 480);
-            if (staves.size() < definitions.size())
-                for (var type : children(definitions.get(staves.size()), "StaffType"))
+            if (staves.size() < definitions.size()) {
+                Element definition = definitions.get(staves.size());
+                String initial = text(definition, "defaultClef");
+                if (!initial.isEmpty()) state.track.clef(Time.ZERO, clef(initial));
+                for (var type : children(definition, "StaffType"))
                     if ("tablature".equals(type.getAttribute("group"))) {
                         state.strings = number(type, "lines", 6);
                         state.track.clef(Time.ZERO, clef("TAB"));
                     }
+            }
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, "Measure")) {
                 // MuseScore inserts a display measure after the first real bar of a rest run.
@@ -50,6 +55,7 @@ final class MuseScore {
             }
             staves.add(bars);
         }
+        moves.apply(staves);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(style == null ? score : style),
                 form.finish(staves.isEmpty() ? 0 : staves.get(0).size()), Credits.nativeScore(score),
@@ -58,6 +64,16 @@ final class MuseScore {
     }
 
     private static final class Staff {
+        private final StaffMoves moves;
+        private final int staff;
+        private final java.util.Set<String> ottavas = new java.util.HashSet<>();
+        private int barIndex;
+
+        Staff(StaffMoves moves, int staff) {
+            this.moves = moves;
+            this.staff = staff;
+        }
+
         Transposition written = new Transposition(0, 0);
         final SignatureTrack track = new SignatureTrack();
         int strings = 6, division;
@@ -83,6 +99,7 @@ final class MuseScore {
                 if (type.equals("page")) before = Break.PAGE;
                 else if (before == Break.AUTO && !type.equals("nobreak")) before = Break.SYSTEM;
             }
+            barIndex++;
             return bar;
         }
 
@@ -90,12 +107,21 @@ final class MuseScore {
             Time cursor = Time.ZERO;
             int graceIndex = 0;
             var ratios = new ArrayDeque<Time>();
+            var beams = LegacyBeams.read(layer);
             var starts = new ArrayDeque<Tuplets.Start>();
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
                     case "Harmony" -> Harmony.nativeItem(item, cursor, directions);
                     case "Fermata", "Tempo", "StaffText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                             Directions.nativeItem(item, cursor, directions);
+                    case "Ottava" -> {
+                        ottavas.add(item.getAttribute("id"));
+                        Directions.nativeItem(item, cursor, directions);
+                    }
+                    case "endSpanner" -> {
+                        if (ottavas.remove(item.getAttribute("id")))
+                            directions.add(new Direction(cursor, Mark.OCTAVE_END, "stop", false));
+                    }
                     case "tick" -> {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
                         cursor = absolute.plus(new Time(-measureStart.numerator(), measureStart.denominator()));
@@ -124,6 +150,7 @@ final class MuseScore {
                         tuplets.add(starts.pop().end(cursor));
                     }
                     case "Chord", "Rest" -> {
+                        int firstEvent = events.size();
                         if (visible(item)) {
                             int start = directions.size();
                             for (Element mark : children(item, "Articulation"))
@@ -173,10 +200,12 @@ final class MuseScore {
                                 Pitch p = pitch(note, written);
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         accidental(note), value, dots, direction, grace, graceIndex,
-                                        visible(item) && visible(note), List.of(), marks, style(item, note, first)));
+                                        visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks, style(item, note, first)));
                                 first = false;
                             }
                         }
+                        int move = number(item, "move", 0);
+                        if (move != 0) moves.add(barIndex, staff, move, firstEvent, events.size());
                         cursor = cursor.plus(duration);
                     }
                 }
@@ -259,6 +288,12 @@ final class MuseScore {
     }
 
     private static void endpoints(Element parent, List<Endpoint> result) {
+        if (parent.getTagName().equals("Note")) {
+            for (Element tie : children(parent, "Tie"))
+                result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0));
+            for (Element stop : children(parent, "endSpanner"))
+                result.add(new Endpoint(CurveKind.TIE, false, legacyId(stop), 0));
+        }
         for (Element span : children(parent, "Spanner")) {
             String name = span.getAttribute("type");
             CurveKind type = switch (name) {
@@ -280,6 +315,11 @@ final class MuseScore {
         }
     }
 
+    private static int legacyId(Element item) {
+        String id = item.getAttribute("id");
+        return id.isEmpty() ? 1 : Integer.parseInt(id);
+    }
+
     private static boolean visible(Element item) {
         return !"0".equals(text(item, "visible"));
     }
@@ -294,7 +334,7 @@ final class MuseScore {
                 case "articMarcato" -> result.add("strong-accent");
                 case "articTenuto" -> result.add("tenuto");
                 case "articStaccato" -> result.add("staccato");
-                case "ornamentShortTrill" -> result.add("inverted-mordent");
+                case "prall", "ornamentShortTrill" -> result.add("inverted-mordent");
             }
         }
         return result;

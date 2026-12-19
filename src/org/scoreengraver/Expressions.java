@@ -161,7 +161,7 @@ final class Expressions {
             case HARMONY -> 1.25 * d.value().length();
             case DYNAMIC -> 1.5 * d.value().length();
             case TEMPO -> 1.1 * d.value().length();
-            case WORDS, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * d.value().length();
+            case WORDS, SYSTEM_TEXT, EXPRESSION -> d.style().size() * (d.style().bold() ? .56 : .48) * d.value().length();
             default -> .86 * d.value().length();
         };
     }

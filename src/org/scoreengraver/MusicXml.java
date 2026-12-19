@@ -29,6 +29,7 @@ public final class MusicXml {
         for (Element part : children(root, "part")) {
             List<Staff> group = new ArrayList<>();
             group.add(new Staff());
+            var placement = new PartPlacement();
             int divisions = 1;
             for (Element measure : children(part, "measure")) {
                 Time cursor = Time.ZERO, onset = cursor;
@@ -37,6 +38,7 @@ public final class MusicXml {
                 for (Element e : children(measure, null)) {
                     switch (e.getTagName()) {
                         case "print" -> {
+                            placement.layout(e);
                             if ("yes".equals(e.getAttribute("new-page"))) before = Break.PAGE;
                             else if (before == Break.AUTO && "yes".equals(e.getAttribute("new-system")))
                                 before = Break.SYSTEM;
@@ -66,15 +68,20 @@ public final class MusicXml {
                                 cursor = cursor.plus(duration);
                                 graceIndex = grace ? graceIndex + 1 : 0;
                             }
-                            Staff staff = group.get(number(e, "staff", 1) - 1);
                             Event event = note(e, onset, duration, graceIndex, explicitBeams, result.size());
+                            Staff staff = group.get(placement.staff(e, event, group.size()));
                             staff.events.add(event);
                             if (event.visible()) Directions.note(e, onset, staff.directions, staff.events.size() - 1);
                             staff.tuplets.accept(e, event);
                         }
                     }
                 }
-                for (Staff staff : group) staff.finish(before);
+                boolean shifted = false;
+                for (Staff staff : group) shifted |= staff.prepareOctaves();
+                for (Staff staff : group) {
+                    if (shifted) staff.applyOctaves(group, placement);
+                    staff.finish(before);
+                }
             }
             form.musicXml(part);
             groups.part(part, result.size(), group.size());
@@ -116,9 +123,10 @@ public final class MusicXml {
             }
         }
 
-        void finish(Break before) {
-            // MusicXML pitch includes ottava playback. MSCX already stores the written octave.
-            var shifts = new java.util.TreeMap<Time, Integer>();
+        final java.util.NavigableMap<Time, Integer> shifts = new java.util.TreeMap<>();
+
+        boolean prepareOctaves() {
+            shifts.clear();
             shifts.put(Time.ZERO, octaveShift);
             for (Direction d : directions) {
                 if (d.mark() == Mark.OCTAVE_END) shifts.put(d.time(), 0);
@@ -128,9 +136,22 @@ public final class MusicXml {
                 }
             }
             octaveShift = shifts.lastEntry().getValue();
-            if (shifts.size() > 1 || octaveShift != 0)
-                events.replaceAll(e -> e.step() == null ? e
-                        : e.spelled(e.step() + 7 * shifts.floorEntry(e.onset()).getValue(), e.accidental()));
+            return shifts.size() > 1 || octaveShift != 0;
+        }
+
+        void applyOctaves(List<Staff> group, PartPlacement placement) {
+            // Use an explicit local shift first, then the voice's source staff.
+            events.replaceAll(e -> {
+                if (e.step() == null) return e;
+                int shift = shifts.floorEntry(e.onset()).getValue();
+                int origin = placement.origin(e.voice());
+                if (shift == 0 && origin >= 0)
+                    shift = group.get(origin).shifts.floorEntry(e.onset()).getValue();
+                return shift == 0 ? e : e.spelled(e.step() + 7 * shift, e.accidental());
+            });
+        }
+
+        void finish(Break before) {
             bars.add(track.finish(before, strings, events, directions, tuplets.finish()));
             directions.clear();
             events.clear();

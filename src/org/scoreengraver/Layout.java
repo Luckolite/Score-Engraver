@@ -372,7 +372,8 @@ public final class Layout {
                 // A stop exactly at a system break belongs to the preceding line.
                 if (end < bars.size()) {
                     for (Direction d : bars.get(end).directions())
-                        if (d.mark() == Mark.STOP && d.time().equals(Time.ZERO)) marks.add(d, right - .45);
+                        if ((d.mark() == Mark.STOP || d.mark() == Mark.OCTAVE_END) && d.time().equals(Time.ZERO))
+                            marks.add(d, right - .45);
                 }
                 var extent = marks.finish(ink, inkStart, left + header, right, top, start.height(), width);
                 extent = lyrics.get(staff).draw(ink, extent, left + header, right);

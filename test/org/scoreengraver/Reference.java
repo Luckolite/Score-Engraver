@@ -25,6 +25,7 @@ public final class Reference {
             case DYNAMIC -> "Dynamic";
             case EXPRESSION -> "Expression";
             case WORDS -> "StaffText";
+            case SYSTEM_TEXT -> "SystemText";
             case ENDING -> "EndingLabel";
             case REHEARSAL -> "RehearsalMark";
             default -> throw new AssertionError("Unexpected label");
@@ -68,6 +69,11 @@ public final class Reference {
                             && !nodes.item(j).getNodeName().equals("path")) continue;
                     if (tag == null) continue;
                     String name = tag.getNodeValue();
+                    if (name.equals("Tempo") && nodes.item(j) instanceof org.w3c.dom.Element tempo
+                            && "#ffffff".equalsIgnoreCase(tempo.getAttribute("fill"))) continue;
+                    // Unfinished legacy slurs may export as a single move with no drawn segment.
+                    if (name.equals("SlurSegment") && nodes.item(j) instanceof org.w3c.dom.Element path
+                            && path.getAttribute("d").matches("[Mm][-0-9.eE+, ]+")) continue;
                     if (name.equals("Arpeggio") && rolls.continues((org.w3c.dom.Element) nodes.item(j))) continue;
                     // Transparent reference_renderer grobs keep their class but draw no paths.
                     if (nodes.item(j) instanceof org.w3c.dom.Element group && group.getNodeName().equals("g")
@@ -134,7 +140,7 @@ public final class Reference {
         String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "SlurSegment", "TieSegment",
                 "StemSlash", "Hook", "Beam", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
+                "StaffText", "SystemText", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "OttavaSegment", "Bracket", "Lyrics", "Fermata", "Fingering", "GlissandoSegment", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = lily ? switch (key) {
                 case "Note" -> "NoteHead";

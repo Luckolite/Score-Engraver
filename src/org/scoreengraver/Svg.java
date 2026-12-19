@@ -154,7 +154,7 @@ public final class Svg {
             case HARMONY -> "2.15px sans-serif";
             case REHEARSAL -> "bold 2.3px serif";
             case TEMPO -> "bold 1.85px serif";
-            case WORDS, EXPRESSION -> (label.style().italic() ? "italic " : "")
+            case WORDS, SYSTEM_TEXT, EXPRESSION -> (label.style().italic() ? "italic " : "")
                     + (label.style().bold() ? "bold " : "") + label.style().size() + "px serif";
             default -> "italic 1.8px serif";
         };

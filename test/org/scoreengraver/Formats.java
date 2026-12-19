@@ -63,10 +63,55 @@ final class Formats {
         require(nativeScore.names().indent(true, 100) > 0);
     }
 
+    private static void staffChanges(Path file) throws Exception {
+        Files.writeString(file, """
+                <museScore version="2.06"><Score>
+                <Style><Spatium>1.75</Spatium><page-layout><page-width>1200</page-width>
+                  <page-height>1600</page-height><page-margins type="odd"><left-margin>70</left-margin>
+                  </page-margins></page-layout></Style>
+                <Part><Staff/><Staff><defaultClef>F</defaultClef></Staff></Part>
+                <Staff><Measure><Rest><move>1</move><durationType>measure</durationType></Rest></Measure></Staff>
+                <Staff><Measure>
+                  <Chord><durationType>quarter</durationType><Note><pitch>48</pitch></Note></Chord>
+                  <Ottava id="3"><subtype>8va</subtype></Ottava>
+                  <Chord><move>-1</move><durationType>quarter</durationType>
+                    <Note><pitch>72</pitch><Fingering><text>3</text></Fingering><Tie id="6"/></Note></Chord>
+                  <Chord><move>-1</move><durationType>quarter</durationType>
+                    <Note><pitch>72</pitch><endSpanner id="6"/></Note></Chord>
+                  <endSpanner id="3"/>
+                </Measure></Staff></Score></museScore>
+                """);
+        Score score = ScoreFiles.read(file);
+        var top = score.staves().get(0).get(0);
+        var bottom = score.staves().get(1).get(0);
+        require(score.paper().width() == 120 && score.paper().height() == 160 && score.paper().left() == 7);
+        require(bottom.opening().clef().glyph() == 0xe062);
+        require(bottom.events().stream().anyMatch(e -> e.step() == null && e.onset().equals(Time.ZERO)));
+        require(top.events().size() == 2 && top.events().get(0).onset().equals(new Time(1, 1)));
+        require(top.directions().get(0).eventIndex() == 0);
+        var scene = Layout.engrave(score, 100);
+        require(scene.ink().stream().anyMatch(op -> op instanceof Scene.Curve c && c.kind() == CurveKind.TIE));
+        require(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()));
+        Files.writeString(file, """
+                <score-partwise><part><measure><print><staff-layout number="2"><staff-distance>64</staff-distance>
+                </staff-layout></print><attributes><staves>2</staves></attributes>
+                <note default-y="-114"><rest measure="yes"/><duration>4</duration><voice>1</voice><staff>1</staff></note>
+                <backup><duration>4</duration></backup>
+                <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>5</voice><staff>2</staff></note>
+                <direction><direction-type><octave-shift type="down" size="8"/></direction-type><staff>2</staff></direction>
+                <note><pitch><step>C</step><octave>6</octave></pitch><duration>1</duration><voice>5</voice><staff>1</staff></note>
+                </measure></part></score-partwise>
+                """);
+        Score xml = ScoreFiles.read(file);
+        require(xml.staves().get(0).get(0).events().get(0).step().equals(top.events().get(0).step()));
+        require(xml.staves().get(1).get(0).events().get(0).step() == null);
+    }
+
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
             credits(file);
+            staffChanges(file);
             String empty = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
             Files.writeString(file, "<museScore version='4.00'><Score><Staff>" + empty
                     + empty.replace("<Measure>", "<Measure><multiMeasureRest>2</multiMeasureRest>")
