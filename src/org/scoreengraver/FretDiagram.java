@@ -200,25 +200,31 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         return Math.max(0, Math.max(markerRadius() + .05, stop + .08) - .5);
     }
 
-    double gridTop(String name) {
+    double gridTop(String name) { return gridTop(name, List.of()); }
+
+    double gridTop(String name, List<DegreeStack> stacks) {
         double above = horizontal ? extraRim() + (legend.right && !legend.position.isBlank() ? 1.65 : .5)
                 : markerOffset() + markerRadius() + .32;
         if (name.isBlank()) return above * scale;
         double edge = horizontal ? .04 : topRule() / 2;
         double label = HarmonyFonts.scale(legend.chordStyle);
-        return Math.max(2.5 * label + above * scale, HarmonyLayout.ASCENT * label + spacing.chord + edge * scale);
+        if (legend.chordStyle.enclosure().visible()) {
+            var box = HarmonyLayout.frame(name, stacks, legend.chordStyle);
+            return box.height() + legend.chordStyle.enclosure().stroke()
+                    + Math.max(above * scale, spacing.chord + edge * scale);
+        }
+        return 2 * degreePadding(stacks) + Math.max(2.5 * label + above * scale,
+                HarmonyLayout.ASCENT * label + spacing.chord + edge * scale);
     }
     double degreePadding(List<DegreeStack> stacks) {
         return DegreeStack.padding(stacks) * HarmonyFonts.scale(legend.chordStyle);
     }
 
-    double height(String name, List<DegreeStack> stacks) {
-        return height(name) + 2 * degreePadding(stacks);
-    }
+    double height(String name) { return height(name, List.of()); }
 
-    double height(String name) {
+    double height(String name, List<DegreeStack> stacks) {
         double below = horizontal ? extraRim() + (legend.right || legend.position.isBlank() ? .5 : 1.65)
                 : Math.max(.15, fingerSpace());
-        return gridTop(name) + gridHeight() + below * scale;
+        return gridTop(name, stacks) + gridHeight() + below * scale;
     }
 }

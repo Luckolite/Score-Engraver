@@ -453,9 +453,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (ink != null) {
             double end = x + Accidental.advance(glyph) + 2 * pad;
             for (int line = -1; line >= y; line--)
-                ink.add(new Line(x, top + line, end, top + line, lines.ledger()));
+                ink.add(Line.ledger(x, end, top + line, lines.ledger()));
             for (double line = height + 1; line <= y; line++)
-                ink.add(new Line(x, top + line, end, top + line, lines.ledger()));
+                ink.add(Line.ledger(x, end, top + line, lines.ledger()));
             ink.add(new Glyph(glyph, x + pad + Microtone.origin(glyph), top + y, 1));
         }
         return 2 * pad;

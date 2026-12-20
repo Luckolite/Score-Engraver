@@ -24,7 +24,7 @@ java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/score.pdf
 The optional `--pages` flag writes numbered SVGs such as `page-1.svg`. Use a fresh
 output prefix for each edition. SVG defaults to a continuous layout. Page mode reads
 MusicXML page layout and scaling, MuseScore inline style or score_style.mss.
-Page mode respects odd and even margins, with A4 defaults for unspecified geometry.
+Page mode respects odd and even margins, with US Letter defaults for unspecified geometry.
 The narrower printable width sets line breaks for both sides. Each side uses its
 own top and bottom margins when choosing page turns. MuseScore `nobreak`
 keeps adjacent measures on the same system. Explicit line and page breaks
@@ -63,7 +63,10 @@ are supported. [Text decorations](../examples/text-decorations.musicxml) illustr
 Font widths are estimated independently of the installed fonts. First-page MusicXML
 titles and bylines use the first credit word’s page coordinates and alignment
 where they fit. Individual text runs do not have independent positions.
-Additional MuseScore macros remain unsupported.
+MuseScore running text expands page counts, copyright, arbitrary metadata,
+part names, source filename and path, creation and modification dates,
+modification time and the source program version and revision. Unknown
+placeholders remain literal.
 
 Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.
 The SVG embeds the supplied font. Keep the font's license and copyright notice
@@ -313,7 +316,8 @@ and `Svg.render(scene, font)`.
   and denominator must fit in signed 64-bit integers.
 * BarlineStyle tracks native widths for light, heavy and double rules
   and the gaps between strokes and repeat dots. Older scores keep
-  their narrower defaults.
+  their narrower defaults. Dashed and dotted rules follow the stroke
+  weight. Short barlines and ticks span only part of the staff.
 * FormReader merges repeated staff markings into shared barlines and alternate
   endings. Barlines draws paired rules, repeat dots and ending fragments across
   systems and page turns. These symbols describe the printed score. Playback
@@ -594,7 +598,9 @@ and `Svg.render(scene, font)`.
   release arc when there is no following attack or repeat instruction.
   Grace slurs keep their separate attachment rules. TieFit keeps
   ties near their pitch. Exposed heads can take a tie directly above or
-  below them. Other tips move beyond wide heads, dots and
+  below them. At a system break an incoming tie can use the empty
+  part of the header gap after the clef and key. Stems constrain each
+  attachment separately. Other tips move beyond wide heads, dots and
   accidentals. Automatic ties fan outward from the median pitch of the
   chord. Written direction and voice placement take priority. TieFit moves
   blocked attachments around other voices. Only automatic ties within one
@@ -650,6 +656,9 @@ and `Svg.render(scene, font)`.
   names may extend over a barline when there is room in the preceding
   measure. HarmonyFonts reads separate native family, size, bold and italic
   settings for letter names, Roman numerals, number charts and diagram labels.
+  Underlines, strike-throughs and circular or rectangular frames also
+  apply to raised chord extensions. Native chord alterations such as
+  7b9 use the flat or sharp sign.
   MusicXML harmony elements can set the font family, size, weight and
   italics for an entire chord while retaining raised extensions.
 * [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as
@@ -717,7 +726,10 @@ and `Svg.render(scene, font)`.
   independently. Spacing accounts for the width of arrows and hooks.
 * Slides and glissandi keep their direction across system breaks. Labels follow
   the line on its first segment when there is space. The [gesture example](../examples/gestures.musicxml)
-  shows the MusicXML forms. Dashed and dotted slides fit whole marks between
+  shows the MusicXML forms. Native slides follow individual note links
+  when several start on one chord. Trills and wavy glissandos repeat
+  music-font segments. MusicXML dash lengths and gaps apply to slides,
+  glissandos and jazz inflections. Dashed and dotted slides fit whole marks between
   the noteheads. The slide follows the pitch slope while clearing flags,
   displaced chord heads, dots and accidental columns at its endpoints.
 * Accidentals resolves written changes across voices in musical time on the
@@ -749,11 +761,13 @@ and `Svg.render(scene, font)`.
 * [MuseScore frames](../examples/sections.mscx) on the first staff use
   `VBox` and `TBox` positions in the measure sequence. A frame between
   measures starts a system and stays with its opening notes across page
-  turns. Closing frames stay with the last system. Stacked frames keep
+  turns unless a frame requests a page turn. Independent title, interlude
+  and closing pages preserve their order and participate in page numbering.
+  Closing frames without a page turn stay with the last system. Stacked frames keep
   their order. Frame margins use millimetres and gaps use staff spaces.
   Fixed frames reserve at least their requested height. Auto-sized frames
   fit the text and use the saved height as a spacing preference. Inline
-  images and independent frame-only pages remain unsupported.
+  images remain unsupported.
 * [Staff groups](../examples/staff-groups.musicxml) use braces, hooked brackets,
   square brackets or straight lines. Nested symbols reserve room beside the
   instrument names. MusicXML `group-barline` values of `yes` and `no` control
@@ -813,7 +827,7 @@ and `Svg.render(scene, font)`.
 * Pitched staves support one to seven lines. Changes to the line count
   move ledger lines, rests and barline ends with the visible staff.
   StaffRules preserves individual MusicXML line widths and hidden
-  lines. Native invisible staves can hide rules and ledgers while
+  lines, including dotted and dashed patterns. Native invisible staves can hide rules and ledgers while
   leaving notes and clefs in place.
 * Layout shares horizontal positions across staves and balances system widths.
   When a key signature leads directly into the music at a system opening,
@@ -901,6 +915,11 @@ and `Svg.render(scene, font)`.
   as one phrase unless the next word has its own position. SVG and PDF
   retain bold, italic and size changes. Expressions preserves explicit line breaks.
   Adjacent staff directions can reuse a row once the preceding label clears.
+  Staff words, expressions, plain tempo labels, rehearsal marks and system text
+  honor MusicXML measure-relative horizontal anchors, staff-relative vertical
+  anchors, relative offsets and alignment, as well as native per-item offsets
+  and alignment. Placement still clears the notation. A rehearsal
+  mark at an opening repeat is centered over the repeat sign.
   Instrument symbols use the same spacing rule in a separate set of rows.
   Long, unframed single-line directions near the right edge wrap at word boundaries
   to keep the first line close to its beat. A wrapped Scene.Label retains its
@@ -1068,7 +1087,8 @@ can move slurs between groups. The groups compare distributions by span.
 Use `python tools/slurs.py build/references.tsv --ties` to compare
 tie outlines without let-ring marks. All 4,508 library tie outlines
 passed in both sets. For spans of 4 to 6 spaces the median lift was
-0.669 here and 0.651 in MuseScore. The two renderers grouped different
+0.665 here and 0.651 in MuseScore. Of those ties, 104 span less than two
+staff spaces here, compared with 98 in MuseScore. The two renderers grouped different
 numbers of ties in this range, so these are distribution comparisons.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at

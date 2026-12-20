@@ -12,6 +12,19 @@ import static org.scoreengraver.Score.*;
 final class Fingering {
     private Fingering() {}
 
+    enum Visibility {
+        ALL, TAB, NONE;
+
+        boolean shows(Element item) {
+            return this == ALL || this == TAB && !stringStyle(item);
+        }
+    }
+
+    static boolean stringStyle(Element item) {
+        String style = Xml.text(item, "style");
+        return style.equals("string_number") || style.equals("String Number");
+    }
+
     private static final TextStyle STRING = new TextStyle(false, false, 1.6,
             new Enclosure(Enclosure.Shape.CIRCLE, .08, .1, 0));
 

@@ -8,10 +8,14 @@ import static org.scoreengraver.Score.*;
 /** A printed rest can span many bars. Never discard their playback identities. */
 final class RestGroups {
     private final int[] counts;
+    private final MultiRestStyle style;
+    private final double margin;
 
     RestGroups(Score score) {
         int size = score.staves().get(0).size();
         counts = new int[size + 1];
+        style = score.form().restStyle();
+        margin = style.margin() + score.form().strokes().light() / 2;
         for (var entry : new TreeMap<>(score.form().multipleRests()).entrySet()) {
             int first = entry.getKey(), length = entry.getValue();
             if (first < 0 || first >= size || counts[first] != 0 || length < 1 || length > size - first) continue;
@@ -35,7 +39,7 @@ final class RestGroups {
             first = silent ? i : i + 1;
         }
         return new Form(form.rules(), form.forwards(), form.endings(), groups,
-                form.doubleKeyWarnings(), form.doubleMeterWarnings(), form.hiddenBarlines(), form.strokes());
+                form.doubleKeyWarnings(), form.doubleMeterWarnings(), form.hiddenBarlines(), form.strokes(), form.staffRules(), form.restStyle());
     }
 
     private static boolean safe(Score score, int first, int end) {
@@ -82,12 +86,24 @@ final class RestGroups {
 
     boolean interior(int bar) { return counts[bar] < 0; }
     int count(int bar) { return counts[bar]; }
+    double margin() { return margin; }
+
+    double minWidth(int bar) {
+        int count = counts[bar];
+        double content = style.symbols(bar, count) ? style.symbolWidth(count) : 1 + style.cap();
+        return Math.max(6, 2 * margin + content);
+    }
 
     void draw(List<Ink> ink, List<Anchor> anchors, List<Bar> bars, int staff, int first,
               double x, double top, double width) {
         int count = counts[first];
-        double left = x + 1.4, right = x + width - 1.4;
-        ink.add(new MultiRest(count, left, right, top + 2));
+        double left = x + margin, right = x + width - margin;
+        var measure = bars.get(first);
+        double center = top + measure.height() / 2;
+        double number = top + measure.ruleInset() + style.numberPosition() - 1;
+        if (measure.lines() == 1) number -= .5;
+        double whole = center - Math.min(1, (measure.lines() - 1) * .5);
+        ink.add(new MultiRest(count, left, right, center, number, whole, style, style.symbols(first, count)));
         for (int offset = 0; offset < count; offset++) {
             int bar = first + offset;
             List<Event> events = bars.get(bar).events();
@@ -95,7 +111,7 @@ final class RestGroups {
                 Event e = events.get(j);
                 double beat = e.onset().quarters() / bars.get(bar).opening().meter().duration().quarters();
                 double position = left + (offset + .5 + beat * .5) * (right - left) / count;
-                anchors.add(new Anchor(staff, bar, j, position, top + 2, top, position, 0));
+                anchors.add(new Anchor(staff, bar, j, position, center, top, position, 0));
             }
         }
     }

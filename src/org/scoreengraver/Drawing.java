@@ -13,6 +13,7 @@ abstract class Drawing {
     abstract void styled(StyledText content, double x, double y, Align align);
     abstract void rotate(double x, double y, double angle);
     abstract void scale(double x, double y, double factor);
+    abstract void color(int argb);
     abstract void restore();
     final void begin(String tag, double stroke, boolean filled, boolean dashed) {
         begin(tag, stroke, filled, dashed ? StrokePattern.TEXT : StrokePattern.SOLID);
@@ -25,7 +26,11 @@ abstract class Drawing {
     abstract void end();
 
     final void segment(double x, double y, double x2, double y2, double stroke) {
-        begin("", stroke, false, false);
+        segment(x, y, x2, y2, stroke, StrokePattern.SOLID, "");
+    }
+
+    private void segment(double x, double y, double x2, double y2, double stroke, StrokePattern pattern, String tag) {
+        begin(tag, stroke, false, pattern);
         move(x, y);
         line(x2, y2);
         end();
@@ -44,6 +49,7 @@ abstract class Drawing {
     }
 
     private void drawItems(java.util.List<Ink> items) {
+        java.util.List<TabRules.Gap> gaps = null;
         for (Ink op : items) {
             if (op instanceof Scaled scaled) {
                 scale(scaled.x(), scaled.y(), scaled.factor());
@@ -53,9 +59,11 @@ abstract class Drawing {
                 rotate(m.x(), m.y(), 0);
                 drawItems(m.parts());
                 restore();
-            } else if (op instanceof Glyph g)
+            } else if (op instanceof Glyph g) {
+                if (g.argb() != NoteColors.BLACK) color(g.argb());
                 music(g.code(), g.x(), g.y(), 4 * g.scale(), 4 * g.verticalScale());
-            else if (op instanceof Caption c) {
+                if (g.argb() != NoteColors.BLACK) restore();
+            } else if (op instanceof Caption c) {
                 if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
                             new Type(c.size(), false, c.role() == Credits.Role.MEASURE), false);
@@ -69,14 +77,23 @@ abstract class Drawing {
             else if (op instanceof Ottava o) octave(o);
             else if (op instanceof Hairpin h) hairpin(h);
             else if (op instanceof TabNumber t) {
-                text(t.text(), t.x(), t.y() + .53, Align.CENTER,
-                        new Type(Face.SANS, 1.48, false, false), !t.style().linesThrough());
+                if (t.argb() != NoteColors.BLACK) color(t.argb());
+                var font = t.style().font();
+                text(t.text(), t.x(), t.baseline(), Align.CENTER,
+                        new Type(Face.SANS, t.size(), font.bold(), font.italic()), !t.style().linesThrough());
+                if (t.argb() != NoteColors.BLACK) restore();
             } else if (op instanceof MultiRest r) multiRest(r);
             else if (op instanceof Arpeggio a) arpeggio(a);
             else if (op instanceof Slide s) slide(s);
             else if (op instanceof BendStroke b) BendLayout.draw(this, b);
-            else if (op instanceof Line l) segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness());
-            else if (op instanceof Curve c) {
+            else if (op instanceof Line l) {
+                if (l.argb() != NoteColors.BLACK) color(l.argb());
+                if (l.role() == LineRole.STAFF && l.x() < l.endX() && l.y() == l.endY()) {
+                    if (gaps == null) gaps = TabRules.gaps(items);
+                    TabRules.draw(this, l, gaps);
+                } else segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness(), l.stroke(), l.role().tag);
+                if (l.argb() != NoteColors.BLACK) restore();
+            } else if (op instanceof Curve c) {
                 double dx = c.arm();
                 if (!c.stroke().solid()) {
                     begin(c.kind().name(), c.strokeWidth(), false, c.stroke());
@@ -106,6 +123,7 @@ abstract class Drawing {
                     case BEAM -> "";
                     case TREMOLO -> "TremoloSingleChord";
                     case ALTERNATING -> "TremoloTwoChord";
+                    case TAB_HALF -> "Stem";
                 }, 0, true, false);
                 move(b.x(), b.y());
                 line(b.endX(), b.endY());
@@ -167,7 +185,7 @@ abstract class Drawing {
         double x = e.x(), endX = e.endX(), y = e.y();
         switch (e.kind()) {
             case FIGURE -> segment(x, y, endX, y, .09);
-            case TRILL, WAVE -> wave("Trill", x, y, endX, y, .96, .72);
+            case TRILL, WAVE -> musicWave(x, y, endX, y, true);
             case DASHES, SOLID, BRACKET -> {
                 DirectionLine style = e.line();
                 double arrow = Math.min(.85, (endX - x) / 2);
@@ -260,36 +278,47 @@ abstract class Drawing {
 
     private void multiRest(MultiRest r) {
         double center = (r.left() + r.right()) / 2, y = r.centerY();
-        if (r.count() == 1) music(0xe4e3, center - .56, y - 1, 4);
-        else {
-            segment(r.left(), y, r.right(), y, .72);
-            for (double x : new double[]{r.left(), r.right()}) segment(x, y - 1, x, y + 1, .15);
+        var style = r.style();
+        if (r.symbols()) {
+            double x = center - style.symbolWidth(r.count()) / 2;
+            for (int i = 0; i < r.count() / 4; i++) {
+                music(0xe4e1, x, y, 4);
+                x += .5 + style.spacing();
+            }
+            if (r.count() % 4 >= 2) {
+                music(0xe4e2, x, y, 4);
+                x += .5 + style.spacing();
+            }
+            if (r.count() % 2 == 1) music(0xe4e3, x, r.wholeY(), 4);
+        } else {
+            if (r.masked()) {
+                double gap = Math.min(r.numberWidth() / 2 + .32, (r.right() - r.left()) / 2);
+                segment(r.left(), y, center - gap, y, style.thickness());
+                segment(center + gap, y, r.right(), y, style.thickness());
+            } else segment(r.left(), y, r.right(), y, style.thickness());
+            for (double x : new double[]{r.left(), r.right()})
+                segment(x, y - style.height() / 2, x, y + style.height() / 2, style.cap());
         }
+        if (!r.numbered()) return;
         var digits = new StringBuilder();
         for (char digit : Integer.toString(r.count()).toCharArray()) digits.append((char) (0xe080 + digit - '0'));
-        text(digits.toString(), center, y - 3.4, Align.CENTER, new Type(Face.MUSIC, 4, false, false), false);
+        text(digits.toString(), center, r.numberY(), Align.CENTER, new Type(Face.MUSIC, 4, false, false), false);
     }
 
     private void slide(Slide s) {
-        if (s.style().shape() == Score.SlideStyle.Shape.APPROACH || s.style().shape() == Score.SlideStyle.Shape.RELEASE) {
+        if (Score.SlideStyle.curved(s.style().shape())) {
             ChordLine.draw(this, s);
             return;
         }
         if (s.style().wavy()) {
-            wave("Glissando", s.x(), s.y(), s.endX(), s.endY(), .96, .68);
-        } else if (s.style().line() == Score.SlideLine.DASHED || s.style().line() == Score.SlideLine.DOTTED) {
-            boolean dots = s.style().line() == Score.SlideLine.DOTTED;
-            int steps = Math.max(1, (int) Math.round(s.length() / (dots ? .51 : 1.32)));
-            double dx = (s.endX() - s.x()) / steps, dy = (s.endY() - s.y()) / steps;
-            double half = dots ? .015 : .33;
-            begin(dots ? "DottedSlide" : "DashedSlide", dots ? .2 : .15, false, false);
-            for (int i = 0; i < steps; i++) {
-                move(s.x() + dx * (i + .5 - half), s.y() + dy * (i + .5 - half));
-                line(s.x() + dx * (i + .5 + half), s.y() + dy * (i + .5 + half));
-            }
-            end();
+            musicWave(s.x(), s.y(), s.endX(), s.endY(), false);
         } else {
-            begin("Slide", .15, false, false);
+            String tag = switch (s.style().line()) {
+                case DOTTED -> "DottedSlide";
+                case DASHED -> "DashedSlide";
+                default -> "Slide";
+            };
+            begin(tag, s.style().width(), false, s.style().stroke().fitted(s.length()));
             move(s.x(), s.y());
             line(s.endX(), s.endY());
             end();
@@ -324,6 +353,23 @@ abstract class Drawing {
         line(x, up ? top + height / 2 : bottom - height / 2);
         end();
         music(up ? 0xeb78 : 0xeb7c, x - .456, up ? top + height : bottom, 4, height / .299);
+    }
+
+    // Match complete glyphs to the visible span, including ink outside the advances.
+    private void musicWave(double x, double y, double right, double bottom, boolean trill) {
+        double length = Math.hypot(right - x, bottom - y);
+        if (length <= 0) return;
+        double period = trill ? .88 : .96;
+        double advance = trill ? .948 : .96;
+        double left = trill ? .144 : .1;
+        int count = (int) Math.max(1, Math.min(512, Math.round((length - (1.224 - advance)) / period)));
+        double scale = length / (1.224 + (count - 1) * advance);
+        double height = Math.min(trill ? 1.48 : 1, length);
+        var type = new Type(Face.MUSIC, 4 * scale, false, false, 4 * height);
+        rotate(x, y, Math.atan2(bottom - y, right - x));
+        text((trill ? "\ueaa4" : "\ueaaf").repeat(count), left * scale,
+                (trill ? .614 : .222) * height, Align.LEFT, type, false);
+        restore();
     }
 
     // Fit whole periods along the line, displacing the controls along its normal.
@@ -362,7 +408,8 @@ abstract class Drawing {
             }
             return;
         }
-        if (label.mark() == Score.Mark.REHEARSAL || label.style().enclosure().visible()) {
+        if (label.mark() == Score.Mark.REHEARSAL
+                || label.mark() != Score.Mark.HARMONY && label.style().enclosure().visible()) {
             TextFrame.measure(label.content(), label.style()).draw(this, label);
             return;
         }
@@ -416,36 +463,24 @@ abstract class Drawing {
     }
 
     private void bracket(Bracket b) {
-        double x = b.x(), mid = (b.top() + b.bottom()) / 2;
-        if (b.join() == Score.Join.BRACE) {
-            for (int side : new int[]{-1, 1}) {
-                double h = side * (b.bottom() - b.top()) / 2;
-                begin("", 0, true, false);
-                move(x, mid + h);
-                cubic(x - 1.95, mid + h * .72, x + .75, mid + h * .28, x - 1.6, mid);
-                line(x - 1.23, mid);
-                cubic(x + 1.1, mid + h * .25, x - 1.25, mid + h * .73, x, mid + h);
-                close();
-                end();
+        double x = b.x(), half = b.width() / 2;
+        switch (b.join()) {
+            case BRACE -> {
+                // The brace glyph spans one em vertically. Stretch the height
+                // independently so widely spaced staves keep a narrow waist.
+                double height = b.bottom() - b.top();
+                if (height > 0) music(0xe000, x - b.width(), b.bottom(), 4 * b.width() / .2774, height);
             }
-            return;
-        }
-        if (b.join() == Score.Join.SQUARE) {
-            segment(x, b.top(), x, b.bottom(), .11);
-            for (double y : new double[]{b.top(), b.bottom()}) segment(x - .055, y, x + .555, y, .11);
-            return;
-        }
-        boolean hooks = b.join() == Score.Join.BRACKET;
-        segment(x, b.top(), x, b.bottom(), hooks ? .46 : .30);
-        if (!hooks) return;
-        for (int side : new int[]{-1, 1}) {
-            double y = side < 0 ? b.top() : b.bottom();
-            begin("", 0, true, false);
-            move(x - .23, y);
-            cubic(x + .19, y + side * .08, x + .65, y + side * .346667, x + 1.15, y + side * .8);
-            cubic(x + .916667, y + side * .233333, x + .61, y - side * .166667, x + .23, y - side * .4);
-            close();
-            end();
+            case SQUARE -> {
+                segment(x, b.top(), x, b.bottom(), b.width());
+                for (double y : new double[]{b.top(), b.bottom()}) segment(x - half, y, x + .5 + half, y, b.width());
+            }
+            case LINE -> segment(x, b.top() - .055, x, b.bottom() + .055, b.width());
+            case BRACKET -> {
+                segment(x, b.top() - .5 - half, x, b.bottom() + .5 + half, b.width());
+                music(0xe003, x - half, b.top() - .5, 4);
+                music(0xe004, x - half, b.bottom() + .5, 4);
+            }
         }
     }
 

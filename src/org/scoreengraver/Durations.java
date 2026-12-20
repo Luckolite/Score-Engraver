@@ -3,7 +3,7 @@ package org.scoreengraver;
 import org.scoreengraver.Score.Time;
 
 final class Durations {
-    record Written(int value, int dots) {}
+    record Written(int value, int dots, HeadType headType) {}
 
     static Time length(int value, int dots) {
         return new Time(4 * ((2L << dots) - 1), (long) value << dots);
@@ -13,7 +13,10 @@ final class Durations {
     static {
         for (int value = 1; value <= 1024; value *= 2)
             for (int dots = 0; dots <= 4; dots++)
-                WRITTEN.put(length(value, dots), new Written(value, dots));
+                WRITTEN.put(length(value, dots), new Written(value, dots, HeadType.AUTO));
+        for (var type : new HeadType[]{HeadType.BREVE, HeadType.LONGA, HeadType.MAXIMA})
+            for (int dots = 0; dots <= 4; dots++)
+                WRITTEN.put(length(1, dots).scaled(type.wholeNotes(), 1), new Written(1, dots, type));
     }
 
     static Written infer(Time duration) { return WRITTEN.get(duration); }
@@ -22,7 +25,8 @@ final class Durations {
 
     static int value(String type) {
         return switch (type) {
-            case "whole", "", "measure" -> 1;
+            // Keep a positive denominator. Longer written values use a whole-note multiplier.
+            case "whole", "breve", "long", "longa", "maxima", "", "measure" -> 1;
             case "half" -> 2;
             case "quarter" -> 4;
             case "eighth" -> 8;

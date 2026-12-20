@@ -3,6 +3,7 @@ package org.scoreengraver;
 import java.util.List;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Form.Rule;
+import static org.scoreengraver.BarlineStyle.Wing;
 
 /** Barline positions are shared by all staves, including the gaps in piano systems. */
 final class Barlines {
@@ -29,7 +30,7 @@ final class Barlines {
 
     static double closing(Form form, int boundary) {
         return switch (form.at(boundary)) {
-            case SINGLE, NONE -> 0;
+            case SINGLE, DASHED, DOTTED, SHORT, TICK, NONE -> 0;
             case HEAVY -> form.strokes().heavy();
             case DOUBLE -> form.strokes().doubleSpace();
             case BACKWARD -> form.strokes().repeatSpace();
@@ -67,9 +68,25 @@ final class Barlines {
         return form.at(first + index);
     }
 
-    void direction(Expressions marks, Score.Direction d, double at, int bar, int staff, Score score, double factor) {
+    private Rule local(int index, int staff) {
+        Rule common = rule(index);
+        var marks = form.staffRules().get(first + index);
+        return index == 0 || marks == null ? common : marks.getOrDefault(staff, common);
+    }
+
+    // The outer edges of unequal rules align. A plain single stroke
+    // normally straddles the grid but a compound rule ends there.
+    private double axis(int index, Rule mark) {
+        return positions[index] - (mark.light() && !rule(index).light() ? strokes.light() / 2 : 0);
+    }
+
+    void direction(Expressions marks, Score.Direction d, double at, double measureStart,
+                   int bar, int staff, Score score, double factor) {
         if (d.mark() != Score.Mark.DYNAMIC) {
-            marks.add(d, at);
+            if (d.mark() == Score.Mark.REHEARSAL && d.time().equals(Score.Time.ZERO)
+                    && forward(bar - first))
+                at = center(bar, true, staff) / factor + Expressions.REHEARSAL_NOTE_OFFSET;
+            marks.addAtMeasure(d, at, measureStart / factor);
             return;
         }
         double start = dynamicStart(bar, staff, d.below(), score);
@@ -78,15 +95,9 @@ final class Barlines {
         double limit = Double.POSITIVE_INFINITY;
         if (Double.isFinite(start) && d.time().equals(Score.Time.ZERO)) {
             int i = bar - first;
-            double reach = switch (rule(i)) {
-                case SINGLE -> strokes.light() / 2;
-                case HEAVY -> strokes.heavy();
-                case HEAVY_DOUBLE -> 2 * strokes.heavy() + strokes.endGap();
-                case DOUBLE -> 2 * strokes.paired() + strokes.pairGap();
-                case BACKWARD, FINAL, REVERSE -> strokes.endWidth();
-                case NONE -> 0;
-            };
-            limit = (positions[i] - reach) / factor - .2;
+            Rule mark = local(i, d.below() ? staff : staff - 1);
+            double reach = mark.light() ? strokes.light() / 2 : strokes.width(mark);
+            limit = (axis(i, mark) - reach) / factor - .2;
         }
         marks.add(d, at, start / factor + .35, limit);
     }
@@ -102,30 +113,25 @@ final class Barlines {
             boolean combined = shared(rule(index)) && start == positions[index];
             return start + strokes.endWidth() - (combined ? strokes.heavy() : 0);
         }
-        return switch (rule(index)) {
-            case NONE -> Double.NEGATIVE_INFINITY;
-            case SINGLE -> positions[index] + strokes.light() / 2;
+        Rule mark = local(index, join);
+        return switch (mark) {
+            case NONE, SHORT, TICK -> Double.NEGATIVE_INFINITY;
+            case SINGLE, DASHED, DOTTED -> axis(index, mark) + strokes.light() / 2;
             default -> positions[index];
         };
     }
 
     /** Centre over the rule itself, excluding repeat dots. */
-    double center(int boundary, boolean opening) {
+    double center(int boundary, boolean opening, int staff) {
         int index = boundary - first;
-        double x = positions[index];
-        Rule rule = rule(index);
+        Rule rule = local(index, staff);
+        double x = axis(index, rule);
         if (forward(index)) {
             double start = openingX(index);
             if (shared(rule) && start == x) return x - strokes.heavy() / 2;
             if (opening || !shared(rule)) return start + strokes.endWidth() / 2;
         }
-        return x - switch (rule) {
-            case SINGLE, NONE -> 0;
-            case HEAVY -> strokes.heavy() / 2;
-            case DOUBLE -> strokes.paired() + strokes.pairGap() / 2;
-            case HEAVY_DOUBLE -> strokes.heavy() + strokes.endGap() / 2;
-            default -> strokes.endWidth() / 2;
-        };
+        return rule.light() ? x : x - strokes.width(rule) / 2;
     }
 
     private boolean forward(int index) {
@@ -144,23 +150,28 @@ final class Barlines {
     void draw(List<Ink> ink, double[] tops, double[] bottoms, Score score,
               java.util.BitSet occupied, StaffSections sections) {
         for (int i = 0; i < positions.length; i++) {
-            double x = positions[i];
-            if (Double.isNaN(x)) continue; // Inside a multi-measure rest.
+            double boundary = positions[i];
+            if (Double.isNaN(boundary)) continue; // Inside a multi-measure rest.
             boolean forward = forward(i);
-            Rule rule = rule(i);
+            Rule common = rule(i);
+            var local = i == 0 ? null : form.staffRules().get(first + i);
+            Wing openingTip = forward ? strokes.wing(first + i, true) : Wing.NONE;
+            Wing closingTip = common == Rule.BACKWARD ? strokes.wing(first + i, false) : Wing.NONE;
             int previous = -1;
             for (int staff = occupied.nextSetBit(0); staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
                 if (!sections.boundary(staff, first + i)) {
                     previous = -1; // A cutaway still occupies a slot in the system.
                     continue;
                 }
+                Rule rule = local == null ? common : local.getOrDefault(staff, common);
+                double x = local == null ? boundary : axis(i, rule);
                 double top = tops[staff], bottom = bottoms[staff];
                 int above = previous;
                 previous = staff;
                 // Keep explicit closing rules and repeat signs on the staves.
                 var between = score.mensurstriche();
-                if (!forward && rule == Rule.SINGLE && !between.isEmpty()) {
-                    if (connected(between, above, staff)) stroke(ink, x, bottoms[above], top, strokes.light());
+                if (!forward && rule.light() && rule != Rule.SHORT && rule != Rule.TICK && !between.isEmpty()) {
+                    if (connected(between, above, staff)) lightRule(ink, rule, x, bottoms[above], top);
                     // Preserve a continuous rule within an adjacent multi-staff part.
                     if ((between.contains(staff - 1) || between.contains(staff))
                             && !score.joinedBarlines().contains(staff - 1)
@@ -169,6 +180,30 @@ final class Barlines {
                 double start = connected(score.joinedBarlines(), above, staff) ? bottoms[above] : top;
                 boolean hidden = form.hiddenBarlines().contains(staff);
                 double center = (top + bottom) / 2;
+                if (local != null) {
+                    // With mixed rules the upper staff draws its own join down
+                    // to the next staff instead of borrowing the lower stroke.
+                    int below = occupied.nextSetBit(staff + 1);
+                    start = top;
+                    if (below >= 0 && sections.boundary(below, first + i)
+                            && connected(score.joinedBarlines(), staff, below)
+                            && rule != Rule.TICK && rule != Rule.SHORT)
+                        bottom = tops[below];
+                }
+                double offset = 0;
+                if (forward || rule == Rule.BACKWARD) {
+                    // An even-line staff has a space at its center. Skip the
+                    // two bordering rules so neither dot lands on a line.
+                    var bar = score.staves().get(staff).get(first);
+                    double distance = bar.ruleSpacing() * score.systemLayout().staffSize(staff, first);
+                    offset = bar.lines() % 2 == 0 ? distance : distance / 2;
+                }
+                boolean lastTip = false;
+                if (openingTip != Wing.NONE || closingTip != Wing.NONE) {
+                    int below = occupied.nextSetBit(staff + 1);
+                    lastTip = below < 0 || !sections.boundary(below, first + i)
+                            || !connected(score.joinedBarlines(), staff, below);
+                }
                 if (forward) {
                     double opening = openingX(i);
                     boolean combined = shared(rule) && opening == x;
@@ -177,7 +212,9 @@ final class Barlines {
                     if (!combined) stroke(ink, axis, start, bottom, strokes.heavy());
                     else if (hidden) stroke(ink, axis, top, bottom, strokes.heavy());
                     stroke(ink, axis + (strokes.endWidth() + strokes.endGap()) / 2, start, bottom, strokes.light());
-                    dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), center);
+                    dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), center, offset);
+                    if (openingTip != Wing.NONE)
+                        tips(ink, openingTip, axis, true, top, bottom, start == top, lastTip);
                     if (!shared(rule)) continue;
                 }
                 // The upper staff owns the join down to this staff's top line.
@@ -187,7 +224,16 @@ final class Barlines {
                     bottom = top;
                 }
                 switch (rule) {
-                    case SINGLE -> stroke(ink, x, start, bottom, strokes.light());
+                    case SINGLE, DASHED, DOTTED -> lightRule(ink, rule, x, start, bottom);
+                    case SHORT, TICK -> {
+                        if (hidden) continue;
+                        double unit = score.systemLayout().staffSize(staff, first);
+                        if (rule == Rule.TICK) stroke(ink, x, top - unit / 2, top + unit / 2, strokes.light());
+                        else {
+                            double span = Math.min(unit, (bottom - top) / 4);
+                            stroke(ink, x, top + span, bottom - span, strokes.light());
+                        }
+                    }
                     case HEAVY -> stroke(ink, x - strokes.heavy() / 2, start, bottom, strokes.heavy());
                     case DOUBLE -> {
                         double axis = x - strokes.paired() / 2;
@@ -199,7 +245,11 @@ final class Barlines {
                         double right = rule == Rule.REVERSE ? strokes.light() : strokes.heavy();
                         stroke(ink, x - right / 2, start, bottom, right);
                         stroke(ink, x - right - strokes.endGap() - left / 2, start, bottom, left);
-                        if (!hidden && rule == Rule.BACKWARD) dots(ink, x - strokes.dotOffset(), center);
+                        if (rule == Rule.BACKWARD) {
+                            if (!hidden) dots(ink, x - strokes.dotOffset(), center, offset);
+                            if (closingTip != Wing.NONE)
+                                tips(ink, closingTip, x - right / 2, false, top, bottom, start == top, lastTip || hidden);
+                        }
                     }
                     case NONE -> { }
                 }
@@ -207,31 +257,92 @@ final class Barlines {
         }
     }
 
-    private static void dots(List<Ink> ink, double x, double center) {
-        ink.add(new Glyph(0xe044, x - .2, center - .5, 1));
-        ink.add(new Glyph(0xe044, x - .2, center + .5, 1));
+    // Joined staves share one pair of wings. A shared barline can carry a
+    // different closing wing on its left and opening wing on its right.
+    private void tips(List<Ink> ink, Wing wing, double axis, boolean forward, double top, double bottom,
+                      boolean upper, boolean lower) {
+        int side = forward ? 1 : -1;
+        boolean straight = wing == Wing.STRAIGHT || wing == Wing.DOUBLE_STRAIGHT;
+        boolean pair = wing == Wing.DOUBLE_CURVED || wing == Wing.DOUBLE_STRAIGHT;
+        int code = forward ? 0xe003 : 0xe005;
+        for (int i = 0; i < (pair ? 2 : 1); i++) {
+            double x = axis + i * side * (strokes.endWidth() + strokes.endGap()) / 2;
+            if (straight) {
+                double end = x + side * 1.4;
+                if (upper) ink.add(new Line(x, top, end, top - 1.05, .2));
+                if (lower) ink.add(new Line(x, bottom, end, bottom + 1.05, .2));
+            } else {
+                double width = i == 0 ? strokes.heavy() : strokes.light();
+                double scale = pair ? .68 : 1.05;
+                x += forward ? -width / 2 : width / 2 - 1.876 * scale;
+                if (upper) ink.add(new Glyph(code, x, top, scale, false, .95));
+                if (lower) ink.add(new Glyph(code + 1, x, bottom, scale, false, .95));
+            }
+        }
+    }
+
+    private void lightRule(List<Ink> ink, Rule rule, double x, double top, double bottom) {
+        double width = strokes.light();
+        StrokePattern pattern = switch (rule) {
+            case DASHED -> new StrokePattern(4 * width, 2 * width, StrokePattern.Cap.BUTT);
+            case DOTTED -> new StrokePattern(width, 2 * width, StrokePattern.Cap.BUTT);
+            default -> StrokePattern.SOLID;
+        };
+        ink.add(new Line(x, top, x, bottom, width, false, pattern));
+    }
+
+    private static void dots(List<Ink> ink, double x, double center, double offset) {
+        ink.add(new Glyph(0xe044, x - .2, center - offset, 1));
+        ink.add(new Glyph(0xe044, x - .2, center + offset, 1));
     }
 
     private static void stroke(List<Ink> ink, double x, double top, double bottom, double width) {
         ink.add(new Line(x, top, x, bottom, width));
     }
 
-    double endings(List<Ink> ink, double upperEdge) {
+    double endings(List<Ink> ink, Skyline skyline, double upperEdge) {
+        if (form.endings().isEmpty()) return upperEdge;
         int end = first + positions.length - 1;
-        double y = upperEdge - 3.4;
-        boolean drawn = false;
+        // Adjacent brackets share a level. Reserve room over just the music
+        // underneath them, independent of a high mark elsewhere on the system.
+        double y = Double.POSITIVE_INFINITY, above = 0;
         for (var span : form.endings()) {
             if (span.first() >= end || span.end() <= first) continue;
-            double left = openingX(Math.max(first, span.first()) - first) + .12;
-            double right = positions[Math.min(end, span.end()) - first] - .24;
-            ink.add(new Line(left, y, right, y, .13));
-            if (span.first() >= first) {
-                stroke(ink, left, y, y + 2, .13);
-                ink.add(new Label(Score.Mark.ENDING, span.label(), left + .55, y + 1.87));
-            }
-            if (span.closed() && span.end() <= end) stroke(ink, right, y, y + 2, .13);
-            drawn = true;
+            var style = span.style();
+            double left = openingX(Math.max(first, span.first()) - first);
+            double right = positions[Math.min(end, span.end()) - first];
+            double depth = Math.max(style.startHook(), Math.max(style.textY(), span.closed() ? style.endHook() : 0));
+            double hookTop = Math.max(-style.startHook(), span.closed() ? -style.endHook() : 0);
+            above = Math.max(above, Math.max(Math.max(0, hookTop) + style.width() / 2, 1.8 - style.textY()));
+            y = Math.min(y, skyline.upper(left, right) - Math.max(0, depth) - .35);
         }
-        return drawn ? y - .1 : upperEdge;
+        if (above == 0) return upperEdge;
+        for (var span : form.endings()) {
+            if (span.first() >= end || span.end() <= first) continue;
+            var style = span.style();
+            int from = Math.max(first, span.first()) - first;
+            int to = Math.min(end, span.end()) - first;
+            double half = style.width() / 2;
+            double left = openingX(from);
+            if (from == 0) left += half;
+            else left += (rule(from).light() ? strokes.light() / 2 : 0) - half;
+            double right = positions[to];
+            if (rule(to).light()) right -= strokes.light() / 2 - half;
+            else if (rule(to) == Rule.BACKWARD) right -= strokes.endWidth() - half;
+            else right -= half;
+            ink.add(new Line(left, y, right, y, style.width(), false, style.stroke().fitted(right - left)));
+            if (span.first() >= first) {
+                hook(ink, left, y, style.startHook(), style);
+                ink.add(new Label(Score.Mark.ENDING, span.label(), left + style.textX(), y + style.textY()));
+            }
+            if (span.closed() && span.end() <= end) hook(ink, right, y, style.endHook(), style);
+            skyline.include(left, right, y - above, y);
+        }
+        return Math.min(upperEdge, y - above);
+    }
+
+    private static void hook(List<Ink> ink, double x, double y, double length, EndingStyle style) {
+        if (length != 0)
+            ink.add(new Line(x, y, x, y + length, style.width(), false, style.stroke().fitted(Math.abs(length))));
     }
 }

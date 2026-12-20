@@ -13,6 +13,10 @@ final class SignatureLayoutTest {
         doubleRules();
         staffSigns();
         staffBarlines();
+        partBarlines();
+        repeatTips();
+        repeatWings();
+        repeatDotRows();
         hiddenClefSpace();
         headerSpacing();
         clefBearings();
@@ -197,6 +201,103 @@ final class SignatureLayoutTest {
             check(keys.length == (mixed ? 2 : 1) && keys[0] - left > .6
                     && (mixed ? keys[0] == keys[1] && keys[0] - left > 4 : keys[0] - left < 1),
                     "a suppressed clef clears the opening rule and respects the neighboring clef column");
+        }
+    }
+
+    private static void repeatDotRows() throws Exception {
+        String xml = """
+                <museScore><Score><Part><Staff id="1"><StaffType group="%s"><lines>%d</lines>
+                <lineDistance>%s</lineDistance><small>%d</small></StaffType></Staff></Part>
+                <Staff id="1"><Measure><startRepeat/><endRepeat>2</endRepeat><voice>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        for (int small : List.of(0, 1)) for (int i = 1; i <= 8; i++) {
+            boolean tab = i == 8;
+            int lines = tab ? 6 : i;
+            double spacing = tab ? 1.5 : 1;
+            var score = nativeScore(xml.formatted(tab ? "tablature" : "pitched", lines, spacing, small));
+            var ops = ScaledObstacles.collect(Layout.engrave(score, 90).ink());
+            var dots = ops.stream().filter(x -> x instanceof Scene.Glyph g && g.code() == 0xe044)
+                    .mapToDouble(x -> ((Scene.Glyph) x).y()).sorted().toArray();
+            double top = ops.stream().filter(x -> x instanceof Scene.Line l && l.y() == l.endY())
+                    .mapToDouble(x -> ((Scene.Line) x).y()).min().orElseThrow();
+            double unit = spacing * (small == 1 ? .7 : 1);
+            double first = (Math.floor((lines - 1) / 2.0) - .5) * unit;
+            double last = (lines - 1) * unit - first;
+            check(dots.length == 4 && Math.abs(dots[0] - top - first) < 1e-6 && dots[0] == dots[1]
+                    && Math.abs(dots[3] - top - last) < 1e-6 && dots[2] == dots[3], "position repeat dots in spaces");
+        }
+    }
+
+    private static void repeatWings() throws Exception {
+        String measure = """
+                <measure><barline location="left"><repeat direction="forward" winged="%s"/></barline>
+                <note><rest measure="yes"/><duration>4</duration></note>
+                <barline location="right"><repeat direction="backward" winged="%s"/></barline></measure>
+                """;
+        for (String style : List.of("none", "straight", "curved", "double-straight", "double-curved")) {
+            var scene = Layout.engrave(parse(measure.formatted("none", style) + measure.formatted("curved", "none")), 130);
+            int count = style.startsWith("double") ? 4 : 2;
+            long straight = scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.endX() < l.x()).count();
+            long curved = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && (g.code() == 0xe005 || g.code() == 0xe006)).count();
+            long next = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && (g.code() == 0xe003 || g.code() == 0xe004)).count();
+            check(straight == (style.endsWith("straight") ? count : 0) && curved == (style.endsWith("curved") ? count : 0)
+                    && next == 2, "independent wings at the same boundary");
+        }
+    }
+
+    private static void repeatTips() throws Exception {
+        String bars = ("<Measure><startRepeat/><endRepeat>2</endRepeat><voice><Rest>"
+                + "<durationType>measure</durationType></Rest></voice></Measure>").repeat(2);
+        String xml = """
+                <museScore><Score><Style><repeatBarTips>%d</repeatBarTips></Style>
+                <Part><Staff id="1"><barLineSpan>%d</barLineSpan></Staff><Staff id="2"/></Part>
+                <Staff id="1">%s</Staff><Staff id="2">%s</Staff></Score></museScore>
+                """;
+        for (int tips : List.of(0, 1)) for (int join : List.of(0, 1)) {
+            var scene = Layout.engrave(nativeScore(xml.formatted(tips, join, bars, bars)), 120);
+            var hooks = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() >= 0xe003 && g.code() <= 0xe006)
+                    .map(Scene.Glyph.class::cast).toList();
+            for (int code : List.of(0xe003, 0xe004, 0xe005, 0xe006))
+                check(hooks.stream().filter(g -> g.code() == code).count() == tips * (4 - 2 * join),
+                        "repeat tip count and direction");
+            if (join == 1) {
+                double first = scene.anchors().get(0).top();
+                double last = scene.anchors().get(scene.anchors().size() - 1).top() + 4;
+                check(hooks.stream().allMatch(g -> Math.abs(g.y() - ((g.code() & 1) != 0 ? first : last)) < 1e-6),
+                        "repeat tips at outside ends of joined staves");
+            }
+            check(scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044).count() == 16,
+                    "repeat dots independent of tip style");
+        }
+    }
+
+    private static void partBarlines() throws Exception {
+        String rest = "<note><rest/><duration>4</duration><type>whole</type></note>";
+        String second = "<measure>" + rest + "</measure>";
+        String part = "<part><measure>%s" + rest + "%s</measure>" + second + "</part>";
+        String plain = part.formatted("", "");
+        String pair = part.formatted("<attributes><staves>2</staves></attributes>",
+                "<barline><bar-style>light-light</bar-style></barline>");
+        String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest>%s</voice></Measure>";
+        String doubled = bar.formatted("<BarLine><subtype>double</subtype></BarLine>");
+        String ordinary = bar.formatted("");
+        for (boolean first : List.of(false, true)) {
+            String xml = "<score-partwise>" + (first ? pair + plain : plain + pair) + "</score-partwise>";
+            var source = MusicXml.read(Xml.parse(new java.io.ByteArrayInputStream(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+            String staff = "<Staff id='%d'>%s" + ordinary + "</Staff>";
+            var nativeBars = nativeScore("<museScore><Score>"
+                    + staff.formatted(1, first ? doubled : ordinary) + staff.formatted(2, doubled)
+                    + staff.formatted(3, first ? ordinary : doubled) + "</Score></museScore>");
+            for (var score : List.of(source, nativeBars)) {
+                var scene = Layout.engrave(score, 120);
+                var rules = scene.ink().stream().filter(x -> x instanceof Scene.Line l && l.x() == l.endX() && !l.stem())
+                        .map(Scene.Line.class::cast).toList();
+                check(rules.size() == 12, "one plain, two paired, three final and one opening rule");
+                double top = scene.anchors().get(0).top() + 2;
+                check(rules.stream().filter(l -> l.y() < top && l.endY() > top).count() == (first ? 5 : 4),
+                        "only marked staves use a double rule");
+            }
         }
     }
 

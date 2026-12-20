@@ -37,7 +37,8 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
         return new Numbering(labels, show, false, true, false, true, PageText.musicXml(root));
     }
 
-    static Numbering nativeScore(Element score, Element styles) {
+    static Numbering nativeScore(Element score, Element styles, Element document,
+                                 java.util.Map<String, String> source) {
         List<String> labels = new ArrayList<>();
         int current = 0;
         for (Element staff : children(score, "Staff")) {
@@ -54,7 +55,7 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
                     number(style, "showMeasureNumberOne", 0) != 0,
                     number(style, "showPageNumber", 1) != 0,
                     number(style, "showPageNumberOne", 0) != 0,
-                    number(style, "pageNumberOddEven", 1) != 0, PageText.nativeScore(score, style));
+                    number(style, "pageNumberOddEven", 1) != 0, PageText.nativeScore(score, style, document, source));
         return defaults(labels);
     }
 

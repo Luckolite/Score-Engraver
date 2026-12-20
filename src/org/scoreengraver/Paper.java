@@ -103,8 +103,11 @@ public record Paper(double width, double height, double left, double right,
 
     double capacity() { return height - top - bottom; }
 
+    private static final double LETTER_WIDTH_MM = 215.9, LETTER_HEIGHT_MM = 279.4;
     public static final Paper A4 = new Paper(Layout.DEFAULT_WIDTH, Layout.DEFAULT_WIDTH * 297 / 210,
             4, 4, 6, 6, 210 / Layout.DEFAULT_WIDTH);
+    public static final Paper LETTER = new Paper(LETTER_WIDTH_MM / A4.spaceMm, LETTER_HEIGHT_MM / A4.spaceMm,
+            4, 4, 6, 6, A4.spaceMm);
 
     public Paper {
         java.util.Objects.requireNonNull(spacing);
@@ -125,19 +128,19 @@ public record Paper(double width, double height, double left, double right,
 
     static Paper musicXml(Element root) {
         for (Element defaults : children(root, "defaults")) {
-            double mm = A4.spaceMm;
+            double mm = LETTER.spaceMm;
             for (Element scale : children(defaults, "scaling"))
                 mm = decimal(scale, "millimeters", 7) * 10 / decimal(scale, "tenths", 40);
             for (Element page : children(defaults, "page-layout")) return layout(page, mm);
-            return new Paper(210 / mm, 297 / mm, 4, 4, 6, 6, mm);
+            return new Paper(LETTER_WIDTH_MM / mm, LETTER_HEIGHT_MM / mm, 4, 4, 6, 6, mm);
         }
-        return A4;
+        return LETTER;
     }
 
     /** MusicXML and legacy MuseScore layouts use tenths of a staff space. */
     private static Paper layout(Element page, double mm) {
-        double w = decimal(page, "page-width", 2100 / mm) / 10;
-        double h = decimal(page, "page-height", 2970 / mm) / 10;
+        double w = decimal(page, "page-width", 10 * LETTER_WIDTH_MM / mm) / 10;
+        double h = decimal(page, "page-height", 10 * LETTER_HEIGHT_MM / mm) / 10;
         Margins common = new Margins(4, 4, 6, 6), odd = null, even = null;
         for (Element m : children(page, "page-margins")) {
             var margins = new Margins(decimal(m, "left-margin", 40) / 10, decimal(m, "right-margin", 40) / 10,
@@ -161,8 +164,8 @@ public record Paper(double width, double height, double left, double right,
                 return new Paper(p.width, p.height, p.left, p.right, p.top, p.bottom, mm, p.even, spacing);
             }
             double unit = 25.4 / mm;
-            double w = decimal(style, "pageWidth", 210 / 25.4);
-            double h = decimal(style, "pageHeight", 297 / 25.4);
+            double w = decimal(style, "pageWidth", LETTER_WIDTH_MM / 25.4);
+            double h = decimal(style, "pageHeight", LETTER_HEIGHT_MM / 25.4);
             double left = decimal(style, "pageOddLeftMargin", 4 / unit);
             double right = w - left - decimal(style, "pagePrintableWidth", w - 2 * left);
             Margins even = null;
@@ -176,6 +179,6 @@ public record Paper(double width, double height, double left, double right,
                     decimal(style, "pageOddTopMargin", 6 / unit) * unit,
                     decimal(style, "pageOddBottomMargin", 6 / unit) * unit, mm, even, spacing);
         }
-        return A4;
+        return LETTER;
     }
 }

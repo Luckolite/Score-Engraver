@@ -61,8 +61,37 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, StaffVisibility.ALL);
     }
 
-    public enum Join { BRACE, BRACKET, LINE, SQUARE }
-    public record Group(int first, int last, Join join) {}
+    public enum Join {
+        BRACE(.356), BRACKET(.45), LINE(.376), SQUARE(.5);
+
+        final double gap;
+
+        Join(double gap) { this.gap = gap; }
+
+        double width(int span) {
+            return switch (this) {
+                case BRACE -> switch (span) {
+                    case 1 -> .36;
+                    case 2 -> .905;
+                    case 3 -> 1.30;
+                    default -> 1.563;
+                };
+                case BRACKET -> .45;
+                case LINE -> .302;
+                case SQUARE -> .11;
+            };
+        }
+    }
+    public record Group(int first, int last, Join join, double width, double gap) {
+        public Group(int first, int last, Join join) {
+            this(first, last, join, join.width(last - first + 1), join.gap);
+        }
+
+        public Group {
+            if (!(width > 0 && gap >= 0 && Double.isFinite(width + gap)))
+                throw new IllegalArgumentException("Invalid staff group geometry");
+        }
+    }
 
     boolean braced(int above, int below) {
         for (var group : groups)
@@ -71,7 +100,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public Score(List<List<Bar>> staves) {
-        this(staves, List.of(), Set.of(), Paper.A4, Form.plain(staves.isEmpty() ? 0 : staves.get(0).size()),
+        this(staves, List.of(), Set.of(), Paper.LETTER, Form.plain(staves.isEmpty() ? 0 : staves.get(0).size()),
                 List.of(), Numbering.defaults(List.of()), new PartNames(List.of()));
     }
 
@@ -269,7 +298,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                             FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
-                            WedgeStyle wedge, HarmonyAlign harmonyAlign) {
+                            WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement) {
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
+                         WedgeStyle wedge, HarmonyAlign harmonyAlign) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks, wedge,
+                    harmonyAlign, LabelPlacement.AUTO);
+        }
+
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
                          WedgeStyle wedge) {
@@ -289,6 +325,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
         public Direction {
             if (harmonyAlign == null) harmonyAlign = HarmonyAlign.LEFT;
+            if (placement == null) placement = LabelPlacement.AUTO;
             if (wedge == null) wedge = WedgeStyle.PLAIN;
             stacks = DegreeStack.checked(content.value(), stacks);
             if ((mark == Mark.EXTENSION) != (extension != null))
@@ -304,7 +341,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
         public String value() { return content.value(); }
         Direction attached(int index) {
-            return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge, harmonyAlign);
+            return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge,
+                    harmonyAlign, placement);
+        }
+        Direction positioned(LabelPlacement requested) {
+            return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, requested);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);
@@ -566,8 +608,27 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         boolean connectsHeads() { return this == SLIDE || this == GLISSANDO; }
     }
     public enum SlideLine { SOLID, WAVY, DASHED, DOTTED }
-    public record SlideStyle(SlideLine line, String label, Shape shape) {
+    public record SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke, double width) {
+        public SlideStyle {
+            if (!(width > 0 && Double.isFinite(width))) throw new IllegalArgumentException("Invalid slide width");
+        }
+        public SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke) {
+            this(line, label, shape, stroke, curved(shape) ? .16 : line == SlideLine.DOTTED ? .2 : .15);
+        }
+        SlideStyle continuation() {
+            return label.isEmpty() ? this : new SlideStyle(line, "", shape, stroke, width);
+        }
         public enum Shape { GLISSANDO, STRAIGHT, APPROACH, RELEASE }
+        static final StrokePattern CURVED = new StrokePattern(.43, .27, StrokePattern.Cap.ROUND);
+        static final StrokePattern DOTS = new StrokePattern(0, .51, StrokePattern.Cap.ROUND);
+        public SlideStyle(SlideLine line, String label, Shape shape) {
+            this(line, label, shape, switch (line) {
+                case DASHED -> curved(shape) ? CURVED : StrokePattern.TEXT;
+                case DOTTED -> curved(shape) ? StrokePattern.DOTTED : DOTS;
+                default -> StrokePattern.SOLID;
+            });
+        }
+        static boolean curved(Shape shape) { return shape == Shape.APPROACH || shape == Shape.RELEASE; }
         public SlideStyle(SlideLine line, String label) { this(line, label, Shape.GLISSANDO); }
         static final SlideStyle PLAIN = new SlideStyle(SlideLine.SOLID, "");
         boolean wavy() { return line == SlideLine.WAVY; }
@@ -732,7 +793,21 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                         Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
-                        Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape) {
+                        Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape,
+                        NoteColors colors, HeadType headType) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
+                     Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape,
+                     NoteColors colors) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, tremolo, bend,
+                    size, parentheses, beamShape, colors, HeadType.AUTO);
+        }
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
+                     Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, tremolo, bend,
+                    size, parentheses, beamShape, NoteColors.DEFAULT);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                      Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
                      Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses) {
@@ -777,6 +852,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             java.util.Objects.requireNonNull(size);
             java.util.Objects.requireNonNull(parentheses);
             java.util.Objects.requireNonNull(beamShape);
+            java.util.Objects.requireNonNull(colors);
+            java.util.Objects.requireNonNull(headType);
             // A chain note may encode the outgoing tie before the incoming one.
             // Close existing spans before opening any new spans with the same key.
             endpoints = endpoints.size() < 2 ? List.copyOf(endpoints)
@@ -812,6 +889,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             return (int) writtenAlteration;
         }
 
+        int headValue() { return style.headType.value(value); }
+        boolean stemmedValue() { return value > 1 || style.headType.longStem(); }
+        int restGlyph() {
+            return switch (style.headType) {
+                case MAXIMA -> 0xe4e0;
+                case LONGA -> 0xe4e1;
+                case BREVE -> 0xe4e2;
+                default -> 0xe4e3 + Integer.numberOfTrailingZeros(value);
+            };
+        }
         int printedDots() { return dots > 0 && style.placement.printDot.show(visible) ? dots : 0; }
         boolean printedLedger() { return step != null && style.placement.printLedger.show(visible); }
 
@@ -824,7 +911,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Event asSlash(boolean withStem, int line, boolean inner) {
             var placed = style.placement.withRhythm(!withStem, line);
             var visual = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, null,
-                    null, Notehead.SLASH, style.unpitched, placed, style.tremolo, style.bend, style.size, style.parentheses, style.beamShape);
+                    null, Notehead.SLASH, style.unpitched, placed, style.tremolo, style.bend, style.size, style.parentheses,
+                    style.beamShape, style.colors, style.headType);
             return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, -1, grace,
                     graceIndex, visible && !inner, beams, marks, visual);
         }
@@ -839,7 +927,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         private Event withStrokes(BeamLink bridge, int side, Tremolo tremolo) {
             Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
-                    bridge, style.head, style.unpitched, style.placement, tremolo, style.bend, style.size, style.parentheses, style.beamShape);
+                    bridge, style.head, style.unpitched, style.placement, tremolo, style.bend, style.size, style.parentheses,
+                    style.beamShape, style.colors, style.headType);
             return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }

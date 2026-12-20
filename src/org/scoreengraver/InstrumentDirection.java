@@ -21,6 +21,9 @@ final class InstrumentDirection {
     private static final Map<String, Symbol> SYMBOLS = new HashMap<>(Map.ofEntries(
             entry("pluckedDamp", new Symbol(0xe638, 1.3, 1.3)),
             entry("pluckedDampAll", new Symbol(0xe639, 1.39, 1.38)),
+            entry("staffDivideArrowDown", new Symbol(0xe00b, 2.104, 2.104)),
+            entry("staffDivideArrowUp", new Symbol(0xe00c, 2.104, 2.104, -1.896)),
+            entry("staffDivideArrowUpDown", new Symbol(0xe00d, 2.104, 4.072)),
             entry("miscEyeglasses", new Symbol(0xec62, 4.66, 2)),
             entry("analyticsHauptstimme", new Symbol(0xe860, 2.83, 3)),
             entry("analyticsNebenstimme", new Symbol(0xe861, 2.83, 3.01)),
@@ -122,6 +125,12 @@ final class InstrumentDirection {
 
     static void musicXml(Element item, Time time, List<Direction> out, String placement) {
         String symbol = switch (item.getTagName()) {
+            case "staff-divide" -> switch (item.getAttribute("type")) {
+                case "down" -> "staffDivideArrowDown";
+                case "up" -> "staffDivideArrowUp";
+                case "up-down" -> "staffDivideArrowUpDown";
+                default -> "";
+            };
             case "harp-pedals" -> pedals(item, false);
             case "accordion-registration" -> "accordion:" + (has(item, "accordion-high") ? 1 : 0)
                     + Math.max(0, Math.min(3, number(item, "accordion-middle", 0)))
@@ -145,9 +154,43 @@ final class InstrumentDirection {
         String override = item.getAttribute("smufl");
         if (find(override) != null) symbol = override;
         if (!symbol.isEmpty()) out.add(new Direction(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below")));
-        else if (item.getTagName().equals("other-direction") && !item.getTextContent().isBlank())
+        else if (item.getTagName().equals("scordatura")) {
+            String tuning = scordatura(item);
+            if (!tuning.isEmpty()) out.add(new Direction(time, Mark.WORDS, tuning, placement.equals("below"),
+                    TextStyle.standard(Mark.WORDS).withSize(1.5)));
+        } else if (item.getTagName().equals("other-direction") && !item.getTextContent().isBlank())
             out.add(new Direction(time, Mark.WORDS, item.getTextContent().strip(), placement.equals("below"),
                     Enclosure.musicXml(item, false)));
+    }
+
+    // Keep the supplied string order and octaves. A partial tuning may omit
+    // both unchanged strings and string numbers, so never infer either.
+    private static String scordatura(Element item) {
+        var result = new StringBuilder();
+        int count = 0;
+        for (Element accord : children(item, "accord")) {
+            String step = text(accord, "tuning-step"), octave = text(accord, "tuning-octave");
+            if (step.length() != 1 || !"ABCDEFG".contains(step) || octave.isEmpty()) continue;
+            if (count > 0) result.append(count % 4 == 0 ? "\n" : "   ");
+            count++;
+            String number = accord.getAttribute("string").strip();
+            if (!number.isEmpty()) {
+                String sign = inline("guitarString" + number);
+                result.append(sign.isEmpty() ? number : sign).append(" = ");
+            }
+            result.append(step);
+            String raw = text(accord, "tuning-alter", "0");
+            if (raw.contains("e") || raw.contains("E")) throw new IllegalArgumentException("Invalid tuning alteration");
+            var alter = new java.math.BigDecimal(raw).stripTrailingZeros();
+            switch (alter.toString()) {
+                case "0" -> result.append(octave);
+                case "1", "2" -> result.append("\u266f".repeat(alter.intValue())).append(octave);
+                case "-1", "-2" -> result.append("\u266d".repeat(-alter.intValue())).append(octave);
+                default -> result.append(octave).append(alter.signum() > 0 ? " (+" : " (")
+                        .append(alter.movePointRight(2).toPlainString()).append("\u00a2)");
+            }
+        }
+        return result.toString();
     }
 
     static boolean nativeItem(Element item, Time time, List<Direction> out, String placement) {

@@ -226,6 +226,15 @@ final class CurveLayoutTest {
                 new Scene.Glyph(0xe1e7, 10.95, 4, 1), new Scene.Glyph(0xe262, 38.12, 4.5, 1)));
         var above = TieFit.fit(signs, bar, from, to, 4.5, 1, false);
         check(above.x() > 11.35 && above.endX() < 38.12, "tie between dot and accidental");
+        var header = List.<Scene.Ink>of(new Scene.Glyph(0xe050, 5.1, 2, 1));
+        double entry = TieFit.entry(header, 0, header.size(), 8.4);
+        check(Math.abs(entry - 8.1) < 1e-6, "tie enters after the clef with breathing room");
+        check(TieFit.entry(List.of(new Scene.Glyph(0xe084, 7.5, 2, 1)), 0, 1, 8.4) == 8.4,
+                "tie cannot borrow a meter column");
+        var incoming = new Curves.SystemLine(8.4, 30, 0, 4, 1, List.of(from), List.of(), 7.85);
+        var entryTie = TieFit.fit(incoming, bar, null, from, 4.5, 1, false);
+        check(entryTie.endX() - entryTie.x() > 2 && entryTie.endX() < from.headX(),
+                "incoming tie uses exposed first note");
         var shortLine = new Curves.SystemLine(0, 11.5, 0, List.of(from), List.of());
         var tip = TieFit.fit(shortLine, bar, from, null, 4.5, 1, false);
         check(tip.yAt(.5) < tip.y() && Math.abs(tip.yAt(.5) - 4) >= .15, "short tie clear of staff line");

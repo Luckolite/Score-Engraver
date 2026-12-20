@@ -78,6 +78,9 @@ final class NativeSpannersTest {
         require(marks(nativeScore, 0, 0).get(0).number() == marks(nativeScore, 0, 3).get(0).number());
         require(marks(nativeScore, 1, 1).get(0).number() == marks(nativeScore, 1, 2).get(0).number());
         checkVoices(nativeScore);
+        var glides = read(file, (forward + "</voice></Measure><Measure><voice>" + reverse)
+                .replace("Slur", "Glissando"));
+        require(slides(glides).size() == 2);
 
         String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
                 + "<voice>%d</voice><type>quarter</type>%s</note>";
@@ -91,6 +94,19 @@ final class NativeSpannersTest {
                 + note.formatted(2, begin.formatted("below")) + note.formatted(2, "")
                 + "</measure></part></score-partwise>");
         checkVoices(ScoreFiles.read(file));
+        String voices = Files.readString(file);
+        for (String type : List.of("slide", "glissando")) {
+            Files.writeString(file, voices.replace("slur", type).replace(" placement='above'", "")
+                    .replace(" placement='below'", ""));
+            require(slides(ScoreFiles.read(file)).size() == 2);
+        }
+
+        // Reused numbers on simultaneous voices must still connect like voices.
+        String pair = note.formatted(1, begin.formatted("above")) + note.formatted(1, end);
+        pair = pair.replace("slur", "slide").replace(" placement='above'", "");
+        String lower = pair.replace("<voice>1", "<voice>2").replace("<octave>4", "<octave>3");
+        var parallel = slides(TestScores.parse("<measure>" + pair + backup + lower + "</measure>"));
+        require(parallel.size() == 2 && parallel.stream().allMatch(s -> s.y() == s.endY()));
     }
 
     private static void crossStaff(Path file) throws Exception {
@@ -108,6 +124,13 @@ final class NativeSpannersTest {
         var moved = arcs(ScoreFiles.read(file));
         require(moved.size() == 1 && moved.get(0).y() < moved.get(0).endY());
 
+        String source = chord("").replace("</Note>", "<Spanner type='Glissando'><Glissando/><next>"
+                + link.formatted(-1, 1) + "</next></Spanner></Note>");
+        String target = chord("").replace("</Note>", "<Spanner type='Glissando'><prev>"
+                + link.formatted(1, -1) + "</prev></Spanner></Note>");
+        var slide = slides(TestScores.nativeScore(two.formatted(chord("") + target, source + chord(""))));
+        require(slide.size() == 1 && slide.get(0).y() > slide.get(0).endY());
+
         String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
                 + "<type>quarter</type><staff>%d</staff><notations><slur type='%s'/></notations></note>";
         String open = note.formatted(1, "start");
@@ -120,6 +143,25 @@ final class NativeSpannersTest {
         Files.writeString(file, "<score-partwise>" + part.formatted(open, "") + part.formatted("", close)
                 + "</score-partwise>");
         require(arcs(ScoreFiles.read(file)).isEmpty());
+
+        for (String line : List.of("slide", "glissando")) {
+            String mark = open.replace("slur type='start'/>", line + " type='start'>gliss.</" + line + ">");
+            String stop = close.replace("slur", line);
+            Files.writeString(file, "<score-partwise>" + part.formatted(mark, stop) + "</score-partwise>");
+            var fragments = slides(ScoreFiles.read(file));
+            require(fragments.size() == 2 && fragments.get(0).style().label().equals("gliss.")
+                    && fragments.get(1).style().label().isEmpty());
+            for (var fragment : fragments)
+                require(fragment.y() < fragment.endY() && fragment.style().wavy() == line.equals("glissando"));
+            Files.writeString(file, "<score-partwise>" + part.formatted(mark, "") + part.formatted("", stop)
+                    + "</score-partwise>");
+            require(slides(ScoreFiles.read(file)).isEmpty());
+        }
+    }
+
+    private static List<Scene.Slide> slides(Score score) {
+        return Layout.engrave(score, 110).ink().stream().filter(Scene.Slide.class::isInstance)
+                .map(Scene.Slide.class::cast).toList();
     }
 
     private static List<Scene.Curve> arcs(Score score) {

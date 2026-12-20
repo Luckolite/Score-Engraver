@@ -50,7 +50,23 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(x, top, name, frame, List.of());
         }
     }
-    public record MultiRest(int count, double left, double right, double centerY) implements Ink {}
+    public record MultiRest(int count, double left, double right, double centerY, double numberY, double wholeY,
+                            MultiRestStyle style, boolean symbols) implements Ink {
+        public MultiRest(int count, double left, double right, double centerY) {
+            this(count, left, right, centerY, centerY - 3.5, centerY - 1, MultiRestStyle.DEFAULT, count == 1);
+        }
+
+        boolean numbered() { return count != 1 || !symbols || style.singleNumber(); }
+        boolean masked() {
+            return !symbols && style.mask() && Math.abs(numberY - centerY) < 1 + style.thickness() / 2;
+        }
+
+        double numberWidth() {
+            double width = 0;
+            for (int n = count; n > 0; n /= 10) width += MeterLayout.advance((char) ('0' + n % 10));
+            return width;
+        }
+    }
     public record Slide(double x, double y, double endX, double endY, Score.SlideStyle style) implements Ink {
         public Slide(double x, double y, double endX, double endY) {
             this(x, y, endX, endY, Score.SlideStyle.PLAIN);
@@ -61,7 +77,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             double size = Math.min(1.5, (length() - .6) / TextMetrics.ems(style.label()));
             return size < 1 ? 0 : size;
         }
-        double clearance() { return style.wavy() ? .32 : .1; }
+        double clearance() { return style.wavy() ? .32 : Math.max(.1, style.width() / 2); }
     }
     public record Arpeggio(double x, double top, double bottom, Score.RollStyle style) implements Ink {
         public Arpeggio(double x, double top, double bottom) {
@@ -78,7 +94,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return role == Credits.Role.LYRIC ? Lyric.halfWidth(content) : content.width(size) / 2;
         }
     }
-    public record Bracket(Score.Join join, double x, double top, double bottom) implements Ink {}
+    public record Bracket(Score.Join join, double x, double top, double bottom, double width) implements Ink {
+        public Bracket(Score.Join join, double x, double top, double bottom) {
+            this(join, x, top, bottom, join.width(2));
+        }
+    }
     public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
                              String label, boolean leftHook, boolean rightHook, double rise) implements Ink {
         public TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
@@ -168,28 +188,83 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(x, endX, y, leftGap, rightGap, false, WedgeStyle.PLAIN.width(), StrokePattern.SOLID);
         }
     }
-    public record TabNumber(double x, double y, int fret, boolean parentheses, TabStyle style) implements Ink {
+    public record TabNumber(double x, double y, int fret, boolean parentheses, TabStyle style, boolean dead,
+                            double scale, int argb) implements Ink {
+        public TabNumber(double x, double y, int fret, boolean parentheses, TabStyle style, boolean dead, double scale) {
+            this(x, y, fret, parentheses, style, dead, scale, NoteColors.BLACK);
+        }
+        public TabNumber(double x, double y, int fret, boolean parentheses, TabStyle style, boolean dead) {
+            this(x, y, fret, parentheses, style, dead, 1);
+        }
+        public TabNumber(double x, double y, int fret, boolean parentheses, TabStyle style) {
+            this(x, y, fret, parentheses, style, false);
+        }
         public TabNumber(double x, double y, int fret, boolean parentheses) {
             this(x, y, fret, parentheses, TabStyle.STANDARD);
         }
         public TabNumber(double x, double y, int fret) { this(x, y, fret, false); }
+        TabNumber at(double x, double y) { return placed(x, y, 1); }
+        TabNumber placed(double x, double y, double factor) {
+            return new TabNumber(x, y, fret, parentheses, style, dead, scale * factor, argb);
+        }
+        double size() { return scale * style.font().size(); }
+        double centerY() { return y + scale * style.font().offset(); }
+        double baseline() { return centerY() + size() * (dead || style.numbers() ? .358 : .28); }
+        double halfHeight() {
+            return (dead || style.numbers() ? .373 : .48) * size() + style.font().padding();
+        }
+        double halfWidth() {
+            double width = dead ? .334 : style.numbers() ? .279 * Integer.toString(fret).length() : .3;
+            return (width + (parentheses ? .34 : 0)) * size() + style.font().padding();
+        }
         String text() {
-            String value = style.label(fret);
+            String value = dead ? "X" : style.label(fret);
             return parentheses ? "(" + value + ")" : value;
         }
     }
-    public record Line(double x, double y, double endX, double endY, double thickness, boolean stem) implements Ink {
+    public enum LineRole {
+        PLAIN(""), STEM(""), STAFF("StaffRule"), LEDGER("LedgerLine");
+
+        final String tag;
+        LineRole(String tag) { this.tag = tag; }
+    }
+
+    public record Line(double x, double y, double endX, double endY, double thickness, LineRole role,
+                       StrokePattern stroke, int argb) implements Ink {
+        public Line(double x, double y, double endX, double endY, double thickness, LineRole role, StrokePattern stroke) {
+            this(x, y, endX, endY, thickness, role, stroke, NoteColors.BLACK);
+        }
+        static Line stem(double x, double base, double tip, double width, Score.Event event) {
+            return new Line(x, base, x, tip, width, LineRole.STEM, StrokePattern.SOLID, event.style().colors().stem());
+        }
+        public boolean stem() { return role == LineRole.STEM; }
+        static Line ledger(double left, double right, double y, double thickness) {
+            return new Line(left, y, right, y, thickness, LineRole.LEDGER, StrokePattern.SOLID);
+        }
+        public Line(double x, double y, double endX, double endY, double thickness, boolean stem, StrokePattern stroke) {
+            this(x, y, endX, endY, thickness, stem ? LineRole.STEM : LineRole.PLAIN, stroke);
+        }
+        public Line(double x, double y, double endX, double endY, double thickness, boolean stem) {
+            this(x, y, endX, endY, thickness, stem, StrokePattern.SOLID);
+        }
         public Line(double x, double y, double endX, double endY, double thickness) {
             this(x, y, endX, endY, thickness, false);
         }
     }
     /** Vertical scale can differ from horizontal scale for tightly stacked heads. */
-    public record Glyph(int code, double x, double y, double scale, boolean noteAccidental, double verticalScale) implements Ink {
+    public record Glyph(int code, double x, double y, double scale, boolean noteAccidental,
+                        double verticalScale, int argb) implements Ink {
+        public Glyph(int code, double x, double y, double scale, boolean noteAccidental, double verticalScale) {
+            this(code, x, y, scale, noteAccidental, verticalScale, NoteColors.BLACK);
+        }
+        Glyph(int code, double x, double y, double scale, int argb) {
+            this(code, x, y, scale, false, scale, argb);
+        }
         public Glyph(int code, double x, double y, double scale, boolean noteAccidental) {
             this(code, x, y, scale, noteAccidental, scale);
         }
         Glyph placed(double x, double y, double factor) {
-            return new Glyph(code, x, y, scale * factor, noteAccidental, verticalScale * factor);
+            return new Glyph(code, x, y, scale * factor, noteAccidental, verticalScale * factor, argb);
         }
         public Glyph(int code, double x, double y, double scale) { this(code, x, y, scale, false); }
         boolean accidental() { return noteAccidental || code >= 0xe260 && code <= 0xe26d; }
@@ -197,7 +272,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         static final double FLAG_REACH = 3.26;
         boolean flag() { return code >= 0xe240 && code <= 0xe24f; }
 
-        boolean rest() { return code >= 0xe4e3 && code <= 0xe4ed; }
+        boolean rest() { return code >= 0xe4e0 && code <= 0xe4ed; }
 
         // Staff-space bounds include the octave numerals above and below a clef.
         double clefWidth() {
@@ -243,6 +318,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             if (ornament != null) return (side < 0 ? ornament.ascent() : ornament.descent()) * scale;
             if (rest()) {
                 double extent = switch (code) {
+                    case 0xe4e0, 0xe4e1 -> 1;
+                    case 0xe4e2 -> side < 0 ? 1 : 0;
                     case 0xe4e5 -> 1.5;
                     case 0xe4e6 -> side > 0 ? 1.01 : .70;
                     case 0xe4e7 -> side > 0 ? 2 : .72;
@@ -265,7 +342,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return (side == inward ? FLAG_REACH : outside) * verticalScale;
         }
     }
-    public enum Stroke { BEAM, TREMOLO, ALTERNATING }
+    public enum Stroke { BEAM, TREMOLO, ALTERNATING, TAB_HALF }
     public record Beam(double x, double y, double endX, double endY, double thickness, Stroke stroke) implements Ink {
         public Beam(double x, double y, double endX, double endY, double thickness) {
             this(x, y, endX, endY, thickness, Stroke.BEAM);

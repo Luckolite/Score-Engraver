@@ -64,13 +64,28 @@ record TieFit(double top, double spacing, int lines) {
         return Integer.signum(balance);
     }
 
+    // Use the unprinted part of the header gap for the incoming fragment.
+    // An unfamiliar sign or a meter retains its full column.
+    static double entry(java.util.List<Ink> ink, int first, int end, double left) {
+        if (first == end) return left;
+        double limit = left - .55;
+        for (int i = first; i < end; i++) {
+            if (!(ink.get(i) instanceof Glyph g)) return left;
+            double width = g.accidental() ? Accidental.advance(g.code()) * g.scale() : g.clefWidth();
+            if (width <= 0) return left;
+            limit = Math.max(limit, g.x() + width + .2);
+        }
+        return Math.min(left, limit);
+    }
+
     static Curve fit(SystemLine line, Score.Bar staff, Anchor from, Anchor to, double height,
                      int direction, boolean automatic) {
         var rules = new TieFit(line.top() + staff.ruleInset(), staff.tab() ? 1.5 : 1, staff.lines());
-        double x = from == null ? line.left() : from.headX() + .68;
+        double x = from == null ? line.tieLeft() : from.headX() + .68;
         double right = to == null ? line.right() : to.headX() - .68;
         if (right <= x) return null;
         double start = line.top() + height, end = to == null ? start : to.y();
+        boolean wideArrival = false;
         // A written dot belongs inside the left attachment. Stop before
         // courtesy accidentals at the destination, including after a break.
         for (Ink op : line.obstacles()) {
@@ -83,8 +98,10 @@ record TieFit(double top, double spacing, int lines) {
                 double center = g.x() + radius;
                 if (from != null && Math.abs(center - from.headX()) < .001 && Math.abs(g.y() - start) < .001)
                     x = Math.max(x, Math.min(center + radius + .08, right - .65));
-                if (to != null && Math.abs(center - to.headX()) < .001 && Math.abs(g.y() - end) < .001)
+                if (to != null && Math.abs(center - to.headX()) < .001 && Math.abs(g.y() - end) < .001) {
+                    wideArrival = from == null;
                     right = Math.min(right, Math.max(x + .65, center - radius - .08));
+                }
             }
             if (g.x() + 1.5 < x) continue;
             if (from != null && g.code() == 0xe1e7 && g.x() < x + 1.5
@@ -94,17 +111,27 @@ record TieFit(double top, double spacing, int lines) {
             } else if (to != null && g.accidental()
                     && g.x() > right - (g.noteAccidental() ? 4.6 : 3) && Math.abs(g.y() - end) < 1.7 * g.scale()) {
                 double before = g.x() - .23;
-                if (before - x >= .65) right = Math.min(right, before);
+                if (before - x >= .65) {
+                    wideArrival = false;
+                    right = Math.min(right, before);
+                }
             }
         }
         // On exposed heads the tips can sit above or below the note itself.
         // Keep side attachments for displaced chords, dots and accidentals.
-        if (!staff.tab() && from != null && to != null && Math.abs(start - end) < 1e-6
-                && x == from.headX() + .68 && right == to.headX() - .68
-                && exposed(line, from, direction) && exposed(line, to, direction)) {
-            double pitch = start - direction * .36;
-            Curve outside = rules.arch(from.headX() + .15, to.headX() - .08, pitch, pitch, direction);
-            if (!blocked(line, outside)) return outside;
+        if (!staff.tab() && Math.abs(start - end) < 1e-6
+                && (from == null || x == from.headX() + .68 && exposed(line, from, direction))
+                && (to == null || (wideArrival || right == to.headX() - .68) && exposed(line, to, direction))) {
+            // A stem on the inside of the arc only constrains its own end.
+            boolean stemAtStart = from != null && from.stem() == 1 && direction == 1;
+            boolean stemAtEnd = to != null && to.stem() == -1 && direction == -1 && !wideArrival;
+            double a = from == null || stemAtStart ? x : from.headX() + .15;
+            double b = to == null || stemAtEnd ? right : to.headX() - .05;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                double pitch = start - direction * (.36 + attempt * .16);
+                Curve outside = rules.arch(a, b, pitch, pitch, direction);
+                if (!blocked(line, outside)) return outside;
+            }
         }
         Curve natural = rules.arch(x, right, start, end, direction);
         if (!blocked(line, natural)) return natural;

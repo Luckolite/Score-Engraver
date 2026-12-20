@@ -21,10 +21,11 @@ final class Directions {
             for (int i = 0; i < items.size(); i++) {
                 Element item = items.get(i);
                 if ("no".equals(item.getAttribute("print-object"))) continue;
+                int start = result.size();
                 switch (item.getTagName()) {
                     case "percussion" -> Percussion.musicXml(item, time, result, placement);
                     case "eyeglasses", "damp", "damp-all", "harp-pedals", "accordion-registration",
-                            "principal-voice", "string-mute", "other-direction" ->
+                            "principal-voice", "string-mute", "staff-divide", "scordatura", "other-direction" ->
                             InstrumentDirection.musicXml(item, time, result, placement);
                     case "dynamics" -> dynamics(item, time, result, placement);
                     case "segno", "coda" -> result.add(Navigation.musicXml(item, time, placement.equals("below"), false));
@@ -76,7 +77,18 @@ final class Directions {
                                 WedgeStyle.musicXml(item, mark));
                     }
                 }
+                if (result.size() > start) placeLabels(result, start, LabelPlacement.musicXml(item));
             }
+        }
+    }
+
+    private static void placeLabels(List<Direction> result, int start, LabelPlacement position) {
+        if (position.equals(LabelPlacement.AUTO)) return;
+        for (int i = start; i < result.size(); i++) {
+            Direction d = result.get(i);
+            if (d.modulation() == null && (d.mark() == WORDS || d.mark() == EXPRESSION
+                    || d.mark() == TEMPO || d.mark() == REHEARSAL || d.mark() == SYSTEM_TEXT))
+                result.set(i, d.positioned(position));
         }
     }
 
@@ -173,13 +185,14 @@ final class Directions {
         attach(result, start, eventIndex);
     }
 
-    static void nativeNote(Element note, Time time, List<Direction> result, int eventIndex) {
+    static void nativeNote(Element note, Time time, List<Direction> result, int eventIndex,
+                           Fingering.Visibility fingers) {
         int start = result.size(), first = start;
         // Chord articulations have already been attached to the first note.
         while (first > 0 && result.get(first - 1).eventIndex() == eventIndex) first--;
         for (var child = note.getFirstChild(); child != null; child = child.getNextSibling()) {
             if (!(child instanceof Element item)) continue;
-            if (item.getTagName().equals("Fingering")) nativeItem(item, time, result);
+            if (item.getTagName().equals("Fingering") && fingers.shows(item)) nativeItem(item, time, result);
             else if (item.getTagName().equals("Symbol") && !"0".equals(text(item, "visible"))) {
                 String placement = text(item, "placement");
                 if (placement.isBlank()) placement = text(item, "direction");
@@ -213,12 +226,13 @@ final class Directions {
         if ("0".equals(text(item, "visible"))) return;
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
+        int start = result.size();
         switch (item.getTagName()) {
             case "Marker", "Jump" -> Navigation.nativeItem(item, below(JUMP, placement), result);
             case "Breath" -> result.add(new Direction(time, BREATH, text(item, "symbol"),
                     placement.equals("below") || placement.equals("down")));
             case "Fingering" -> {
-                if (text(item, "style").equals("string_number"))
+                if (Fingering.stringStyle(item))
                     Fingering.stringNumber(richText(item), placement, time, result);
                 else add(result, time, FINGERING, richText(item), placement);
             }
@@ -297,6 +311,7 @@ final class Directions {
                 }
             }
         }
+        if (result.size() > start) placeLabels(result, start, LabelPlacement.nativeItem(item));
     }
 
     // Native HairPin spans share the same endpoint syntax for wedges and text lines.

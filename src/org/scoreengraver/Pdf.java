@@ -51,7 +51,7 @@ public final class Pdf {
             forms.append('/').append(form.name()).append(' ').append(id).append(" 0 R ");
             stream(id, "/Type /XObject /Subtype /Form /Resources <<>> /BBox [" + form.bounds() + "] ", form.path());
         }
-        object(resources, "<< /XObject << " + forms + ">> " + fonts(drawing.textLayer) + ">>");
+        object(resources, "<< /XObject << " + forms + ">> " + drawing.colors() + fonts(drawing.textLayer) + ">>");
         object(tree, "<< /Type /Pages /Count " + pages.size() + " /Kids [" + kids + "] >>");
         int start = bytes.size();
         int size = offsets.size() + 1;

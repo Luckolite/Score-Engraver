@@ -72,6 +72,8 @@ def extract(path, reference, allow_empty=False, *, tops=None):
     musescore = False
     lines, heads, stems, ledgers = [], [], [], []
     root = ET.parse(path).getroot()
+    # Older generated pages only identify rules by their default widths.
+    legacy = not reference and not any(p.get("class") == "StaffRule" for p in root.iter())
     elements = ((item, 0., 0., 1.) for item in root.iter()) if reference else staff_coordinates(root)
     for item, tx, ty, factor in elements:
         if reference:
@@ -81,14 +83,14 @@ def extract(path, reference, allow_empty=False, *, tops=None):
                 stems.append(numbers(item.attrib["points"]))
             elif item.get("class") == "StaffLines":
                 lines.append(numbers(item.attrib["points"]))
-            elif item.get("class") == "Note":
+            elif item.get("class") == "Note" and item.get("fill", "").lower() != "#ffffff":
                 musescore = True
                 heads.append(reference_head(item))
-        elif item.get("stroke-width") == "0.16" and item.get("d"):
+        elif (item.get("class") == "LedgerLine" or legacy and item.get("stroke-width") == "0.16") and item.get("d"):
             segment = [v * factor + (ty if i % 2 else tx) for i, v in enumerate(numbers(item.attrib["d"]))]
             if len(segment) == 4 and segment[1] == segment[3]:
                 ledgers.append(segment)
-        elif item.get("stroke-width") == "0.11":
+        elif item.get("class") == "StaffRule" or legacy and item.get("stroke-width") == "0.11":
             lines.append([v * factor + (ty if i % 2 else tx) for i, v in enumerate(numbers(item.attrib["d"]))])
         elif item.tag.endswith("}text") and (item.get("data-head-radius") or item.text in ("\ue0a2", "\ue0a3", "\ue0a4")):
             scale = float(item.attrib["font-size"]) / 4
@@ -96,6 +98,8 @@ def extract(path, reference, allow_empty=False, *, tops=None):
             heads.append(Head(tx + factor * (float(item.attrib["x"]) + offset * scale),
                               ty + factor * float(item.attrib["y"]), factor * scale))
     lines.sort(key=lambda line: line[1])
+    if allow_empty and not lines and not heads:
+        return [], []
     if not lines or len(lines) % 5 or (not heads and not allow_empty):
         raise ValueError("Expected five-line staves with notes")
     staves = []

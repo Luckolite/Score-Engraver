@@ -93,7 +93,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 - **[Microtones](examples/microtones.musicxml)** — Print quarter tones, arrow accidentals, Turkish comma signs and Persian koron and sori.
 - **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords on one staff (including across barlines) or [across staves](examples/cross-tremolos.musicxml), and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
-- **[Phrasing and dynamics](examples/phrases.musicxml)** — Fit tapered slurs around notes and beams, [between voices](examples/voices.musicxml) or [across piano staves](examples/hands.musicxml). Preserve [dotted and dashed curves](examples/threads.musicxml) and custom slur widths and shapes from [MuseScore](examples/manual-slur.mscx) or [MusicXML](examples/xml-slur-coordinates.musicxml). Keep tie weights independent of slurs. Carry ties, hairpins and octave lines across systems. Keep enclosures around single and compound dynamic markings.
+- **[Phrasing and dynamics](examples/phrases.musicxml)** — Fit tapered slurs around notes and beams, [between voices](examples/voices.musicxml) or [across piano staves](examples/hands.musicxml). Preserve [dotted and dashed curves](examples/threads.musicxml) and custom slur widths and shapes from [MuseScore](examples/manual-slur.mscx) or [MusicXML](examples/xml-slur-coordinates.musicxml). Fit returning ties between the opening symbols and the first note. Keep tie weights independent of slurs. Carry ties, hairpins and octave lines across systems. Keep enclosures around single and compound dynamic markings.
 - **[Clefs](examples/clef-registers.musicxml)** — Read octave and double-octave signs, French violin, baritone and sub-bass clefs. Print additional MusicXML clefs without changing the pitches that follow.
 - **[Key changes](examples/key-changes.musicxml)** — Place cancellation naturals before or after a new key or ahead of its barline. Combine sharps and flats in a [custom key](examples/custom-keys.musicxml).
 - **[Interchangeable meters](examples/dual-meters.musicxml)** — Set two signatures side by side, in brackets or parentheses, or with an equals sign, hyphen or slash.
@@ -136,7 +136,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 <summary>📄 &nbsp; Page layout &amp; export</summary>
 
 **Choose a scrolling score or print pages.** Both layouts keep event coordinates for highlighting the music.
-[MuseScore text frames](examples/sections.mscx) keep section headings with the following music and closing text after the last system.
+[MuseScore text frames](examples/sections.mscx) keep section headings with the following music and support [independent cover, interlude and closing pages](examples/frame-pages.mscx).
 
 | Format | What you can do |
 | --- | --- |
@@ -174,7 +174,7 @@ At default settings, three scores needed extra page turns. Combining [staff fitt
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
 | MuseScore horizontal placement | 0.2016% mean absolute difference, 0.1297% median | Measured as a fraction of staff width across 133,481 matched noteheads |
-| MuseScore staff placement | 0.609 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
+| MuseScore staff placement | 0.613 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,
@@ -217,7 +217,7 @@ java -cp build org.scoreengraver.Main examples/phrases.musicxml Bravura.otf buil
 | Continuous (default) | Writes a single SVG with all systems. |
 | `--pages` | Writes `page-1.svg`, `page-2.svg` and so on, preserving explicit page breaks. |
 
-The page planner uses A4 defaults for missing paper dimensions. Use a fresh output prefix for each edition. Keep the font license and copyright notice with distributed copies.
+The page planner uses US Letter defaults for missing paper dimensions. Use a fresh output prefix for each edition. Keep the font license and copyright notice with distributed copies.
 
 ## Contributing
 

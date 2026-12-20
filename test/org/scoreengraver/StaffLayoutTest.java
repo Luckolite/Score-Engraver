@@ -11,10 +11,12 @@ final class StaffLayoutTest {
     static void run() throws Exception {
         openingRules();
         strokeWidths();
+        barlinePatterns();
         staffWidths();
         individualRules();
         staffSpacing();
         staffGroups();
+        groupGeometry();
         staffSpacers();
         verticalSpacing();
         authoredStaffVisibility();
@@ -43,7 +45,7 @@ final class StaffLayoutTest {
         check(Math.abs(pairAnchors.get(1).top() - pairAnchors.get(0).top() - 16) < 1e-6,
                 "staff distance begins and ends at the visible rules");
         String detail = "<staff-lines>5</staff-lines><line-detail line='2' print-object='no'/>"
-                + "<line-detail line='4' width='2.1'/>";
+                + "<line-detail line='4' width='2.1' line-type='dashed'/><line-detail line='1' line-type='dotted'/>";
         var score = parse(bar.formatted(detail) + "<measure>" + note + "</measure>"
                 + bar.formatted("<staff-lines>0</staff-lines>") + bar.formatted("<staff-lines>5</staff-lines>"));
         var scene = Layout.engrave(score, 160);
@@ -54,6 +56,9 @@ final class StaffLayoutTest {
                 && anchors.stream().allMatch(a -> Math.abs(a.y() - a.top() - 5) < 1e-6), "hidden rules preserve pitch");
         check(rules.stream().filter(l -> l.thickness() == .11).count() == 8
                 && rules.stream().filter(l -> l.thickness() == .16).count() == 3, "hidden staff lines and restoration");
+        check(rules.stream().filter(l -> l.stroke().equals(StrokePattern.DASHED)).count() == 1
+                && rules.stream().filter(l -> l.stroke().equals(StrokePattern.DOTTED)).count() == 1,
+                "individual dash patterns reset with staff lines");
         double top = anchors.get(0).top();
         check(rules.stream().anyMatch(l -> Math.abs(l.thickness() - .21) < 1e-6 && Math.abs(l.y() - top - 1) < 1e-6)
                 && rules.stream().noneMatch(l -> Math.abs(l.y() - top - 3) < 1e-6), "line numbers count from the bottom");
@@ -70,6 +75,19 @@ final class StaffLayoutTest {
     }
 
     private static void staffWidths() throws Exception {
+        String legacy = """
+                <museScore version="2.06"><Score><Style>%s</Style><Staff id="1"><Measure>
+                <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </Measure></Staff></Score></museScore>
+                """;
+        for (boolean override : List.of(false, true)) {
+            String style = override ? "<staffLineWidth>0.14</staffLineWidth><ledgerLineLength>0.49</ledgerLineLength>" : "";
+            var old = Layout.engrave(nativeScore(legacy.formatted(style)), 90);
+            double stroke = override ? .14 : .08, reach = Notehead.NORMAL.printedRadius(4) + (override ? .49 : .38);
+            check(old.ink().stream().filter(i -> i instanceof Scene.Line l && l.thickness() == stroke).count() == 5
+                    && old.ink().stream().anyMatch(i -> i instanceof Scene.Line l && l.thickness() == .16
+                    && Math.abs(l.endX() - l.x() - 2 * reach) < 1e-6), "legacy staff widths and ledger extension");
+        }
         var xml = MusicXml.read(new ByteArrayInputStream(("<score-partwise version='4.0'><defaults><appearance>"
                 + "<line-width type='staff'>1.5</line-width><line-width type='leger'>2.3</line-width>"
                 + "<line-width type='light barline'>2.6</line-width><line-width type='heavy barline'>7</line-width>"
@@ -100,6 +118,34 @@ final class StaffLayoutTest {
             check(Math.abs(ledger.endX() - ledger.x() - 2 * reach) < 1e-6, "ledger extension beyond a notehead");
             check(lines.stream().anyMatch(l -> l.thickness() == .26) && lines.stream().anyMatch(l -> l.thickness() == .7),
                     "authored light and heavy rule widths");
+        }
+    }
+
+    private static void barlinePatterns() throws Exception {
+        String bar = "<measure><note><rest measure='yes'/><duration>4</duration></note>"
+                + "<barline location='right'><bar-style>%s</bar-style></barline></measure>";
+        var xml = parse(bar.formatted("dashed") + bar.formatted("dotted") + bar.formatted("short") + bar.formatted("tick"));
+        String measure = "<Measure><voice><Rest><durationType>measure</durationType></Rest>"
+                + "<BarLine>%s</BarLine></voice></Measure>";
+        var nativeBars = nativeScore("<museScore><Score><Staff id='1'>"
+                + measure.formatted("<subtype>dashed</subtype>") + measure.formatted("<subtype>dotted</subtype>")
+                + measure.formatted("<spanFromOffset>2</spanFromOffset><spanToOffset>-2</spanToOffset>")
+                + measure.formatted("<spanFromOffset>-1</spanFromOffset><spanToOffset>-7</spanToOffset>")
+                + "</Staff></Score></museScore>");
+        for (var source : List.of(xml, nativeBars)) {
+            var scene = Layout.engrave(source, 130);
+            var lines = scene.ink().stream().filter(x -> x instanceof Scene.Line l && l.x() == l.endX() && !l.stem())
+                    .map(Scene.Line.class::cast).toList();
+            check(lines.size() == 4 && lines.get(0).stroke().equals(new StrokePattern(.72, .36, StrokePattern.Cap.BUTT))
+                    && lines.get(1).stroke().equals(new StrokePattern(.18, .36, StrokePattern.Cap.BUTT)),
+                    "dashed and dotted bar stroke lengths");
+            double top = scene.anchors().get(0).top();
+            check(Math.abs(lines.get(2).y() - top - 1) < 1e-6 && Math.abs(lines.get(2).endY() - top - 3) < 1e-6
+                    && Math.abs(lines.get(3).y() - top + .5) < 1e-6 && Math.abs(lines.get(3).endY() - top - .5) < 1e-6,
+                    "short and tick bar endpoints");
+            String svg = Svg.render(scene, new byte[0]);
+            check(svg.contains("stroke-dasharray='0.72 0.36'") && svg.contains("stroke-dasharray='0.18 0.36'"),
+                    "barline patterns survive vector output");
         }
     }
 
@@ -233,6 +279,40 @@ final class StaffLayoutTest {
             var distances = score.paper().spacing().staves();
             check(distances.gap(score.braced(1, 2), 5) == (spread ? 4 : 2), "staff spread floor");
         }
+    }
+
+    private static void groupGeometry() throws Exception {
+        var visible = new java.util.BitSet();
+        visible.set(0, 5);
+        for (int span = 1; span <= 5; span++) {
+            var columns = new StaffGroups.Columns(java.util.List.of(new Group(0, span - 1, Join.BRACE)), span);
+            var ink = new java.util.ArrayList<Scene.Ink>();
+            columns.draw(ink, 5, new double[5], new double[]{4, 15, 26, 37, 48}, visible);
+            var brace = (Scene.Bracket) ink.get(0);
+            check(brace.width() == new double[]{.36, .905, 1.3, 1.563, 1.563}[span - 1]
+                    && Math.abs(5 - brace.x() - .356) < 1e-6, "brace width follows staff count");
+            String svg = Svg.render(new Scene(100, 60, ink, java.util.List.of()), new byte[0]);
+            check(svg.contains("&#" + 0xe000 + ";") && svg.contains("transform='matrix("), "scalable brace glyph");
+        }
+        String nativeXml = "<museScore version='%s'><Score>%s<Part><Staff id='1'>"
+                + "<bracket type='1' span='2'/><bracket type='0' span='2' col='1'/></Staff><Staff id='2'/></Part>"
+                + "<Staff id='1'><Measure><voice/></Measure></Staff><Staff id='2'><Measure><voice/></Measure></Staff>"
+                + "</Score></museScore>";
+        var legacy = nativeScore(nativeXml.formatted("2.06", "<Style/>")).groups().get(0);
+        check(legacy.width() == 1.367 && legacy.gap() == .313, "legacy brace");
+        var grouped = nativeScore(nativeXml.formatted("4.70", "<Style><akkoladeBarDistance>0.75</akkoladeBarDistance>"
+                + "<bracketWidth>0.6</bracketWidth><bracketDistance>0.9</bracketDistance></Style>"));
+        var groups = grouped.groups();
+        check(groups.get(0).gap() == .756 && groups.get(1).width() == .6 && groups.get(1).gap() == .9,
+                "native group distance and stroke overrides");
+        var scene = Layout.engrave(grouped, 100);
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("&#" + 0xe003 + ";") && svg.contains("&#" + 0xe004 + ";"), "engraved bracket tips");
+        String xml = "<score-partwise><defaults><appearance><line-width type='bracket'>5</line-width></appearance>"
+                + "</defaults><part><measure><attributes><staves>2</staves><part-symbol>bracket</part-symbol>"
+                + "</attributes></measure></part></score-partwise>";
+        var music = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        check(music.groups().get(0).width() == .5, "MusicXML bracket width");
     }
 
     private static void staffGroups() throws Exception {

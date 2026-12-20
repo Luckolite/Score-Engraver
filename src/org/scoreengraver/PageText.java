@@ -1,5 +1,11 @@
 package org.scoreengraver;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -23,26 +29,45 @@ public final class PageText {
             return page % 2 == 0 ? even : odd;
         }
     }
-    private static final Pattern TOKEN = Pattern.compile("\\$(?::([^:]+):|[pPNncC$])");
+    private static final Pattern TOKEN = Pattern.compile("\\$(?::([^:]+):|[pPNncCfFdDmMvriI$])");
     static final PageText EMPTY = new PageText(null, null, Map.of(), Map.of());
     private final Band header, footer;
-    private final Map<String, String> metadata;
+    private final Map<String, String> metadata, macros;
     private final Map<Integer, List<Field>> credits;
 
     private PageText(Band header, Band footer, Map<String, String> metadata, Map<Integer, List<Field>> credits) {
+        this(header, footer, metadata, credits, Map.of());
+    }
+
+    private PageText(Band header, Band footer, Map<String, String> metadata, Map<Integer, List<Field>> credits,
+                     Map<String, String> macros) {
         this.header = header;
         this.footer = footer;
         this.metadata = Map.copyOf(metadata);
         this.credits = Map.copyOf(credits);
+        this.macros = Map.copyOf(macros);
     }
 
-    static PageText nativeScore(Element score, Element style) {
+    static Map<String, String> fileMacros(Path path) throws IOException {
+        var modified = Files.getLastModifiedTime(path).toInstant().atZone(ZoneId.systemDefault());
+        String filename = path.getFileName().toString();
+        int dot = filename.lastIndexOf('.');
+        String stem = dot <= 0 ? filename : filename.substring(0, dot);
+        return Map.of("$f", stem, "$F", path.toString(), "$M", modified.toLocalDate().toString(),
+                "$m", modified.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss")));
+    }
+
+    static PageText nativeScore(Element score, Element style, Element document, Map<String, String> source) {
         Band top = band(style, "Header", false);
         Band bottom = band(style, "Footer", true);
         if (top == null && bottom == null) return EMPTY;
         Map<String, String> meta = new HashMap<>();
         for (Element tag : children(score, "metaTag")) meta.put(tag.getAttribute("name"), tag.getTextContent());
-        return new PageText(top, bottom, meta, Map.of());
+        var macros = new HashMap<>(source);
+        macros.put("$v", text(document, "programVersion"));
+        String revision = text(document, "programRevision");
+        macros.put("$r", revision.isEmpty() || revision.matches("[0-9a-fA-F]+") ? revision : "0");
+        return new PageText(top, bottom, meta, Map.of(), macros);
     }
 
     private static Band band(Element style, String name, boolean footer) {
@@ -108,7 +133,12 @@ public final class PageText {
             case "$n" -> Integer.toString(total);
             case "$c", "$C" -> page > 1 && match.group().equals("$C") ? "" : metadata.getOrDefault("copyright", "");
             case "$$" -> "$";
-            default -> metadata.getOrDefault(match.group(1), "");
+            case "$D" -> metadata.getOrDefault("creationDate", "");
+            case "$d" -> LocalDate.now().toString();
+            case "$I" -> metadata.getOrDefault("partName", "");
+            case "$i" -> page == 1 ? "" : metadata.getOrDefault("partName", "");
+            default -> match.group(1) == null ? macros.getOrDefault(match.group(), "")
+                    : metadata.getOrDefault(match.group(1), "");
         };
     }
 

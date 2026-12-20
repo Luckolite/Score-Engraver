@@ -29,10 +29,10 @@ final class TremoloLayout {
         double half = halfDepth(first);
         pair(ink, first, group.get(1), center - first.direction() * half, slope);
         for (Stem stem : group) {
-            if (stem.note().value() == 1) continue;
+            if (!stem.note().stemmedValue()) continue;
             double x = stem.axis();
             double tip = center + slope * (x - first.axis()) - stem.direction() * half;
-            ink.add(new Line(x, stem.base(), x, tip, stem.width(), true));
+            ink.add(Line.stem(x, stem.base(), tip, stem.width(), stem.note()));
         }
     }
 
@@ -54,7 +54,7 @@ final class TremoloLayout {
         if (mark == null || mark.paired() || mark.kind() == Tremolo.Kind.STOP) return;
         int sign = stem.direction();
         double size = stem.size();
-        double x = stem.note().value() == 1 ? stem.x() : stem.axis();
+        double x = !stem.note().stemmedValue() ? stem.x() : stem.axis();
         double head = stem.edge(sign);
         double free = sign * (head - tip) - inset(stem, beamed) * size;
         double middle = head - sign * (free + .95 * size) / 2;
@@ -71,7 +71,7 @@ final class TremoloLayout {
     static void pair(List<Ink> ink, Stem first, Stem last, double baseline, double slope) {
         int sign = first.direction();
         double size = first.size();
-        boolean whole = first.note().value() == 1;
+        boolean whole = !first.note().stemmedValue();
         double a = whole ? first.x() : first.axis();
         double b = whole ? last.x() : last.axis();
         double inset = Math.min((b - a) * .2, .6 * size);

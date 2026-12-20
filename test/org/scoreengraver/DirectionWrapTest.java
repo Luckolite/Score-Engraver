@@ -6,6 +6,8 @@ import static org.scoreengraver.Score.*;
 
 final class DirectionWrapTest {
     static void run() throws Exception {
+        rehearsalAtRepeat();
+        authoredOffsets();
         customDynamics();
         dynamicSymbols();
         framedDynamics();
@@ -103,6 +105,68 @@ final class DirectionWrapTest {
 
     private static void require(boolean ok) {
         if (!ok) throw new AssertionError("Direction wrapping");
+    }
+
+    private static void authoredOffsets() throws Exception {
+        String words = "<direction placement='above'><direction-type><words %s>Dolce</words></direction-type></direction>";
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        java.util.function.Function<Score, Scene.Label> label = score -> Layout.engrave(score, Layout.DEFAULT_WIDTH)
+                .ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == Mark.WORDS).findFirst().orElseThrow();
+        java.util.function.ToDoubleFunction<Score> baseline = score -> label.apply(score).y()
+                - Layout.engrave(score, Layout.DEFAULT_WIDTH).anchors().get(0).top();
+        var plain = TestScores.parse("<measure>" + words.formatted("") + note + "</measure>");
+        var moved = TestScores.parse("<measure>" + words.formatted("relative-x='20' relative-y='10'")
+                + note + "</measure>");
+        require(Math.abs(label.apply(moved).x() - label.apply(plain).x() - 2) < .001
+                && Math.abs(baseline.applyAsDouble(moved) - baseline.applyAsDouble(plain) + 1) < .001);
+        var absolute = TestScores.parse("<measure>" + words.formatted("default-y='100' relative-y='10'")
+                + note + "</measure>");
+        var scene = Layout.engrave(absolute, Layout.DEFAULT_WIDTH);
+        require(Math.abs(label.apply(absolute).y() - scene.anchors().get(0).top() + 11) < .001);
+
+        var left = TestScores.parse("<measure>" + words.formatted("default-x='80' relative-x='10'")
+                + note + "</measure>");
+        var centered = TestScores.parse("<measure>" + words.formatted("default-x='80' relative-x='10' halign='center'")
+                + note + "</measure>");
+        var right = TestScores.parse("<measure>" + words.formatted("default-x='80' relative-x='10' halign='right'")
+                + note + "</measure>");
+        var leftScene = Layout.engrave(left, Layout.DEFAULT_WIDTH);
+        double measureStart = leftScene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .filter(l -> l.role() == Scene.LineRole.STAFF).findFirst().orElseThrow().x();
+        require(Math.abs(label.apply(left).x() - measureStart - 9) < .001);
+        require(Math.abs(label.apply(left).x() + label.apply(right).x() - 2 * label.apply(centered).x()) < .001
+                && label.apply(right).x() < label.apply(centered).x());
+        var top = TestScores.parse("<measure>" + words.formatted("default-y='100' valign='top'")
+                + note + "</measure>");
+        require(baseline.applyAsDouble(top) > -10 && baseline.applyAsDouble(top) < -7);
+
+        String nativeXml = "<museScore><Score><Staff><Measure><voice><StaffText>%s<text>Dolce</text></StaffText>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        var a = TestScores.nativeScore(nativeXml.formatted(""));
+        var b = TestScores.nativeScore(nativeXml.formatted("<offset x='2' y='-1'/>"));
+        require(Math.abs(label.apply(b).x() - label.apply(a).x() - 2) < .001
+                && Math.abs(baseline.applyAsDouble(b) - baseline.applyAsDouble(a) + 1) < .001);
+    }
+
+    private static void rehearsalAtRepeat() throws Exception {
+        var score = TestScores.parse("""
+                <measure>
+                  <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <barline location="left"><repeat direction="forward"/></barline>
+                  <direction placement="above"><direction-type><rehearsal>A</rehearsal></direction-type></direction>
+                  <direction placement="above"><direction-type><words>Lightly in two</words></direction-type></direction>
+                  <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome></direction-type></direction>
+                  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure>
+                """);
+        var labels = Layout.pages(score, score.paper()).get(0).scene().ink().stream()
+                .filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+        var rehearsal = labels.stream().filter(l -> l.mark() == Mark.REHEARSAL).findFirst().orElseThrow();
+        var words = labels.stream().filter(l -> l.mark() == Mark.WORDS).findFirst().orElseThrow();
+        var box = TextFrame.measure(rehearsal.content(), rehearsal.style());
+        require(rehearsal.x() + box.width() < words.x());
     }
 
     private static void customDynamics() throws Exception {

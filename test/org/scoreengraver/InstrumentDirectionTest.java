@@ -28,6 +28,7 @@ final class InstrumentDirectionTest {
         denseSymbols();
         var scene = Layout.engrave(ScoreFiles.read(Path.of("examples/instrument-directions.musicxml")), 145);
         harp(scene);
+        tunings(scene);
         var marks = glyphs(scene);
         var codes = marks.stream().map(Glyph::code).toList();
         if (!codes.containsAll(List.of(0xe638, 0xe639, 0xec62, 0xe616, 0xe617, 0xe860, 0xe861, 0xe8c6))
@@ -81,6 +82,24 @@ final class InstrumentDirectionTest {
                     || !Metronome.unicode(sign).startsWith("accordion "))
                 throw new AssertionError("Accordion rank " + Integer.toHexString(code));
         }
+    }
+
+    private static void tunings(Scene scene) throws Exception {
+        var arrows = glyphs(scene).stream().filter(g -> g.code() >= 0xe00b && g.code() <= 0xe00d).toList();
+        TestScores.check(arrows.size() == 3 && arrows.stream().map(Glyph::code).distinct().count() == 3,
+                "all staff division arrows");
+        TestScores.check(scene.ink().stream().anyMatch(i -> i instanceof Label l &&
+                l.value().equals("\ue834 = E5   \ue835 = B\u266d4   \ue836 = F\u266f4")), "spelled string tunings");
+        var partial = TestScores.parse("""
+                <measure><direction placement="below"><direction-type><scordatura>
+                  <accord><tuning-step>G</tuning-step><tuning-alter>-0.333</tuning-alter>
+                    <tuning-octave>3</tuning-octave></accord>
+                  <accord string="12"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></accord>
+                </scordatura></direction-type></direction></measure>
+                """);
+        var cue = partial.staves().get(0).get(0).directions().get(0);
+        TestScores.check(cue.below() && cue.value().equals("G3 (-33.3\u00a2)   \ue84c = D2"),
+                "preserve fractional and unnumbered tunings");
     }
 
     private static void writtenPedals() throws Exception {

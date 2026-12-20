@@ -12,6 +12,7 @@ final class NotationMarksTest {
         letRing();
         gestures();
         rollWaves();
+        musicWaves();
         nativeRolls();
         rollsAndSlides();
         chordMarks();
@@ -104,6 +105,24 @@ final class NotationMarksTest {
             if (subtype >= 4)
                 check(Svg.render(scene, new byte[0]).contains("&#" + (subtype == 4 ? 0xeb78 : 0xeb7c) + ";"),
                         "straight arpeggio arrowhead");
+        }
+    }
+
+    private static void musicWaves() throws Exception {
+        var style = new SlideStyle(SlideLine.WAVY, "");
+        var scene = new Scene(20, 20, List.of(
+                new Scene.Slide(2, 8, 6, 5, style),
+                new Scene.Slide(8, 5, 12, 8, style),
+                new Scene.ExtensionLine(Extension.Kind.TRILL, 2, 7, 10, false, true, true, List.of()),
+                new Scene.ExtensionLine(Extension.Kind.WAVE, 8, 8.2, 10, false, true, true, List.of())), List.of());
+        String svg = Svg.render(scene, new byte[0]);
+        var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var runs = root.getElementsByTagName("text");
+        check(runs.getLength() == 4, "one music-font run per wave");
+        for (int i = 0; i < 4; i++) {
+            int code = i < 2 ? 0xeaaf : 0xeaa4;
+            check(runs.item(i).getTextContent().equals(Character.toString(code).repeat(i == 3 ? 1 : 5)),
+                    "glissando and trill glyph runs");
         }
     }
 

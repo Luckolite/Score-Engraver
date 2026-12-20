@@ -69,5 +69,30 @@ final class FrameTest {
         var plain = read(file, bar + hidden + bar);
         if (!plain.systemLayout().frames().isEmpty() || Layout.prepare(plain, paper).boxes().size() != 1)
             throw new AssertionError("Hidden frame created a break");
+        independentPages(file, paper);
+    }
+
+    private static void independentPages(Path file, Paper paper) throws Exception {
+        String frame = "<VBox><height>10</height><Text><style>title</style><text>%s</text></Text>%s</VBox>";
+        String turn = "<LayoutBreak><subtype>page</subtype></LayoutBreak>";
+        String content = frame.formatted("Cover", turn) + BAR.formatted("")
+                + frame.formatted("Interlude", turn) + frame.formatted("Second music", "")
+                + BAR.formatted(turn) + frame.formatted("Back cover", "");
+        var score = read(file, content);
+        var pages = Layout.pages(score, paper);
+        if (pages.size() != 4 || pages.get(0).first() != pages.get(0).end()
+                || pages.get(3).first() != pages.get(3).end())
+            throw new AssertionError("Independent cover and back pages");
+        if (!pages.get(0).scene().anchors().isEmpty() || !pages.get(3).scene().anchors().isEmpty()
+                || pages.get(1).scene().anchors().size() != 1 || pages.get(2).scene().anchors().size() != 1)
+            throw new AssertionError("Frame pages contain music at the wrong boundary");
+        var continuous = Layout.engrave(score, paper.width());
+        String[] titles = {"Cover", "Interlude", "Second music", "Back cover"};
+        for (int i = 0; i < titles.length; i++) {
+            Caption label = caption(pages.get(i).scene(), titles[i]);
+            if (label.y() < paper.top() || label.y() > paper.height() - paper.bottom())
+                throw new AssertionError("Frame outside printable area");
+            caption(continuous, titles[i]);
+        }
     }
 }

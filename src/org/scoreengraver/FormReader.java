@@ -13,6 +13,8 @@ import static org.scoreengraver.Xml.*;
 /** Merge redundant per-part markings into score-wide boundaries. */
 final class FormReader {
     private final Map<Integer, Integer> rests = new TreeMap<>();
+    private final Set<Integer> symbolBars = new HashSet<>();
+    private MultiRestStyle restStyle = MultiRestStyle.DEFAULT;
     private final Set<Integer> hiddenBarlines = new HashSet<>();
 
     void hideBarlines(int staff) { hiddenBarlines.add(staff); }
@@ -21,20 +23,45 @@ final class FormReader {
         if (bar >= 0 && length > 0) rests.merge(bar, length, Math::min);
     }
 
+    private final Map<BarlineStyle.Repeat, BarlineStyle.Wing> wings = new HashMap<>();
+    private final Map<Integer, Map<Integer, Rule>> authored = new HashMap<>();
+    private int staffCount;
     private final Map<Integer, Rule> rules = new HashMap<>();
     private final Set<Integer> restBreaks = new HashSet<>();
     private final Set<Integer> forwards = new HashSet<>();
     private final Map<Integer, Ending> endings = new TreeMap<>();
-    private record Start(int bar, String label) {}
+    private record Start(int bar, String label, Element mark) {}
+    private final EndingStyle.Defaults voltas;
+
+    FormReader(EndingStyle.Defaults voltas) {
+        this.voltas = voltas;
+    }
 
     Form finish(int count, BarlineStyle strokes) {
-        return finish(count, true, false, strokes);
+        return finish(count, true, false, strokes.withWings(wings));
     }
 
     private Form finish(int count, boolean keyWarnings, boolean meterWarnings, BarlineStyle strokes) {
         rules.putIfAbsent(count, Rule.FINAL);
+        // The widest written rule reserves a shared column. Keep the actual
+        // markings local when different parts use different strokes.
+        if (staffCount > 1) {
+            for (var entry : authored.entrySet()) {
+                int at = entry.getKey();
+                if (at == 0 || rules.get(at) == Rule.BACKWARD || forwards.contains(at)) continue;
+                var parts = entry.getValue();
+                Rule fallback = at == count ? Rule.FINAL : Rule.SINGLE;
+                Rule widest = parts.size() == staffCount ? Rule.NONE : fallback;
+                for (Rule mark : parts.values())
+                    if (strokes.width(mark) > strokes.width(widest)) widest = mark;
+                rules.put(at, widest);
+                for (int staff = 0; staff < staffCount; staff++) parts.putIfAbsent(staff, fallback);
+            }
+        }
+        authored.entrySet().removeIf(e -> e.getValue().values().stream().allMatch(r -> r == rules.get(e.getKey()))
+                || rules.get(e.getKey()) == Rule.BACKWARD || forwards.contains(e.getKey()) || e.getKey() == 0);
         return new Form(rules, forwards, endings.values().stream().toList(), rests,
-                keyWarnings, meterWarnings, hiddenBarlines, strokes);
+                keyWarnings, meterWarnings, hiddenBarlines, strokes, authored, restStyle.withSymbols(symbolBars));
     }
 
     private enum DoubleRule {
@@ -51,6 +78,8 @@ final class FormReader {
     }
 
     Form nativeForm(List<List<Score.Bar>> staves, Element styles, boolean legacy) {
+        staffCount = staves.size();
+        restStyle = MultiRestStyle.nativeScore(styles);
         DoubleRule key = DoubleRule.WARNING, meter = DoubleRule.NEVER;
         for (Element style : children(styles, "Style")) {
             key = DoubleRule.read(style, "keySigCourtesyBarlineMode", key);
@@ -79,7 +108,8 @@ final class FormReader {
         return form;
     }
 
-    void musicXml(Element part) {
+    void musicXml(Element part, int firstStaff, int count) {
+        staffCount = firstStaff + count;
         int bar = 0;
         int afterRest = -1;
         Map<String, Start> open = new HashMap<>();
@@ -87,7 +117,11 @@ final class FormReader {
             int length = 0;
             for (Element attributes : children(measure, "attributes"))
                 for (Element style : children(attributes, "measure-style"))
-                    length = number(style, "multiple-rest", length);
+                    for (Element item : children(style, "multiple-rest")) {
+                        String value = item.getTextContent().strip();
+                        if (!value.isEmpty()) length = Integer.parseInt(value);
+                        if ("yes".equals(item.getAttribute("use-symbols"))) symbolBars.add(bar);
+                    }
             if (length > 0) {
                 rest(bar, length);
                 afterRest = bar + length;
@@ -102,21 +136,34 @@ final class FormReader {
                 String side = line.getAttribute("location");
                 if (side.equals("middle")) continue;
                 int at = side.equals("left") ? bar : bar + 1;
-                style(at, text(line, "bar-style"));
+                style(at, text(line, "bar-style"), firstStaff, count);
                 for (Element repeat : children(line, "repeat")) {
-                    if ("forward".equals(repeat.getAttribute("direction"))) forwards.add(at);
-                    if ("backward".equals(repeat.getAttribute("direction"))) rules.put(at, Rule.BACKWARD);
+                    boolean forward = "forward".equals(repeat.getAttribute("direction"));
+                    if (forward) forwards.add(at);
+                    else if ("backward".equals(repeat.getAttribute("direction"))) rules.put(at, Rule.BACKWARD);
+                    else continue;
+                    var wing = switch (repeat.getAttribute("winged")) {
+                        case "straight" -> BarlineStyle.Wing.STRAIGHT;
+                        case "curved" -> BarlineStyle.Wing.CURVED;
+                        case "double-straight" -> BarlineStyle.Wing.DOUBLE_STRAIGHT;
+                        case "double-curved" -> BarlineStyle.Wing.DOUBLE_CURVED;
+                        default -> BarlineStyle.Wing.NONE;
+                    };
+                    if (wing != BarlineStyle.Wing.NONE)
+                        wings.putIfAbsent(new BarlineStyle.Repeat(at, forward), wing);
                 }
                 for (Element mark : children(line, "ending")) {
                     String number = mark.getAttribute("number");
                     String type = mark.getAttribute("type");
                     if ("start".equals(type)) {
                         String label = mark.getTextContent().strip();
-                        open.put(number, new Start(at, label.isEmpty() ? number : label));
+                        open.put(number, new Start(at, label.isEmpty() ? number : label, mark));
                     } else {
                         Start start = open.remove(number);
-                        if (start != null && at > start.bar)
-                            ending(start.bar, at, start.label, type.equals("stop"));
+                        if (start != null && at > start.bar && !"no".equals(start.mark.getAttribute("print-object"))
+                                && !"no".equals(mark.getAttribute("print-object")))
+                            ending(start.bar, at, start.label, type.equals("stop"),
+                                    voltas.ending(start.mark, mark));
                     }
                 }
             }
@@ -124,36 +171,45 @@ final class FormReader {
         }
     }
 
-    void nativeMeasure(Element measure, int bar) {
+    void nativeMeasure(Element measure, int bar, int staff) {
         if (number(measure, "breakMultiMeasureRest", 0) != 0) restBreaks.add(bar);
         if (has(measure, "startRepeat")) forwards.add(bar);
         if (has(measure, "endRepeat")) rules.put(bar + 1, Rule.BACKWARD);
-        nativeLayer(measure, bar);
-        for (Element layer : children(measure, "voice")) nativeLayer(layer, bar);
+        nativeLayer(measure, bar, staff);
+        for (Element layer : children(measure, "voice")) nativeLayer(layer, bar, staff);
     }
 
-    private void nativeLayer(Element layer, int bar) {
-        for (Element line : children(layer, "BarLine")) style(bar + 1, text(line, "subtype"));
+    private void nativeLayer(Element layer, int bar, int staff) {
+        for (Element line : children(layer, "BarLine")) {
+            String type = text(line, "subtype");
+            if (type.isEmpty() || type.equals("normal")) {
+                int from = number(line, "spanFromOffset", 0), to = number(line, "spanToOffset", 0);
+                if (from == 2 && to == -2) type = "short";
+                if (from == -1 && to == -7) type = "tick";
+            }
+            style(bar + 1, type, staff, 1);
+        }
         for (Element span : children(layer, "Spanner")) {
             if (!"Volta".equals(span.getAttribute("type"))) continue;
             for (Element volta : children(span, "Volta")) {
+                if (number(volta, "visible", 1) == 0) continue;
                 String label = text(volta, "beginText");
                 if (label.isEmpty()) label = text(volta, "endings");
                 int length = 1;
                 for (Element next : children(span, "next"))
                     for (Element location : children(next, "location"))
                         length = Math.max(1, number(location, "measures", 1));
-                ending(bar, bar + length, label, number(volta, "endHookType", 0) != 0);
+                ending(bar, bar + length, label, number(volta, "endHookType", 0) != 0, voltas.volta(volta));
             }
         }
     }
 
-    private void ending(int bar, int end, String label, boolean closed) {
+    private void ending(int bar, int end, String label, boolean closed, EndingStyle style) {
         if (label.matches("[0-9, ]+")) label += ".";
-        endings.putIfAbsent(bar, new Ending(bar, end, label, closed));
+        endings.putIfAbsent(bar, new Ending(bar, end, label, closed, style));
     }
 
-    private void style(int at, String style) {
+    private void style(int at, String style, int firstStaff, int count) {
         Rule rule = switch (style) {
             case "light-light", "double" -> Rule.DOUBLE;
             case "light-heavy", "end" -> Rule.FINAL;
@@ -162,8 +218,15 @@ final class FormReader {
             case "heavy-heavy", "double-heavy" -> Rule.HEAVY_DOUBLE;
             case "none" -> Rule.NONE;
             case "regular", "normal" -> Rule.SINGLE;
+            case "dashed" -> Rule.DASHED;
+            case "dotted" -> Rule.DOTTED;
+            case "short" -> Rule.SHORT;
+            case "tick" -> Rule.TICK;
             default -> null;
         };
-        if (rule != null) rules.putIfAbsent(at, rule);
+        if (rule == null) return;
+        rules.putIfAbsent(at, rule);
+        var parts = authored.computeIfAbsent(at, k -> new HashMap<>());
+        for (int i = 0; i < count; i++) parts.putIfAbsent(firstStaff + i, rule);
     }
 }

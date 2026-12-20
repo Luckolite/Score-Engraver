@@ -46,12 +46,12 @@ final class LedgerLines {
                     right = Math.max(right - trim * previous.size, cut - .07);
                     next = Math.min(limit, cut + .07);
                 }
-                ink.add(new Line(left, previous.y, right, previous.y, style.ledger()));
+                ink.add(Line.ledger(left, right, previous.y, style.ledger()));
             }
             previous = s;
             left = next;
             right = s.right;
         }
-        ink.add(new Line(left, previous.y, right, previous.y, style.ledger()));
+        ink.add(Line.ledger(left, right, previous.y, style.ledger()));
     }
 }

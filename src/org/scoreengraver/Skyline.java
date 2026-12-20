@@ -44,6 +44,20 @@ final class Skyline {
     private int firstColumn(double left) { return Math.max(0, (int) ((left - .45) * scale)); }
     private int lastColumn(double right) { return Math.min(COLUMNS - 1, (int) ((right + .45) * scale)); }
 
+    double upper(double left, double right) {
+        double edge = Double.POSITIVE_INFINITY;
+        int last = lastColumn(right);
+        for (int i = firstColumn(left); i <= last; i++) edge = Math.min(edge, upper[i]);
+        return edge + offset;
+    }
+
+    double lower(double left, double right) {
+        double edge = Double.NEGATIVE_INFINITY;
+        int last = lastColumn(right);
+        for (int i = firstColumn(left); i <= last; i++) edge = Math.max(edge, lower[i]);
+        return edge + offset;
+    }
+
     void include(double left, double right, double top, double bottom) {
         int last = lastColumn(right);
         for (int i = firstColumn(left); i <= last; i++) {

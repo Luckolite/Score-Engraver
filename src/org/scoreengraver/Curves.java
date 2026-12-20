@@ -18,7 +18,12 @@ final class Curves {
     private record Pair(Point from, Point to) {}
     private record Continuation(Span span, int direction, double height, int fragment) {}
     record SystemLine(double left, double right, double top, double height, double spacing,
-                      List<Anchor> notes, List<Ink> obstacles) {
+                      List<Anchor> notes, List<Ink> obstacles, double tieLeft) {
+        SystemLine(double left, double right, double top, double height, double spacing,
+                   List<Anchor> notes, List<Ink> obstacles) {
+            this(left, right, top, height, spacing, notes, obstacles, left);
+        }
+
         SystemLine(double left, double right, double top, List<Anchor> notes, List<Ink> obstacles) {
             this(left, right, top, 4, 1, notes, obstacles);
         }
@@ -89,7 +94,7 @@ final class Curves {
                         continue;
                     }
                     Integer pitch = end.kind() == CurveKind.TIE ? event.step() : null;
-                    String voice = end.kind() == CurveKind.SLUR ? "" : event.voice();
+                    String voice = (end.kind() == CurveKind.SLUR || end.kind().connectsHeads()) ? "" : event.voice();
                     Key key = new Key(voice, end.kind(), end.number(), pitch);
                     var starts = open.computeIfAbsent(key, k -> new ArrayDeque<>());
                     Point point = new Point(bar, i);
@@ -148,12 +153,14 @@ final class Curves {
     }
 
     // A bend target still carries rhythm and a playback anchor. Only a full release reprints the fret.
-    void tabNumber(List<Ink> ink, int bar, int event, double x, double y, int fret, boolean parentheses) {
-        var style = bars.get(bar).tabStyle();
+    void tabNumber(List<Ink> ink, int bar, int event, double x, double y, Event source) {
+        Style note = source.style();
         var link = bends.isEmpty() ? null : bends.get(new Point(bar, event));
-        if (link == null) ink.add(new TabNumber(x, y, fret, parentheses, style));
-        else if (link.targetPreBend()) ink.add(new TabNumber(x, y, link.fret(), parentheses, style));
-        else if (link.end() == 0) ink.add(new TabNumber(x, y, link.fret(), true, style));
+        if (link != null && !link.targetPreBend() && link.end() != 0) return;
+        int fret = link == null ? note.fret().number() : link.fret();
+        boolean parentheses = note.parentheses().present() || link != null && !link.targetPreBend();
+        ink.add(new TabNumber(x, y, fret, parentheses, bars.get(bar).tabStyle(),
+                note.head() == Notehead.CROSS, source.headScale(), note.colors().head()));
     }
 
     boolean continues() { return !active.isEmpty(); }
@@ -254,15 +261,25 @@ final class Curves {
     }
 
     private Slide slide(SystemLine line, Anchor from, Anchor to, Continuation item) {
+        double rise = 0;
+        if (to == null || from == null) {
+            Point target = item.span.to;
+            Bar destination = bars.get(target.bar);
+            rise = Chord.height(destination, destination.events().get(target.event)) - item.height;
+        }
+        return slide(line, from, to, this, this, line.top + item.height, rise, item.span.mark.slide());
+    }
+
+    static Slide slide(SystemLine line, Anchor from, Anchor to, Curves source, Curves target,
+                       double startY, double rise, SlideStyle style) {
         double x = from == null ? line.left : from.headX();
         double right = to == null ? line.right : to.headX();
-        double startY = line.top + item.height;
         double endY = to == null ? startY : to.y();
         double leftInset = 0, rightInset = 0;
         if (from != null) {
-            SlideHead head = slideHeads.get(item.span.from);
+            SlideHead head = source.slideHeads.get(new Point(from.bar(), from.index()));
             if (head == null) return null;
-            leftInset = head.after - x;
+            leftInset = head.after * from.staffScale() - x;
             for (Ink op : line.obstacles) {
                 if (!(op instanceof Glyph g) || !g.flag() || (g.code() & 1) != 0
                         || g.x() < x - .2 || g.x() > x + leftInset) continue;
@@ -274,25 +291,21 @@ final class Curves {
             }
         }
         if (to != null) {
-            SlideHead head = slideHeads.get(item.span.to);
+            SlideHead head = target.slideHeads.get(new Point(to.bar(), to.index()));
             if (head == null) return null;
-            rightInset = right - head.before;
+            rightInset = right - head.before * to.staffScale();
         }
         if (right - x <= leftInset + rightInset) return null;
         // Broken slides retain their direction at both system edges. Limit the
         // rise of each fragment so a large leap does not become a vertical stroke.
         if (to == null || from == null) {
-            Point target = item.span.to;
-            Bar destination = bars.get(target.bar);
-            double rise = Chord.height(destination, destination.events().get(target.event)) - item.height;
             double limit = Math.min(1.35, (right - x) * .45);
             double delta = Math.max(-limit, Math.min(limit, rise));
             if (to == null) endY = startY + delta;
             else startY = endY - delta;
         }
         double slope = (endY - startY) / (right - x);
-        SlideStyle style = item.span.mark.slide();
-        if (from == null && !style.label().isEmpty()) style = new SlideStyle(style.line(), "");
+        if (from == null) style = style.continuation();
         return new Slide(x + leftInset, startY + slope * leftInset, right - rightInset, endY - slope * rightInset, style);
     }
 }

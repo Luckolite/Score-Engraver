@@ -92,7 +92,7 @@ final class WedgeTest {
             marks.add(new Direction(Time.ZERO, Mark.DYNAMIC, "mf", true), 9);
             marks.add(directions.get(1), 9);
             marks.add(directions.get(2), 31.6);
-            bars.direction(marks, new Direction(Time.ZERO, Mark.DYNAMIC, "p", true), 31.6, 1, 0, joined, 1);
+            bars.direction(marks, new Direction(Time.ZERO, Mark.DYNAMIC, "p", true), 31.6, 30, 1, 0, joined, 1);
             marks.finish(ink, 0, 0, 50, 20, 4, 60);
             var pin = ink.stream().filter(Hairpin.class::isInstance).map(Hairpin.class::cast).findFirst().orElseThrow();
             require(Math.abs(pin.x() - (9 + DynamicGlyph.MF.width() / 2 + .5)) < .001);

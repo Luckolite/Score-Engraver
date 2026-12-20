@@ -49,18 +49,20 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     /** Width of staff rules and ledgers, and the extension beyond each head edge. */
     public record StaffLines(double staff, double ledger, double extension) {
         static final StaffLines DEFAULT = new StaffLines(.11, .16, .33);
+        static final StaffLines LEGACY = new StaffLines(.08, .16, .38);
 
         public StaffLines {
             if (!(staff > 0 && ledger > 0 && extension >= 0) || !Double.isFinite(staff + ledger + extension))
                 throw new IllegalArgumentException("Invalid staff line style");
         }
 
-        static StaffLines nativeScore(Element styles) {
+        static StaffLines nativeScore(Element styles, boolean legacy) {
+            var base = legacy ? LEGACY : DEFAULT;
             for (Element style : children(styles, "Style"))
-                return new StaffLines(decimal(style, "staffLineWidth", DEFAULT.staff),
-                        decimal(style, "ledgerLineWidth", DEFAULT.ledger),
-                        decimal(style, "ledgerLineLength", DEFAULT.extension));
-            return DEFAULT;
+                return new StaffLines(decimal(style, "staffLineWidth", base.staff),
+                        decimal(style, "ledgerLineWidth", base.ledger),
+                        decimal(style, "ledgerLineLength", base.extension));
+            return base;
         }
     }
 
@@ -152,7 +154,12 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     }
     /** Height and gaps follow staff size. Frame margins stay in millimetres. */
     public record Frame(double height, double topGap, double bottomGap, boolean autoSize,
-                        Paper.Margins marginsMm, List<Credits.Entry> entries) {
+                        Paper.Margins marginsMm, List<Credits.Entry> entries,
+                        boolean pageBefore, boolean pageAfter) {
+        public Frame(double height, double topGap, double bottomGap, boolean autoSize,
+                     Paper.Margins marginsMm, List<Credits.Entry> entries) {
+            this(height, topGap, bottomGap, autoSize, marginsMm, entries, false, false);
+        }
         public Frame {
             checkDistance(height);
             checkDistance(topGap);
@@ -170,6 +177,30 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     }
 
     public List<Frame> framesAt(int measure) { return frames.getOrDefault(measure, List.of()); }
+
+    record FrameGroup(List<Frame> frames, boolean pageBefore) {}
+    record FrameGroups(List<FrameGroup> independent, List<Frame> attached) {
+        static final FrameGroups EMPTY = new FrameGroups(List.of(), List.of());
+    }
+
+    FrameGroups frameGroups(int measure, boolean trailing) {
+        var frames = framesAt(measure);
+        if (frames.isEmpty()) return FrameGroups.EMPTY;
+        var independent = new java.util.ArrayList<FrameGroup>();
+        int start = 0;
+        for (int i = 0; i < frames.size(); i++) {
+            if (!frames.get(i).pageAfter()) continue;
+            independent.add(new FrameGroup(frames.subList(start, i + 1), frames.get(start).pageBefore()));
+            start = i + 1;
+        }
+        if (trailing && start < frames.size() && frames.get(start).pageBefore()) {
+            independent.add(new FrameGroup(frames.subList(start, frames.size()), true));
+            start = frames.size();
+        }
+        return new FrameGroups(List.copyOf(independent), frames.subList(start, frames.size()));
+    }
+
+    List<Frame> attachedFramesAt(int measure) { return frameGroups(measure, false).attached(); }
 
     public static final SystemLayout EMPTY = new SystemLayout(Map.of(), Map.of());
     /** Zero-based measure and staff indices use -1 for score-wide defaults. */

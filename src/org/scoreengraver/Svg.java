@@ -94,19 +94,34 @@ public final class Svg extends Drawing {
         return 1;
     }
 
+    private void musicScale(Type type, double y) {
+        if (type.height() != type.size()) {
+            double ratio = type.height() / type.size();
+            out.append("transform='matrix(1 0 0 ").append(ratio).append(" 0 ").append(y * (1 - ratio)).append(")' ");
+        }
+    }
+
     @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {
+        if (type.face() == Face.MUSIC && value.length() == 1) {
+            int backing = Notehead.backing(value.charAt(0));
+            if (backing != 0) {
+                startText(x, y, align);
+                musicScale(type, y);
+                out.append("aria-hidden='true' fill='white' font-size='").append(type.size())
+                        .append("'>&#").append(backing).append(";</text>");
+            }
+        }
         startText(x, y, align);
         if (type.face() == Face.MUSIC) {
             if (!value.isEmpty()) {
                 int code = value.charAt(0);
+                if (code == 0xeaa4) out.append("class='Trill' ");
+                if (code == 0xeaaf) out.append("class='Glissando' ");
                 if (code == 0xeaa9 || code == 0xeaaa) out.append("class='Arpeggio' ");
                 if (code == 0xeaad || code == 0xeaae) out.append("class='RollArrow' ");
             }
             double radius = value.length() == 1 ? Notehead.radius(value.charAt(0)) : 0;
-            if (type.height() != type.size()) {
-                double ratio = type.height() / type.size();
-                out.append("transform='matrix(1 0 0 ").append(ratio).append(" 0 ").append(y * (1 - ratio)).append(")' ");
-            }
+            musicScale(type, y);
             if (radius > 0) out.append("data-head-radius='").append(radius).append("' ");
             out.append("font-size='").append(type.size()).append("'>");
             value.codePoints().forEach(code -> out.append("&#").append(code).append(';'));
@@ -130,13 +145,28 @@ public final class Svg extends Drawing {
                 .append(x).append(' ').append(y).append(") scale(").append(factor).append(")'>");
     }
 
-    @Override void restore() { out.append("</g>"); }
+    private boolean colored;
+
+    @Override void color(int argb) {
+        String rgb = "#" + Integer.toHexString(argb | 0xff000000).substring(2);
+        out.append("<g fill='").append(rgb).append("' color='").append(rgb).append("'");
+        int alpha = argb >>> 24;
+        if (alpha != 255) out.append(" opacity='").append(alpha / 255.0).append("'");
+        out.append('>');
+        colored = true;
+    }
+
+    @Override void restore() {
+        out.append("</g>");
+        colored = false;
+    }
 
     @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {
         out.append("<path ");
         if (!tag.isEmpty()) out.append("class='").append(tag).append("' ");
         if (!filled) out.append("fill='none' ");
-        if (stroke > 0) out.append("stroke='black' stroke-width='").append(stroke).append("' ");
+        if (stroke > 0) out.append("stroke='").append(colored ? "currentColor" : "black")
+                .append("' stroke-width='").append(stroke).append("' ");
         if (filled && stroke > 0) out.append("stroke-linejoin='round' ");
         if (roundCaps(tag) || pattern.cap() == StrokePattern.Cap.ROUND) out.append("stroke-linecap='round' ");
         if (pattern.cap() == StrokePattern.Cap.SQUARE) out.append("stroke-linecap='square' ");

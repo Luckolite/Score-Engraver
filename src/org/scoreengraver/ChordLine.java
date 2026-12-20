@@ -12,8 +12,14 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
     }
 
     static String musicXml(Element item) {
-        return mark(item.getTagName(), item.getAttribute("line-length"), item.getAttribute("line-type"),
-                "straight".equals(item.getAttribute("line-shape")));
+        boolean straight = "straight".equals(item.getAttribute("line-shape"));
+        String line = item.getAttribute("line-type");
+        String mark = mark(item.getTagName(), item.getAttribute("line-length"), line, straight);
+        if (!line.equals("dashed") || (!item.hasAttribute("dash-length") && !item.hasAttribute("space-length")))
+            return mark;
+        var base = straight ? StrokePattern.TEXT : SlideStyle.CURVED;
+        return mark + "/" + StrokePattern.length(item, "dash-length", base.ink()) + "/"
+                + StrokePattern.length(item, "space-length", base.gap());
     }
 
     static String nativeMark(Element item) {
@@ -33,7 +39,7 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
         int start = value.indexOf(':') + 1;
         if (!value.startsWith("jazz/", start)) return null;
         String[] fields = value.substring(start).split("/");
-        if (fields.length != 5) return null;
+        if (fields.length != 5 && fields.length != 7) return null;
         boolean incoming = fields[1].equals("plop") || fields[1].equals("scoop");
         boolean upper = fields[1].equals("plop") || fields[1].equals("doit");
         double length = switch (fields[2]) {
@@ -49,7 +55,12 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
         };
         var shape = fields[4].equals("straight") || line == SlideLine.WAVY ? SlideStyle.Shape.STRAIGHT
                 : incoming ? SlideStyle.Shape.APPROACH : SlideStyle.Shape.RELEASE;
-        return new ChordLine(incoming, upper, length, new SlideStyle(line, "", shape));
+        var style = new SlideStyle(line, "", shape);
+        if (fields.length == 7 && line == SlideLine.DASHED) {
+            var stroke = new StrokePattern(Double.parseDouble(fields[5]), Double.parseDouble(fields[6]), style.stroke().cap());
+            style = new SlideStyle(line, "", shape, stroke);
+        }
+        return new ChordLine(incoming, upper, length, style);
     }
 
     double reserve(Chord chord) {
@@ -69,12 +80,7 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
     static void draw(Drawing drawing, Slide slide) {
         double dx = slide.endX() - slide.x(), dy = slide.endY() - slide.y();
         boolean approach = slide.style().shape() == SlideStyle.Shape.APPROACH;
-        var stroke = switch (slide.style().line()) {
-            case DASHED -> new StrokePattern(.43, .27, StrokePattern.Cap.ROUND);
-            case DOTTED -> StrokePattern.DOTTED;
-            default -> StrokePattern.SOLID;
-        };
-        drawing.begin("ChordLine", .16, false, stroke.fitted(slide.length() * 1.08));
+        drawing.begin("ChordLine", slide.style().width(), false, slide.style().stroke().fitted(slide.length() * 1.08));
         drawing.move(slide.x(), slide.y());
         drawing.cubic(slide.x() + (approach ? .1 : .46) * dx, slide.y() + (approach ? .57 : .04) * dy,
                 slide.endX() - (approach ? .46 : .1) * dx, slide.endY() - (approach ? .04 : .57) * dy,

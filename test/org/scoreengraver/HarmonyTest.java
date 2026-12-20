@@ -117,7 +117,10 @@ public final class HarmonyTest {
         chordAlignment();
         FretDiagramTest.run();
         nativeNumbers();
+        ChordSpellingTest.run();
+        alteredDegrees();
         nativeFonts();
+        nativeFrames();
         chartFonts();
         chartFamilies();
         nativeQualities();
@@ -204,6 +207,50 @@ public final class HarmonyTest {
             throw new AssertionError("Chord-level font settings and scaled alteration column");
     }
 
+    private static void nativeFrames() throws Exception {
+        String source = """
+                <museScore version="4.0"><Score><Style>
+                  <chordSymbolAFrameType>1</chordSymbolAFrameType><chordSymbolAFrameRound>50</chordSymbolAFrameRound>
+                  <chordSymbolAFramePadding>0.3</chordSymbolAFramePadding>
+                  <nashvilleNumberFrameType>2</nashvilleNumberFrameType>
+                </Style><Staff><Measure><voice>
+                  <Harmony><root>14</root><name>maj7</name></Harmony>
+                  <Rest><durationType>half</durationType></Rest>
+                  <FretDiagram><Harmony><harmonyType>2</harmonyType><root>15</root><name>m7</name></Harmony></FretDiagram>
+                  <Rest><durationType>half</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.engrave(score, 80);
+        var label = scene.ink().stream().filter(i -> i instanceof Scene.Label l && l.mark() == HARMONY)
+                .map(Scene.Label.class::cast).findFirst().orElseThrow();
+        var board = scene.ink().stream().filter(Scene.Diagram.class::isInstance)
+                .map(Scene.Diagram.class::cast).findFirst().orElseThrow();
+        var frame = label.style().enclosure();
+        var legend = board.frame().legend().chordStyle();
+        var circle = HarmonyLayout.frame(board.name(), board.stacks(), legend);
+        if (frame.shape() != Enclosure.Shape.RECTANGLE || frame.roundness() != 50 || frame.padding() != .3
+                || legend.enclosure().shape() != Enclosure.Shape.CIRCLE || circle.width() != circle.height()
+                || board.frame().gridTop(board.name()) <= circle.height()
+                || board.frame().halfWidth(board.name()) < circle.width() / 2)
+            throw new AssertionError("Reserve the chord frame around each name and above the board");
+        String svg = Svg.render(scene, new byte[0]);
+        if (svg.split("class='enclosure'").length != 3 || svg.split(">7</text>").length != 3)
+            throw new AssertionError("Framed chords keep independent raised extensions");
+
+        String local = source.replace("<Harmony><root>", """
+                <Harmony><size>15</size><family>Georgia</family><fontStyle>5</fontStyle>
+                <frameType>0</frameType><root>""").replace("<harmonyType>2", "<size>9</size><harmonyType>2");
+        score = MuseScore.read(Xml.parse(new ByteArrayInputStream(local.getBytes(StandardCharsets.UTF_8))), null);
+        var directions = score.staves().get(0).get(0).directions();
+        var first = directions.get(0).style();
+        var second = directions.get(1).diagram().legend().chordStyle();
+        if (!first.bold() || first.decoration().underline() != 1 || !first.families().equals(List.of("Georgia"))
+                || first.enclosure().visible() || Math.abs(HarmonyFonts.scale(first) - 1.5) > .001
+                || !second.enclosure().equals(legend.enclosure()) || Math.abs(HarmonyFonts.scale(second) - .75) > .001)
+            throw new AssertionError("Local chord and diagram settings override only the requested fields");
+    }
+
     private static void nativeFonts() throws Exception {
         String source = """
                 <museScore version="4.00"><Score><Style>
@@ -250,6 +297,33 @@ public final class HarmonyTest {
                 || !directions.get(2).style().equals(HarmonyFonts.BASE.withFamilies(List.of("Times New Roman")))
                 || !directions.get(3).style().families().equals(List.of("Arial")))
             throw new AssertionError("Independent native font families with and without size overrides");
+
+        var ruled = source.replace("<chordSymbolAFontStyle>3", "<chordSymbolAFontStyle>12");
+        score = MuseScore.read(Xml.parse(new ByteArrayInputStream(ruled.getBytes(StandardCharsets.UTF_8))), null);
+        svg = Svg.render(Layout.engrave(score, 110), new byte[0]);
+        if (!svg.contains("font-family:sans-serif,serif") || svg.split("text-decoration-line:underline").length != 7
+                || svg.split("text-decoration-line:line-through").length != 7)
+            throw new AssertionError("Apply native rules to the chord and diagram, including raised runs");
+    }
+
+    private static void alteredDegrees() throws Exception {
+        String xml = """
+                <museScore version="4.0"><Score><Staff><Measure><voice>
+                  <Harmony><harmonyInfo><root>14</root><name>7(b9#11)</name></harmonyInfo></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><harmonyType>2</harmonyType><root>15</root><name>m7b5</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><root>14</root><name>Club5</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><name>7b9</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var labels = score.staves().get(0).get(0).directions().stream().map(Score.Direction::value).toList();
+        if (!labels.equals(List.of("C7(♭9♯11)", "5m7♭5", "CClub5", "7b9")))
+            throw new AssertionError("Native degree accidentals: " + labels);
+        check("C7b9", "<root><root-step>C</root-step></root><kind text='7b9'>dominant</kind>");
     }
 
     private static void nativeNumbers() throws Exception {
@@ -364,6 +438,14 @@ public final class HarmonyTest {
                 throw new AssertionError("Center native chord names and resolved numbers over the beat");
         }
         if (count != 2) throw new AssertionError("Missing native chords");
+        for (String side : List.of("left", "right")) {
+            String aligned = nativeXml.replace("<Staff>", "<Style><chordSymPosition>" + side
+                    + "</chordSymPosition></Style><Staff>");
+            score = MuseScore.read(Xml.parse(new ByteArrayInputStream(aligned.getBytes(StandardCharsets.UTF_8))), null);
+            for (var direction : score.staves().get(0).get(0).directions())
+                if (!direction.harmonyAlign().name().equalsIgnoreCase(side))
+                    throw new AssertionError("Honor native chord position after resolving number charts");
+        }
 
         // A centered chord can borrow clear space to the left of a barline
         // without pushing the notes out of their original rhythmic positions.

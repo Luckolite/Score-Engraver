@@ -22,11 +22,12 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     static final double SECOND_GAP = 2 * STEM_OFFSET;
 
     static double stemOffset(Event note) {
-        return note.style().head().printedRadius(note.value()) - STEM_WIDTH / 2;
+        return note.style().head().printedRadius(note.headValue()) - STEM_WIDTH / 2;
     }
 
     // Extra half-width beyond the standard rest column, in staff spaces.
     static double restBearing(Event e) {
+        if (e.style().headType() == HeadType.MAXIMA) return .212;
         return switch (e.value()) {
             case 32 -> .176;
             case 64 -> .296;
@@ -39,13 +40,13 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     }
 
     static double extraRadius(Event e) {
-        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.value()) - STANDARD_RADIUS);
+        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.headValue()) - STANDARD_RADIUS);
     }
 
     // A standard dotted attack already reserves the dot column. Only wider
     // heads (for example whole notes) need extra rhythmic space.
     static double dotReserve(Event e) {
-        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.value())
+        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.headValue())
                 - Notehead.NORMAL.printedRadius(4));
     }
 
@@ -158,7 +159,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         Integer step = note.step() == null ? note.style().placement().restStep() : note.step();
         if (step == null) {
             double middle = Math.ceil(bar.height() / 2);
-            return note.value() == 1 ? Math.max(0, middle - 1) : middle;
+            return note.headValue() == 1 ? Math.max(0, middle - 1) : middle;
         }
         return 4 - .5 * (step - bar.at(note.onset()).clef().bottomStep());
     }
@@ -186,8 +187,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             high = Math.min(y, high);
             low = Math.max(y, low);
         }
-        // At the middle line an isolated half or quarter note takes a down stem.
-        boolean middleNote = high == 2 && low == 2 && (first.value() == 2 || first.value() == 4) && !bar.tab();
+        // At the middle line an isolated note with an unbeamed, unflagged stem points down.
+        boolean middleNote = high == 2 && low == 2
+                && (first.value() == 2 || first.value() == 4 || first.style().headType().longStem()) && !bar.tab();
         boolean up = first.grace() || !middleNote && high + low >= 4;
         int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
@@ -236,14 +238,14 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             previous = y;
             // Whole notes have no shared stem and need the full head width.
             // Align mixed head widths to the same shaft, even on the normal side.
-            double offset = note.value() == 1
+            double offset = !note.stemmedValue()
                     ? (opposite ? 1.24 + 2 * extraRadius(note) : 0)
                     : stemOffset(base) + (opposite ? 1 : -1) * stemOffset(note);
             offset *= direction * size;
-            if (note.value() != 1 && note.headScale() != size) {
+            if (note.stemmedValue() && note.headScale() != size) {
                 // Keep the outer edge of an individually reduced head on the common stem.
                 offset += direction * (opposite ? -1 : 1) * (size - note.headScale())
-                        * note.style().head().printedRadius(note.value());
+                        * note.style().head().printedRadius(note.headValue());
             }
             left = Math.min(left, offset);
             right = Math.max(right, offset);

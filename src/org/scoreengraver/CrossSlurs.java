@@ -12,9 +12,9 @@ import java.util.Set;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
 
-/** Resolve part-wide slurs before local pairing, then fit them after staff spacing. */
+/** Resolve part-wide slurs and slides before local pairing, then fit them after staff spacing. */
 final class CrossSlurs {
-    private record Key(int scope, int number) {}
+    private record Key(int scope, int number, CurveKind kind) {}
     private record Tip(int staff, int bar, int index, Event event, Endpoint mark) {
         Anchor find(List<Anchor> notes) {
             for (var a : notes)
@@ -55,14 +55,14 @@ final class CrossSlurs {
                     for (int i = 0; i < events.size(); i++) {
                         var event = events.get(i);
                         for (var mark : event.style().endpoints())
-                            if (mark.kind() == CurveKind.SLUR && mark.number() >= 0)
+                            if ((mark.kind() == CurveKind.SLUR || mark.kind().connectsHeads()) && mark.number() >= 0)
                                 tips.add(new Tip(staff, bar, i, event, mark));
                     }
                 }
                 tips.sort(Comparator.comparing((Tip t) -> new HorizontalLayout.Column(t.event))
                         .thenComparing(t -> t.mark.start()));
                 for (Tip tip : tips) {
-                    var key = new Key(tip.mark.slurScope(), tip.mark.number());
+                    var key = new Key(tip.mark.slurScope(), tip.mark.number(), tip.mark.kind());
                     if (tip.mark.start()) open.computeIfAbsent(key, k -> new ArrayList<>()).add(tip);
                     else if (open.containsKey(key)) {
                         var starts = open.get(key);
@@ -95,8 +95,13 @@ final class CrossSlurs {
     boolean contains(Endpoint mark) { return routed.contains(mark); }
 
     int fragments(int first, int end) {
+        return fragments(first, end, false);
+    }
+
+    int fragments(int first, int end, boolean slides) {
         int count = 0;
-        for (var span : spans) if (span.intersects(first, end)) count++;
+        for (var span : spans)
+            if (span.from.mark.kind().connectsHeads() == slides && span.intersects(first, end)) count++;
         return count;
     }
 
@@ -156,6 +161,16 @@ final class CrossSlurs {
             double factor = score.systemLayout().staffSize(staff, first);
             var line = new Curves.SystemLine(left, right, tops[staff], bar.height() * factor,
                     bar.ruleSpacing() * factor, notes, obstacles);
+            if (span.from.mark.kind().connectsHeads()) {
+                // Both heads are now in system coordinates. Retain the slope
+                // toward the other staff when only a fragment is visible.
+                double rise = Math.copySign(1.35, span.to.staff - span.from.staff);
+                double start = a != null ? a.y() : line.top() + line.height() / 2;
+                var slide = Curves.slide(line, a, b, local.get(span.from.staff), local.get(span.to.staff),
+                        start, rise, span.from.mark.slide());
+                if (slide != null) ink.add(slide);
+                continue;
+            }
             int direction = span.from.mark.direction();
             if (direction == 0) {
                 if (a != null) directions.put(span, a.stem() > 0 ? -1 : 1);

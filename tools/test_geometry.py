@@ -26,6 +26,11 @@ def page(notes=(), staves=(0,), stem=None):
 
 
 class GeometryTest(unittest.TestCase):
+    def test_named_note_masks(self):
+        svg = page([(1, 1), (1, 1), (2, 1)]).getvalue().replace('class="Note"', 'class="Note" fill="#FFFFFF"', 1)
+        rows, _ = geometry.extract(io.StringIO(svg), True)
+        self.assertEqual(len(rows[0]), 2)
+
     def test_size_relative_to_staff(self):
         rows, _ = geometry.extract(page([(1, 1), (2, .7)]), True)
         regular, cue = rows[0]
@@ -68,12 +73,27 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual([geometry.head_key(row[0]) for row in rows], [(4, False), (4, False)])
         self.assertAlmostEqual(widths[0], widths[1])
 
+    def test_tagged_rules_ignore_unrelated_default_strokes(self):
+        rules = "".join(f'<path class="StaffRule" stroke-width="0.08" d="M0 {i} L20 {i}"/>' for i in range(5))
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg">' + rules
+               + '<path stroke-width="0.11" d="M1 8 L8 8"/>'
+               + '<text x="4.41" y="2" font-size="4">&#xE0A4;</text></svg>')
+        rows, _ = geometry.extract(io.StringIO(svg), False)
+        self.assertEqual([geometry.head_key(row[0]) for row in rows], [(4, False)])
+
     def test_vertical_positions_use_staff_spaces(self):
         tops = []
         geometry.collect([page([(4, 1)], (3, 14.5)), page([(2, 1)], (1,))], True, tops=tops)
         self.assertEqual(len(tops), 3)
         for actual, expected in zip(tops, (3, 14.5, 1)):
             self.assertAlmostEqual(actual, expected)
+
+    def test_frame_only_pages_keep_turns(self):
+        cover = io.StringIO('<svg xmlns="http://www.w3.org/2000/svg"><text>Cover</text></svg>')
+        back = io.StringIO('<svg xmlns="http://www.w3.org/2000/svg"><text>Back</text></svg>')
+        rows, _, turns = geometry.collect([cover, page([(2, 1)]), back], True)
+        self.assertEqual(turns, [0, 1])
+        self.assertEqual(len(rows), 1)
 
     def test_rest_page_keeps_staff_rows(self):
         rows, _, turns = geometry.collect([page(), page([(2, 1)])], True)

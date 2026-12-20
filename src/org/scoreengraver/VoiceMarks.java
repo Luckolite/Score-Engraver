@@ -83,7 +83,7 @@ final class VoiceMarks {
         // rightmost head, including any displaced note in another voice.
         double dotColumn = 0;
         for (var n : notes) {
-            double radius = n.note.style().head().printedRadius(n.note.value());
+            double radius = n.note.style().head().printedRadius(n.note.headValue());
             dotColumn = Math.max(dotColumn, n.x + radius + .36);
             if (n.head.dotShift() > 0 && n.note.printedDots() > 0)
                 dotColumn = Math.max(dotColumn, n.x - n.head.offset() + n.head.dotX(n.chord, 0));

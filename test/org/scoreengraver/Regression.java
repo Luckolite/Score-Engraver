@@ -18,6 +18,8 @@ public final class Regression {
         NotationMarksTest.run();
         RhythmLayoutTest.run();
         SignatureLayoutTest.run();
+        EndingTest.run();
+        MultiRestTest.run();
         TextLayoutTest.run();
         Formats.run();
         DrumMapTest.main(new String[0]);
@@ -160,7 +162,9 @@ public final class Regression {
         for (var page : pages) {
             Paper sheet = score.paper().side(parity);
             parity ^= 1;
-            check(page.first() == bar && page.end() > bar, "non-contiguous pages");
+            boolean framePage = page.end() == bar && prepared.boxes().stream()
+                    .anyMatch(box -> box.first() == page.first() && box.frameOnly());
+            check(page.first() == bar && (page.end() > bar || framePage), "non-contiguous pages");
             for (var staff : score.staves())
                 for (int i = bar + 1; i < page.end(); i++)
                     check(staff.get(i).before() != Break.PAGE, "missed page break");
@@ -192,7 +196,11 @@ public final class Regression {
                         check(c.y() - c.size() > sheet.height() - sheet.bottom(), "footer outside margin");
                         continue;
                     }
-                    if (c.role() == Credits.Role.TITLE) check(bar == 0, "title outside first page");
+                    if (c.role() == Credits.Role.TITLE) check(bar == 0 || score.systemLayout().frames().entrySet().stream()
+                            .anyMatch(entry -> entry.getKey() >= page.first() && entry.getKey() <= page.end()
+                                    && entry.getValue().stream().flatMap(frame -> frame.entries().stream())
+                                    .anyMatch(credit -> credit.role() == Credits.Role.TITLE)),
+                            "title outside first page without an authored frame");
                 }
                 if (op instanceof Scene.Diagram d) {
                     var extent = d.frame().reach(d.name(), d.stacks());

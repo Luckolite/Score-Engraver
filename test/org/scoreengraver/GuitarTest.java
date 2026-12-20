@@ -25,7 +25,8 @@ final class GuitarTest {
             throw new AssertionError("Lettered frets must preserve fret numbers");
         checkStrings(scene, -1, 1, 9);
         String onLines = tab.replace("<onLines>0</onLines>", "");
-        checkStems(render(file, onLines), 1.05, 3.05, 11.05, 4.2);
+        checkStems(render(file, onLines), 1.4, 3.4, 11.4, 3.85);
+        checkStems(render(file, onLines.replace("<lineDistance>2", "<lineDistance>1.5")), 1.05, 2.55, 8.55, 4.2);
         var implicit = render(file, tab.replace("<showRests>0</showRests>", ""));
         if (!find(implicit, Glyph.class).equals(find(scene, Glyph.class)))
             throw new AssertionError("Native TAB hides rests unless requested");
@@ -63,8 +64,148 @@ final class GuitarTest {
                 throw new AssertionError("Wrong string position at fret " + i);
     }
 
+    private static void fretFonts(Path file) throws Exception {
+        String tab = Files.readString(Path.of("examples/lettered-tab.mscx"))
+                .replace("<useNumbers>0", "<useNumbers>1")
+                .replace("<Score>", """
+                        <Score><Style><tabFretNumberFontSize>12</tabFretNumberFontSize>
+                        <tabFretNumberFontStyle>3</tabFretNumberFontStyle></Style>
+                        """);
+        String style = "<fretTextStyle>tab_fret_number</fretTextStyle>";
+        String local = "<fretFontSize>6</fretFontSize>";
+        String size = "<small>1</small>";
+        var plain = find(render(file, tab), TabNumber.class).get(0);
+        if (plain.size() != 1.8 || plain.style().font().bold())
+            throw new AssertionError("Unlinked fret fonts use the native default");
+        String custom = tab.replace("</StaffType>", local + style + "<fretFontY>.25</fretFontY></StaffType>")
+                .replaceFirst("<Note>", "<Note>" + size).replaceFirst("<Chord>", "<Chord>" + size);
+        Scene scene = render(file, custom);
+        var tabs = find(scene, TabNumber.class);
+        if (tabs.get(1).size() != 2.4 || Math.abs(tabs.get(0).size() - 2.4 * .49) > 1e-8
+                || Math.abs(tabs.get(0).centerY() - tabs.get(0).y() - .25 * .49) > 1e-8
+                || !Svg.render(scene, new byte[0]).contains("font:italic bold 2.4px sans-serif'>10</text>"))
+            throw new AssertionError("Fret style, offset, and nested cue sizes");
+        var moved = ScaledObstacles.collect(List.of(new Scaled(0, 1, .5, List.of(tabs.get(1)))));
+        if (!(moved.get(0) instanceof TabNumber t) || t.size() != 1.2
+                || Math.abs(t.centerY() - 1 - tabs.get(1).centerY() / 2) > 1e-8)
+            throw new AssertionError("Scaled fret obstacles must follow the painted label");
+        if (find(render(file, tab.replace("</StaffType>", style + local + "</StaffType>")),
+                TabNumber.class).get(0).size() != 1.2)
+            throw new AssertionError("A later local size overrides a linked fret style");
+    }
+
+    private static void fretGaps(Path file) throws Exception {
+        String tab = Files.readString(Path.of("examples/lettered-tab.mscx"))
+                .replace("<useNumbers>0", "<useNumbers>1").replace("<onLines>0", "<onLines>1")
+                .replace("<Score>", "<Score><Style><tabFretPadding>.3</tabFretPadding></Style>");
+        if (!TabRules.gaps(render(file, tab).ink()).isEmpty())
+            throw new AssertionError("Explicit lines-through must retain the string rules");
+        Scene scene = render(file, tab.replace("<linesThrough>1", "<linesThrough>0"));
+        var gaps = TabRules.gaps(scene.ink());
+        if (gaps.size() != 3 || Math.abs(gaps.get(0).right() - gaps.get(0).left() - 1.6) > .01
+                || Math.abs(gaps.get(2).right() - gaps.get(2).left() - 2.61) > .01)
+            throw new AssertionError("Respect authored padding and multi-digit fret advances");
+
+        var rule = new Line(1, 3, 10, 3, .1, LineRole.STAFF, StrokePattern.SOLID);
+        var other = new Line(1, 5, 10, 5, .1, LineRole.STAFF, StrokePattern.SOLID);
+        var first = new TabNumber(4, 3, 0);
+        var last = new TabNumber(4.5, 3, 8);
+        var row = new Scaled(0, 0, .8, List.of(rule, last, first, other));
+        String svg = Svg.render(new Scene(12, 8, List.of(row), List.of()), new byte[0]);
+        if (!svg.contains("M1.0 3.0L" + (4 - first.halfWidth()) + " 3.0M" + (4.5 + last.halfWidth()) + " 3.0L10.0 3.0")
+                || !svg.contains("M1.0 5.0L10.0 5.0"))
+            throw new AssertionError("Merge overlapping gaps on their own scaled string");
+    }
+
+    private static void tabFingering(Path file) throws Exception {
+        String tab = Files.readString(Path.of("examples/lettered-tab.mscx"))
+                .replace("<fret>0", "<Fingering><text>2</text></Fingering><fret>0")
+                .replace("<fret>1</fret>", "<Fingering><style>string_number</style><text>2</text></Fingering><fret>1</fret>")
+                .replace("<fret>10", "<Fingering><style>String Number</style><text>6</text></Fingering><fret>10");
+        for (String flag : List.of("", "<showTabFingering>0</showTabFingering>", "<showTabFingering>1</showTabFingering>")) {
+            Scene scene = render(file, tab.replace("</StaffType>", flag + "</StaffType>"));
+            var labels = find(scene, Label.class).stream().filter(l -> l.mark() == Mark.FINGERING).toList();
+            if (labels.size() != (flag.contains(">1<") ? 1 : 0)
+                    || labels.stream().anyMatch(l -> l.style().enclosure().visible()))
+                throw new AssertionError("Tablature only prints requested fingers, never redundant string numbers");
+        }
+        Scene pitched = render(file, tab.replace("tablature", "pitched").replace(">TAB<", ">G<"));
+        var fingers = find(pitched, Label.class).stream().filter(l -> l.mark() == Mark.FINGERING).toList();
+        if (fingers.size() != 3 || fingers.stream().filter(l -> l.style().enclosure().visible()).count() != 2)
+            throw new AssertionError("Both legacy and modern string numbers print circled on pitched staves");
+    }
+
+    private static void deadNotes(Path file) throws Exception {
+        String source = Files.readString(Path.of("examples/lettered-tab.mscx"))
+                .replace("<fret>0", "<dead>1</dead><head>normal</head><fret>0")
+                .replace("<fret>1</fret>", "<head>cross</head><fret>1</fret>")
+                .replace("<fret>10", "<ghost>1</ghost><dead>1</dead><fret>10");
+        var labels = find(render(file, source), TabNumber.class);
+        if (!labels.stream().map(TabNumber::text).toList().equals(List.of("a", "X", "(X)"))
+                || labels.get(2).fret() != 10)
+            throw new AssertionError("Preserve the original fret and the last authored head or dead flag");
+        var moved = ScaledObstacles.collect(List.of(new Scaled(0, 0, .7, List.of(labels.get(2)))));
+        StaffShift.move(moved, new java.util.ArrayList<>(), 2);
+        if (!(moved.get(0) instanceof TabNumber tab) || !tab.text().equals("(X)") || tab.fret() != 10)
+            throw new AssertionError("Retain dead notes when moving a scaled staff");
+
+        String xml = """
+                <score-partwise><part><measure><attributes><clef><sign>TAB</sign></clef></attributes>
+                  <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type>
+                    <notehead>x</notehead><notations><technical><string>1</string><fret>12</fret></technical></notations>
+                  </note>
+                </measure></part></score-partwise>
+                """;
+        var number = find(render(file, xml), TabNumber.class).get(0);
+        if (!number.text().equals("X") || number.fret() != 12
+                || !find(render(file, xml.replace(">x<", ">cross<")), TabNumber.class).get(0).text().equals("12"))
+            throw new AssertionError("Only X noteheads mute a MusicXML fret");
+    }
+
+    private static void halfNotes(Path file) throws Exception {
+        String source = """
+                <museScore version="4.70"><Score>
+                  <Part><Staff id="1"><StaffType group="tablature">
+                    <lines>6</lines><lineDistance>1.5</lineDistance><stemsThrough>%d</stemsThrough>
+                    <minimStyle>%d</minimStyle>
+                  </StaffType><defaultClef>TAB</defaultClef></Staff></Part>
+                  <Staff id="1"><Measure><voice>
+                    <Chord><durationType>half</durationType><dots>1</dots>
+                      <Note><pitch>64</pitch><tpc>18</tpc><string>0</string><fret>0</fret></Note>
+                    </Chord>
+                    <Rest><durationType>quarter</durationType></Rest>
+                  </voice></Measure></Staff>
+                </Score></museScore>
+                """;
+        for (int through : List.of(0, 1)) {
+            Scene hidden = render(file, source.formatted(through, 0));
+            if (find(hidden, Line.class).stream().anyMatch(Line::stem) || find(hidden, TabNumber.class).size() != 1)
+                throw new AssertionError("Omit the half-note stem, not the fret");
+            Scene shortStem = render(file, source.formatted(through, 1));
+            var stem = find(shortStem, Line.class).stream().filter(Line::stem).findFirst().orElseThrow();
+            var dot = find(shortStem, Glyph.class).stream().filter(g -> g.code() == 0xe1e7).findFirst().orElseThrow();
+            double top = shortStem.anchors().get(0).top();
+            if (Math.abs(stem.y() - top - (through == 0 ? 10 : 1.05)) > .001
+                    || Math.abs(stem.endY() - top - (through == 0 ? 11.5 : 5.25)) > .001
+                    || Math.abs(dot.y() - top - (through == 0 ? 10.6 : -.75)) > .001)
+                throw new AssertionError("TAB half-note stem or dot on wrong row");
+
+            Scene slashed = render(file, source.formatted(through, 2));
+            var cuts = find(slashed, Beam.class).stream().filter(b -> b.stroke() == Stroke.TAB_HALF).toList();
+            top = slashed.anchors().get(0).top();
+            if (cuts.size() != 2 || Math.abs(cuts.get(0).top() - top - (through == 0 ? 9 : 2.75)) > .001
+                    || Math.abs(cuts.get(1).top() - cuts.get(0).top() - .8) > .001)
+                throw new AssertionError("TAB half-note slashes need two parallel strokes");
+        }
+    }
+
     static void run(Path file) throws Exception {
         nativeTabStyle(file);
+        fretFonts(file);
+        fretGaps(file);
+        tabFingering(file);
+        halfNotes(file);
+        deadNotes(file);
         String xml = "<score-partwise><part><measure><attributes><clef><sign>TAB</sign></clef>"
                 + "<staff-details><staff-lines>6</staff-lines></staff-details></attributes>%s</measure></part></score-partwise>";
         String note = """

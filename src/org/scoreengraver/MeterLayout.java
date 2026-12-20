@@ -219,7 +219,7 @@ final class MeterLayout {
     }
 
     // Rounded Bravura advances in staff spaces keep adjacent digits clear.
-    private static double advance(char c) {
+    static double advance(char c) {
         return switch (c) {
             case '0', '4' -> 1.88;
             case '1' -> 1.34;

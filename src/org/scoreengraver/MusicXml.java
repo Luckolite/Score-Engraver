@@ -32,7 +32,7 @@ public final class MusicXml {
         var lyricFonts = new LyricFonts.MusicXml(root);
         var appearance = NoteSize.Appearance.read(root);
         StaffGroups groups = new StaffGroups();
-        FormReader form = new FormReader();
+        FormReader form = new FormReader(EndingStyle.Defaults.musicXml(root));
         List<List<Bar>> result = new ArrayList<>();
         for (Element part : children(root, "part")) {
             Set<String> written = beamSupport.isPresent() ? Set.of() : writtenBeams(part);
@@ -137,7 +137,7 @@ public final class MusicXml {
                 }
             }
             if (group.size() > 1) octaves.apply(group.stream().map(s -> s.bars).toList());
-            form.musicXml(part);
+            form.musicXml(part, result.size(), group.size());
             groups.part(part, result.size(), group.size());
             for (int index = 0; index < group.size(); index++) {
                 Staff staff = group.get(index);
@@ -295,14 +295,17 @@ public final class MusicXml {
                 case "solid" -> SlideLine.SOLID;
                 default -> kind == CurveKind.GLISSANDO ? SlideLine.WAVY : SlideLine.SOLID;
             };
-            slide = new SlideStyle(line, item.getTextContent().strip());
+            String label = item.getTextContent().strip();
+            slide = line == SlideLine.DASHED
+                    ? new SlideStyle(line, label, SlideStyle.Shape.GLISSANDO, StrokePattern.textLine(item))
+                    : new SlideStyle(line, label);
         } else if (start && kind.legato()) {
             technique = item.getTextContent().strip();
             if (technique.isEmpty()) technique = kind == CurveKind.HAMMER_ON ? "H" : "P";
         }
         endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
                 direction, slide, technique, null, start && (kind == CurveKind.TIE || kind == CurveKind.LET_RING)
-                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID, 0,
+                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID, kind.connectsHeads() ? part : 0,
                 kind == CurveKind.TIE ? SlurPlacement.musicXml(item, divisions) : SlurPlacement.NONE));
         return true;
     }
@@ -346,6 +349,7 @@ public final class MusicXml {
         }
         String typeName = text(e, "type");
         int value = Durations.value(typeName);
+        HeadType writtenType = HeadType.duration(typeName);
         var dotElements = children(e, "dot");
         int dots = dotElements.size();
         DotSide dotSide = dots == 0 ? DotSide.AUTO : switch (dotElements.get(0).getAttribute("placement")) {
@@ -370,6 +374,7 @@ public final class MusicXml {
             Durations.Written inferred = Durations.infer(written);
             if (inferred != null) {
                 value = inferred.value();
+                writtenType = inferred.headType();
                 if (dots == 0) dots = inferred.dots();
             }
         }
@@ -450,6 +455,6 @@ public final class MusicXml {
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
                         Notehead.fromNote(e), unpitched, placement, tremolo, bend, size, HeadParentheses.musicXml(e),
-                        BeamShape.musicXml(beamTags)));
+                        BeamShape.musicXml(beamTags), NoteColors.musicXml(e), HeadType.musicXml(e, value, writtenType)));
     }
 }

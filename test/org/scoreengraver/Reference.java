@@ -55,6 +55,7 @@ public final class Reference {
             case BEAM -> "Beam";
             case TREMOLO -> "TremoloSingleChord";
             case ALTERNATING -> "TremoloTwoChord";
+            case TAB_HALF -> "Stem";
         };
         if (ink instanceof Line l && l.x() != l.endX() && l.y() != l.endY()) return "StemSlash";
         if (ink instanceof Glyph g) {
@@ -63,7 +64,7 @@ public final class Reference {
             if (code >= 0xe240 && code <= 0xe24f) return "Hook";
             if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return "Parenthesis";
             if (Notehead.radius(code) > 0) return "Note";
-            if (code >= 0xe4e3 && code <= 0xe4ed) return "Rest";
+            if (g.rest()) return "Rest";
             var symbol = Articulations.symbol(code);
             if (symbol != null) return symbol.ornament() ? "Ornament" : "Articulation";
             if (code >= 0xe4ce && code <= 0xe4d5) return "Breath";
@@ -184,8 +185,8 @@ public final class Reference {
                         "M0,0( C[-0-9.eE+, ]+){4}0,0")) name = "NoteDot";
                 if (name.equals("Tuplet") && nodes.item(j).getNodeName().equals("polyline"))
                     name = "TupletBracket";
-                if (name.equals("Tempo") && nodes.item(j) instanceof org.w3c.dom.Element tempo
-                        && "#ffffff".equalsIgnoreCase(tempo.getAttribute("fill"))) continue;
+                if ((name.equals("Tempo") || name.equals("Note")) && nodes.item(j) instanceof org.w3c.dom.Element mask
+                        && "#ffffff".equalsIgnoreCase(mask.getAttribute("fill"))) continue;
                 // Unfinished legacy slurs may export as a single move with no drawn segment.
                 if (name.equals("SlurSegment") && nodes.item(j) instanceof org.w3c.dom.Element path
                         && path.getAttribute("d").matches("[Mm][-0-9.eE+, ]+")) continue;
@@ -279,10 +280,10 @@ public final class Reference {
                 if (!t.label().isEmpty()) actual.merge("Tuplet", 1, Integer::sum);
                 if (t.bracket()) actual.merge("TupletBracket", t.label().isEmpty() ? 1 : 2, Integer::sum);
             } else if (ink instanceof MultiRest r) {
-                // Tagged references emit one group per printed rest. MuseScore writes
-                // three strokes or a whole rest, followed by one path per digit.
+                // Count the rest glyphs or H-bar strokes, then the printed digits.
                 actual.merge("MultiMeasureRest", 1, Integer::sum);
-                actual.merge("MMRest", (r.count() == 1 ? 1 : 3) + Integer.toString(r.count()).length(), Integer::sum);
+                int marks = r.symbols() ? MultiRestStyle.symbolCount(r.count()) : r.masked() ? 4 : 3;
+                actual.merge("MMRest", marks + (r.numbered() ? Integer.toString(r.count()).length() : 0), Integer::sum);
             } else actual.merge(category(ink), paths, Integer::sum);
         }
     }

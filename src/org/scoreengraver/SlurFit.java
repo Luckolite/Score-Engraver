@@ -157,7 +157,7 @@ final class SlurFit {
                     clear(inner.xAt(t), sign * inner.yAt(t) + .55);
                 }
             } else if (op instanceof TabNumber tab) {
-                clear(tab.x(), sign * tab.y() + .83);
+                clear(tab.x(), sign * tab.centerY() + tab.halfHeight() + .08 * tab.scale());
             } else if (op instanceof BendStroke bend) {
                 clear(bend.x(), sign * bend.y() + .35);
                 if (bend.angled()) clear((bend.x() + bend.endX()) / 2, sign * bend.corner() + .35);

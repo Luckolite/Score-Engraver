@@ -39,7 +39,10 @@ public final class Pagination {
                     visibleStaves, above, below, 0);
         }
         double height() { return bottom - top; }
+        boolean frameOnly() { return visibleStaves == 0; }
+
         double upperInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
+            if (frameOnly()) return 0;
             Double top = hints.at(first).top();
             return Math.max(0, (top == null ? spacing.upper() : top) - above);
         }
@@ -47,7 +50,8 @@ public final class Pagination {
         double preferredInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
             // A saved frame height is a preference for auto-sized text. Apply
             // it after choosing turns so it cannot displace a complete system.
-            var frames = hints.framesAt(first);
+            if (frameOnly()) return 0;
+            var frames = hints.attachedFramesAt(first);
             if (frames.isEmpty()) {
                 double inset = upperInset(spacing, hints);
                 // Leave breathing room above projecting notes on continuation
@@ -63,12 +67,13 @@ public final class Pagination {
         }
 
         double lowerInset(Paper.VerticalSpacing spacing) {
-            return Math.max(0, spacing.lower() - below);
+            return frameOnly() ? 0 : Math.max(0, spacing.lower() - below);
         }
 
         Double distance(Paper.VerticalSpacing spacing, SystemLayout hints) {
             Double distance = hints.at(first).distance();
-            var frames = hints.framesAt(first);
+            if (frameOnly()) return null;
+            var frames = hints.attachedFramesAt(first);
             if (distance != null || frames.isEmpty()) return distance;
             double height = spacing.lower() + spacing.upper();
             for (var frame : frames) height += frame.height();
@@ -78,7 +83,8 @@ public final class Pagination {
         double requestedGap(SystemBox previous, Paper.VerticalSpacing spacing, SystemLayout hints) {
             Double distance = distance(spacing, hints);
             double rules = distance == null ? spacing.systemGap() : distance;
-            return Math.max(minimumGap, rules - previous.below - above);
+            return frameOnly() || previous.frameOnly() ? minimumGap
+                    : Math.max(minimumGap, rules - previous.below - above);
         }
     }
 
@@ -98,7 +104,7 @@ public final class Pagination {
             double available = paper.side(page % 2).capacity();
             do {
                 SystemBox row = systems.get(i++);
-                gaps += row.visibleStaves - 1;
+                gaps += Math.max(0, row.visibleStaves - 1);
                 flexible += row.flexibleGaps;
                 if (i > first + 1) {
                     var prior = systems.get(i - 2);
@@ -148,11 +154,11 @@ public final class Pagination {
 
     private static WrittenPage measure(List<SystemBox> systems, int first, double capacity) {
         int i = first;
-        int gaps = systems.get(i).visibleStaves - 1;
+        int gaps = Math.max(0, systems.get(i).visibleStaves - 1);
         double used = systems.get(i++).height();
         while (i < systems.size() && !systems.get(i).pageBreak) {
             SystemBox row = systems.get(i++);
-            gaps += row.visibleStaves;
+            gaps += Math.max(1, row.visibleStaves);
             used += row.height() + row.minimumGap;
         }
         return new WrittenPage(i, gaps, used - capacity);
@@ -235,12 +241,14 @@ public final class Pagination {
         double[] floors = new double[gaps.length];
         int count = 0;
         for (int i = 0; i < gaps.length; i++) {
-            if (framed && !hints.framesAt(rows.get(i + 1).first).isEmpty()) budget -= gaps[i];
+            if (framed && (rows.get(i + 1).frameOnly()
+                    || !hints.attachedFramesAt(rows.get(i + 1).first).isEmpty())) budget -= gaps[i];
             else floors[count++] = gaps[i];
         }
         double common = count == 0 ? 0 : ruleDistance(budget, limit, floors, count);
         for (int i = 0; i < gaps.length; i++) {
-            if (!framed || hints.framesAt(rows.get(i + 1).first).isEmpty()) gaps[i] = Math.max(gaps[i], common);
+            if (!framed || !rows.get(i + 1).frameOnly()
+                    && hints.attachedFramesAt(rows.get(i + 1).first).isEmpty()) gaps[i] = Math.max(gaps[i], common);
             gaps[i] = gaps[i] - rows.get(i).below - rows.get(i + 1).above;
         }
         return new SystemGaps(gaps, common);
@@ -256,7 +264,7 @@ public final class Pagination {
         if (automaticBook && spacing.fill() > 0 && spacing.staves() == null)
             return Math.min(limit, spacing.systemGap() + spacing.fill());
         if (spacing.fill() > 0) {
-            int inner = rows.stream().mapToInt(row -> row.visibleStaves - 1).sum();
+            int inner = rows.stream().mapToInt(row -> Math.max(0, row.visibleStaves - 1)).sum();
             int shares = rows.size();
             if (rows.get(0).first == 0 && rows.get(0).above > spacing.upper()) shares++;
             // Interior pages fill toward the lower border. On the final page

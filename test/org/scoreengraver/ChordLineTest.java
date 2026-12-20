@@ -12,7 +12,96 @@ final class ChordLineTest {
         return Scene.leaves(scene.ink()).filter(Slide.class::isInstance).map(Slide.class::cast).toList();
     }
 
+    private static void nativePatterns() throws Exception {
+        String xml = """
+                <museScore><Score><Style><glissandoLineStyle>dashed</glissandoLineStyle>
+                  <glissandoLineWidth>0.21</glissandoLineWidth><glissandoDashLineLen>3</glissandoDashLineLen>
+                  <glissandoDashGapLen>2</glissandoDashGapLen><glissandoText>mark</glissandoText></Style>
+                  <Staff><Measure><voice>
+                    <Chord><durationType>half</durationType><Note><pitch>60</pitch>
+                      <Spanner type="Glissando"><Glissando>%s</Glissando><next/></Spanner></Note></Chord>
+                    <Chord><durationType>half</durationType><Note><pitch>67</pitch>
+                      <Spanner type="Glissando"><prev/></Spanner></Note></Chord>
+                  </voice></Measure></Staff>
+                </Score></museScore>
+                """;
+        var inherited = lines(Layout.engrave(TestScores.nativeScore(xml.formatted("")), 90)).get(0).style();
+        TestScores.check(inherited.line() == Score.SlideLine.DASHED && inherited.label().equals("mark")
+                && inherited.width() == .21 && inherited.stroke().ink() == .63 && inherited.stroke().gap() == .42,
+                "native glissando defaults");
+        String local = "<lineStyle>dotted</lineStyle><lineWidth>0.27</lineWidth><text/>";
+        var scene = Layout.engrave(TestScores.nativeScore(xml.formatted(local)), 90);
+        var dotted = lines(scene).get(0).style();
+        TestScores.check(dotted.line() == Score.SlideLine.DOTTED && dotted.label().isEmpty()
+                && dotted.width() == .27 && Svg.render(scene, new byte[0]).contains("stroke-width='0.27'"),
+                "native slide overrides");
+        var waves = xml.replace("<Style>", "<Style><glissandoType>1</glissandoType>"
+                + "<glissandoShowText>0</glissandoShowText>");
+        var wave = lines(Layout.engrave(TestScores.nativeScore(waves.formatted("")), 90)).get(0).style();
+        TestScores.check(wave.wavy() && wave.label().isEmpty(), "score-wide wavy glissando with hidden text");
+    }
+
+    private static void nativeSlides() throws Exception {
+        String head = "<Note><pitch>%d</pitch>%s</Note>";
+        String start = "<Spanner type='Glissando'><Glissando/><next><location><fractions>1/2</fractions>"
+                + "<notes>%d</notes></location></next></Spanner>";
+        String stop = "<Spanner type='Glissando'><prev><location><fractions>-1/2</fractions>"
+                + "<notes>%d</notes></location></prev></Spanner>";
+        String bar = "<museScore><Score><Staff><Measure><voice><Chord><durationType>half</durationType>%s</Chord>"
+                + "<Chord><durationType>half</durationType>%s</Chord></voice></Measure></Staff></Score></museScore>";
+        for (int offset : List.of(0, 1, -1)) {
+            StringBuilder first = new StringBuilder(), last = new StringBuilder();
+            for (int i = 0; i < 3; i++) {
+                first.append(head.formatted(List.of(60, 64, 67).get(i), i + offset >= 0 && i + offset < 3 ? start.formatted(offset) : ""));
+                last.append(head.formatted(List.of(62, 65, 69).get(i), i - offset >= 0 && i - offset < 3 ? stop.formatted(-offset) : ""));
+            }
+            var scene = Layout.engrave(TestScores.nativeScore(bar.formatted(first, last)), 90);
+            var slides = lines(scene);
+            double run = scene.anchors().get(3).headX() - scene.anchors().get(0).headX();
+            TestScores.check(slides.size() == 3 - Math.abs(offset), "one slide per linked head");
+            for (var slide : slides)
+                TestScores.check(Math.abs(run * (slide.endY() - slide.y()) / (slide.endX() - slide.x()) + .5 + offset) < .001,
+                        "simultaneous slides follow the native head index");
+        }
+    }
+
+    private static void customDashes() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><notations>%s</notations></note>";
+        String dash = " line-type='dashed' dash-length='4' space-length='2'";
+        for (String name : List.of("slide", "glissando")) {
+            String start = note.formatted("<" + name + " type='start'" + dash + ">gliss.</" + name + ">");
+            String end = note.formatted("<" + name + " type='stop'/>").replace(">C<", ">G<");
+            var score = TestScores.parse("<measure>" + start + "</measure><measure><print new-page='yes'/>"
+                    + end + "</measure>");
+            var pages = Layout.pages(score, 100, 80);
+            TestScores.check(pages.size() == 2, "split slide");
+            for (var page : pages) checkDashes(page.scene());
+        }
+        for (String name : List.of("plop", "scoop", "doit", "falloff"))
+            for (String shape : List.of("straight", "curved")) {
+                String mark = "<articulations><" + name + dash + " line-shape='" + shape + "'/></articulations>";
+                var score = TestScores.parse("<measure>" + note.formatted(mark) + "</measure>");
+                checkDashes(Layout.engrave(score, 80));
+            }
+        String malformed = "<articulations><falloff line-type='dashed' dash-length='-1' space-length='3'/></articulations>";
+        var score = TestScores.parse("<measure>" + note.formatted(malformed) + "</measure>");
+        var stroke = lines(Layout.engrave(score, 80)).get(0).style().stroke();
+        TestScores.check(stroke.ink() == .43 && stroke.gap() == .3, "invalid dash keeps valid space length");
+    }
+
+    private static void checkDashes(Scene scene) {
+        var line = lines(scene).get(0);
+        var pattern = line.style().stroke();
+        TestScores.check(pattern.ink() == .4 && pattern.gap() == .2, "MusicXML line lengths in tenths");
+        String svg = Svg.render(scene, new byte[0]);
+        TestScores.check(svg.contains("stroke-dasharray="), "printed slide dashes");
+    }
+
     static void run() throws Exception {
+        customDashes();
+        nativeSlides();
+        nativePatterns();
         var scene = Layout.engrave(ScoreFiles.read(Path.of("examples/inflections.musicxml")), 190);
         var lines = lines(scene);
         if (lines.size() != 16) throw new AssertionError("Missing jazz inflections " + lines);

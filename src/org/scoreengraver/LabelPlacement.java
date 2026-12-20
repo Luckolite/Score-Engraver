@@ -1,0 +1,81 @@
+package org.scoreengraver;
+
+import org.w3c.dom.Element;
+import static org.scoreengraver.Xml.*;
+
+/** Optional authored offsets for text labels, expressed in staff spaces. */
+public record LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical) {
+    public enum Vertical { BASELINE, TOP, MIDDLE, BOTTOM }
+
+    static final LabelPlacement AUTO = new LabelPlacement(null, null, 0, 0, null, Vertical.BASELINE);
+
+    public LabelPlacement {
+        if (vertical == null) vertical = Vertical.BASELINE;
+        if (!Double.isFinite(x + y) || staffY != null && !Double.isFinite(staffY)
+                || measureX != null && !Double.isFinite(measureX))
+            throw new IllegalArgumentException("Invalid text placement");
+    }
+
+    static LabelPlacement musicXml(Element element) {
+        Double measure = tenths(element, "default-x"), staff = tenths(element, "default-y");
+        Double x = tenths(element, "relative-x"), y = tenths(element, "relative-y");
+        var align = Credits.alignment(element, null);
+        var vertical = vertical(element.getAttribute("valign"));
+        return new LabelPlacement(measure, staff == null ? null : -staff,
+                x == null ? 0 : x, y == null ? 0 : -y, align, vertical);
+    }
+
+    static LabelPlacement nativeItem(Element item) {
+        var offset = children(item, "offset").stream().findFirst().orElse(null);
+        double x = offset == null ? 0 : coordinate(offset, "x");
+        double y = offset == null ? 0 : coordinate(offset, "y");
+        String[] alignment = text(item, "align").split(",");
+        Scene.Align align = switch (alignment[0].strip()) {
+            case "left" -> Scene.Align.LEFT;
+            case "center" -> Scene.Align.CENTER;
+            case "right" -> Scene.Align.RIGHT;
+            default -> null;
+        };
+        return new LabelPlacement(null, null, x, y, align,
+                alignment.length > 1 ? vertical(alignment[1].strip()) : Vertical.BASELINE);
+    }
+
+    private static double coordinate(Element offset, String name) {
+        String value = offset.getAttribute(name);
+        return value.isBlank() ? 0 : Double.parseDouble(value);
+    }
+
+    private static Vertical vertical(String value) {
+        return switch (value) {
+            case "top" -> Vertical.TOP;
+            case "middle", "center" -> Vertical.MIDDLE;
+            case "bottom" -> Vertical.BOTTOM;
+            default -> Vertical.BASELINE;
+        };
+    }
+
+    double left(double natural, double beat, double measureStart, double width, Scene.Align fallback) {
+        boolean absolute = measureX != null && Double.isFinite(measureStart);
+        if (!absolute && align == null) return natural + x;
+        double anchor = absolute ? measureStart + measureX : beat;
+        var alignment = align == null ? fallback : align;
+        double inset = switch (alignment) {
+            case LEFT -> 0;
+            case CENTER -> width / 2;
+            case RIGHT -> width;
+        };
+        return anchor - inset + x;
+    }
+
+    double baseline(double natural, double top, boolean below, double rise, double drop) {
+        double inset = switch (vertical) {
+            case TOP -> rise;
+            case MIDDLE -> (rise - drop) / 2;
+            case BOTTOM -> -drop;
+            case BASELINE -> 0;
+        };
+        double requested = (staffY == null ? natural : top + staffY + inset) + y;
+        // Respect the authored position wherever the notation leaves space.
+        return below ? Math.max(natural, requested) : Math.min(natural, requested);
+    }
+}

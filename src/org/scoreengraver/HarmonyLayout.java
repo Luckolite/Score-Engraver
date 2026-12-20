@@ -21,14 +21,25 @@ final class HarmonyLayout {
     // A number chart may join the root and extension (e.g. 57).
     // Restrict adjacent digits to chord intervals to keep unrelated numbers intact.
     private static final String KEY = "[A-Ga-g][♭♯]?: ";
+    private static final String PITCH = "[♭♯]{0,2}(?:(?iu:do|re|ré|mi|fa|sol|la|si|[ac-h]is|[cdfg]es|[ae]s)|[A-Ha-h])";
     private static final Pattern CHORD = Pattern.compile(
-            "(" + KEY + ")?([♭♯]{0,2}[A-Ga-g]|[♭♯]{0,3}[1-7]"
-            + "(?=(?:[245679]|11|13)?(?:[^0-9/]|/[♭♯]{0,2}[A-Ga-g]|$)))"
+            "(" + KEY + ")?(" + PITCH + "|[♭♯]{0,3}[1-7]"
+            + "(?=(?:[245679]|11|13)?(?:[^0-9/]|/" + PITCH + "|$)))"
             + "([♭♯#b]{0,2})((?i:maj|min|dim|aug|sus|(?:ma|mi|o)(?=[0-9]))|m|M|ø|°|△|Δ|[-+])?"
             + "((?:(?i:add|omit|no|maj|sus|alt)|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
-            + "(?:(/| on )([♭♯]{0,2}[A-Ga-g])([♭♯#b]{0,2}))?");
+            + "(?:(/| on )(" + PITCH + ")([♭♯#b]{0,2}))?");
     private static final Pattern NUMERIC_BASS = Pattern.compile(
             "((?:" + KEY + ")?[♭♯]{0,3}[1-7][^/]*)(/| on )([♭♯]{0,3}[1-7])([♭♯]{0,3})");
+    private static final Pattern DEGREE_SIGN = Pattern.compile("[b#]{1,2}(?=[0-9])");
+
+    // Native files use ASCII accidentals in altered intervals, including
+    // 7(b9#11). Leave free text and explicitly written MusicXML labels alone.
+    static String nativeQuality(String root, String name) {
+        if (name.indexOf('b') < 0 && name.indexOf('#') < 0) return name;
+        if (root.isEmpty() || !CHORD.matcher(root + name).matches()) return name;
+        return DEGREE_SIGN.matcher(name).replaceAll(m -> m.group().replace('b', '♭').replace('#', '♯'));
+    }
+
     static final double ROOT_SIZE = 2.15;
     private static final Type ROOT = new Type(Face.SANS, ROOT_SIZE, false, false);
     private static final Type ALTER = new Type(Face.SANS, 1.85, false, false);
@@ -142,7 +153,8 @@ final class HarmonyLayout {
         }
 
         private void pitch(String name, String suffix) {
-            int start = name.length() - 1;
+            int start = 0;
+            while (start < name.length() && (name.charAt(start) == '♭' || name.charAt(start) == '♯')) start++;
             if (start > 0) add(name.substring(0, start), ALTER, .32);
             add(name.substring(start), ROOT, 0);
             add(suffix, ALTER, .32);
@@ -190,6 +202,10 @@ final class HarmonyLayout {
     private static double advance(int c) {
         return switch (c) {
             case 'A', 'B', 'E', 'V' -> .68;
+            case 'H' -> .78;
+            case 'L' -> .62;
+            case 'R', 'É' -> .71;
+            case 'h', 'o', 'é' -> .62;
             case 'I' -> .29;
             case 'v' -> .51;
             case 'C', 'D' -> .73;
@@ -233,6 +249,7 @@ final class HarmonyLayout {
             case '+' -> .78;
             case 'A' -> .74;
             case 'B', 'C' -> .78;
+            case 'H' -> .88;
             case 'D' -> .82;
             case 'V' -> .9;
             case 'M' -> .99;
@@ -269,12 +286,35 @@ final class HarmonyLayout {
     }
 
     static double width(String name, List<DegreeStack> stacks, TextStyle style) {
-        return layout(name, false, stacks, style).width * HarmonyFonts.scale(style);
+        double width = layout(name, false, stacks, style).width * HarmonyFonts.scale(style);
+        return style.enclosure().visible() ? frame(width, stacks, style).width() : width;
+    }
+
+    static TextFrame frame(String name, List<DegreeStack> stacks, TextStyle style) {
+        return frame(layout(name, false, stacks, style).width * HarmonyFonts.scale(style), stacks, style);
+    }
+
+    // Raised extensions and inversion figures need the same vertical allowance
+    // as an unframed chord. Frame padding and stroke stay in staff units.
+    private static TextFrame frame(double width, List<DegreeStack> stacks, TextStyle style) {
+        double scale = HarmonyFonts.scale(style);
+        double height = (ASCENT + .65 + 2 * DegreeStack.padding(stacks)) * scale;
+        double stroke = style.enclosure().stroke();
+        return TextFrame.fit(style.enclosure(), width + stroke, height + stroke,
+                (ASCENT - .65) * scale / 2, 0, List.of());
     }
 
     static void draw(Drawing pen, String name, double x, double y, Align align, List<DegreeStack> stacks, TextStyle style) {
         var line = layout(name, true, stacks, style);
         double scale = HarmonyFonts.scale(style);
+        if (style.enclosure().visible()) {
+            var frame = frame(line.width * scale, stacks, style);
+            double half = frame.width() / 2;
+            if (align == Align.LEFT) x += half;
+            if (align == Align.RIGHT) x -= half;
+            frame.border(pen, style.enclosure(), x - half, y);
+            align = Align.CENTER;
+        }
         if (scale != 1) {
             pen.scale(x, y, scale);
             x = y = 0;
@@ -285,6 +325,9 @@ final class HarmonyLayout {
             case LEFT -> x;
         };
         if (line.frames != null) for (var frame : line.frames) frame.draw(pen, left, y - .8);
+        // The styled text backend defaults to serif. Preserve the chord face
+        // when only an underline or strike was requested.
+        if (style.families().isEmpty() && style.decoration().visible()) style = style.withFamilies(List.of("sans-serif"));
         for (Run run : line.runs) {
             Type type = run.type;
             if (!style.families().isEmpty()) {

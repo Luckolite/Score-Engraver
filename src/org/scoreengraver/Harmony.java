@@ -28,8 +28,18 @@ final class Harmony {
         };
     }
 
+    private static HarmonyAlign alignment(String name, HarmonyAlign fallback) {
+        return switch (name) {
+            case "left" -> HarmonyAlign.LEFT;
+            case "center" -> HarmonyAlign.CENTER;
+            case "right" -> HarmonyAlign.RIGHT;
+            default -> fallback;
+        };
+    }
+
     record Defaults(DiagramReader.Defaults diagrams, boolean automatic, boolean minorLower, boolean bassLower,
-                    boolean standardBelow, boolean romanBelow, boolean nashvilleBelow, HarmonyFonts fonts) {
+                    boolean standardBelow, boolean romanBelow, boolean nashvilleBelow, HarmonyFonts fonts,
+                    HarmonyAlign align, ChordSpelling spelling, boolean allCaps) {
         private static boolean placement(Element element, String name, boolean fallback) {
             return switch (text(element, name)) {
                 case "below", "1" -> true;
@@ -53,8 +63,11 @@ final class Harmony {
                 return new Defaults(diagrams, number(style, "automaticCapitalization", 1) != 0,
                         number(style, "lowerCaseMinorChords", 0) != 0, number(style, "lowerCaseBassNotes", 0) != 0,
                         placement(style, "harmonyPlacement", false), placement(style, "romanNumeralPlacement", true),
-                        placement(style, "nashvilleNumberPlacement", false), HarmonyFonts.read(style));
-            return new Defaults(diagrams, true, false, false, false, true, false, HarmonyFonts.DEFAULT);
+                        placement(style, "nashvilleNumberPlacement", false), HarmonyFonts.read(style),
+                        alignment(text(style, "chordSymPosition"), HarmonyAlign.CENTER), ChordSpelling.read(style),
+                        number(style, "allCapsNoteNames", 0) != 0);
+            return new Defaults(diagrams, true, false, false, false, true, false, HarmonyFonts.DEFAULT,
+                    HarmonyAlign.CENTER, ChordSpelling.STANDARD, false);
         }
     }
 
@@ -71,10 +84,11 @@ final class Harmony {
         };
     }
 
-    private static String nativePitch(int tpc, boolean lower) {
+    private static String nativePitch(int tpc, int letterCase, ChordSpelling spelling) {
         // -1 is F double-flat. Only the next lower value denotes an absent pitch.
         if (tpc < -1) return "";
-        return (lower ? "cdefgab" : "CDEFGAB").charAt(degree(tpc)) + accidental(alteration(tpc));
+        int alter = alteration(tpc);
+        return spelling.pitch(degree(tpc), alter, accidental(alter), letterCase);
     }
 
     private static String display(Element element, String fallback) {
@@ -165,19 +179,22 @@ final class Harmony {
         var nested = children(item, "harmonyInfo");
         Element info = nested.isEmpty() ? item : nested.get(0);
         String name = text(info, "name");
-        boolean lowerRoot = defaults.automatic() ? defaults.minorLower() && minorQuality(name)
-                : number(item, "rootCase", 0) == 1;
-        boolean lowerBass = defaults.automatic() ? defaults.bassLower() : number(item, "bassCase", 0) == 1;
+        int normal = defaults.allCaps() ? 2 : 0;
+        int rootCase = defaults.automatic() ? (defaults.minorLower() && minorQuality(name) ? 1 : normal)
+                : number(item, "rootCase", 0);
+        int bassCase = defaults.automatic() ? (defaults.bassLower() ? 1 : normal) : number(item, "bassCase", 0);
         int root = number(info, "root", -2);
+        String pitch = nativePitch(root, rootCase, defaults.spelling());
+        name = HarmonyLayout.nativeQuality(pitch, name);
         // Older direct Harmony records spell the slash-bass field "base".
         int bassTpc = number(info, nested.isEmpty() && !has(info, "bass") ? "base" : "bass", -2);
         if ((root >= -1 || bassTpc >= -1) && "2".equals(text(item, "harmonyType")))
             numbers.add(new Nashville(result.size(), root, name, bassTpc));
-        String bass = nativePitch(bassTpc, lowerBass);
-        String value = nativePitch(root, lowerRoot) + name + (bass.isEmpty() ? "" : "/" + bass);
+        String bass = nativePitch(bassTpc, bassCase, defaults.spelling());
+        String value = pitch + name + (bass.isEmpty() ? "" : "/" + bass);
         TextStyle style = defaults.fonts().forItem(item);
         if (diagram != null) diagram = diagram.withChordStyle(style);
-        add(result, time, value, below, diagram, List.of(), style, HarmonyAlign.CENTER);
+        add(result, time, value, below, diagram, List.of(), style, defaults.align());
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
@@ -194,11 +211,7 @@ final class Harmony {
         for (int i = 0; i < items.size(); i++) {
             Element root = items.get(i);
             switch (root.getTagName()) {
-                case "kind" -> align = switch (root.getAttribute("halign")) {
-                    case "center" -> HarmonyAlign.CENTER;
-                    case "right" -> HarmonyAlign.RIGHT;
-                    default -> HarmonyAlign.LEFT;
-                };
+                case "kind" -> align = alignment(root.getAttribute("halign"), HarmonyAlign.LEFT);
                 case "root", "numeral", "function" -> {
                     String pitch = xmlPitch(root);
                     boolean roman = !root.getTagName().equals("root") && RomanHarmony.root(pitch);

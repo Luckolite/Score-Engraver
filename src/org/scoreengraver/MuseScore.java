@@ -16,14 +16,18 @@ final class MuseScore {
     private MuseScore() {}
 
     static Score read(Element root, Element style) throws SAXException {
+        return read(root, style, java.util.Map.of());
+    }
+
+    static Score read(Element root, Element style, java.util.Map<String, String> sourceMacros) throws SAXException {
         List<Element> scores = children(root, "Score");
         if (scores.isEmpty()) throw new SAXException("Missing Score");
         List<List<Bar>> staves = new ArrayList<>();
         Element score = scores.get(0);
-        FormReader form = new FormReader();
         StaffMoves moves = new StaffMoves();
-        NativeSpanners spanners = new NativeSpanners();
         Element styles = style == null ? score : style;
+        FormReader form = new FormReader(EndingStyle.Defaults.nativeScore(styles));
+        NativeSpanners spanners = new NativeSpanners(styles);
         var harmonyDefaults = Harmony.Defaults.read(styles);
         var directionStyle = Directions.NativeStyle.read(styles);
         var lyricFonts = LyricFonts.Native.read(styles);
@@ -31,7 +35,7 @@ final class MuseScore {
         int keyNaturals = children(styles, "Style").stream().mapToInt(s -> number(s, "keySigNaturals", 0))
                 .findFirst().orElse(0);
         boolean legacy = root.getAttribute("version").startsWith("2.");
-        var lines = SystemLayout.StaffLines.nativeScore(styles);
+        var lines = SystemLayout.StaffLines.nativeScore(styles, legacy);
         var keySpacing = KeySignature.Spacing.nativeScore(styles, legacy, lines);
         boolean firstTabOnly = children(styles, "Style").stream()
                 .noneMatch(s -> number(s, "hideTabClefAfterFirst", 1) == 0);
@@ -86,6 +90,7 @@ final class MuseScore {
                 Clef defaultClef = initial.isEmpty() ? null : clef(initial);
                 boolean percussion = initial.startsWith("PERC");
                 for (var type : children(definition, "StaffType")) {
+                    state.headScheme = text(type, "noteheadScheme");
                     state.track.staffSigns(number(type, "clef", 1) != 0,
                             number(type, "keysig", 1) != 0, number(type, "timesig", 1) != 0);
                     if (number(type, "invisible", 0) != 0)
@@ -97,7 +102,9 @@ final class MuseScore {
                         sizes.computeIfAbsent(staves.size(), key -> new java.util.TreeMap<>()).put(0, mag);
                     if ("tablature".equals(type.getAttribute("group"))) {
                         state.staffLines = 6;
-                        state.track.tabStyle = TabStyle.nativeScore(type);
+                        state.track.tabStyle = TabStyle.nativeScore(type, styles);
+                        state.fingers = number(type, "showTabFingering", 0) != 0
+                                ? Fingering.Visibility.TAB : Fingering.Visibility.NONE;
                         if (defaultClef == null || !defaultClef.tablature()) defaultClef = clef("TAB");
                     } else if ("percussion".equals(type.getAttribute("group"))) {
                         percussion = true;
@@ -118,8 +125,10 @@ final class MuseScore {
                 String tag = measure.getTagName();
                 if (tag.equals("VBox") || tag.equals("TBox")) {
                     if (staff == sources.get(0) && !text(measure, "visible").equals("0")) {
-                        frames.computeIfAbsent(bars.size(), k -> new ArrayList<>()).add(Credits.nativeFrame(measure, styles));
-                        if (!bars.isEmpty()) state.before = state.before.combine(Break.SYSTEM);
+                        var frame = Credits.nativeFrame(measure, styles, state.before == Break.PAGE);
+                        frames.computeIfAbsent(bars.size(), k -> new ArrayList<>()).add(frame);
+                        if (frame.pageAfter()) state.before = Break.PAGE;
+                        else if (!bars.isEmpty()) state.before = state.before.combine(Break.SYSTEM);
                     }
                     continue;
                 }
@@ -130,7 +139,7 @@ final class MuseScore {
                     continue;
                 }
                 spacers.measure(staves.size(), bars.size(), measure);
-                form.nativeMeasure(measure, bars.size());
+                form.nativeMeasure(measure, bars.size(), staves.size());
                 bars.add(state.bar(measure));
             }
             state.tuplets.checkClosed();
@@ -141,10 +150,10 @@ final class MuseScore {
         var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build(),
                 SystemLayout.OpeningRules.nativeScore(styles, legacy), lines, SlurStyle.nativeScore(styles, "slur"),
                 rules, SlurStyle.nativeScore(styles, "tie"));
-        return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
+        return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size(), styles, legacy),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles, legacy), Credits.nativeScore(score, layout.framesAt(0)),
-                Numbering.nativeScore(score, styles),
+                Numbering.nativeScore(score, styles, root, sourceMacros),
                 PartNames.nativeScore(score, styles, staves.size(), changes), StaffVisibility.nativeStyle(styles),
                 spacing(styles, "measureSpacing", 1, 2, Score.DEFAULT_SPACING_RATIO),
                 spacing(styles, "lastSystemFillLimit", 0, 1, Score.DEFAULT_LAST_SYSTEM_FILL), layout);
@@ -191,7 +200,9 @@ final class MuseScore {
 
         final SignatureTrack track = new SignatureTrack();
         int staffLines, division;
+        String headScheme = "";
         double cueScale;
+        Fingering.Visibility fingers = Fingering.Visibility.ALL;
         Time measureStart = Time.ZERO;
         final Tuplets tuplets = new Tuplets();
         final List<Direction> directions = new ArrayList<>();
@@ -268,6 +279,8 @@ final class MuseScore {
                         int dots = number(item, "dots", 0);
                         if (dots < 0 || dots > 4) throw new SAXException("Invalid dots");
                         Time duration = Durations.length(value, dots);
+                        HeadType writtenType = HeadType.duration(type);
+                        if (writtenType != HeadType.AUTO) duration = duration.scaled(writtenType.wholeNotes(), 1);
                         if (type.equals("measure"))
                             duration = length.isEmpty() ? track.openingMeter().duration() : fraction(length);
                         for (Element encoded : children(item, "duration")) {
@@ -305,10 +318,13 @@ final class MuseScore {
                             Placement placed = notePlacement(item, Placement.DEFAULT, dots);
                             NoteSize size = NoteSize.nativeSize(item, null, cueScale);
                             BeamMode mode = beamMode(item);
-                            Style rest = placed == Placement.DEFAULT && size == NoteSize.NORMAL && mode == BeamMode.AUTO
-                                    && shape == BeamShape.AUTO ? Style.DEFAULT
+                            NoteColors colors = NoteColors.nativeScore(item, item);
+                            Style rest = writtenType == HeadType.AUTO && colors == NoteColors.DEFAULT
+                                    && placed == Placement.DEFAULT && size == NoteSize.NORMAL
+                                    && mode == BeamMode.AUTO && shape == BeamShape.AUTO ? Style.DEFAULT
                                     : new Style(mode, false, List.of(), null, List.of(), null, null, Notehead.NORMAL,
-                                            false, placed, null, null, size, HeadParentheses.NONE, shape);
+                                            false, placed, null, null, size, HeadParentheses.NONE, shape, colors,
+                                            writtenType);
                             events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,
                                     direction, false, 0, visible(item) && track.tabStyle.showRests(),
                                     beams.getOrDefault(item, List.of()), List.of(), rest));
@@ -323,19 +339,20 @@ final class MuseScore {
                             int noteIndex = 0;
                             for (Element note : children(item, "Note")) {
                                 if (visible(item) && visible(note)) {
-                                    Directions.nativeNote(note, cursor, directions, events.size());
+                                    Directions.nativeNote(note, cursor, directions, events.size(), fingers);
                                 }
                                 DrumMap.Hit hit = drums == null ? null :
                                         drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines, value);
-                                Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0);
+                                Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0, 0);
                                 if (first && hit != null && direction == 0) direction = hit.stem();
                                 var sign = hit == null ? Accidental.nativeNote(note) : Accidental.NONE;
-                                var endpoints = spanners.read(first ? item : null, note,
+                                var endpoints = spanners.read(first ? item : null, note, noteIndex,
                                         staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, graceIndex);
                                 events.add(new Event(cursor, duration, voice, p.step(), p.alter(),
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
-                                        style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts,
+                                        style(item, note, first, hit, Notehead.scheme(note, p.tpc(), track, cursor, headScheme),
+                                                HeadType.nativeScore(note, writtenType), placement, dots, tremolo, endpoints, lyricFonts,
                                                 cueScale, parens.get(noteIndex++), shape)));
                                 first = false;
                             }

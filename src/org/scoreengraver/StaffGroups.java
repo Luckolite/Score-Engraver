@@ -31,7 +31,16 @@ final class StaffGroups {
     private final List<Group> groups = new ArrayList<>();
     private final Map<String, Part> parts = new HashMap<>();
 
-    static List<Group> nativeGroups(List<Element> definitions, int count) {
+    static List<Group> nativeGroups(List<Element> definitions, int count, Element styles, boolean legacy) {
+        double braceGap = legacy ? .313 : Join.BRACE.gap;
+        double bracketWidth = Join.BRACKET.width(2), bracketGap = Join.BRACKET.gap;
+        for (var style : children(styles, "Style")) {
+            // Keep the modern brace's optical bearing outside the requested gap.
+            if (has(style, "akkoladeBarDistance"))
+                braceGap = decimal(style, "akkoladeBarDistance", 0) + (legacy ? 0 : .006);
+            bracketWidth = decimal(style, "bracketWidth", bracketWidth);
+            bracketGap = decimal(style, "bracketDistance", bracketGap);
+        }
         List<Ordered> columns = new ArrayList<>();
         for (int i = 0; i < definitions.size(); i++) {
             for (Element bracket : children(definitions.get(i), "bracket")) {
@@ -44,8 +53,14 @@ final class StaffGroups {
                     default -> null;
                 };
                 int span = attribute(bracket, "span", 0);
-                if (join != null && span > 0 && span <= count - i)
-                    columns.add(new Ordered(attribute(bracket, "col", 0), new Group(i, i + span - 1, join)));
+                if (join == null || span <= 0 || span > count - i) continue;
+                int last = i + span - 1;
+                Group group = switch (join) {
+                    case BRACE -> new Group(i, last, join, legacy ? 1.367 : join.width(span), braceGap);
+                    case BRACKET -> new Group(i, last, join, bracketWidth, bracketGap);
+                    default -> new Group(i, last, join);
+                };
+                columns.add(new Ordered(attribute(bracket, "col", 0), group));
             }
         }
         return columns.stream().sorted(Comparator.comparingInt(Ordered::order)
@@ -111,6 +126,15 @@ final class StaffGroups {
                 else mensurstriche.remove(part.last);
             }
         }
+        for (Element defaults : children(root, "defaults"))
+            for (Element appearance : children(defaults, "appearance"))
+                for (Element line : children(appearance, "line-width"))
+                    if ("bracket".equals(line.getAttribute("type"))) {
+                        double width = Double.parseDouble(line.getTextContent().strip()) / 10;
+                        if (width > 0 && Double.isFinite(width))
+                            groups.replaceAll(g -> g.join() == Join.BRACKET
+                                    ? new Group(g.first(), g.last(), g.join(), width, g.gap()) : g);
+                    }
         var symbols = groups.stream().distinct().sorted(Comparator.comparingInt(g -> g.last() - g.first())).toList();
         return new Grouping(symbols, joinedBarlines, mensurstriche);
     }
@@ -132,9 +156,7 @@ final class StaffGroups {
 
     /** Reuse the same column widths for the left margin and the printed symbols. */
     static final class Columns {
-        private static final double BRACE_WIDTH = 1.7;
-        private static final double BRACE_GAP = .45;
-        private record Placement(Join join, int first, int last, double offset) {}
+        private record Placement(Group group, double offset) {}
 
         private final List<Placement> placements = new ArrayList<>();
         private double width;
@@ -145,27 +167,24 @@ final class StaffGroups {
             for (Group group : groups) {
                 double offset = 0;
                 for (int i = group.first(); i <= group.last(); i++) offset = Math.max(offset, used[i]);
-                offset += switch (group.join()) {
-                    case BRACKET -> 1.2;
-                    case SQUARE -> .555;
-                    case LINE -> .53;
-                    case BRACE -> BRACE_GAP;
-                };
-                placements.add(new Placement(group.join(), group.first(), group.last(), offset));
-                double outer = offset + (group.join() == Join.BRACE ? BRACE_WIDTH : .4);
+                offset += group.gap();
+                double axis = group.join() == Join.BRACE ? offset : offset + group.width() / 2;
+                placements.add(new Placement(group, axis));
+                double outer = offset + group.width();
                 java.util.Arrays.fill(used, group.first(), group.last() + 1, outer);
                 width = Math.max(width, outer);
             }
         }
 
-        // The normal instrument label inset already allows one brace.
-        double labelShift() { return Math.max(0, width - (BRACE_GAP + BRACE_WIDTH)); }
+        // The normal instrument label inset already allows 2.15 staff spaces.
+        double labelShift() { return Math.max(0, width - 2.15); }
 
         void draw(List<Scene.Ink> ink, double x, double[] tops, double[] bottoms, java.util.BitSet visible) {
             for (Placement p : placements) {
-                int first = visible.nextSetBit(p.first), last = visible.previousSetBit(p.last);
-                if (first < 0 || last < first || first == last && p.first != p.last) continue;
-                ink.add(new Scene.Bracket(p.join, x - p.offset, tops[first], bottoms[last]));
+                var group = p.group;
+                int first = visible.nextSetBit(group.first()), last = visible.previousSetBit(group.last());
+                if (first < 0 || last < first || first == last && group.first() != group.last()) continue;
+                ink.add(new Scene.Bracket(group.join(), x - p.offset, tops[first], bottoms[last], group.width()));
             }
         }
     }

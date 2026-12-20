@@ -110,7 +110,7 @@ final class CrossBeams {
                     double mid = beam.yAt(x) + beam.thickness() / 2;
                     tip = s.direction() > 0 ? Math.min(tip, mid) : Math.max(tip, mid);
                 }
-                ink.add(new Line(x, s.base(), x, tip, s.width(), true));
+                ink.add(Line.stem(x, s.base(), tip, s.width(), s.note()));
             }
         }
         groups.clear();

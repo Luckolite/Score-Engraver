@@ -16,6 +16,7 @@ final class TextLayoutTest {
         styledDirections();
         styledLyrics();
         lyricPlacement();
+        localLyricClearance();
     }
 
     private static void rehearsalLabels() throws Exception {
@@ -301,6 +302,25 @@ final class TextLayoutTest {
             check(svg.contains("font:bold 2.0px serif'>Day</tspan>")
                     && svg.contains("font:italic 3.0px serif'>break &amp; dawn</tspan>"), "styled SVG runs");
         }
+    }
+
+    private static void localLyricClearance() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type>%s</note>";
+        String lyric = note.formatted("<lyric><text>Sing</text></lyric>");
+        String words = "<direction placement='below'><direction-type>"
+                + "<words default-y='-200'>Solo</words></direction-type></direction>";
+        var plain = parse("<measure>" + lyric + "</measure><measure>" + note.formatted("") + "</measure>");
+        var distant = parse("<measure>" + lyric + "</measure><measure>" + words + note.formatted("") + "</measure>");
+        var near = parse("<measure>" + words + lyric + "</measure><measure>" + note.formatted("") + "</measure>");
+        java.util.function.ToDoubleFunction<Score> lyricBaseline = score -> {
+            var scene = Layout.engrave(score, 110);
+            var caption = scene.ink().stream().filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            return caption.y() - scene.anchors().get(0).top();
+        };
+        check(Math.abs(lyricBaseline.applyAsDouble(plain) - lyricBaseline.applyAsDouble(distant)) < .001,
+                "distant words do not displace lyric lane");
+        check(lyricBaseline.applyAsDouble(near) > 20, "lyric lane clears nearby words");
     }
 
     private static void lyricPlacement() throws Exception {

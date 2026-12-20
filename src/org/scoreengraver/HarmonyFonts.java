@@ -10,24 +10,29 @@ record HarmonyFonts(TextStyle chord, TextStyle roman, TextStyle nashville) {
     static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE);
 
     static HarmonyFonts read(Element style) {
-        return new HarmonyFonts(read(style, "chordSymbolA", 10),
-                read(style, "romanNumeral", 12), read(style, "nashvilleNumber", 12));
+        return new HarmonyFonts(read(style, "chordSymbolA", 10, BASE),
+                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE));
     }
 
-    private static TextStyle read(Element style, String prefix, double standard) {
-        double points = TextMetrics.points(text(style, prefix + "FontSize"), standard);
-        int flags = number(style, prefix + "FontStyle", 0);
-        var face = TextFonts.parse(text(style, prefix + "FontFace"));
-        var result = points == standard && (flags & 3) == 0 ? BASE
-                : new TextStyle((flags & 1) != 0, (flags & 2) != 0, BASE.size() * (points / standard));
-        return face.isEmpty() ? result : result.withFamilies(face);
+    private static TextStyle read(Element item, String prefix, double standard, TextStyle inherited) {
+        boolean local = prefix.isEmpty();
+        double points = TextMetrics.points(text(item, local ? "size" : prefix + "FontSize"), 0);
+        int flags = number(item, local ? "fontStyle" : prefix + "FontStyle", -1);
+        var face = TextFonts.parse(text(item, local ? "family" : prefix + "FontFace"));
+        var frame = Enclosure.nativeFrame(item, local ? "frame" : prefix + "Frame", inherited.enclosure());
+        if (points == 0 && flags < 0 && face.isEmpty() && frame.equals(inherited.enclosure())) return inherited;
+        return new TextStyle(flags < 0 ? inherited.bold() : (flags & 1) != 0,
+                flags < 0 ? inherited.italic() : (flags & 2) != 0,
+                points == 0 ? inherited.size() : BASE.size() * (points / standard), frame,
+                face.isEmpty() ? inherited.families() : face,
+                flags < 0 ? inherited.decoration() : TextDecoration.nativeFlags(flags));
     }
 
     TextStyle forItem(Element item) {
         return switch (text(item, "harmonyType")) {
-            case "1" -> roman;
-            case "2" -> nashville;
-            default -> chord;
+            case "1" -> read(item, "", 12, roman);
+            case "2" -> read(item, "", 12, nashville);
+            default -> read(item, "", 10, chord);
         };
     }
 

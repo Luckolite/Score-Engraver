@@ -41,6 +41,8 @@ public final class SpanAudit {
             var system = systems.get(row);
             int count = bridges.fragments(system.first(), system.end());
             if (count > 0) expected.get(row).put(Kind.SLUR, count);
+            int slides = bridges.fragments(system.first(), system.end(), true);
+            if (slides > 0) expected.get(row).put(Kind.SLIDE, slides);
         }
         for (var staff : score.staves()) {
             var open = new HashMap<Key, ArrayDeque<Start>>();
@@ -76,7 +78,7 @@ public final class SpanAudit {
                                 if (event.visible() && event.step() != null) expected.get(row).merge(kind, 1, Integer::sum);
                                 continue;
                             }
-                            String voice = end.kind() == CurveKind.SLUR ? "" : event.voice();
+                            String voice = (end.kind() == CurveKind.SLUR || end.kind().connectsHeads()) ? "" : event.voice();
                             var key = new Key(kind, voice, end.kind() + "/" + end.number(),
                                     kind == Kind.TIE ? event.step() : null);
                             var start = record(open, expected, key, end.start(), row, i, index, input);

@@ -11,8 +11,7 @@ final class DiagramPainter {
     static void draw(Drawing pen, Diagram box) {
         FretDiagram frame = box.frame();
         double left = box.x() - frame.gridWidth() / 2;
-        double padding = frame.degreePadding(box.stacks());
-        double top = box.top() + frame.gridTop(box.name()) + 2 * padding;
+        double top = box.top() + frame.gridTop(box.name(), box.stacks());
         if (!box.name().isBlank()) {
             Align align = frame.legend().chordAlign();
             double anchor = switch (align) {
@@ -21,7 +20,9 @@ final class DiagramPainter {
                 case RIGHT -> left + frame.gridWidth();
             };
             var style = frame.legend().chordStyle();
-            double baseline = box.top() + HarmonyLayout.ASCENT * HarmonyFonts.scale(style) + padding;
+            double baseline = box.top() + (style.enclosure().visible()
+                    ? HarmonyLayout.frame(box.name(), box.stacks(), style).ascent() + style.enclosure().stroke() / 2
+                    : HarmonyLayout.ASCENT * HarmonyFonts.scale(style) + frame.degreePadding(box.stacks()));
             HarmonyLayout.draw(pen, box.name(), anchor, baseline, align, box.stacks(), style);
         }
         // Only the board, its number and fingering follow diagram magnification.

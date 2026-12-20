@@ -13,7 +13,29 @@ import static org.scoreengraver.Xml.*;
 
 /** Resolve native chord and note spanners while the staff cursor is available. */
 final class NativeSpanners {
-    private record Point(int track, int bar, Time time, int grace) {
+    private final DirectionLine.Defaults glissando;
+    private final String glissandoType;
+    private final String glissandoText;
+
+    NativeSpanners(Element styles) {
+        glissando = new DirectionLine.Defaults("solid", 0, .15, 5, 5).read(styles, "glissando");
+        var style = children(styles, "Style").stream().findFirst().orElse(null);
+        glissandoType = style == null ? "0" : text(style, "glissandoType", "0");
+        glissandoText = style == null ? "gliss." : number(style, "glissandoShowText", 1) == 0
+                ? "" : text(style, "glissandoText", "gliss.");
+    }
+
+    private SlideStyle slide(Element detail) {
+        String label = text(detail, "text", glissandoText);
+        if (text(detail, "subtype", glissandoType).equals("1"))
+            return new SlideStyle(SlideLine.WAVY, label);
+        var line = glissando.line(detail, false);
+        var pattern = line.stroke();
+        SlideLine kind = pattern.solid() ? SlideLine.SOLID : pattern.ink() == 0 ? SlideLine.DOTTED : SlideLine.DASHED;
+        return new SlideStyle(kind, label, SlideStyle.Shape.GLISSANDO, pattern, line.width());
+    }
+
+    private record Point(int track, int bar, Time time, int grace, int note) {
         Point relative(Element link) throws SAXException {
             for (var location : children(link, "location")) {
                 String fraction = text(location, "fractions");
@@ -21,7 +43,7 @@ final class NativeSpanners {
                 // MuseScore numbers grace notes from zero. A missing index means the principal note.
                 return new Point(track + 4 * number(location, "staves", 0) + number(location, "voices", 0),
                         bar + number(location, "measures", 0),
-                        at, number(location, "grace", -1) + 1);
+                        at, number(location, "grace", -1) + 1, note < 0 ? -1 : note + number(location, "notes", 0));
             }
             return null;
         }
@@ -30,6 +52,7 @@ final class NativeSpanners {
     private record Open(int id, Point start, Point end) {}
     private record Link(Point start, Point end) {}
     private final Links slurs = new Links();
+    private final Links slides = new Links();
     private final Set<Integer> textHairpins = new HashSet<>();
     private final Map<String, Links> lines = new HashMap<>();
     Map<Element, List<Endpoint>> legacySlurs = Map.of();
@@ -87,7 +110,7 @@ final class NativeSpanners {
         };
         if (family == null) return false;
         Links links = lines.computeIfAbsent(type, ignored -> new Links());
-        var here = new Point(track, bar, time, 0);
+        var here = new Point(track, bar, time, 0, -1);
         for (var prev : children(item, "prev")) {
             Point start = here.relative(prev);
             int id = links.finish(here, start);
@@ -111,17 +134,19 @@ final class NativeSpanners {
         return true;
     }
 
-    List<Endpoint> read(Element chord, Element note, int track, int bar, Time time, int grace) throws SAXException {
+    List<Endpoint> read(Element chord, Element note, int noteIndex, int track, int bar, Time time, int grace)
+            throws SAXException {
         var result = new ArrayList<Endpoint>();
         if (chord != null) {
-            endpoints(chord, result, track, bar, time, grace);
+            endpoints(chord, result, track, bar, time, grace, -1);
             if (!legacySlurs.isEmpty()) result.addAll(legacySlurs.getOrDefault(chord, List.of()));
         }
-        endpoints(note, result, track, bar, time, grace);
+        endpoints(note, result, track, bar, time, grace, noteIndex);
         return result;
     }
 
-    private void endpoints(Element parent, List<Endpoint> result, int track, int bar, Time time, int grace)
+    private void endpoints(Element parent, List<Endpoint> result, int track, int bar, Time time, int grace,
+                           int noteIndex)
             throws SAXException {
         if (parent.getTagName().equals("Note")) {
             for (Element ring : children(parent, "LaissezVib"))
@@ -152,23 +177,21 @@ final class NativeSpanners {
             StrokePattern stroke = StrokePattern.SOLID;
             SlurPlacement placement = SlurPlacement.NONE;
             for (Element detail : children(span, name)) {
-                if (type == CurveKind.SLIDE) {
-                    String label = has(detail, "text") ? text(detail, "text") : "gliss.";
-                    SlideLine line = text(detail, "subtype").equals("1") ? SlideLine.WAVY : SlideLine.SOLID;
-                    slide = new SlideStyle(line, label);
-                }
-                if (type != CurveKind.SLIDE) stroke = StrokePattern.nativeLine(detail);
+                if (type == CurveKind.SLIDE) slide = slide(detail);
+                else stroke = StrokePattern.nativeLine(detail);
                 if (type == CurveKind.SLUR) placement = SlurPlacement.nativeScore(detail, false);
                 direction = MuseScore.direction(text(detail, "up"));
             }
-            boolean slur = type == CurveKind.SLUR;
-            Point here = slur ? new Point(track, bar, time, grace) : null;
+            // A native slide can connect individual heads of two chords. Its
+            // location carries a signed note-index offset within the target chord.
+            Links links = type == CurveKind.SLUR ? slurs : type == CurveKind.SLIDE ? slides : null;
+            Point here = links == null ? null : new Point(track, bar, time, grace, links == slides ? noteIndex : -1);
             for (var prev : children(span, "prev")) {
-                int id = slur ? slurs.finish(here, here.relative(prev)) : 1;
+                int id = links != null ? links.finish(here, here.relative(prev)) : 1;
                 result.add(new Endpoint(type, false, id, 0));
             }
             for (var next : children(span, "next")) {
-                int id = slur ? slurs.begin(here, here.relative(next)) : 1;
+                int id = links != null ? links.begin(here, here.relative(next)) : 1;
                 result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke, 0, placement));
             }
         }

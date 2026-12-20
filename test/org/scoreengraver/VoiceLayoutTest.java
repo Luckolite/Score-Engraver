@@ -234,8 +234,8 @@ final class VoiceLayoutTest {
         check(pages.size() == 2 && split.form().endings().get(0).end() == 2, "ending over page turn");
         for (var page : pages) {
             var ink = page.scene().ink();
-            check(ink.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .13).count() == 2,
-                    "one hook on each fragment");
+            check(ink.stream().filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.PLAIN
+                    && l.thickness() == .11).count() == 2, "one hook on each fragment");
             check(ink.stream().filter(op -> op instanceof Scene.Label l && l.mark() == Mark.ENDING).count()
                     == (page.first() == 0 ? 1 : 0), "single ending label");
         }

@@ -24,14 +24,14 @@ public final class ScoreFiles {
             boolean archive = input.read() == 'P' && input.read() == 'K';
             input.reset();
             if (archive) return archive(path);
-            return read(parse(input, MAX_SCORE), null);
+            return read(parse(input, MAX_SCORE), null, path);
         }
     }
 
-    private static Score read(Element root, Element style) throws SAXException {
+    private static Score read(Element root, Element style, Path path) throws SAXException, IOException {
         return switch (root.getTagName()) {
             case "score-partwise", "score-timewise" -> MusicXml.read(root);
-            case "museScore" -> MuseScore.read(root, style);
+            case "museScore" -> MuseScore.read(root, style, PageText.fileMacros(path));
             default -> throw new SAXException("Unsupported score root " + root.getTagName());
         };
     }
@@ -52,7 +52,7 @@ public final class ScoreFiles {
                     Element root = parse(zip.getInputStream(entry), MAX_SCORE);
                     ZipEntry style = zip.getEntry("score_style.mss");
                     return read(root, style == null || !lower.endsWith(".mscx")
-                            ? null : parse(zip.getInputStream(style), 2 * 1024 * 1024));
+                            ? null : parse(zip.getInputStream(style), 2 * 1024 * 1024), path);
                 }
             }
             throw new IOException("No score member in manifest");

@@ -20,7 +20,8 @@ final class StaffShift {
     static Ink shift(Ink op, double dx, double dy) {
         if (op instanceof Scaled s) return new Scaled(s.x() + dx, s.y() + dy, s.factor(), s.parts());
         if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame(), d.stacks());
-        if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx, r.centerY() + dy);
+        if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx,
+                r.centerY() + dy, r.numberY() + dy, r.wholeY() + dy, r.style(), r.symbols());
         if (op instanceof BendStroke b)
             return new BendStroke(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.label(), b.shape());
         if (op instanceof Modulation m) return new Modulation(m.x() + dx, m.y() + dy, m.parts());
@@ -29,13 +30,13 @@ final class StaffShift {
         if (op instanceof Caption c)
             return new Caption(c.role(), c.content(), c.x() + dx, c.y() + dy, c.size(), c.align());
         if (op instanceof Bracket b)
-            return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy);
+            return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy, b.width());
         if (op instanceof Line l)
-            return new Line(l.x() + dx, l.y() + dy, l.endX() + dx, l.endY() + dy, l.thickness(), l.stem());
+            return new Line(l.x() + dx, l.y() + dy, l.endX() + dx, l.endY() + dy, l.thickness(), l.role(), l.stroke(), l.argb());
         if (op instanceof Glyph g) return g.placed(g.x() + dx, g.y() + dy, 1);
         if (op instanceof Beam b)
             return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke());
-        if (op instanceof TabNumber t) return new TabNumber(t.x() + dx, t.y() + dy, t.fret(), t.parentheses(), t.style());
+        if (op instanceof TabNumber t) return t.at(t.x() + dx, t.y() + dy);
         if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading(), l.stacks());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,

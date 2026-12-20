@@ -121,12 +121,16 @@ public record Accidental(String name, Display display, double centOffset) {
     double width() { return advance(code()) + 2 * enclosure(); }
 
     void draw(List<Scene.Ink> ink, double x, double y, double size) {
+        draw(ink, x, y, size, NoteColors.BLACK);
+    }
+
+    void draw(List<Scene.Ink> ink, double x, double y, double size, int argb) {
         int code = code();
         if (code == 0 || display == Display.HIDDEN) return;
         double inset = enclosure();
         int left = display == Display.ROUND ? 0xe26a : 0xe26c;
-        if (inset > 0) ink.add(new Scene.Glyph(left, x, y, size, true));
-        ink.add(new Scene.Glyph(code, x + (inset + Microtone.origin(code)) * size, y, size, true));
-        if (inset > 0) ink.add(new Scene.Glyph(left + 1, x + (inset + advance(code) + .12) * size, y, size, true));
+        if (inset > 0) ink.add(new Scene.Glyph(left, x, y, size, true, size, argb));
+        ink.add(new Scene.Glyph(code, x + (inset + Microtone.origin(code)) * size, y, size, true, size, argb));
+        if (inset > 0) ink.add(new Scene.Glyph(left + 1, x + (inset + advance(code) + .12) * size, y, size, true, size, argb));
     }
 }

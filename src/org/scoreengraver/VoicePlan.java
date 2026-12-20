@@ -84,14 +84,16 @@ final class VoicePlan {
                         double separation = a.offset() + here.headX() - (b.offset() + there.headX() + prior.shift());
                         if (distance == 0 && separation == 0
                                 && note.style().parentheses().equals(other.style().parentheses())
+                                && note.style().colors().equals(other.style().colors())
                                 && note.style().head() == other.style().head() && note.headScale() == other.headScale()
                                 && note.alteration() == other.alteration() && note.value() == other.value()
+                                && note.headValue() == other.headValue()
                                 && note.printedDots() == other.printedDots() && note.duration().equals(other.duration())
                                 && chord.direction() != prior.direction()) {
                             shared.add(a.index());
                             continue;
                         }
-                        boolean whole = note.value() == 1 || other.value() == 1;
+                        boolean whole = !note.stemmedValue() || !other.stemmedValue();
                         boolean second = distance == .5 && here.headX() != there.headX();
                         double width = whole ? 1.85 : second ? Chord.SECOND_GAP : 1.32;
                         if (note.style().parentheses().left()) width += HeadParentheses.PAD * note.headScale();
@@ -112,9 +114,11 @@ final class VoicePlan {
     }
 
     private static double reach(Chord chord, int side) {
-        int value = chord.event().value();
+        int value = chord.event().headValue();
+        if (chord.event().style().headType().longStem()) return 1;
+        if (value == 0) return side < 0 ? 1 : 0;
         if (value <= 2) return (value == 1) == (side > 0) ? .55 : 0;
-        return new Scene.Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), 0, 0, chord.size()).reach(side);
+        return new Scene.Glyph(chord.event().restGlyph(), 0, 0, chord.size()).reach(side);
     }
 
     private static void separateRests(List<Chord> chords, List<Integer> column) {

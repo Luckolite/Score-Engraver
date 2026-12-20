@@ -8,10 +8,24 @@ import static org.scoreengraver.TestScores.*;
 
 final class PageLayoutTest {
     static void run() throws Exception {
+        defaultPaper();
         duplex();
         turnWindows();
         pageSpacing();
         continuationClearance();
+    }
+
+    private static void defaultPaper() throws Exception {
+        String rest = "<measure><note><rest/><duration>4</duration><type>whole</type></note></measure>";
+        check(parse(rest).paper().equals(Paper.LETTER), "MusicXML fallback uses US Letter");
+        var nativeScore = nativeScore("<museScore><Score><Staff id='1'><Measure><voice>"
+                + "<Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>");
+        check(nativeScore.paper().equals(Paper.LETTER), "Native fallback uses US Letter");
+        check(Math.abs(Paper.LETTER.width() * Paper.LETTER.spaceMm() - 215.9) < 1e-9
+                && Math.abs(Paper.LETTER.height() * Paper.LETTER.spaceMm() - 279.4) < 1e-9,
+                "Letter physical dimensions");
+        check(Math.abs(Paper.A4.height() * Paper.A4.spaceMm() - 297) < 1e-9,
+                "A4 remains available");
     }
 
     private static void continuationClearance() {

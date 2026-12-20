@@ -260,7 +260,7 @@ final class HorizontalLayout {
                 metrics.include(staff, end);
                 var tremolo = chord.event().style().tremolo();
                 if (chord.event().style().bridge() != null && tremolo != null && tremolo.paired()
-                        && chord.direction() > 0 && chord.event().value() != 1) {
+                        && chord.direction() > 0 && chord.event().stemmedValue()) {
                     // Two inward-facing shafts consume a head width. Leave room
                     // for the inset strokes between them on a crowded line.
                     metrics.tremoloGap = Math.max(metrics.tremoloGap, (Chord.SECOND_GAP + 2) * size);
@@ -410,7 +410,7 @@ final class HorizontalLayout {
             endGap -= credit;
             spacingCredit += credit;
         }
-        if (score.form().at(bar + 1) == Form.Rule.SINGLE) {
+        if (score.form().at(bar + 1).light()) {
             // The single stroke is centered on the boundary. Its inner half
             // occupies some of the space after the last attack.
             endGap += score.form().strokes().light() / 2;
@@ -419,7 +419,7 @@ final class HorizontalLayout {
         Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve, ledgerWeight);
         int count = rests.count(bar);
         if (count > 0) {
-            width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
+            width = new Space(rests.minWidth(bar), 4 + Math.min(8, Math.sqrt(count) * 3), 3);
             spacingCredit = 0;
         }
         // Short bars must still hold their repeat symbol or closing instruction.
@@ -488,7 +488,7 @@ final class HorizontalLayout {
         }
         double scaleHint = plan.scale;
         if (!plan.compact && end < grids.size() && plan.trailer == Signatures.Boundary.EMPTY
-                && score.form().at(end) == Form.Rule.SINGLE && clefs.isEmpty() && rhythmic > 0) {
+                && score.form().at(end).light() && clefs.isEmpty() && rhythmic > 0) {
             double shift = grids.get(end - 1).endAdjustment(scaleHint, score.form().strokes().light());
             target -= shift;
             scaleHint -= shift / rhythmic;
@@ -612,7 +612,7 @@ final class HorizontalLayout {
     }
 
     private ClefSpace clefSpace(Grid grid, int end, Signatures.Boundary trailer, boolean terminal) {
-        if (!terminal && (trailer.entry() > 0 || score.form().at(end) != Form.Rule.SINGLE
+        if (!terminal && (trailer.entry() > 0 || !score.form().at(end).light()
                 || score.form().forwards().contains(end))) return null;
         double width = trailer.clefSpace();
         if (width <= 0 || grid.offsets.isEmpty() || rests.count(end - 1) != 0 || rests.interior(end - 1))

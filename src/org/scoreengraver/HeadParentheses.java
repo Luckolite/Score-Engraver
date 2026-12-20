@@ -59,7 +59,7 @@ public record HeadParentheses(boolean left, boolean right, int group) {
             var bounds = groups.computeIfAbsent(pair.group == 0 ? -h.index() - 1 : pair.group,
                     key -> new Bounds(pair));
             double scale = note.headScale(), center = origin + h.offset();
-            double radius = note.style().head().inkRadius(note.value()) * scale;
+            double radius = note.style().head().inkRadius(note.headValue()) * scale;
             double a = center - radius, b = center + radius;
             if (h.accidental() != 0) a = Math.min(a, origin + chord.left() + h.accidental());
             for (int i = 0; i < note.printedDots(); i++)
@@ -83,7 +83,7 @@ public record HeadParentheses(boolean left, boolean right, int group) {
                     var offset = note.style().placement().head();
                     if (Math.abs(y - baseY - h.y() - offset.y()) > half) continue;
                     double center = x + offset.x() + h.offset();
-                    double radius = note.style().head().inkRadius(note.value()) * note.headScale();
+                    double radius = note.style().head().inkRadius(note.headValue()) * note.headScale();
                     left = Math.min(left, center - radius);
                     right = Math.max(right, center + radius);
                 }

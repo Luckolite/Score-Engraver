@@ -6,7 +6,59 @@ import static org.scoreengraver.Xml.*;
 /** Native tablature presentation. String and fret numbers retain their musical meaning. */
 public record TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
                        boolean numbers, boolean showRests, boolean stemsDown,
-                       boolean stemsThrough, boolean stemless) {
+                       boolean stemsThrough, boolean stemless, Minim minim, FretFont font) {
+    public record FretFont(double size, double offset, boolean bold, boolean italic, double padding) {
+        public FretFont(double size, double offset, boolean bold, boolean italic) {
+            this(size, offset, bold, italic, .1);
+        }
+
+        static final FretFont STANDARD = new FretFont(1.48, 0, false, false);
+
+        public FretFont {
+            if (!Double.isFinite(size) || size <= 0 || !Double.isFinite(offset) || !Double.isFinite(padding) || padding < 0)
+                throw new IllegalArgumentException("Invalid fret font");
+        }
+
+        static FretFont nativeScore(Element type, Element styles) {
+            double points = 9;
+            int flags = 0;
+            // A text style resets earlier local values. Later staff overrides still apply.
+            for (Element tag : children(type, null)) {
+                switch (tag.getTagName()) {
+                    case "fretTextStyle" -> {
+                        points = 9;
+                        flags = 0;
+                        for (Element style : children(styles, "Style")) {
+                            points = decimal(style, "tabFretNumberFontSize", points);
+                            flags = number(style, "tabFretNumberFontStyle", flags);
+                        }
+                    }
+                    case "fretFontSize" -> points = Double.parseDouble(tag.getTextContent().strip());
+                }
+            }
+            double padding = .1;
+            for (Element style : children(styles, "Style")) padding = decimal(style, "tabFretPadding", padding);
+            // Nine native points give 1.8 spaces per em at standard staff size.
+            return new FretFont(points / 5, decimal(type, "fretFontY", 0), (flags & 1) != 0, (flags & 2) != 0, padding);
+        }
+    }
+
+    public TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
+                    boolean numbers, boolean showRests, boolean stemsDown,
+                    boolean stemsThrough, boolean stemless, Minim minim) {
+        this(distance, reversed, onLines, linesThrough, numbers, showRests, stemsDown, stemsThrough, stemless,
+                minim, FretFont.STANDARD);
+    }
+
+    public enum Minim { STANDARD, NONE, SHORT, SLASHED }
+
+    public TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
+                    boolean numbers, boolean showRests, boolean stemsDown,
+                    boolean stemsThrough, boolean stemless) {
+        this(distance, reversed, onLines, linesThrough, numbers, showRests, stemsDown, stemsThrough, stemless,
+                Minim.STANDARD);
+    }
+
     public TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
                     boolean numbers, boolean showRests) {
         this(distance, reversed, onLines, linesThrough, numbers, showRests, true, false, false);
@@ -16,25 +68,49 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
     private static final String FRETS = "abcdefghijklmnopqrstuvwxyz";
 
     public TabStyle {
+        java.util.Objects.requireNonNull(minim);
+        java.util.Objects.requireNonNull(font);
         if (!Double.isFinite(distance) || distance <= 0)
             throw new IllegalArgumentException("Invalid tablature line distance");
     }
 
-    static TabStyle nativeScore(Element type) {
+    static TabStyle nativeScore(Element type, Element styles) {
         return new TabStyle(decimal(type, "lineDistance", STANDARD.distance), number(type, "upsideDown", 0) != 0,
                 number(type, "onLines", 1) != 0, number(type, "linesThrough", 0) != 0,
                 number(type, "useNumbers", 1) != 0, number(type, "showRests", 0) != 0,
                 number(type, "stemsDown", 1) != 0, number(type, "stemsThrough", 1) != 0,
-                number(type, "stemless", 0) != 0);
+                number(type, "stemless", 0) != 0, switch (number(type, "minimStyle", 0)) {
+                    case 1 -> Minim.SHORT;
+                    case 2 -> Minim.SLASHED;
+                    default -> Minim.NONE;
+                }, FretFont.nativeScore(type, styles));
     }
 
-    int direction() { return stemsDown ? -1 : 1; }
+    // Native stemsDown controls detached stems. Through-stems follow
+    // the individual chord direction and otherwise point downward.
+    int direction() { return stemsDown || stemsThrough && minim != Minim.STANDARD ? -1 : 1; }
 
-    double stemStart(double top, double bottom, double high, double low) {
-        double edge = stemsDown ? bottom : top;
-        if (!stemsThrough) return edge - direction();
-        // Stop short of the fret label, including on chords with several strings.
-        return (stemsDown ? low : high) - direction() * (onLines ? 1.05 : .6);
+    int direction(int explicit) {
+        return stemsThrough && explicit != 0 ? explicit : direction();
+    }
+
+    double stemStart(double top, double bottom, double high, double low, int sign) {
+        double edge = sign < 0 ? bottom : top;
+        if (!stemsThrough) {
+            if (!onLines && sign > 0) edge -= distance / 2;
+            return edge - sign;
+        }
+        // A through-stem starts clear of the outermost fret label.
+        return (sign < 0 ? low : high) - sign * .7 * distance;
+    }
+
+    double reach(double base, int sign, double edge) {
+        if (!stemsThrough) return 3;
+        // The tip follows the string row even when letters sit above the rule.
+        double row = base + sign * .7 * distance + (onLines ? 0 : distance / 2);
+        double inward = sign * (row - edge);
+        double length = 4.25 + Math.min(1, Math.max(0, (inward - 2.5) / 2));
+        return Math.max(1.5, length + sign * (base - row));
     }
 
     double position(int string, int lines) {

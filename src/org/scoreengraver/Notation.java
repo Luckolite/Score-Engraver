@@ -57,7 +57,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 Offset head = note.style().placement().head();
                 double y = baseY + h.y() + head.y();
                 // Keep the onset on the shared grid while centering the printed measure rest.
-                boolean fullRest = note.step() == null && note.value() == 1 && note.onset().equals(Time.ZERO)
+                boolean fullRest = note.step() == null && note.headValue() == 1 && note.onset().equals(Time.ZERO)
                         && note.duration().equals(measure.opening().meter().duration());
                 double origin = (fullRest ? center : x) + head.x();
                 anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
@@ -84,8 +84,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     marks.addAll(note.marks());
                 }
                 if (measure.tab() && note.step() != null)
-                    curves.tabNumber(ink, bar, h.index(), origin, y, note.style().fret().number(),
-                            note.style().parentheses().present());
+                    curves.tabNumber(ink, bar, h.index(), origin, y, note);
                 else {
                     head(note, chord, h, origin, y, stack);
                     if (!h.shared() && note.step() != null && note.style().parentheses().present()) {
@@ -108,14 +107,10 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (measure.tab()) {
                 TabStyle tab = measure.tabStyle();
                 if (!tab.stemless() && !placement.stemless() && e.value() > 1) {
-                    int sign = tab.direction();
-                    double base = tab.stemStart(top, top + measure.height(), high, low);
-                    for (int i = 0; i < e.printedDots(); i++)
-                        ink.add(new Glyph(0xe1e7, x + .65 + Chord.DOT_ADVANCE * i, base - sign * 1.4, 1));
-                    if (e.value() == 2) {
-                        ink.add(new Line(x, base, x, base - sign * 1.75, Chord.STEM_WIDTH, true));
-                        continue;
-                    }
+                    int sign = tab.direction(e.stem());
+                    double bottom = top + measure.height();
+                    double base = tab.stemStart(top, bottom, high, low, sign);
+                    if (TabRhythm.draw(ink, tab, e, sign, x, top, bottom, base, high)) continue;
                     Stem rhythm = new Stem(x - sign * Chord.stemOffset(e), base, base, sign, 1, e,
                             Tuplets.division(measure, e), e, 0, false);
                     group.add(rhythm);
@@ -125,7 +120,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             int direction = chord.direction();
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
             if (placement.stemless()) continue;
-            if (e.value() == 1 && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()
+            if (!e.stemmedValue() && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()
                     && (joins == null || !joins.includes(bar, chord.group()))) continue;
             Offset stemOffset = placement.stem();
             Event base = chord.stemNote(measure);
@@ -146,22 +141,23 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
 
     private void head(Event note, Chord chord, Chord.Head h, double origin, double y, List<Integer> stack) {
         double x = origin + h.offset(), size = note.headScale();
-        int value = note.value();
+        int value = note.headValue();
         if (note.step() == null) {
             if (printLedgers && value <= 2 && (y < top || y > top + 4)) {
                 double reach = (Chord.STANDARD_RADIUS + lines.extension()) * size;
-                ink.add(new Line(x - reach, y, x + reach, y, lines.ledger() * size));
+                ink.add(Line.ledger(x - reach, x + reach, y, lines.ledger() * size));
             }
-            ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - (.55 + Chord.restBearing(note)) * size, y, size));
+            double radius = value == 0 ? .25 : .55 + Chord.restBearing(note);
+            ink.add(new Glyph(note.restGlyph(), x - radius * size, y, size, note.style().colors().head()));
         } else {
             Notehead shape = note.style().head();
             if (!h.shared() && shape != Notehead.NONE) {
                 Glyph glyph = new Glyph(shape.glyph(value, chord.direction()), x - shape.printedRadius(value) * size,
-                        y, shape.opticalScale(value) * size);
+                        y, shape.opticalScale(value) * size, note.style().colors().head());
                 ink.add(stack == null ? glyph : Notehead.stack(ink, stack, glyph));
             }
             if (h.accidental() != 0)
-                note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size);
+                note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size, note.style().colors().accidental());
         }
         if (!h.shared()) dots(note, chord, h, origin, y);
     }
@@ -171,7 +167,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         for (int i = 0; i < note.printedDots(); i++) {
             Offset offset = note.style().placement().dot(i);
             ink.add(new Glyph(0xe1e7, origin + h.dotX(chord, i) + offset.x(),
-                    y + (h.dotY() - h.y()) + offset.y(), size));
+                    y + (h.dotY() - h.y()) + offset.y(), size, note.style().colors().dot(i)));
         }
     }
 
@@ -272,12 +268,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         for (Stem s : group) {
             double length;
             if (s.rest()) {
-                var rest = new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(s.note.value()), 0, 0, s.size);
+                var rest = new Glyph(s.note.restGlyph(), 0, 0, s.size);
                 length = rest.reach(-sign) + .35 * s.size + .5 * beamSize + shape.clearance(depth, beamSize);
             } else if (measure != null && measure.tab()) {
                 double edge = sign > 0 ? top : top + measure.height();
-                double inward = sign * (s.edge(sign) - edge);
-                double reach = measure.tabStyle().stemsThrough() ? 3.2 + Math.min(1, Math.max(0, inward)) : 3;
+                double reach = measure.tabStyle().reach(s.edge(sign), sign, edge);
                 length = Math.max(reach, 2.35 + .75 * (levels(s) - 1));
             } else {
                 length = Math.max(stemLength(s, group.size() > 1, top),
@@ -309,7 +304,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             Stem s = group.get(i);
             if (s.rest()) continue;
             double x = s.axis(), y = baseline + slope * (x - start);
-            if (s.note.value() != 1) ink.add(new Line(x, s.base(), x, y + inset, s.width(), true));
+            if (s.note.stemmedValue()) ink.add(Line.stem(x, s.base(), y + inset, s.width(), s.note));
             if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
             if (group.size() == 1 && s.note.value() >= 8) {
                 int code = 0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3) + (sign < 0 ? 1 : 0);
@@ -320,7 +315,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     double room = sign * (s.edge(sign) - y) - .68 * s.size;
                     height = Math.max(.78 * s.size, Math.min(s.size, room / Glyph.FLAG_REACH));
                 }
-                ink.add(new Glyph(code, x - s.width() / 2, y, s.size, false, height));
+                ink.add(new Glyph(code, x - s.width() / 2, y, s.size, false, height, s.note.style().colors().flag()));
             }
             if (i == 0 && s.note.style().slash()) {
                 double center = y + sign * 1.1;

@@ -143,7 +143,7 @@ public final class Credits {
         return printed.finish(fallback);
     }
 
-    static SystemLayout.Frame nativeFrame(Element item, Element styles) {
+    static SystemLayout.Frame nativeFrame(Element item, Element styles, boolean pageBefore) {
         var printed = new Credits();
         for (Element label : children(item, "Text")) {
             if (text(label, "visible").equals("0")) continue;
@@ -161,8 +161,10 @@ public final class Credits {
         boolean autoSize = !printed.entries.isEmpty() && number(item, "boxAutoSize", 1) != 0;
         var margins = new Paper.Margins(decimal(item, "leftMargin", 0), decimal(item, "rightMargin", 0),
                 decimal(item, "topMargin", 0), decimal(item, "bottomMargin", 0));
+        boolean pageAfter = children(item, "LayoutBreak").stream()
+                .anyMatch(breakMark -> text(breakMark, "subtype").equals("page"));
         return new SystemLayout.Frame(height, Math.max(0, decimal(item, "topGap", 0)),
-                Math.max(0, decimal(item, "bottomGap", 2)), autoSize, margins, printed.lines());
+                Math.max(0, decimal(item, "bottomGap", 2)), autoSize, margins, printed.lines(), pageBefore, pageAfter);
     }
 
     static List<Entry> nativeScore(Element score, List<SystemLayout.Frame> opening) {

@@ -135,6 +135,24 @@ final class Formats {
         String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
         String turn = bar.replace("</Measure>", "<LayoutBreak><subtype>page</subtype></LayoutBreak></Measure>");
         String end = "</Staff></Score></museScore>";
+        Files.writeString(file, start.replace("<museScore version=\"4.00\"><Score>",
+                "<museScore version=\"4.00\"><programVersion>4.6.3</programVersion><programRevision>abcdef</programRevision><Score>")
+                .replace("$:workTitle: $p/$P/$N/$n $$", "$f|$F|$d|$D|$m|$M|$v|$r|$I|$i|$z")
+                .replace("<evenHeaderL>$p</evenHeaderL>", "<evenHeaderL>$I|$i</evenHeaderL>")
+                .replace("<metaTag name=\"workTitle\">", "<metaTag name=\"creationDate\">2020-01-02</metaTag>"
+                        + "<metaTag name=\"partName\">Example Part</metaTag><metaTag name=\"workTitle\">")
+                + turn + bar + end);
+        var modified = java.time.LocalDateTime.of(2021, 2, 3, 4, 5, 6);
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(
+                modified.atZone(java.time.ZoneId.systemDefault()).toInstant()));
+        var macroPages = Layout.pages(ScoreFiles.read(file), Paper.A4);
+        String filename = file.getFileName().toString();
+        int dot = filename.lastIndexOf('.');
+        String stem = dot <= 0 ? filename : filename.substring(0, dot);
+        require(margins(macroPages.get(0).scene()).get(0).equals(stem + "|" + file + "|" + java.time.LocalDate.now()
+                + "|2020-01-02|04:05:06|2021-02-03|4.6.3|abcdef|Example Part||$z"));
+        require(margins(macroPages.get(1).scene()).get(0).equals("Example Part|Example Part"));
+
         Files.writeString(file, start + turn.repeat(2) + bar + end);
         Score score = ScoreFiles.read(file);
         var pages = Layout.pages(score, score.paper());

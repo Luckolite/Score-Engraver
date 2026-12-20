@@ -12,7 +12,7 @@ import static org.scoreengraver.Xml.*;
 final class NativeNotes {
     private NativeNotes() {}
 
-    record Pitch(int step, int alter) {}
+    record Pitch(int step, int alter, int tpc) {}
     private static final int[] NATURAL = {0, 2, 4, 5, 7, 9, 11};
     private static final int[] DEFAULT_TPC = {14, 21, 16, 11, 18, 13, 20, 15, 10, 17, 12, 19};
 
@@ -30,7 +30,7 @@ final class NativeNotes {
         // A saved written spelling can survive moving an instrument change.
         // Keep that note on its written line, using MIDI only to choose the nearest octave.
         if (c % 12 != 0 && spelling == inferred) throw new SAXException("Inconsistent tonal pitch class");
-        return new Pitch(7 * (Math.floorDiv(c + 6, 12) - 1) + degree, alter);
+        return new Pitch(7 * (Math.floorDiv(c + 6, 12) - 1) + degree, alter, spelling);
     }
 
     private static Offset offset(Element parent) {
@@ -96,8 +96,8 @@ final class NativeNotes {
         };
     }
 
-    static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
-                               Placement placement, int dotCount, Tremolo tremolo,
+    static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit, Notehead scheme,
+                               HeadType headType, Placement placement, int dotCount, Tremolo tremolo,
                                List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
                                HeadParentheses group, BeamShape beamShape) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
@@ -122,13 +122,29 @@ final class NativeNotes {
             }
         }
         int string = number(note, "string", -1), fret = number(note, "fret", -1);
-        String name = text(note, "head");
+        String name = headName(note);
         Notehead head = hit != null && (name.isEmpty() || name.equals("auto") || name.equals("custom")) ? hit.head() : Notehead.parse(name);
+        // A named or shape scheme supersedes the base head. Explicit
+        // headScheme=normal restores the per-note head for this event.
+        if (hit == null && scheme != Notehead.NORMAL) head = scheme;
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null,
                 first && visible(chord) && visible(note) ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
-                NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group), beamShape);
+                NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group), beamShape,
+                NoteColors.nativeScore(chord, note), headType);
+    }
+
+    // Native files can specify both properties. The later one determines
+    // whether a pitched note is crossed or a fret is displayed as X.
+    private static String headName(Element note) {
+        for (var node = note.getLastChild(); node != null; node = node.getPreviousSibling()) {
+            if (node instanceof Element item) {
+                if (item.getTagName().equals("head")) return item.getTextContent().strip();
+                if (item.getTagName().equals("dead")) return item.getTextContent().strip().equals("1") ? "cross" : "normal";
+            }
+        }
+        return "";
     }
 
     static boolean visible(Element item) {

@@ -13,6 +13,7 @@ import static org.scoreengraver.Score.Mark.*;
 /** Keeps horizontal placement tied to the score grid and stacks overlapping marks vertically. */
 final class Expressions {
     static final double HEADER_PADDING = 2;
+    static final double REHEARSAL_NOTE_OFFSET = 1.15;
     private record Dynamic(double at, double left, double right, double baseline, double incomingLimit) {
         static Dynamic place(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
                              double left, double right, double top, double height) {
@@ -48,7 +49,7 @@ final class Expressions {
         }
     }
     private record Pin(boolean below, boolean growing, double x, boolean continuation, Dynamic start, WedgeStyle style) {}
-    record Located(Direction direction, double x, double minimumX, double incomingLimit) {}
+    record Located(Direction direction, double x, double minimumX, double incomingLimit, double measureStart) {}
     record Range(double left, double right, double top, double bottom) {
         boolean intersects(double start, double end) { return start < right && end > left; }
     }
@@ -80,6 +81,14 @@ final class Expressions {
     }
 
     void add(Direction direction, double x, double minimumX, double incomingLimit) {
+        add(direction, x, minimumX, incomingLimit, Double.NaN);
+    }
+
+    void addAtMeasure(Direction direction, double x, double measureStart) {
+        add(direction, x, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, measureStart);
+    }
+
+    private void add(Direction direction, double x, double minimumX, double incomingLimit, double measureStart) {
         if (direction.mark() == FIGURED_BASS || FigureLines.isFigure(direction)) {
             if (figures == null) figures = new FigureLines();
         } else if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
@@ -89,7 +98,7 @@ final class Expressions {
                 if (old.x == x && old.direction.mark() == direction.mark() && old.direction.below() == direction.below()
                         && old.direction.value().equals(direction.value())) return;
         }
-        items.add(new Located(direction, x, minimumX, incomingLimit));
+        items.add(new Located(direction, x, minimumX, incomingLimit, measureStart));
     }
 
     record Extent(double top, double bottom, Skyline skyline) {}
@@ -105,9 +114,12 @@ final class Expressions {
         for (int i = first; i < ink.size(); i++) {
             Ink op = ink.get(i);
             if (op instanceof MultiRest r) {
-                double center = (r.left() + r.right()) / 2;
-                double half = Integer.toString(r.count()).length() * .8;
-                ranges.add(new Range(center - half, center + half, r.centerY() - 4.7, r.centerY() - 2.35));
+                double reach = r.symbols() ? 1 : Math.max(r.style().height(), r.style().thickness()) / 2;
+                ranges.add(new Range(r.left(), r.right(), r.centerY() - reach, r.centerY() + reach));
+                if (r.numbered()) {
+                    double center = (r.left() + r.right()) / 2, half = r.numberWidth() / 2;
+                    ranges.add(new Range(center - half, center + half, r.numberY() - 1.2, r.numberY() + 1.05));
+                }
             } else if (op instanceof Line l) {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
@@ -144,7 +156,8 @@ final class Expressions {
             } else if (op instanceof TupletMark t) {
                 ranges.add(new Range(t.left(), t.right(), t.top(), t.bottom()));
             } else if (op instanceof TabNumber t) {
-                ranges.add(new Range(t.x() - .8, t.x() + .8, t.y() - .75, t.y() + .75));
+                double half = t.halfWidth();
+                ranges.add(new Range(t.x() - half, t.x() + half, t.centerY() - t.halfHeight(), t.centerY() + t.halfHeight()));
             } else if (op instanceof Beam b) {
                 ranges.add(new Range(Math.min(b.x(), b.endX()), Math.max(b.x(), b.endX()),
                         b.top(), b.bottom()));
@@ -232,14 +245,18 @@ final class Expressions {
                         continue;
                     }
                     boolean framed = d.mark() == REHEARSAL || d.style().enclosure().visible();
-                    var frame = framed ? TextFrame.measure(d.content(), d.style()) : null;
+                    var frame = !framed ? null : d.mark() == HARMONY
+                            ? HarmonyLayout.frame(d.value(), d.stacks(), d.style()) : TextFrame.measure(d.content(), d.style());
                     List<StyledText> lines = framed ? frame.lines() : switch (d.mark()) {
                         case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
                         default -> List.of(d.content());
                     };
                     double size = d.content().height(d.style().size());
                     double width = framed ? frame.width() : width(d, lines);
-                    double available = right - Math.max(left - 1, item.x - .5);
+                    double beat = d.mark() == REHEARSAL ? item.x - REHEARSAL_NOTE_OFFSET : item.x;
+                    Align fallback = d.mark() == REHEARSAL ? Align.CENTER : Align.LEFT;
+                    double requested = d.placement().left(item.x - .5, beat, item.measureStart, width, fallback);
+                    double available = right - Math.max(left - 1, requested);
                     var rows = framed || lines.size() != 1 ? List.<StyledText>of()
                             : wrapDirection(d, width, available, size);
                     if (!rows.isEmpty()) {
@@ -252,10 +269,13 @@ final class Expressions {
                             && dynamic.right + .9 + width <= right) x = dynamic.right + .9;
                     if (d.mark() == REHEARSAL) {
                         // Center over the bar. At system starts leave room for the first note.
-                        double anchor = item.x - 1.15;
+                        double anchor = item.x - REHEARSAL_NOTE_OFFSET;
                         x = Math.max(1, Math.min(anchor - width / 2 < left ? anchor - width : anchor - width / 2,
                                 right - width));
                     }
+                    if (!d.placement().equals(LabelPlacement.AUTO))
+                        x = Math.max(1, Math.min(d.placement().left(x, beat, item.measureStart, width, fallback),
+                                right - width));
                     boolean cue = !framed && (d.mark() == WORDS || d.mark() == EXPRESSION);
                     double edge = edge(ranges, x, x + width, d.below(), top, height, cue ? cueRows : null);
                     if (d.mark() == REHEARSAL && x < left)
@@ -267,7 +287,9 @@ final class Expressions {
                         double margin = d.style().enclosure().visible() ? d.style().enclosure().stroke() / 2 : 0;
                         double gap = margin + .35;
                         double start = d.below() ? edge + gap : edge - gap - frame.height();
-                        ink.add(new Label(d.mark(), d.content(), x, start + frame.ascent(), d.style()));
+                        start = d.placement().baseline(start + frame.ascent(), top, d.below(),
+                                frame.ascent(), frame.height() - frame.ascent()) - frame.ascent();
+                        ink.add(new Label(d.mark(), d.content(), x, start + frame.ascent(), d.style(), List.of(), 0, d.stacks()));
                         ranges.add(new Range(x - margin, x + width + margin, start - margin,
                                 start + frame.height() + margin));
                         continue;
@@ -295,6 +317,7 @@ final class Expressions {
                         drop = padding + .65 * chordScale;
                         y = d.below() ? edge + rise + .1 : edge - drop - .35;
                     } else y += d.below() ? padding : -padding;
+                    y = d.placement().baseline(y, top, d.below(), rise, drop);
                     if (!rows.isEmpty()) {
                         ink.add(new Label(d.mark(), d.content(), x, y, d.style(), lines, leading));
                     } else {

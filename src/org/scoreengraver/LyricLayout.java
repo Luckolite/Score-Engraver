@@ -51,7 +51,8 @@ final class LyricLayout {
         start = start.plus(duration);
     }
 
-    Expressions.Extent draw(List<Ink> ink, Expressions.Extent extent, double left, double right) {
+    Expressions.Extent draw(List<Ink> ink, Expressions.Extent extent, double left, double right,
+                            double staffTop, double staffBottom) {
         if (!active) return extent;
         Map<Lane, Double> lanes = new LinkedHashMap<>();
         for (Lane lane : links.keySet()) lanes.put(lane, Lyric.SIZE);
@@ -64,14 +65,34 @@ final class LyricLayout {
         }
         items.sort(Comparator.comparing(Item::time).thenComparingDouble(Item::x));
         double top = extent.top(), bottom = extent.bottom();
+        double nextAbove = staffTop - Expressions.HEADER_PADDING;
+        double nextBelow = staffBottom + Expressions.HEADER_PADDING;
         for (Lane lane : lanes.keySet().stream().sorted(Comparator.comparingInt(Lane::number)
                 .thenComparing(Lane::verse).thenComparing(Lane::voice)).toList()) {
             double size = lanes.get(lane);
-            double y = lane.above ? top - .475 * size : bottom + .925 * size;
             int first = ink.size();
-            drawLane(ink, lane, y, left, right);
+            drawLane(ink, lane, 0, left, right);
             if (first == ink.size()) continue;
+            // A distant dynamic or ledger note cannot displace the entire lyric
+            // row. Reserve clearance only underneath the sung text and links.
+            double edge = lane.above ? nextAbove : nextBelow;
             for (int i = first; i < ink.size(); i++) {
+                Ink item = ink.get(i);
+                double from, to;
+                if (item instanceof Caption c) {
+                    double half = c.halfWidth();
+                    from = c.x() - half;
+                    to = c.x() + half;
+                } else if (item instanceof Line l) {
+                    from = l.x();
+                    to = l.endX();
+                } else continue;
+                edge = lane.above ? Math.min(edge, extent.skyline().upper(from, to))
+                        : Math.max(edge, extent.skyline().lower(from, to));
+            }
+            double y = lane.above ? edge - .475 * size : edge + .925 * size;
+            for (int i = first; i < ink.size(); i++) {
+                ink.set(i, StaffShift.shift(ink.get(i), 0, y));
                 if (ink.get(i) instanceof Caption c) {
                     double half = c.halfWidth();
                     extent.skyline().include(c.x() - half, c.x() + half, y - .775 * c.size(), y + .24 * c.size());
@@ -79,8 +100,13 @@ final class LyricLayout {
                     extent.skyline().include(l.x(), l.endX(), l.y() - .1, l.y() + .1);
                 }
             }
-            if (lane.above) top -= 1.3 * size;
-            else bottom += 1.3 * size;
+            if (lane.above) {
+                nextAbove = edge - 1.3 * size;
+                top = Math.min(top, nextAbove);
+            } else {
+                nextBelow = edge + 1.3 * size;
+                bottom = Math.max(bottom, nextBelow);
+            }
         }
         items.clear();
         return new Expressions.Extent(top, bottom, extent.skyline());

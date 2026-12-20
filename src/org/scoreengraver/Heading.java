@@ -121,9 +121,14 @@ final class Heading {
     static double trailing(List<Ink> ink, List<SystemLayout.Frame> frames, double edge,
                            Paper paper, double width) {
         if (frames.isEmpty()) return edge;
+        return standalone(ink, frames, edge + 2, paper, width);
+    }
+
+    static double standalone(List<Ink> ink, List<SystemLayout.Frame> frames, double top,
+                             Paper paper, double width) {
         int start = ink.size();
         double height = -frames(ink, frames, 0, paper, width, List.of());
-        double bottom = edge + 2 + height;
+        double bottom = top + height;
         StaffShift.move(ink.subList(start, ink.size()), new ArrayList<>(), bottom);
         return bottom;
     }

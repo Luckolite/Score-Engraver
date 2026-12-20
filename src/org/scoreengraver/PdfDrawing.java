@@ -47,6 +47,29 @@ final class PdfDrawing extends Drawing {
         return out.append("Q\n").toString();
     }
 
+    private final java.util.BitSet alphaValues = new java.util.BitSet(256);
+
+    String colors() {
+        if (alphaValues.isEmpty()) return "";
+        var states = new StringBuilder("/ExtGState << ");
+        for (int a = alphaValues.nextSetBit(0); a >= 0; a = alphaValues.nextSetBit(a + 1)) {
+            String opacity = number(a / 255.0);
+            states.append("/A").append(a).append(" << /ca ").append(opacity).append(" /CA ").append(opacity).append(" >> ");
+        }
+        return states.append(">> ").toString();
+    }
+
+    @Override void color(int argb) {
+        String rgb = number((argb >> 16 & 255) / 255.0) + " " + number((argb >> 8 & 255) / 255.0)
+                + " " + number((argb & 255) / 255.0);
+        out.append("q ").append(rgb).append(" rg ").append(rgb).append(" RG ");
+        int alpha = argb >>> 24;
+        if (alpha != 255) {
+            alphaValues.set(alpha);
+            out.append("/A").append(alpha).append(" gs ");
+        }
+    }
+
     @Override void rotate(double x, double y, double angle) {
         double cos = Math.cos(angle), sin = Math.sin(angle);
         out.append("q ");
@@ -135,7 +158,13 @@ final class PdfDrawing extends Drawing {
             Symbol s = forms.get((int) value.charAt(i));
             out.append("q ").append(number(scale)).append(" 0 0 ").append(number(type.height() / EM)).append(' ');
             point(x, y);
-            out.append("cm /").append(s.name).append(" Do Q\n");
+            out.append("cm ");
+            int backing = Notehead.backing(value.charAt(i));
+            if (backing != 0) {
+                Symbol mask = forms.computeIfAbsent(backing, this::symbol);
+                out.append("q 1 g /").append(mask.name).append(" Do Q ");
+            }
+            out.append('/').append(s.name).append(" Do Q\n");
             x += s.advance * scale;
         }
     }

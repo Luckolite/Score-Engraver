@@ -46,10 +46,13 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
     }
 
     void border(Drawing pen, Scene.Label label) {
-        var frame = label.style().enclosure();
+        border(pen, label.style().enclosure(), label.x(), label.y());
+    }
+
+    void border(Drawing pen, Enclosure frame, double x, double y) {
         if (frame.visible() && frame.stroke() > 0) {
             pen.begin("enclosure", frame.stroke(), false, false);
-            outline(pen, frame, label.x(), label.y() - ascent);
+            outline(pen, frame, x, y - ascent);
             pen.end();
         }
     }

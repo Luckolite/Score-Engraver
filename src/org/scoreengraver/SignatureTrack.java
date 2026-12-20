@@ -82,6 +82,12 @@ final class SignatureTrack {
     void showKey(Time time, boolean show) { change(time).showKey = show; }
     void showMeter(Time time, boolean show) { change(time).showMeter = show; }
 
+    int fifthsAt(Time time) {
+        for (var change : pending.headMap(time, true).descendingMap().values())
+            if (change.key != null) return change.key.fifths();
+        return current.key().fifths();
+    }
+
     Meter openingMeter() {
         Change first = pending.get(Time.ZERO);
         return first == null || first.meter == null ? current.meter() : first.meter;
