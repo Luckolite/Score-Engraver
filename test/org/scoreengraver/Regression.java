@@ -1838,6 +1838,19 @@ public final class Regression {
         String sung = whole.replace("</note>", "<lyric><text>oh</text></lyric></note>");
         String busy = note.repeat(16);
         String ending = note.repeat(15) + note.replace("</note>", "<lyric><text>rainmaker</text></lyric></note>");
+        String change = "<attributes><clef number='1'><sign>F</sign><line>4</line></clef></attributes>";
+        String longNote = note.replace(">1</duration>", ">8</duration>").replace("16th", "half");
+        for (String lead : List.of(longNote, note.repeat(8))) {
+            var hands = parse(first + lead + change + longNote
+                    + "<backup><duration>16</duration></backup>" + bass.repeat(16) + "</measure>")
+                    .withLastSystemFillLimit(0);
+            Scene line = Layout.engrave(hands, 78);
+            var lower = line.anchors().stream().filter(a -> a.staff() == 1).toList();
+            double normal = lower.get(7).x() - lower.get(6).x();
+            double across = lower.get(8).x() - lower.get(7).x();
+            check(lead.equals(longNote) ? Math.abs(across - normal) < .01 : across > normal + 1,
+                    "mid-measure clef uses only the changing staff's free space");
+        }
         String interior = next.replace("<print new-system='yes'/>", "")
                 .replace("<time><beats>3</beats><beat-type>4</beat-type></time>", "");
         for (String upper : List.of(whole, busy)) {

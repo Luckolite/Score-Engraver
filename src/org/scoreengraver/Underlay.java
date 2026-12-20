@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 
+import static org.scoreengraver.Layout.ClefSpace;
 import static org.scoreengraver.Layout.Column;
 import static org.scoreengraver.Layout.Space;
 import static org.scoreengraver.Score.*;
@@ -37,7 +38,7 @@ final class Underlay {
         }
 
         Underlay build(NavigableMap<Column, Space> offsets, Space width) {
-            return marks.isEmpty() ? null : new Underlay(marks, offsets, width);
+            return marks.isEmpty() ? null : new Underlay(marks, offsets, width, Map.of());
         }
     }
 
@@ -68,8 +69,16 @@ final class Underlay {
     private final Map<Column, Map<Row, Mark>> marks;
     private final NavigableMap<Column, Space> raw;
     private final Space width;
+    private final Map<Time, ClefSpace> clefs;
 
-    private Underlay(Map<Column, Map<Row, Mark>> marks, NavigableMap<Column, Space> raw, Space width) {
+    static Underlay withClefs(Underlay words, NavigableMap<Column, Space> offsets, Space width,
+                              Map<Time, ClefSpace> clefs) {
+        return new Underlay(words == null ? Map.of() : words.marks, offsets, width, clefs);
+    }
+
+    private Underlay(Map<Column, Map<Row, Mark>> marks, NavigableMap<Column, Space> raw, Space width,
+                     Map<Time, ClefSpace> clefs) {
+        this.clefs = clefs;
         this.marks = marks;
         this.raw = raw;
         this.width = width;
@@ -81,9 +90,15 @@ final class Underlay {
         for (var entry : raw.entrySet()) {
             Column column = entry.getKey();
             Space pos = entry.getValue();
-            if (changes != null && !column.onset().equals(previous)) {
-                Space change = changes.get(column.onset());
-                if (change != null) changes.put(column.onset(), change.shift(extra));
+            if (!column.onset().equals(previous)) {
+                // Move the sign and its following attacks together, once per
+                // onset even when grace notes precede the main chord.
+                ClefSpace clef = clefs.get(column.onset());
+                if (clef != null) extra -= clef.shared(scale);
+                if (changes != null) {
+                    Space change = changes.get(column.onset());
+                    if (change != null) changes.put(column.onset(), change.shift(extra));
+                }
             }
             double x = pos.at(scale);
             extra = Math.max(extra, extension + .85 - x);

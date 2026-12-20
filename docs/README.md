@@ -345,7 +345,7 @@ and `Svg.render(scene, font)`.
   key and meter follow it. A warning meter uses its own side bearings at
   the end of a line. When the clef changes on just one staff, [notes on a
   different staff](../examples/changes.musicxml) can use the same horizontal
-  space at both ordinary barlines and system breaks. Repeat signs retain
+  space inside a measure, at ordinary barlines, and at system breaks. Repeat signs retain
   their own space. Layout checks each affected chord before widening
   the rhythmic gaps, including on compressed lines. Lyrics and chord
   diagrams retain their end clearance. Beams and text use the full clef

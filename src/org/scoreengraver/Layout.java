@@ -114,6 +114,12 @@ public final class Layout {
                         Map<Time, Space> changes, Map<Column, Double> pauseInsets,
                         Signatures.Boundary prefix, Space width, Time duration, Break before, Underlay words,
                         double minimumScale, double spacingCredit) {
+        Grid withInlineClefs(Map<Time, ClefSpace> clefs) {
+            var fit = Underlay.withClefs(words, offsets, width, clefs);
+            return new Grid(offsets, chords, changes, pauseInsets, prefix, width, duration, before, fit,
+                    minimumScale, spacingCredit);
+        }
+
         Grid compact() {
             offsets.replaceAll((column, space) -> space.compact());
             changes.replaceAll((time, space) -> space.compact());
@@ -436,10 +442,19 @@ public final class Layout {
     private double justify(List<Grid> grids, int first, int end, SystemPlan plan,
                            double header, List<LyricLayout> lanes, double[] shared) {
         double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0, ledgerWeight = 0;
-        boolean lyrics = false;
+        double allowance = 0;
+        boolean fitColumns = false;
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
-            lyrics |= grid.words != null;
+            if (!grid.changes.isEmpty()) {
+                var inline = inlineClefs(i, grid);
+                if (!inline.isEmpty()) {
+                    for (ClefSpace clef : inline.values()) allowance += clef.width;
+                    grid = grid.withInlineClefs(inline);
+                    grids.set(i, grid);
+                }
+            }
+            fitColumns |= grid.words != null;
             target += grid.width.fixed + grid.width.rhythmic * plan.scale;
             graceReserve += grid.width.graceReserve;
             ledgerWeight += grid.width.ledgerWeight;
@@ -447,7 +462,6 @@ public final class Layout {
             rhythmic += grid.width.rhythmic;
         }
         var clefs = new ArrayList<ClefSpace>();
-        double allowance = 0;
         for (int i = first + 1; i <= end; i++) {
             var boundary = i == end ? plan.trailer : grids.get(i).prefix;
             if (boundary.clefSpace() <= 0) continue;
@@ -456,8 +470,8 @@ public final class Layout {
             allowance += clef.width;
             clefs.add(clef);
         }
-        if (clefs.isEmpty() && !lyrics && plan.scale >= 1) return plan.scale;
-        if (clefs.isEmpty() && !lyrics && ledgerWeight == 0) {
+        if (clefs.isEmpty() && !fitColumns && plan.scale >= 1) return plan.scale;
+        if (clefs.isEmpty() && !fitColumns && ledgerWeight == 0) {
             if (graceReserve == 0) return plan.scale;
             if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
             return (target - fixed - graceReserve) / (rhythmic - graceReserve);
@@ -473,14 +487,14 @@ public final class Layout {
             }
             // Underlay padding never decreases between a chord and the end
             // of its measure. The unpadded clearance is a safe lower bound.
-            if (lyrics) used += fitUnderlay(grids, first, end, scale, header, lanes, false, shared[end - 1]);
+            if (fitColumns) used += fitUnderlay(grids, first, end, scale, header, lanes, false, shared[end - 1]);
             if (used > target) high = scale;
             else low = scale;
         }
-        if (low == 0) throw new StaffFit.NoRoom(lyrics ? "Lyrics or chord diagrams exceed system width"
+        if (low == 0) throw new StaffFit.NoRoom(fitColumns ? "Text or signatures exceed system width"
                 : "Grace notes exceed system width");
         for (ClefSpace clef : clefs) shared[clef.bar] = clef.shared(low);
-        if (lyrics) fitUnderlay(grids, first, end, low, header, lanes, true, shared[end - 1]);
+        if (fitColumns) fitUnderlay(grids, first, end, low, header, lanes, true, shared[end - 1]);
         return low;
     }
 
@@ -526,13 +540,47 @@ public final class Layout {
 
     // A clef occupies only the staff that changes. Check its
     // clearance at the actual scale, including compressed ledger gaps.
-    private record ClefSpace(int bar, double width, Space end, List<Space> edges) {
+    record ClefSpace(int bar, double width, Space end, List<Space> edges) {
         double shared(double scale) {
             double right = end.at(scale);
             double spare = width;
             for (Space edge : edges) spare = Math.min(spare, right - edge.at(scale));
             return Math.max(0, spare);
         }
+    }
+
+    // A voice on another staff can keep its rhythm through a clef change.
+    // Never borrow the same space twice across successive signatures.
+    private Map<Time, ClefSpace> inlineClefs(int index, Grid grid) {
+        var result = new TreeMap<Time, ClefSpace>();
+        Time from = Time.ZERO;
+        for (var entry : grid.changes.entrySet()) {
+            Time time = entry.getKey();
+            var edges = new ArrayList<Space>();
+            double width = 0;
+            for (int staff = 0; staff < grid.chords.size(); staff++) {
+                Bar bar = score.staves().get(staff).get(index);
+                if (!bar.signatures().containsKey(time)) continue;
+                Signatures change = inline(bar, time);
+                if (change.current().clef().equals(change.previous().clef())
+                        || change.current().fifths() != change.previous().fifths()
+                        || !change.current().meter().equals(change.previous().meter())) {
+                    width = 0;
+                    break;
+                }
+                double size = Math.max(1, score.systemLayout().staffSize(staff, index));
+                width = Math.max(width, change.width() * size);
+                for (Chord chord : grid.chords.get(staff)) {
+                    Time onset = chord.event().onset();
+                    if (onset.compareTo(from) < 0 || onset.compareTo(time) >= 0) continue;
+                    Space pos = grid.offsets.get(new Column(chord.event()));
+                    edges.add(pos.shift((chord.after() + 1.55) * size));
+                }
+            }
+            if (width > 0 && !edges.isEmpty()) result.put(time, new ClefSpace(index, width, entry.getValue(), edges));
+            from = time;
+        }
+        return result;
     }
 
     private ClefSpace clefSpace(Grid grid, int end, Signatures.Boundary trailer, boolean terminal) {
