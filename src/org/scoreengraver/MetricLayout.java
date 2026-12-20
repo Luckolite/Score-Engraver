@@ -17,6 +17,8 @@ final class MetricLayout {
                       double left, double right, double top, double height) {
         var layout = new MetricLayout();
         layout.compose(metric);
+        double available = Math.max(1, right - left + 1);
+        if (layout.x > available) layout = wrap(metric, available);
         double x = Math.max(left - 1, Math.min(at - .5, right - layout.x));
         double edge = Expressions.edge(ranges, x, x + layout.x, below, top, height);
         double y = below ? edge + layout.ascent + .5 : edge - layout.descent - .5;
@@ -25,16 +27,80 @@ final class MetricLayout {
     }
 
     private void compose(MetricModulation m) {
-        if (m.arrows()) arrow();
-        if (m.parentheses()) text("(");
-        group(m.left());
-        if (!m.right().notes().isEmpty() || !m.rate().isEmpty()) {
-            text("=");
-            if (m.rate().isEmpty()) group(m.right());
-            else text(m.rate());
+        boolean relation = !m.right().notes().isEmpty() || !m.rate().isEmpty();
+        phrase(m, m.left(), true, false, !relation);
+        if (relation) phrase(m, m.right(), false, true, true);
+    }
+
+    private void phrase(MetricModulation m, MetricModulation.Group notes,
+                        boolean opening, boolean equals, boolean closing) {
+        if (opening && m.arrows()) arrow();
+        if (opening && m.parentheses()) text("(");
+        if (equals) text("=");
+        if (equals && !m.rate().isEmpty()) text(m.rate());
+        else group(notes);
+        if (closing && m.parentheses()) text(")");
+        if (closing && m.arrows()) arrow();
+    }
+
+    private static MetricLayout wrap(MetricModulation m, double available) {
+        List<MetricLayout> rows = new ArrayList<>();
+        boolean relation = !m.right().notes().isEmpty() || !m.rate().isEmpty();
+        rows.addAll(lines(m, m.left(), true, !relation, available));
+        if (relation) rows.addAll(lines(m, m.right(), false, true, available));
+
+        var block = new MetricLayout();
+        block.ascent = rows.get(0).ascent;
+        double baseline = 0;
+        for (var row : rows) {
+            if (row != rows.get(0)) baseline = block.descent + .55 + row.ascent;
+            block.append(row, 0, baseline);
+            block.descent = baseline + row.descent;
         }
-        if (m.parentheses()) text(")");
-        if (m.arrows()) arrow();
+        // Only an indivisible phrase can still overflow. Scale all rows
+        // together so the two sides of the equation retain the same size.
+        if (block.x > available) {
+            double factor = available / block.x;
+            var scaled = new Scaled(0, 0, factor, block.parts);
+            block.parts.clear();
+            block.parts.add(scaled);
+            block.x = available;
+            block.ascent *= factor;
+            block.descent *= factor;
+        }
+        return block;
+    }
+
+    private static List<MetricLayout> lines(MetricModulation m, MetricModulation.Group side,
+                                            boolean opening, boolean closing, double available) {
+        var whole = new MetricLayout();
+        whole.phrase(m, side, opening, !opening, closing);
+        if (whole.x <= available || side.notes().size() < 2 || !opening && !m.rate().isEmpty())
+            return List.of(whole);
+
+        var phrases = side.phrases();
+        if (phrases.size() == 1) return List.of(whole);
+        List<MetricLayout> lines = new ArrayList<>();
+        MetricLayout line = null;
+        for (int i = 0; i < phrases.size(); i++) {
+            var part = new MetricLayout();
+            part.phrase(m, phrases.get(i), opening && i == 0, !opening && i == 0,
+                    closing && i == phrases.size() - 1);
+            if (line == null || line.x + .7 + part.x > available) {
+                line = part;
+                lines.add(line);
+            } else {
+                line.append(part, line.x + .7, 0);
+                line.ascent = Math.max(line.ascent, part.ascent);
+                line.descent = Math.max(line.descent, part.descent);
+            }
+        }
+        return lines;
+    }
+
+    private void append(MetricLayout part, double dx, double dy) {
+        for (Ink item : part.parts) parts.add(StaffShift.shift(item, dx, dy));
+        x = Math.max(x, dx + part.x);
     }
 
     private void text(String value) {

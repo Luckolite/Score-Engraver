@@ -19,6 +19,30 @@ public record MetricModulation(Group left, Group right, String rate, boolean par
             notes = List.copyOf(notes);
             tuplets = List.copyOf(tuplets);
         }
+
+        /** Indivisible units for wrapping a long pulse sequence. */
+        List<Group> phrases() {
+            int[] through = new int[notes.size()];
+            for (var t : tuplets) through[t.first] = Math.max(through[t.first], t.last);
+            List<Group> result = new ArrayList<>();
+            int start = 0, last = 0, nextTuplet = 0;
+            for (int i = 0; i < notes.size(); i++) {
+                last = Math.max(last, through[i]);
+                if (i + 1 < notes.size()) {
+                    String beam = notes.get(i + 1).beam(0);
+                    if (i < last || notes.get(i).tied || beam.equals("continue") || beam.equals("end")) continue;
+                }
+                // The reader emits tuplets in closing order.
+                List<Tuplet> local = new ArrayList<>();
+                while (nextTuplet < tuplets.size() && tuplets.get(nextTuplet).last <= i) {
+                    var t = tuplets.get(nextTuplet++);
+                    local.add(new Tuplet(t.first - start, t.last - start, t.actual, t.style));
+                }
+                result.add(new Group(notes.subList(start, i + 1), local));
+                start = i + 1;
+            }
+            return result;
+        }
     }
 
     static MetricModulation read(Element item) {

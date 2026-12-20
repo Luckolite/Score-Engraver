@@ -76,7 +76,40 @@ final class MetronomeTest {
             throw new AssertionError("Nested pulse ratios need a clear outer row within the page");
     }
 
+    private static void wrappedBeats() {
+        var first = new MetricModulation.Note("eighth", 0, List.of("begin"), true);
+        var last = new MetricModulation.Note("eighth", 0, List.of("end"), false);
+        var phrase = new MetricModulation.Group(List.of(first, last), List.of());
+        var sequence = new MetricModulation.Group(java.util.Collections.nCopies(6, phrase.notes())
+                .stream().flatMap(List::stream).toList(), List.of());
+        var equation = new MetricModulation(sequence, phrase, "", true, false);
+        for (boolean below : List.of(false, true)) {
+            var ink = new java.util.ArrayList<Scene.Ink>();
+            var ranges = new java.util.ArrayList<Expressions.Range>();
+            MetricLayout.place(equation, 8, below, ink, ranges, 4, 19, 10, 4);
+            var range = ranges.get(0);
+            var parts = ((Scene.Modulation) ink.get(0)).parts();
+            long rows = parts.stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .map(Scene.Glyph::y).distinct().count();
+            if (rows < 3 || range.left() < 2.75 || range.right() > 19.25
+                    || (below ? range.top() <= 14 : range.bottom() >= 10)
+                    || parts.stream().filter(Scene.Beam.class::isInstance).count() != 7
+                    || parts.stream().filter(Scene.Curve.class::isInstance).count() != 7)
+                throw new AssertionError("Wrapped tempo rows must fit and keep beams and ties intact");
+        }
+        var beam = new MetricModulation.Note("eighth", 0, List.of("continue"), false);
+        var longBeam = new MetricModulation.Group(List.of(first, beam, beam, beam, beam, last), List.of());
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        MetricLayout.place(new MetricModulation(longBeam, phrase, "", false, false), 4, false,
+                ink, new java.util.ArrayList<>(), 4, 13, 10, 4);
+        var parts = ((Scene.Modulation) ink.get(0)).parts();
+        if (!(parts.get(0) instanceof Scene.Scaled scaled) || scaled.factor() >= 1
+                || Scene.leaves(parts).filter(Scene.Beam.class::isInstance).count() != 6)
+            throw new AssertionError("An indivisible long beam must scale with the equation");
+    }
+
     static void run(Path file) throws Exception {
+        wrappedBeats();
         nestedBeats();
         groupedBeats(file);
         String xml = """

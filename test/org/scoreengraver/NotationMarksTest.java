@@ -13,6 +13,8 @@ final class NotationMarksTest {
         gestures();
         rollsAndSlides();
         chordMarks();
+        shortMarks();
+        stackedMarks();
         technique();
         chordSymbols();
     }
@@ -224,6 +226,74 @@ final class NotationMarksTest {
                 .filter(l -> l.thickness() == .12 && l.x() == l.endX()).findFirst().orElseThrow();
         check(marks.get(0).y() < Math.min(stem.y(), stem.endY()) - .4
                 && marks.get(1).y() > voices.anchors().get(1).y() + 1.5, "clear upper stem and lower rest");
+    }
+
+    private static void stackedMarks() throws Exception {
+        String note = """
+                <measure><note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>
+                <type>quarter</type><notations><articulations>%s</articulations></notations></note></measure>""";
+        List<Scene.Glyph> reference = null;
+        for (String order : List.of("<staccato/><tenuto/><accent/>", "<accent/><tenuto/><staccato/>",
+                "<tenuto/><accent/><staccato/>")) {
+            var scene = Layout.engrave(parse(note.formatted(order)), 80);
+            var marks = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .filter(g -> Articulations.symbol(g.code()) != null).toList();
+            check(marks.stream().map(Scene.Glyph::code).toList().equals(List.of(0xe4a3, 0xe4a5, 0xe4a1)),
+                    "dot, tenuto and accent ordered outwards");
+            if (reference != null) check(marks.equals(reference), "stable articulation placement");
+            reference = marks;
+        }
+    }
+
+    private static void shortMarks() throws Exception {
+        var scene = Layout.engrave(parse("""
+                <measure>
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><detached-legato/></articulations></notations></note>
+                <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><tenuto/></articulations></notations></note>
+                <note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><staccato/></articulations></notations></note>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><staccato/></articulations></notations></note>
+                </measure>"""), 90);
+        var marks = Scene.leaves(scene.ink()).filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> Articulations.symbol(g.code()) != null).toList();
+        check(marks.size() == 5, "short articulation count");
+        double top = scene.anchors().get(0).top();
+        double[] centers = {3.5, 4.5, .5, .5, 6.09};
+        for (int i = 0; i < centers.length; i++) {
+            var g = marks.get(i);
+            var sign = Articulations.symbol(g.code());
+            double center = g.y() + (sign.descent() - sign.ascent()) / 2;
+            check(Math.abs(center - top - centers[i]) < .05, "interline or ledger placement " + i);
+        }
+        var stem = Layout.engrave(parse("""
+                <measure><attributes><divisions>2</divisions></attributes>
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type>
+                <stem>up</stem><beam number="1">begin</beam>
+                <notations><articulations><staccato placement="above"/></articulations></notations></note>
+                <note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type>
+                <stem>up</stem><beam number="1">end</beam>
+                <notations><articulations><tenuto placement="above"/></articulations></notations></note>
+                </measure>"""), 90);
+        var beam = stem.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast)
+                .findFirst().orElseThrow();
+        check(stem.ink().stream().filter(op -> op instanceof Scene.Glyph g
+                && (g.code() == 0xe4a2 || g.code() == 0xe4a4) && g.y() < beam.yAt(g.x()) - .2).count() == 2,
+                "forced marks clear the beam");
+        var accents = Layout.engrave(parse("""
+                <measure>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><strong-accent/></articulations></notations></note>
+                <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><strong-accent type="down" placement="above"/></articulations></notations></note>
+                </measure>"""), 90);
+        var points = accents.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() == 0xe4ac || g.code() == 0xe4ad).toList();
+        check(points.size() == 2 && points.get(0).code() == 0xe4ac && points.get(1).code() == 0xe4ad
+                && points.stream().allMatch(g -> g.y() < accents.anchors().get(0).top()),
+                "vertical accent point independent of placement");
     }
 
     private static void technique() throws Exception {

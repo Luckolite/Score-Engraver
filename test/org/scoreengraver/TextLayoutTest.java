@@ -12,6 +12,7 @@ final class TextLayoutTest {
         expressions();
         textDecorations();
         textFamilies();
+        pdfGlyphFallback();
         styledDirections();
         styledLyrics();
         lyricPlacement();
@@ -163,6 +164,31 @@ final class TextLayoutTest {
         var credit = Credits.musicXml(creditsRoot).get(0).content().runs().get(0).style();
         check(credit.decoration().underline() == 1 && credit.families().equals(java.util.List.of("serif")),
                 "uniform credit retains explicit appearance");
+    }
+
+    private static void pdfGlyphFallback() {
+        String text = "A♯△7/F♭𝄞";
+        int flags = java.awt.Font.BOLD | java.awt.Font.ITALIC;
+        var fallback = new java.awt.Font(java.awt.Font.MONOSPACED, flags, 1500);
+        var last = new java.awt.Font(java.awt.Font.SERIF, flags, 1500);
+        for (String family : List.of("Georgia", "Liberation Sans", "DejaVu Serif", "Arial", "monospace")) {
+            var primary = new java.awt.Font(family, flags, 1500);
+            if (!primary.getFamily().equalsIgnoreCase(family)) primary = fallback;
+            var style = new TextStyle(true, true, 1.5).withFamilies(List.of(family, "monospace", "serif"));
+            var value = new java.text.AttributedString("!" + text);
+            PdfDrawing.assignFamilies(value, 1, new StyledText.Run(text, style));
+            var it = value.getIterator();
+            for (int i = 0; i < text.length();) {
+                int cp = text.codePointAt(i);
+                var expected = primary.canDisplay(cp) ? primary : fallback.canDisplay(cp) ? fallback
+                        : last.canDisplay(cp) ? last : primary;
+                for (int end = i + Character.charCount(cp); i < end; i++) {
+                    it.setIndex(i + 1);
+                    var actual = it.getAttribute(java.awt.font.TextAttribute.FONT);
+                    check(expected.equals(actual), "PDF glyph fallback for " + family + " U+" + Integer.toHexString(cp));
+                }
+            }
+        }
     }
 
     private static void textFamilies() throws Exception {

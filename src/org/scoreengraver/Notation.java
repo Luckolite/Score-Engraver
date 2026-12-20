@@ -52,7 +52,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double size = chord.size();
             LinkedHashSet<String> marks = null;
             HeadParentheses.Layout parentheses = null;
-            double ledgerHigh = Double.POSITIVE_INFINITY, ledgerLow = Double.NEGATIVE_INFINITY;
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 Offset head = note.style().placement().head();
@@ -62,9 +61,16 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         && note.duration().equals(measure.opening().meter().duration());
                 double origin = (fullRest ? center : x) + head.x();
                 anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
-                if (note.printedLedger()) {
-                    ledgerHigh = Math.min(ledgerHigh, h.y());
-                    ledgerLow = Math.max(ledgerLow, h.y());
+                // Only heads beyond a given ledger contribute to its span.
+                // A displaced second on the staff must not extend the outer ledgers.
+                if (!measure.tab() && note.printedLedger()
+                        && (h.y() <= measure.ruleInset() - 1 || h.y() >= measure.firstLowerLedger())) {
+                    double reach = (.92 + Chord.extraRadius(note)) * note.headScale();
+                    double axis = origin + h.offset();
+                    for (double line = measure.ruleInset() - 1; line >= h.y(); line--)
+                        ledgers.add(column, axis - reach, axis + reach, line + baseY, note.headScale());
+                    for (double line = measure.firstLowerLedger(); line <= h.y(); line++)
+                        ledgers.add(column, axis - reach, axis + reach, line + baseY, note.headScale());
                 }
                 if (!note.visible()) {
                     if (!h.shared() && note.printedDots() > 0) dots(note, chord, h, origin, y);
@@ -96,14 +102,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 var offset = placement.head();
                 groups.computeIfAbsent(chord.group(), k -> new ArrayList<>()).add(new Stem(x + offset.x(),
                         high + offset.y(), low + offset.y(), chord.direction(), size, e, false, e, size, false));
-            }
-            if (!measure.tab()) {
-                double reach = (.92 + Chord.extraRadius(e)) * size;
-                double left = x + chord.left() - reach, right = x + chord.right() + reach;
-                for (double y = measure.ruleInset() - 1; y >= ledgerHigh; y--)
-                    ledgers.add(column, left, right, y + baseY, size);
-                for (double y = measure.firstLowerLedger(); y <= ledgerLow; y++)
-                    ledgers.add(column, left, right, y + baseY, size);
             }
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
@@ -142,7 +140,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 flush(ink, entry.getValue(), top, signs, measure);
         }
         ledgers.draw(ink, first);
-        for (var marks : pending) marks.draw(ink, first, chords, top, position, measureEnd);
+        for (var marks : pending) marks.draw(ink, first, chords, top, measure.height(), position, measureEnd);
         tuplets.collect(measure, chords, position);
     }
 

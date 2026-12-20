@@ -174,17 +174,46 @@ final class PdfDrawing extends Drawing {
                 .map(n -> n.toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
-    private static String resolveFamily(java.util.List<String> families) {
-        for (String name : families) {
-            switch (name) {
-                case "serif": return Font.SERIF;
-                case "sans-serif", "system-ui": return Font.SANS_SERIF;
-                case "monospace": return Font.MONOSPACED;
-                default:
-                    if (AvailableFonts.NAMES.contains(name.toLowerCase(java.util.Locale.ROOT))) return name;
-            }
+    private static String resolveFamily(String name) {
+        return switch (name) {
+            case "serif" -> Font.SERIF;
+            case "sans-serif", "system-ui" -> Font.SANS_SERIF;
+            case "monospace" -> Font.MONOSPACED;
+            default -> AvailableFonts.NAMES.contains(name.toLowerCase(java.util.Locale.ROOT)) ? name : null;
+        };
+    }
+
+    // An installed face may still lack individual glyphs such as chord accidentals.
+    static void assignFamilies(AttributedString value, int start, StyledText.Run run) {
+        var style = run.style();
+        var families = style.families();
+        int flags = (style.bold() ? Font.BOLD : 0) | (style.italic() ? Font.ITALIC : 0);
+        float size = (float) (EM * style.size());
+        String text = run.text();
+        int index = 0;
+        String name = null;
+        while (name == null && index < families.size()) name = resolveFamily(families.get(index++));
+        Font primary = new Font(name == null ? Font.SERIF : name, flags, EM).deriveFont(size);
+        value.addAttribute(TextAttribute.FONT, primary, start, start + text.length());
+        int missing = primary.canDisplayUpTo(text);
+        if (missing < 0) return;
+        var alternatives = new java.util.ArrayList<Font>();
+        for (; index < families.size(); index++) {
+            String other = resolveFamily(families.get(index));
+            if (other != null) alternatives.add(new Font(other, flags, EM).deriveFont(size));
         }
-        return Font.SERIF;
+        alternatives.add(new Font(Font.SERIF, flags, EM).deriveFont(size));
+        for (int i = missing; i < text.length();) {
+            int cp = text.codePointAt(i), end = i + Character.charCount(cp);
+            if (!primary.canDisplay(cp)) {
+                for (Font face : alternatives) {
+                    if (!face.canDisplay(cp)) continue;
+                    value.addAttribute(TextAttribute.FONT, face, start + i, start + end);
+                    break;
+                }
+            }
+            i = end;
+        }
     }
 
     @Override void styled(StyledText content, double x, double y, Align align) {
@@ -193,9 +222,10 @@ final class PdfDrawing extends Drawing {
         for (var run : content.runs()) {
             var style = run.style();
             int end = start + run.text().length();
-            Font face = style.families().isEmpty() ? font(new Type(style.size(), style.bold(), style.italic()))
-                    : new Font(resolveFamily(style.families()), (style.bold() ? Font.BOLD : 0) | (style.italic() ? Font.ITALIC : 0), EM);
-            value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
+            if (style.families().isEmpty()) {
+                Font face = font(new Type(style.size(), style.bold(), style.italic()));
+                value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
+            } else assignFamilies(value, start, run);
             start = end;
         }
         TextLayout layout = drawRuns(content.value(), value, x, y, align, false);

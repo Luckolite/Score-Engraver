@@ -140,7 +140,7 @@ public final class Layout {
     }
 
     private Expressions.Extent finishSection(List<Bar> bars, int first, int end,
-                                              double left, double right, double top, double width,
+                                              double left, double right, double top, double width, double tempoRight,
                                               int inkStart, int anchorStart, TupletLayout tuplets,
                                               Expressions marks, LyricLayout lyrics, Curves curves) {
         Bar start = bars.get(first);
@@ -156,7 +156,7 @@ public final class Layout {
                         && d.extension().action().closes()))
                     marks.add(d, right - .45);
         }
-        var extent = marks.finish(ink, inkStart, left, right, top, start.height(), width);
+        var extent = marks.finish(ink, inkStart, left, right, top, start.height(), width, tempoRight);
         return lyrics.draw(ink, extent, left, right);
     }
 
@@ -334,8 +334,13 @@ public final class Layout {
                         }
                     }
                     if (printed || authored) {
+                        // A short final staff can leave most of the printable row empty.
+                        // Tempo instructions may use that space without extending the staff.
+                        double tempoRight = stop == bars.size()
+                                ? width - paper.right() - score.systemLayout().at(first).right()
+                                : stop == end ? right : x;
                         var fragment = finishSection(bars, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
-                                top, width / factor, inkStart, sectionAnchor, tuplets, marks, lyrics.get(staff), curves.get(staff));
+                                top, width / factor, tempoRight / factor, inkStart, sectionAnchor, tuplets, marks, lyrics.get(staff), curves.get(staff));
                         if (printed && section == first && stop == end) extent = fragment;
                         else if (printed) {
                             extent.skyline().merge(fragment.skyline());

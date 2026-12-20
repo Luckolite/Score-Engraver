@@ -21,12 +21,29 @@ final class AccidentalTest {
     static void run(Path file) throws Exception {
         columns();
         ledgerOverhang();
+        ledgerSpans();
         quarterTones(file);
         MicrotoneTest.run();
         ties(file);
         unisons(file);
         staffMoves(file);
         enclosures(file);
+    }
+
+    private static void ledgerSpans() throws Exception {
+        String note = "<note>%s<pitch><step>%s</step><octave>%d</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note>";
+        String low = note.formatted("", "A", 3);
+        for (boolean outside : List.of(false, true)) {
+            String second = outside ? note.formatted("<chord/>", "B", 3)
+                    : note.formatted("<chord/>", "C", 4) + note.formatted("<chord/>", "D", 4);
+            var scene = Layout.engrave(TestScores.parse("<measure>" + low + second + "</measure>"), 90);
+            var rules = scene.ink().stream().filter(op -> op instanceof Line l && l.y() == l.endY() && l.thickness() == .16)
+                    .map(Line.class::cast).sorted(java.util.Comparator.comparingDouble(Line::y)).toList();
+            if (rules.size() != 2 || rules.get(1).endX() - rules.get(1).x() >= 2
+                    || (rules.get(0).endX() - rules.get(0).x() > 3) != outside)
+                throw new AssertionError("Only an off-staff second needs a wider inner ledger");
+        }
     }
 
     private static void ledgerOverhang() {

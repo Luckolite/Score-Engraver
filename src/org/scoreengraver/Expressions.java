@@ -95,6 +95,11 @@ final class Expressions {
     record Extent(double top, double bottom, Skyline skyline) {}
 
     Extent finish(List<Ink> ink, int first, double left, double right, double top, double height, double widthLimit) {
+        return finish(ink, first, left, right, top, height, widthLimit, right);
+    }
+
+    Extent finish(List<Ink> ink, int first, double left, double right, double top, double height,
+                  double widthLimit, double tempoRight) {
         List<Range> ranges = new ArrayList<>();
         Skyline skyline = new Skyline(widthLimit, top, top + height);
         for (int i = first; i < ink.size(); i++) {
@@ -209,7 +214,7 @@ final class Expressions {
                 }
                 default -> {
                     if (d.modulation() != null) {
-                        MetricLayout.place(d.modulation(), item.x, d.below(), ink, ranges, left, right, top, height);
+                        MetricLayout.place(d.modulation(), item.x, d.below(), ink, ranges, left, tempoRight, top, height);
                         continue;
                     }
                     if (d.diagram() != null) {

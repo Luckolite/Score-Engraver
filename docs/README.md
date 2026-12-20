@@ -336,7 +336,9 @@ and `Svg.render(scene, font)`.
   ratio labels, parentheses and arrows. A group moves with the staff and
   reserves space above or below it without creating playback anchors.
   Nested pulse tuplets stack from the innermost group out. Adjacent
-  groups share a row. Long equations do not wrap automatically.
+  groups share a row. Long equations wrap at the equals sign, then
+  between independent beats. If a single beam, tie chain or tuplet
+  exceeds the available width, the entire equation scales to fit.
   [Swing example](../examples/swing.musicxml) passed MusicXML 4.0 schema
   validation and was checked in SVG and PDF. The MuseScore 4.7.5 command-line
   import timed out, so there is no native reference comparison for this file.
@@ -559,7 +561,9 @@ and `Svg.render(scene, font)`.
   Horizontal spacing accounts for the requested line length.
 * Articulations fits marks after the measure’s voices have drawn their
   stems and beams. Simultaneous voices place articulations on the stem
-  side unless the score specifies a side. Supported ornaments include
+  side unless the score specifies a side. Short marks such as staccato
+  dots and tenuto strokes can sit between the staff lines when clear
+  of nearby notes and beams. Supported ornaments include
   turns, inverted and slashed turns, vertical turns in both orientations,
   short and long mordents with approach and departure strokes, shakes
   and Haydn ornaments. Delayed turns use the next attack in the same
@@ -915,6 +919,9 @@ and `Svg.render(scene, font)`.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.
 * Drawing converts a scene into paths and styled text shared by Svg and PdfDrawing.
   Pdf writes the page tree, compressed streams and reusable symbol outlines.
+  If the first available font in an authored list lacks a character,
+  PdfDrawing checks the remaining families and a logical font for
+  that character, retaining the surrounding text in its original face.
   PdfText maps grapheme clusters to Unicode and uses the advances from the
   same shaped text as the outlines. Its Type 3 glyphs add no visible ink.
 
@@ -1027,15 +1034,15 @@ A missing, unreadable or reversed output slur outline fails the shape check
 when encountered. Use SpanAudit to detect omitted segments.
 
 In the 184-score run, all 4,390 output slur outlines passed. MuseScore supplied
-4,390 measurable curves and seven empty paths. Of the 2,302 printed slurs
+4,390 measurable curves and seven empty paths. Of the 2,265 printed slurs
 at least four spaces wide, none had a mean tip angle above 50° relative to
 the chord. The first pass with larger heads produced 21. Outward tip
 adjustments and flatter shoulders cleared those warnings. This measurement in `SlurAudit --pages` flags candidates for visual review.
 A high arch can be necessary to clear intervening notes.
 
 For spans of at least 40 staff
-spaces the median endpoint angle was 26.6° here and 24.5° in MuseScore
-(140 and 138 curves respectively). Different breaks and spacing
+spaces the median endpoint angle was 25.45° here and 24.55° in MuseScore
+(138 curves in each set). Different breaks and spacing
 can move slurs between groups. The groups compare distributions by span.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at
