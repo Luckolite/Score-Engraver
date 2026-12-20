@@ -16,6 +16,8 @@ final class NotationMarksTest {
         nativeRolls();
         authoredRolls();
         authoredFermatas();
+        nativeArticulationAppearance();
+        clusterArticulations();
         rollsAndSlides();
         chordMarks();
         shortMarks();
@@ -362,6 +364,64 @@ final class NotationMarksTest {
                 .filter(l -> l.thickness() == .12 && l.x() == l.endX()).findFirst().orElseThrow();
         check(marks.get(0).y() < Math.min(stem.y(), stem.endY()) - .4
                 && marks.get(1).y() > voices.anchors().get(1).y() + 1.5, "clear upper stem and lower rest");
+    }
+
+    private static Scene articulationStyle(String style, String small, String tag, String subtype) throws Exception {
+        String nativeScore = "<museScore version='4.70'><Score><Style>" + style + "</Style>"
+                + "<Staff id='1'><Measure><voice><Chord><durationType>quarter</durationType><StemDirection>up</StemDirection>"
+                + small + "<" + tag + "><subtype>" + subtype + "</subtype><direction>up</direction></" + tag + ">"
+                + "<Note><pitch>67</pitch><tpc>15</tpc></Note></Chord></voice></Measure></Staff></Score></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(nativeScore.getBytes(StandardCharsets.UTF_8)));
+        return Layout.engrave(MuseScore.read(root, null), 100);
+    }
+
+    private static Scene.Glyph firstArticulation(Scene scene) {
+        return Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Glyph g && Articulations.symbol(g.code()) != null)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+    }
+
+    private static void nativeArticulationAppearance() throws Exception {
+        String mag = "<articulationMag>1.5</articulationMag>";
+        String distance = "<articulationMinDistance>1</articulationMinDistance>";
+        for (String tag : List.of("Articulation", "Ornament")) {
+            String name = tag.equals("Articulation") ? "articAccentAbove" : "ornamentTrill";
+            var normal = articulationStyle("", "", tag, name);
+            var spaced = articulationStyle(distance, "", tag, name);
+            var enlarged = articulationStyle(mag, "", tag, name);
+            var cue = articulationStyle(mag, "<small>1</small>", tag, name);
+            var ordinary = firstArticulation(normal);
+            var moved = firstArticulation(spaced);
+            double normalY = ordinary.y() - normal.anchors().get(0).y();
+            double spacedY = moved.y() - spaced.anchors().get(0).y();
+            check(Math.abs(Math.abs(spacedY) - Math.abs(normalY) - .6) < .01, "Native authored articulation minimum distance");
+            check(Math.abs(firstArticulation(enlarged).scale() - 1.5) < .001
+                    && Math.abs(firstArticulation(cue).scale() - 1.05) < .001, "Native articulation magnification and cue scale");
+        }
+        var shortNormal = articulationStyle("", "", "Articulation", "articStaccatoAbove");
+        var shortSpaced = articulationStyle(distance, "", "Articulation", "articStaccatoAbove");
+        check(Math.abs(firstArticulation(shortNormal).y() - shortNormal.anchors().get(0).y()
+                - firstArticulation(shortSpaced).y() + shortSpaced.anchors().get(0).y()) < .001,
+                "Native short articulation retains its staff-space row");
+        var xmlCue = Layout.engrave(parse("<measure><note><cue/><pitch><step>G</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type size='cue'>quarter</type><notations><articulations><accent/>"
+                + "</articulations></notations></note></measure>"), 100);
+        check(Math.abs(firstArticulation(xmlCue).scale() - .7) < .001, "MusicXML cue articulation magnification");
+    }
+
+    private static void clusterArticulations() throws Exception {
+        for (String name : List.of("noteheadClusterWhole3rd", "noteheadClusterDoubleWhole3rd"))
+            for (String mark : List.of("staccato", "tenuto")) {
+                var scene = Layout.engrave(parse("<measure><note><pitch><step>G</step><octave>4</octave></pitch>"
+                        + "<duration>1</duration><type>quarter</type><stem>down</stem><notehead smufl='" + name
+                        + "'>other</notehead><notations><articulations><" + mark + " placement='above'/>"
+                        + "</articulations></notations></note></measure>"), 105);
+                var head = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && Notehead.radius(g.code()) > 0)
+                        .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+                var articulation = firstArticulation(scene);
+                check(articulation.y() + articulation.reach(1) <= head.y()
+                        - Notehead.verticalReach(head.code(), -1) * head.verticalScale() + .001,
+                        "Articulation clears measured tall cluster ink");
+            }
     }
 
     private static void stackedMarks() throws Exception {

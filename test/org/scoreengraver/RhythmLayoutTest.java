@@ -13,6 +13,7 @@ final class RhythmLayoutTest {
         tupletAppearance();
         octavesAndTuplets();
         octaveScopes();
+        legacyOctavePosition();
     }
 
     private static void nativeCrossBeams() throws Exception {
@@ -362,6 +363,52 @@ final class RhythmLayoutTest {
                 + chord.repeat(2) + close + chord + nativeClose);
         check(Scene.leaves(Layout.engrave(hiddenNative, 100).ink()).noneMatch(Scene.Ottava.class::isInstance),
                 "native hidden octave scope has no printed fragment");
+    }
+
+    private static void legacyOctavePosition() throws Exception {
+        String source = """
+                <museScore version="2.06"><Score>
+                  <Staff id="1"><Measure><Rest><durationType>quarter</durationType></Rest></Measure></Staff>
+                  <Staff id="2"><Measure><Ottava id="1"><subtype>8va</subtype>%s</Ottava>
+                    <Chord><move>-1</move><durationType>quarter</durationType>
+                      <Note><pitch>72</pitch><tpc>14</tpc></Note></Chord>
+                    <endSpanner id="1"/>
+                  </Measure></Staff>
+                </Score></museScore>
+                """;
+        String segment = "<Segment><subtype>0</subtype><pos x='60' y='-12'/></Segment>";
+        Score positioned = nativeScore(source.formatted(segment));
+        var upper = positioned.staves().get(0).get(0);
+        var lower = positioned.staves().get(1).get(0);
+        check(upper.events().stream().anyMatch(e -> e.step() != null) && lower.events().isEmpty(),
+                "cross-staff note keeps its written staff");
+        check(upper.directions().stream().noneMatch(d -> d.mark() == Mark.OCTAVE)
+                && lower.directions().stream().anyMatch(d -> d.mark() == Mark.OCTAVE
+                && d.placement().staffY() == -12 && !d.placement().automatic()),
+                "a fixed legacy octave remains on its authored staff");
+        var scene = Layout.engrave(positioned, 100);
+        var rules = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        var octave = Scene.leaves(scene.ink()).filter(Scene.Ottava.class::isInstance)
+                .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+        check(Math.abs(octave.y() - rules.get(5) + 12) < 1e-8 && octave.end()
+                && rules.get(5) - rules.get(4) >= 12
+                && octave.style().edgeAligned()
+                && octave.style().glyphBaseline(false) == OctaveGlyph.ASCENT * octave.style().glyphScale(),
+                "legacy octave keeps its source vertical position and reserves inter-staff clearance");
+        Score automatic = nativeScore(source.formatted(""));
+        check(automatic.staves().get(0).get(0).directions().stream().anyMatch(d -> d.mark() == Mark.OCTAVE),
+                "unpositioned octave still follows cross-staff notes");
+        var below = nativeScore(source.formatted(segment.replace("-12", "8")).replace("8va", "8vb"));
+        var belowScene = Layout.engrave(below, 100);
+        var belowRules = Scene.leaves(belowScene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        var belowOctave = Scene.leaves(belowScene.ink()).filter(Scene.Ottava.class::isInstance)
+                .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+        check(belowOctave.below() && Math.abs(belowOctave.y() - belowRules.get(5) - 8) < 1e-8
+                && belowOctave.style().edgeAligned()
+                && belowOctave.style().glyphBaseline(true) == .05 * belowOctave.style().glyphScale(),
+                "legacy below-staff octave position uses the staff top as its origin");
     }
 
     private static void octavesAndTuplets() throws Exception {

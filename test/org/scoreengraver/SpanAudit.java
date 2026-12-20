@@ -43,6 +43,8 @@ public final class SpanAudit {
             if (count > 0) expected.get(row).put(Kind.SLUR, count);
             int slides = bridges.fragments(system.first(), system.end(), true);
             if (slides > 0) expected.get(row).put(Kind.SLIDE, slides);
+            int ties = bridges.tieFragments(system.first(), system.end());
+            if (ties > 0) expected.get(row).put(Kind.TIE, ties);
         }
         for (var staff : score.staves()) {
             var open = new HashMap<Key, ArrayDeque<Start>>();

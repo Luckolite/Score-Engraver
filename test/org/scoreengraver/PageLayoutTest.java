@@ -20,6 +20,7 @@ final class PageLayoutTest {
         generatedPageOverflow();
         continuationPageOverflow();
         sourceFirstPageOverflow();
+        modernFrameOverflow();
         ensembleOverflow();
     }
 
@@ -123,6 +124,40 @@ final class PageLayoutTest {
         check(Layout.pages(impossible, paper).size() > 1, "page keeps yield to physical page height");
         check(Reflow.PAGES.apply(score, false).numbering().pageNumbers().keepBefore(boundary),
                 "page reflow preserves authored keep-together requests");
+    }
+
+    private static void modernFrameOverflow() throws Exception {
+        var spacing = new Paper.VerticalSpacing(7, 7, 8.5, 32, 6, 2.5, new Paper.StaffSpacing(6.5, 6.5, 3.5, .5));
+        var paper = new Paper(100, 165.1, 5, 5, 6, 6, 1.75, null, spacing);
+        var frame = new SystemLayout.Frame(10, 7, 7, true, new Paper.Margins(0, 0, 0, 0), List.of())
+                .withInterFrameGap(7, SystemLayout.FrameGapMode.VERSION_FOUR);
+        var hints = new SystemLayout(java.util.Map.of(), java.util.Map.of(), java.util.Map.of(0, List.of(frame)));
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        for (int i = 0; i < 12; i++) {
+            double above = i == 0 ? 15.88 : i == 4 ? 6.02 : 3;
+            double below = i == 0 ? 2.86 : 2;
+            double gap = i == 4 ? 1.5 : 2;
+            ink.add(new Scene.Line(5, above, 95, above, .1, Scene.LineRole.STAFF, StrokePattern.SOLID));
+            rows.add(new Pagination.SystemBox(i, i + 1, i == 11, 0, above + below + 4, gap,
+                    i, i + 1, 0, 0, 1, above, below, 0, false, 1));
+        }
+        var scene = new Scene(100, 165.1, ink, List.of());
+        var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()), hints, Pagination.Fill.SOURCE);
+        check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(10, 11, 12)),
+                "opening frame and skyline reserve an authored overflow turn");
+        double staffTop = ((Scene.Line) pages.get(0).scene().ink().get(0)).y();
+        check(staffTop > paper.top() + 17 && staffTop < paper.top() + 19, "modern opening frame participates in vertical spread");
+
+        String source = "<museScore version='4.70'><Score><Staff id='1'><VBox><height>10</height>"
+                + "<Text><style>title</style><text><font size='23'/>Study</text></Text></VBox><Measure><voice>"
+                + "<Rest><durationType>whole</durationType></Rest></voice></Measure></Staff></Score></museScore>";
+        var nativeScore = nativeScore(source);
+        var page = Layout.pages(nativeScore, nativeScore.paper()).get(0).scene();
+        var title = Scene.leaves(page.ink()).filter(op -> op instanceof Scene.Caption c && c.role() == Credits.Role.TITLE)
+                .map(Scene.Caption.class::cast).findFirst().orElseThrow();
+        check(Math.abs(title.y() - nativeScore.paper().top() - title.size() * .91) < .01,
+                "native title stays at page margin while frame-to-system gap expands");
     }
 
     private static void generatedPageOverflow() {

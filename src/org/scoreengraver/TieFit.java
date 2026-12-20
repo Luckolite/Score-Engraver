@@ -214,7 +214,7 @@ record TieFit(double top, double spacing, int lines) {
 
     private static boolean exposed(SystemLine line, Anchor tip, int direction) {
         for (Anchor note : line.notes()) {
-            if (tip == note || tip.x() != note.x()) continue;
+            if (tip == note || tip.staff() != note.staff() || tip.x() != note.x()) continue;
             if (direction * (tip.y() - note.y()) > 0) return false;
         }
         return true;

@@ -42,17 +42,26 @@ final class DiagramReader {
                 unplayed.isEmpty() ? Marker.NONE : Marker.MUTED);
         Map<Integer, List<BarEndpoint>> ends = new LinkedHashMap<>();
         var openFingers = new ArrayList<>(Collections.nCopies(strings, ""));
+        Map<Integer, Element> openSources = new LinkedHashMap<>();
+        Geometry geometry = reader.dimensions(frame);
+        int boardColor = NoteColors.color(frame, NoteColors.BLACK);
         for (Element note : children(frame, "frame-note")) {
             int index = strings - number(note, "string", 0);
             int fret = number(note, "fret", 0);
             reader.marker(index, fret == 0 ? Marker.OPEN : Marker.NONE);
-            String finger = text(note, "fingering");
+            Element fingerSource = children(note, "fingering").stream().findFirst().orElse(null);
+            String finger = fingerSource == null ? "" : fingerSource.getTextContent().strip();
+            if (!finger.isBlank() && "yes".equals(fingerSource.getAttribute("alternate"))) finger = "(" + finger + ")";
             if (fret == 0) {
-                if (!finger.isBlank()) openFingers.set(index, finger);
+                if (!finger.isBlank()) {
+                    openFingers.set(index, finger);
+                    openSources.put(index, fingerSource);
+                }
                 continue;
             }
             int row = fret - reader.first + 1;
-            reader.dots.add(new Dot(index, row, finger));
+            var fingerStyle = finger.isBlank() ? null : fingerStyle(fingerSource, standardFingerSize(finger, geometry), boardColor);
+            reader.dots.add(new Dot(index, row, finger, DotShape.ROUND, fingerStyle));
             for (var barre : children(note, "barre")) {
                 Integer color = barre.hasAttribute("color") ? NoteColors.color(barre, NoteColors.BLACK) : null;
                 ends.computeIfAbsent(row, ignored -> new ArrayList<>())
@@ -60,13 +69,27 @@ final class DiagramReader {
             }
         }
         reader.musicXmlBarres(ends);
-        Geometry geometry = reader.dimensions(frame);
         double widestFinger = openFingers.stream().mapToDouble(TextMetrics::ems).max().orElse(0);
-        Fingerings fingers = widestFinger == 0 ? Fingerings.NONE : new Fingerings(openFingers,
-                new Score.TextStyle(false, false, Math.min(.95, .93 * geometry.stringGap() / widestFinger)));
+        Fingerings fingers = Fingerings.NONE;
+        if (widestFinger != 0) {
+            double size = Math.min(.95, .93 * geometry.stringGap() / widestFinger);
+            Map<Integer, Score.TextStyle> overrides = new LinkedHashMap<>();
+            for (var entry : openSources.entrySet()) {
+                var style = fingerStyle(entry.getValue(), size, boardColor);
+                if (style != null) overrides.put(entry.getKey(), style);
+            }
+            fingers = new Fingerings(openFingers, new Score.TextStyle(false, false, size), overrides);
+        }
         return reader.finish(false, new Legend(label, right, unplayed), 1, true, geometry, Spacing.DEFAULT)
                 .withPosition(new Position(LabelPlacement.musicXml(frame), false, true))
-                .withBoardColor(NoteColors.color(frame, NoteColors.BLACK)).withFingerings(fingers);
+                .withBoardColor(boardColor).withFingerings(fingers);
+    }
+
+    private static Score.TextStyle fingerStyle(Element item, double size, int boardColor) {
+        if (item == null || !item.hasAttribute("font-size") && !item.hasAttribute("font-family")
+                && !item.hasAttribute("font-weight") && !item.hasAttribute("font-style") && !item.hasAttribute("color")) return null;
+        var style = TextMetrics.musicXmlStyle(item, size);
+        return item.hasAttribute("color") ? style : style.withColor(boardColor);
     }
 
     private record BarEndpoint(int string, String type, Integer argb) {

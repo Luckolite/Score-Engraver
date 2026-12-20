@@ -11,7 +11,37 @@ final class BeamPlan {
     private static final Time BEFORE_MIDDLE = new Time(3, 2);
     private static final Time AFTER_MIDDLE = new Time(5, 2);
     private record Lane(String voice, Time graceOnset, boolean afterGrace) {}
-    record Member(int group, int direction) {}
+    /** All attacks of a beam share one stem-side calculation before heads are laid out. */
+    static final class Member {
+        private final int group, fallback;
+        private double above, below;
+        private int upper, lower, authored;
+        private boolean hasNotes;
+
+        Member(int group, int fallback) {
+            this.group = group;
+            this.fallback = fallback;
+        }
+
+        int group() { return group; }
+
+        void include(double high, double low, int upper, int lower, int authored) {
+            hasNotes = true;
+            if (this.authored == 0) this.authored = authored;
+            above = Math.max(above, -high);
+            below = Math.max(below, low);
+            this.upper += upper;
+            this.lower += lower;
+        }
+
+        int direction() {
+            if (!hasNotes) return fallback;
+            if (authored != 0) return authored;
+            if (Math.abs(below - above) > 1e-8) return below > above ? 1 : -1;
+            return lower > upper ? 1 : -1;
+        }
+    }
+
     private record Previous(Event event, Member member) {}
 
     private final Map<Lane, Previous> active = new HashMap<>();

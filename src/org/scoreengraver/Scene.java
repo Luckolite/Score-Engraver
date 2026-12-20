@@ -194,7 +194,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     }
     /** Soft wrapping keeps the source text intact for selection and accessibility. */
     public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
-                        List<StyledText> rows, double leading, List<DegreeStack> stacks, FigureStyle figureStyle) implements Ink {
+                        List<StyledText> rows, double leading, List<DegreeStack> stacks, FigureStyle figureStyle, HarmonyStructure harmonyStructure) implements Ink {
+        public Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
+                     List<StyledText> rows, double leading, List<DegreeStack> stacks, FigureStyle figureStyle) {
+            this(mark, content, x, y, style, rows, leading, stacks, figureStyle, HarmonyStructure.NONE);
+        }
         public Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
                      List<StyledText> rows, double leading, List<DegreeStack> stacks) {
             this(mark, content, x, y, style, rows, leading, stacks, FigureStyle.STANDARD);
@@ -207,6 +211,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             stacks = DegreeStack.checked(content.value(), stacks);
             rows = List.copyOf(rows);
             if (figureStyle == null) figureStyle = FigureStyle.STANDARD;
+            harmonyStructure = (harmonyStructure == null ? HarmonyStructure.NONE : harmonyStructure).checked(content.value());
+            if (harmonyStructure.arranged() && mark != Score.Mark.HARMONY) throw new IllegalArgumentException("Harmony structure requires a harmony label");
             if (!rows.isEmpty() && !(leading > 0 && Double.isFinite(leading)))
                 throw new IllegalArgumentException("Wrapped text needs positive line spacing");
         }

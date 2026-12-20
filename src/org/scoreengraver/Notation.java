@@ -214,7 +214,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ink.add(stack == null ? glyph : Notehead.stack(ink, stack, glyph));
             }
             if (h.accidental() != 0)
-                note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size, note.style().colors().accidental());
+                note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size, note.style().colors().accidental(),
+                        AccidentalSpacing.of(note));
         }
         if (!h.shared()) dots(note, chord, h, origin, y);
     }
@@ -351,6 +352,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     TremoloLayout.tabSingle(ink, s.note, x, s.low(), y, sign, true, group.size() > 1, s.size);
                 else TremoloLayout.single(ink, s, y, group.size() > 1);
             }
+            if (measure != null && measure.tab()) TabRhythm.deferredDots(ink, measure.tabStyle(), s, group.size() == 1);
             if (group.size() == 1 && s.note.value() >= 8) flag(ink, s, x, y);
             if (i == 0 && s.note.style().slash()) {
                 double center = y + sign * 1.1;

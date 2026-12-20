@@ -116,7 +116,7 @@ final class Directions {
         for (int i = start; i < result.size(); i++) {
             Direction d = result.get(i);
             if (d.modulation() == null && (d.mark() == WORDS || d.mark() == EXPRESSION
-                    || d.mark() == TEMPO || d.mark() == REHEARSAL || d.mark() == SYSTEM_TEXT))
+                    || d.mark() == TEMPO || d.mark() == REHEARSAL || d.mark() == SYSTEM_TEXT || d.mark() == DYNAMIC))
                 result.set(i, d.positioned(position));
         }
     }
@@ -133,8 +133,8 @@ final class Directions {
     private static void dynamics(Element item, Time time, List<Direction> result, String placement) {
         var components = children(item, null);
         if (components.isEmpty()) return;
-        var style = item.hasAttribute("enclosure") ? Enclosure.musicXml(item, false) : TextStyle.standard(DYNAMIC);
-        style = style.withColor(NoteColors.color(item, style.argb()));
+        var style = Enclosure.musicXml(item, false);
+        style = style.withSize(TextStyle.standard(DYNAMIC).size() * MarkAppearance.fontScale(item, .45));
         if (components.size() == 1) {
             dynamic(result, time, dynamicText(components.get(0)), placement, style);
             return;
@@ -182,7 +182,7 @@ final class Directions {
                 }
             }
             for (Element ornaments : children(notation, "ornaments")) {
-                ExtensionReader.ornaments(ornaments, time, result);
+                ExtensionReader.ornaments(ornaments, time, result, event.chordScale());
                 symbols.addAll(children(ornaments, "other-ornament"));
             }
             for (Element item : children(notation, "other-notation"))
@@ -239,7 +239,7 @@ final class Directions {
 
     record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines,
                        DirectionLine.Defaults pedals, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
-                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element octaveLabels) {
+                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element style) {
         static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
                 DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL, WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null);
 
@@ -249,7 +249,7 @@ final class Directions {
                     && !text(document, "programVersion").isEmpty();
             boolean numbers = style == null ? savedModern : number(style, "ottavaNumbersOnly", savedModern ? 1 : 0) != 0;
             return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles),
-                    DirectionLine.Defaults.PEDAL.read(styles, "pedal"), WedgeStyle.Defaults.read(styles),
+                    DirectionLine.Defaults.PEDAL.read(styles, "pedal"), WedgeStyle.Defaults.read(styles, savedModern),
                     style != null && text(style, "dynamicsPlacement").equals("0"),
                     style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE),
                     style == null ? OctaveStyle.BARE_DEFAULTS : OctaveStyle.DEFAULTS.read(styles, "ottava"),
@@ -262,6 +262,11 @@ final class Directions {
     }
 
     static void nativeItem(Element item, Time time, List<Direction> result, NativeStyle defaults) {
+        nativeItem(item, time, result, defaults, MarkAppearance.NativeArticulation.STANDARD, 1);
+    }
+
+    static void nativeItem(Element item, Time time, List<Direction> result, NativeStyle defaults,
+                           MarkAppearance.NativeArticulation articulation, double chordScale) {
         if ("0".equals(text(item, "visible"))) return;
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
@@ -278,7 +283,8 @@ final class Directions {
             case "Ornament", "Fermata", "Articulation" -> {
                 String subtype = text(item, "subtype");
                 if (subtype.equals("ornamentTrill")) {
-                    ExtensionReader.trill(time, below(EXTENSION, placement), result, NoteColors.nativeColor(item, NoteColors.BLACK));
+                    ExtensionReader.trill(time, below(EXTENSION, placement), result, NoteColors.nativeColor(item, NoteColors.BLACK),
+                            articulation.magnification() * chordScale, articulation.distanceDelta());
                 } else if (subtype.startsWith("fermata") || item.getTagName().equals("Fermata")) {
                     Direction hold = Fermata.nativeMark(item, subtype, placement, time);
                     if (!result.contains(hold)) result.add(hold);
@@ -291,7 +297,10 @@ final class Directions {
             }
             case "Dynamic" -> {
                 String subtype = text(item, "subtype");
-                var style = TextStyle.standard(DYNAMIC);
+                var style = TextStyle.standard(DYNAMIC).withColor(NoteColors.nativeColor(item, "foregroundColor",
+                        NoteColors.nativeColor(item, NoteColors.BLACK)));
+                double scale = defaults.style == null ? 1 : decimal(defaults.style, "dynamicsSize", 1);
+                if (scale > 0 && Double.isFinite(scale)) style = style.withSize(style.size() * scale);
                 if ((placement.isBlank() || placement.equals("auto")) && defaults.dynamicsAbove()) placement = "above";
                 if (defaults.dynamicFrame().visible() || has(item, "frameType"))
                     style = style.withEnclosure(Enclosure.nativeFrame(item, "frame", defaults.dynamicFrame()));
@@ -301,11 +310,14 @@ final class Directions {
                         var glyph = words.value().length() == 1 ? DynamicGlyph.code(words.value().charAt(0)) : null;
                         if (glyph != null) dynamic(result, time, glyph.text, placement, style);
                         else addWords(result, time, DYNAMIC, words, placement, style);
+                        placeLabels(result, start, LabelPlacement.nativeDynamic(item, defaults.style, below(DYNAMIC, placement)));
                         return;
                     }
                 }
                 if (!subtype.equals("other-dynamics") && !subtype.equals("other"))
                     dynamic(result, time, subtype, placement, style);
+                placeLabels(result, start, LabelPlacement.nativeDynamic(item, defaults.style, below(DYNAMIC, placement)));
+                return;
             }
             case "InstrumentChange" -> {
                 TextStyle base = TextStyle.standard(INSTRUMENT_CHANGE);
@@ -355,12 +367,28 @@ final class Directions {
         boolean numbers = number(item, "numbersOnly", defaults.octaveNumbers ? 1 : 0) != 0;
         String display = numbers ? label.substring(0, label.length() - 2) : label;
         var span = OctaveSpan.standard(OCTAVE, label, lower);
-        String opening = OctaveStyle.nativeLabel(defaults.octaveLabels, label, numbers, false, display);
-        String repeated = OctaveStyle.nativeLabel(defaults.octaveLabels, label, numbers, true, display);
+        String opening = OctaveStyle.nativeLabel(defaults.style, label, numbers, false, display);
+        String repeated = OctaveStyle.nativeLabel(defaults.style, label, numbers, true, display);
+        var position = nativeOctavePosition(item);
         result.add(new Direction(time, OCTAVE, display, lower,
                 TextStyle.standard(OCTAVE).withColor(NoteColors.nativeColor(item, NoteColors.BLACK)))
-                .withOctave(OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale, opening, repeated))
-                .withOctaveSpan(new OctaveSpan(number, "", span.octaves(), printed)));
+                .withOctave(OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale, opening, repeated,
+                        !position.automatic()))
+                .withOctaveSpan(new OctaveSpan(number, "", span.octaves(), printed))
+                .positioned(position));
+    }
+
+    // A 2.x segment stores the original vertical coordinate in staff spaces.
+    // Its horizontal coordinate is tied to the original line breaks.
+    private static LabelPlacement nativeOctavePosition(Element item) {
+        if (!item.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("2."))
+            return LabelPlacement.AUTO;
+        var segments = children(item, "Segment");
+        if (segments.isEmpty()) return LabelPlacement.AUTO;
+        var positions = children(segments.get(0), "pos");
+        if (positions.isEmpty() || !positions.get(0).hasAttribute("y")) return LabelPlacement.AUTO;
+        double y = Double.parseDouble(positions.get(0).getAttribute("y"));
+        return new LabelPlacement(null, y, 0, 0, null, LabelPlacement.Vertical.BASELINE, false, false);
     }
 
     // Native HairPin spans share the same endpoint syntax for wedges and text lines.
@@ -375,7 +403,7 @@ final class Directions {
                 case "1" -> DIMINUENDO;
                 default -> null;
             };
-            if (mark != null) wedge(out, time, mark, Integer.toString(id), side, WedgeStyle.nativeItem(pin, defaults),
+            if (mark != null) wedge(out, time, mark, Integer.toString(id), side, WedgeStyle.nativeItem(pin, defaults, below(mark, side)),
                     LabelPlacement.nativeItem(pin));
             return false;
         }

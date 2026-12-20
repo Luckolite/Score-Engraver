@@ -310,7 +310,7 @@ public final class MusicXml {
         }
         endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
                 direction, slide, technique, null, start && (kind == CurveKind.TIE || kind == CurveKind.LET_RING)
-                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID, kind.connectsHeads() ? part : 0,
+                        ? StrokePattern.musicXml(item) : StrokePattern.SOLID, kind == CurveKind.TIE ? part + 1 : kind.connectsHeads() ? part : 0,
                 kind == CurveKind.TIE ? SlurPlacement.musicXml(item, divisions) : SlurPlacement.NONE,
                 kind == CurveKind.TIE || kind == CurveKind.LET_RING || kind.connectsHeads() ? CurveAppearance.musicXml(item, CurveAppearance.DEFAULT)
                         : CurveAppearance.DEFAULT));

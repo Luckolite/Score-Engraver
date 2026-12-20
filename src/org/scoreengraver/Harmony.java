@@ -102,20 +102,49 @@ final class Harmony {
         return "(" + (value > 0 ? "+" : "") + value + ")";
     }
 
-    private static String xmlPitch(Element pitch) {
+    private record Piece(String text, Element source) {}
+    private record Fragment(String value, List<Piece> pieces) {
+        void styles(List<HarmonyStructure.StyleRange> result, int start, TextStyle parent) {
+            for (Piece piece : pieces) {
+                styleRange(result, start, piece.text, piece.source, parent);
+                start += piece.text.length();
+            }
+        }
+    }
+
+    private static Fragment fragment(Piece... pieces) {
+        StringBuilder value = new StringBuilder();
+        for (Piece piece : pieces) value.append(piece.text);
+        return new Fragment(value.toString(), List.of(pieces));
+    }
+
+    private static boolean hasComponentAppearance(Element element) {
+        return HarmonyFonts.hasXmlStyle(element) || element.hasAttribute("relative-x") || element.hasAttribute("relative-y");
+    }
+
+    private static void styleRange(List<HarmonyStructure.StyleRange> result, int start, String text, Element source, TextStyle parent) {
+        if (text.isEmpty() || source == null || !hasComponentAppearance(source)) return;
+        TextStyle style = HarmonyFonts.musicXml(source, parent);
+        Double x = tenths(source, "relative-x"), y = tenths(source, "relative-y");
+        double dx = x == null ? 0 : x, lift = y == null ? 0 : y;
+        if (!style.equals(parent) || dx != 0 || lift != 0)
+            result.add(new HarmonyStructure.StyleRange(start, start + text.length(), style, dx, lift));
+    }
+
+    private static Fragment xmlPitch(Element pitch) {
         String name = pitch.getTagName();
-        if (name.equals("function")) return pitch.getTextContent().strip();
+        if (name.equals("function")) return fragment(new Piece(pitch.getTextContent().strip(), pitch));
         boolean numeral = name.equals("numeral");
-        String label = "";
+        Piece label = new Piece("", null);
         for (Element step : children(pitch, name + (numeral ? "-root" : "-step")))
-            label = display(step, step.getTextContent().strip());
+            label = new Piece(display(step, step.getTextContent().strip()), step);
         for (Element alter : children(pitch, name + "-alter")) {
             if ("no".equals(alter.getAttribute("print-object"))) continue;
-            String sign = alteration(decimal(pitch, name + "-alter", 0), false);
+            var sign = new Piece(alteration(decimal(pitch, name + "-alter", 0), false), alter);
             String location = alter.getAttribute("location");
-            return location.equals("left") || location.isEmpty() && numeral ? sign + label : label + sign;
+            return location.equals("left") || location.isEmpty() && numeral ? fragment(sign, label) : fragment(label, sign);
         }
-        return label;
+        return fragment(label);
     }
 
     // Numeral keys are local to a single harmony group, even in secondary dominants.
@@ -200,7 +229,8 @@ final class Harmony {
         if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
         LabelPlacement position = diagram != null ? LabelPlacement.AUTO
                 : nestedPosition != null ? nestedPosition : defaults.positions().forItem(item, below);
-        add(result, time, value, below, diagram, List.of(), style, defaults.align(), position);
+        add(result, time, value, below, diagram, List.of(), style, defaults.align(), position,
+                defaults.fonts().jazz(item) ? HarmonyStructure.jazz(value) : HarmonyStructure.NONE);
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
@@ -210,8 +240,16 @@ final class Harmony {
         var groups = new StringBuilder();
         var columns = new ArrayList<DegreeStack>();
         var items = children(item, null);
-        record Group(int start, String pitch, boolean roman) {}
+        record Group(int start, Fragment pitch, boolean roman) {}
         var roots = new ArrayList<Group>();
+        var arrangement = HarmonyStructure.Arrangement.read(item.getAttribute("arrangement"));
+        TextStyle style = HarmonyFonts.musicXml(item);
+        var ranges = new ArrayList<HarmonyStructure.StyleRange>();
+        boolean styled = items.stream().anyMatch(e -> hasComponentAppearance(e)
+                || children(e, null).stream().anyMatch(Harmony::hasComponentAppearance));
+        boolean structured = styled || arrangement != HarmonyStructure.Arrangement.DEFAULT || items.stream().anyMatch(e ->
+                e.getTagName().equals("bass") && HarmonyStructure.Arrangement.read(e.getAttribute("arrangement")) != HarmonyStructure.Arrangement.DEFAULT);
+        List<HarmonyStructure.Group> structureGroups = structured ? new ArrayList<>() : List.of();
         HarmonyAlign align = HarmonyAlign.LEFT;
         boolean functions = true;
         for (int i = 0; i < items.size(); i++) {
@@ -219,8 +257,8 @@ final class Harmony {
             switch (root.getTagName()) {
                 case "kind" -> align = alignment(root.getAttribute("halign"), HarmonyAlign.LEFT);
                 case "root", "numeral", "function" -> {
-                    String pitch = xmlPitch(root);
-                    boolean roman = !root.getTagName().equals("root") && RomanHarmony.root(pitch);
+                    Fragment pitch = xmlPitch(root);
+                    boolean roman = !root.getTagName().equals("root") && RomanHarmony.root(pitch.value);
                     roots.add(new Group(i, pitch, roman));
                     functions &= roman;
                 }
@@ -230,23 +268,48 @@ final class Harmony {
             Group root = roots.get(i);
             int end = i + 1 < roots.size() ? roots.get(i + 1).start() : items.size();
             if (i > 0) groups.append(functions ? "/" : " | ");
+            int start = groups.length();
             groups.append(localKey(items.get(root.start())));
-            groups.append(chord(items.subList(root.start(), end), root.pitch(), root.roman(), columns, groups.length()));
+            int offset = groups.length();
+            var group = items.subList(root.start(), end);
+            ChordText text = chord(group, root.pitch(), root.roman(), columns, offset, style, ranges);
+            groups.append(text.value);
+            if (structured && groups.length() > start) {
+                Element kind = group.stream().filter(e -> e.getTagName().equals("kind")).findFirst().orElse(null);
+                Scene.Align groupAlign = kind == null ? null : Credits.alignment(kind, null);
+                var vertical = kind == null || !kind.hasAttribute("valign") ? null : LabelPlacement.musicXml(kind).vertical();
+                structureGroups.add(new HarmonyStructure.Group(start, groups.length(),
+                        text.separatorStart < 0 ? -1 : offset + text.separatorStart,
+                        text.bassStart < 0 ? -1 : offset + text.bassStart, text.bassArrangement, text.textSeparator,
+                        groupAlign, vertical));
+            }
         }
         var frames = children(item, "frame");
         FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
                 ? null : DiagramReader.musicXml(frames.get(0));
-        TextStyle style = HarmonyFonts.musicXml(item);
         boolean below = "below".equals(item.getAttribute("placement"));
         if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
-        // A polychord remains a single label. Do not apply one group's alignment to the rest.
+        LabelPlacement position = diagram == null ? LabelPlacement.musicXml(item) : LabelPlacement.AUTO;
+        if (diagram == null && roots.size() == 1) {
+            Element kind = items.stream().filter(e -> e.getTagName().equals("kind")).findFirst().orElse(null);
+            if (kind != null && kind.hasAttribute("valign"))
+                position = new LabelPlacement(position.measureX(), position.staffY(), position.x(), position.y(), position.align(),
+                        LabelPlacement.musicXml(kind).vertical(), position.staffBottom(), position.automatic());
+        }
+        // A polychord retains its own alignment inside the combined label.
         add(result, time, groups.toString(), below, diagram, columns,
-                style, roots.size() == 1 ? align : HarmonyAlign.LEFT,
-                diagram == null ? LabelPlacement.musicXml(item) : LabelPlacement.AUTO);
+                style, roots.size() == 1 ? align : HarmonyAlign.LEFT, position,
+                HarmonyStructure.authored(arrangement, structureGroups, ranges));
     }
 
-    private static String chord(List<Element> group, String pitchName, boolean roman,
-                                List<DegreeStack> columns, int offset) {
+    private record ChordText(String value, int separatorStart, int bassStart, HarmonyStructure.Arrangement bassArrangement,
+                             boolean textSeparator) {
+        ChordText(String value) { this(value, -1, -1, HarmonyStructure.Arrangement.DEFAULT, false); }
+    }
+
+    private static ChordText chord(List<Element> group, Fragment pitch, boolean roman,
+                                List<DegreeStack> columns, int offset, TextStyle style, List<HarmonyStructure.StyleRange> ranges) {
+        String pitchName = pitch.value;
         Element root = group.get(0), kind = null, inversion = null, bass = null;
         var degrees = new ArrayList<Element>();
         for (Element item : group) {
@@ -257,57 +320,91 @@ final class Harmony {
                 case "degree" -> degrees.add(item);
             }
         }
-        if (kind == null) return pitchName;
+        if (kind == null) {
+            pitch.styles(ranges, offset, style);
+            return new ChordText(pitchName);
+        }
         String type = kind.getTextContent().strip();
-        if (type.equals("none")) return display(kind, "N.C.");
+        if (type.equals("none")) {
+            String label = display(kind, "N.C.");
+            styleRange(ranges, offset, label, kind, style);
+            return new ChordText(label);
+        }
         String suffix = quality(kind, type);
         if (roman && !kind.hasAttribute("text") && !"yes".equals(kind.getAttribute("use-symbols"))) {
             int index = inversion == null || bass != null ? 0 : Integer.parseInt(inversion.getTextContent().strip());
             suffix = RomanHarmony.suffix(pitchName, type, index, inversion != null && inversion.hasAttribute("text"), suffix);
         }
+        pitch.styles(ranges, offset, style);
+        styleRange(ranges, offset + pitchName.length(), suffix, kind, style);
         StringBuilder label = new StringBuilder(pitchName).append(suffix);
         boolean round = "yes".equals(kind.getAttribute("parentheses-degrees"));
         boolean square = "yes".equals(kind.getAttribute("bracket-degrees"));
-        var rows = degrees.stream().filter(e -> !"no".equals(e.getAttribute("print-object")))
-                .map(Harmony::degreeLabel).filter(s -> !s.isEmpty()).collect(JavaCompat.immutableList());
-        String marks = String.join(round || square ? "," : "", rows);
-        if (!marks.isEmpty()) {
-            int start = label.length();
-            if (round) label.append('(').append(marks).append(')');
-            else if (square) label.append('[').append(marks).append(']');
-            else label.append(marks);
+        var rows = new ArrayList<String>();
+        int degreeStart = label.length();
+        for (Element degree : degrees) {
+            if ("no".equals(degree.getAttribute("print-object"))) continue;
+            Fragment part = degreeLabel(degree);
+            if (part.value.isEmpty()) continue;
+            if (rows.isEmpty()) {
+                if (round) label.append('(');
+                else if (square) label.append('[');
+            } else if (round || square) label.append(',');
+            part.styles(ranges, offset + label.length(), style);
+            label.append(part.value);
+            rows.add(part.value);
+        }
+        if (!rows.isEmpty()) {
+            if (round) label.append(')');
+            else if (square) label.append(']');
             if (rows.size() > 1 && "yes".equals(kind.getAttribute("stack-degrees"))) {
                 var frame = round ? DegreeStack.Frame.ROUND : square ? DegreeStack.Frame.SQUARE : DegreeStack.Frame.NONE;
-                columns.add(new DegreeStack(offset + start, offset + label.length(), rows, frame));
+                columns.add(new DegreeStack(offset + degreeStart, offset + label.length(), rows, frame));
             }
         }
-        if (inversion != null && inversion.hasAttribute("text")) label.append(inversion.getAttribute("text"));
-        if (bass != null) {
-            String pitch = xmlPitch(bass);
-            var separators = children(bass, "bass-separator");
-            if (!pitch.isEmpty()) label.append(separators.isEmpty() ? "/" : separators.get(0).getTextContent()).append(pitch);
-        } else if (inversion != null && !inversion.hasAttribute("text") && root.getTagName().equals("root")) {
-            label.append(invertedBass(root, type, degrees, Integer.parseInt(inversion.getTextContent().strip())));
+        if (inversion != null && inversion.hasAttribute("text")) {
+            String text = inversion.getAttribute("text");
+            styleRange(ranges, offset + label.length(), text, inversion, style);
+            label.append(text);
         }
-        return label.toString();
+        if (bass != null) {
+            Fragment bassPitch = xmlPitch(bass);
+            var separators = children(bass, "bass-separator");
+            if (!bassPitch.value.isEmpty()) {
+                int separatorStart = label.length();
+                String separator = separators.isEmpty() ? "/" : separators.get(0).getTextContent();
+                if (!separators.isEmpty()) styleRange(ranges, offset + separatorStart, separator, separators.get(0), style);
+                label.append(separator);
+                int bassStart = label.length();
+                bassPitch.styles(ranges, offset + bassStart, style);
+                label.append(bassPitch.value);
+                return new ChordText(label.toString(), separatorStart, bassStart,
+                        HarmonyStructure.Arrangement.read(bass.getAttribute("arrangement")), !separators.isEmpty());
+            }
+        } else if (inversion != null && !inversion.hasAttribute("text") && root.getTagName().equals("root")) {
+            String inferred = invertedBass(root, type, degrees, Integer.parseInt(inversion.getTextContent().strip()));
+            styleRange(ranges, offset + label.length(), inferred, inversion, style);
+            label.append(inferred);
+        }
+        return new ChordText(label.toString());
     }
 
-    private static String degreeLabel(Element degree) {
-        String prefix = "", sign = "", value = "";
+    private static Fragment degreeLabel(Element degree) {
+        Piece prefix = new Piece("", null), sign = prefix, value = prefix;
         for (Element part : children(degree, null)) {
             String content = part.getTextContent().strip();
             switch (part.getTagName()) {
-                case "degree-type" -> prefix = display(part, switch (content) {
+                case "degree-type" -> prefix = new Piece(display(part, switch (content) {
                     case "add" -> "add";
                     case "subtract" -> "no";
                     default -> "";
-                });
-                case "degree-alter" -> sign = alteration(decimal(degree, "degree-alter", 0),
-                        "yes".equals(part.getAttribute("plus-minus")));
-                case "degree-value" -> value = symbol(part.getAttribute("symbol")) + display(part, content);
+                }), part);
+                case "degree-alter" -> sign = new Piece(alteration(decimal(degree, "degree-alter", 0),
+                        "yes".equals(part.getAttribute("plus-minus"))), part);
+                case "degree-value" -> value = new Piece(symbol(part.getAttribute("symbol")) + display(part, content), part);
             }
         }
-        return prefix + sign + value;
+        return fragment(prefix, sign, value);
     }
 
     // Keep scale degrees separate from chromatic offsets so an inverted C# major spells its third E#.
@@ -324,12 +421,13 @@ final class Harmony {
             case "suspended-second" -> new int[]{2, 5};
             case "suspended-fourth" -> new int[]{4, 5};
             case "power" -> new int[]{5};
+            case "Tristan" -> new int[]{4, 6, 9};
             default -> new int[0];
         };
         var intervals = new TreeMap<Integer, Double>();
         boolean diminished = type.contains("diminished");
         for (int tone : tones) {
-            double delta = switch (tone) {
+            double delta = type.equals("Tristan") ? 1 : switch (tone) {
                 case 3 -> diminished || type.startsWith("minor") || type.equals("major-minor") ? -1 : 0;
                 case 5 -> diminished ? -1 : type.startsWith("augmented") ? 1 : 0;
                 case 7 -> type.equals("diminished-seventh") ? -2 : type.startsWith("major") ? 0 : -1;
@@ -389,9 +487,16 @@ final class Harmony {
     private static void add(List<Direction> result, Time time, String value, boolean below,
                             FretDiagram diagram, List<DegreeStack> columns, TextStyle style, HarmonyAlign align,
                             LabelPlacement position) {
+        add(result, time, value, below, diagram, columns, style, align, position, HarmonyStructure.NONE);
+    }
+
+    private static void add(List<Direction> result, Time time, String value, boolean below,
+                            FretDiagram diagram, List<DegreeStack> columns, TextStyle style, HarmonyAlign align,
+                            LabelPlacement position, HarmonyStructure structure) {
         if (!value.isBlank() || diagram != null)
             result.add(new Direction(time, Mark.HARMONY, new StyledText(value), below,
-                    style, -1, diagram, null, null, columns, WedgeStyle.PLAIN, align).positioned(position));
+                    style, -1, diagram, null, null, columns, WedgeStyle.PLAIN, align)
+                    .withHarmonyStructure(structure).positioned(position));
     }
 
     private static String quality(String kind) {

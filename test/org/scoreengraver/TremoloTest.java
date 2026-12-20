@@ -144,7 +144,95 @@ final class TremoloTest {
                 && Svg.render(nativeScene, new byte[0]).contains("color='#104080'"), "Native rendered tremolo color");
     }
 
+    private static void authoredNativeAppearance(Path file) throws Exception {
+        String header = "<museScore version='4.70'><Score><Style>%s</Style><Staff id='1'><Measure><voice>";
+        String ending = "</voice></Measure></Staff></Score></museScore>";
+        String single = "<Chord><durationType>quarter</durationType><StemDirection>up</StemDirection>%s"
+                + "<TremoloSingleChord><subtype>r32</subtype></TremoloSingleChord><Note><pitch>67</pitch><tpc>15</tpc>"
+                + "</Note></Chord>";
+        String style = "<tremoloWidth>1.8</tremoloWidth><tremoloLineWidth>.8</tremoloLineWidth><tremoloDistance>1.1</tremoloDistance>";
+        for (boolean cue : List.of(false, true)) {
+            Files.writeString(file, header.formatted(style) + single.formatted(cue ? "<small>1</small>" : "") + ending);
+            var scene = Layout.engrave(ScoreFiles.read(file), 100);
+            var strips = strokes(scene, Stroke.TREMOLO);
+            double scale = cue ? .7 : 1;
+            require(strips.size() == 3, "Native authored single tremolo count");
+            for (Beam b : strips)
+                require(Math.abs(b.endX() - b.x() - 1.8 * scale) < .001
+                        && Math.abs(b.y() - b.endY() - .8 * scale) < .001
+                        && Math.abs(b.thickness() - .8 * scale) < .001,
+                        "Native authored width, incline and thickness");
+            require(Math.abs(strips.get(1).y() - strips.get(0).y() - 1.1 * scale) < .001,
+                    "Native authored single stroke spacing");
+        }
+
+        String pair = "<Chord><durationType>%s</durationType><duration>1/4</duration><StemDirection>%s</StemDirection>%s"
+                + "<Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>";
+        String tremolo = "<TremoloTwoChord><subtype>c32</subtype></TremoloTwoChord>";
+        for (int mode = 0; mode < 3; mode++) {
+            String pairStyle = "<beamWidth>.8</beamWidth><useWideBeams>1</useWideBeams>"
+                    + "<stemWidth>.22</stemWidth><tremoloStyle>" + mode + "</tremoloStyle>";
+            Files.writeString(file, header.formatted(pairStyle + style) + pair.formatted("half", "up", tremolo)
+                    + pair.formatted("half", "up", "") + ending);
+            var score = ScoreFiles.read(file);
+            var scene = Layout.engrave(score, 100);
+            var strips = strokes(scene, Stroke.ALTERNATING);
+            var shafts = scene.ink().stream().filter(op -> op instanceof Line l && l.stem()).map(Line.class::cast)
+                    .sorted(java.util.Comparator.comparingDouble(Line::x)).toList();
+            require(strips.size() == 3 && shafts.size() == 2 && score.staves().get(0).get(0).events().size() == 2,
+                    "Native authored alternating tremolo rhythm");
+            double pad = mode == 0 ? .89 : -.11;
+            for (var strip : strips)
+                require(Math.abs(strip.x() - shafts.get(0).x() - pad) < .001
+                        && Math.abs(shafts.get(1).x() - strip.endX() - pad) < .001
+                        && Math.abs(strip.thickness() - .8) < .001, "Authored alternating beam edge and width");
+            require(Math.abs(strips.get(1).y() - strips.get(0).y() - (mode == 2 ? .93 : 1)) < .001,
+                    "Authored alternating spacing and compact connected style");
+        }
+
+        Files.writeString(file, header.formatted("<tremoloStyle>1</tremoloStyle>") + pair.formatted("whole", "down", tremolo)
+                + pair.formatted("whole", "down", "") + ending);
+        var wholeScore = ScoreFiles.read(file);
+        var whole = Layout.engrave(wholeScore, 100);
+        var strips = strokes(whole, Stroke.ALTERNATING);
+        var event = wholeScore.staves().get(0).get(0).events().get(0);
+        require(strips.size() == 3 && whole.ink().stream().noneMatch(op -> op instanceof Line l && l.stem())
+                && Math.abs(strips.get(0).x() - whole.anchors().get(0).headX() + event.printedHeadRadius() - 1) < .001
+                && Math.abs(whole.anchors().get(1).headX() - strips.get(0).endX() - event.printedHeadRadius() - 1) < .001,
+                "Connected source style leaves whole-note tremolos detached from their virtual shafts");
+
+        String tab = "<museScore version='4.70'><Score><Style><tremoloStyle>1</tremoloStyle><beamWidth>.8</beamWidth>"
+                + "<useWideBeams>1</useWideBeams></Style><Part><Staff id='1'><StaffType group='tablature'>"
+                + "<lines>6</lines><lineDistance>1.5</lineDistance><stemsThrough>1</stemsThrough><minimStyle>2</minimStyle>"
+                + "</StaffType><defaultClef>TAB</defaultClef></Staff></Part><Staff id='1'><Measure><voice>"
+                + "<Chord><durationType>half</durationType><duration>1/4</duration>" + tremolo
+                + "<Note><pitch>64</pitch><tpc>18</tpc><string>0</string><fret>0</fret></Note></Chord>"
+                + "<Chord><durationType>half</durationType><duration>1/4</duration>"
+                + "<Note><pitch>55</pitch><tpc>15</tpc><string>2</string><fret>0</fret></Note></Chord>" + ending;
+        Files.writeString(file, tab);
+        var tabScene = Layout.engrave(ScoreFiles.read(file), 100);
+        var tabStrips = strokes(tabScene, Stroke.ALTERNATING);
+        var tabShafts = tabScene.ink().stream().filter(op -> op instanceof Line l && l.stem()).map(Line.class::cast)
+                .sorted(java.util.Comparator.comparingDouble(Line::x)).toList();
+        require(tabStrips.size() == 3 && tabShafts.size() == 2, "Native TAB alternating tremolo");
+        for (var strip : tabStrips)
+            require(Math.abs(strip.x() - tabShafts.get(0).x() - .95) < .001
+                    && Math.abs(tabShafts.get(1).x() - strip.endX() - .95) < .001
+                    && Math.abs(Math.abs(strip.thickness()) - .8) < .001 && strip.y() == strip.endY(),
+                    "Native TAB tremolos remain flat and detached with authored beam dimensions");
+        require(Math.abs(Math.abs(tabStrips.get(1).y() - tabStrips.get(0).y()) - 1) < .001, "Native TAB wide tremolo gap");
+
+        String xml = "<score-partwise><defaults><appearance><line-width type='beam'>8</line-width>"
+                + "</appearance></defaults><part><measure>" + note("half", "<tremolo type='start'>3</tremolo>")
+                + note("half", "<tremolo type='stop'>3</tremolo>") + "</measure></part></score-partwise>";
+        Files.writeString(file, xml);
+        var imported = strokes(Layout.engrave(ScoreFiles.read(file), 100), Stroke.ALTERNATING);
+        require(imported.size() == 3 && imported.stream().allMatch(b -> Math.abs(Math.abs(b.thickness()) - .8) < .001),
+                "MusicXML authored beam width also applies to alternating strokes");
+    }
+
     static void run(Path file) throws Exception {
+        authoredNativeAppearance(file);
         String xml = "<score-partwise><part><measure>%s</measure></part></score-partwise>";
         styledTremolos(file, xml);
         String start = note("half", "<tremolo type='start'>3</tremolo>");

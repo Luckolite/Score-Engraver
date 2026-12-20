@@ -21,7 +21,7 @@ final class DiagramPainter {
             };
             var style = frame.legend().chordStyle();
             double baseline = box.top() + frame.chordBaseline(box.name(), box.stacks());
-            HarmonyLayout.draw(pen, box.name(), anchor, baseline, align, box.stacks(), style);
+            HarmonyLayout.draw(pen, box.name(), anchor, baseline, align, box.stacks(), style, frame.legend().structure());
         }
         // The board and its own labels share their foreground, independently of the chord legend.
         boolean colored = frame.argb() != NoteColors.BLACK;
@@ -54,16 +54,10 @@ final class DiagramPainter {
                     top + frame.fretCenter(1) + .36 * frame.numberScale(), Align.LEFT);
             else number(pen, frame, left - .4, top + frame.fretCenter(1) + .36 * frame.numberScale(), Align.RIGHT);
         }
-        int[] rows = null;
-        for (Dot d : frame.dots()) {
-            if (d.finger().isBlank()) continue;
-            if (rows == null) rows = new int[frame.markers().size()];
-            double shift = frame.stringFingerOffset(d.string()) + rows[d.string()]++ * FINGER_STEP;
-            double room = Math.min(.72, .93 * frame.geometry().stringGap());
-            double size = Math.min(.95, room / TextMetrics.ems(d.finger()));
-            double x = frame.horizontal() ? right + .65 + shift : left + d.string() * frame.geometry().stringGap();
-            double y = frame.horizontal() ? bottom - d.string() * frame.geometry().stringGap() + .32 * size : bottom + .94 + shift;
-            pen.text(d.finger(), x, y, Align.CENTER, new Type(size, false, false), false);
+        for (var finger : frame.dotFingerings()) {
+            double x = (frame.horizontal() ? right : left) + finger.x();
+            double y = bottom + finger.y();
+            fingerText(pen, frame.argb(), finger.text(), x, y, Align.CENTER, finger.style());
         }
         stringFingers(pen, frame, left, right, bottom);
         if (frame.scale() != 1) pen.restore();
@@ -73,18 +67,25 @@ final class DiagramPainter {
     private static void stringFingers(Drawing pen, FretDiagram frame, double left, double right, double bottom) {
         var fingers = frame.fingerings();
         if (!fingers.visible()) return;
-        var style = fingers.style().withColor(frame.argb());
         for (int i = 0; i < fingers.labels().size(); i++) {
             String label = fingers.labels().get(i);
             if (label.isBlank()) continue;
+            var style = fingers.overrides().getOrDefault(i, fingers.style().withColor(frame.argb()));
             double offset = i * frame.geometry().stringGap();
             double x = frame.horizontal() ? right + FretDiagram.Fingerings.GAP : left + offset;
             double y = frame.horizontal() ? bottom - offset + .36 * style.size() : bottom + fingers.height();
             Align align = frame.horizontal() ? Align.LEFT : Align.CENTER;
-            if (style.families().isEmpty() && !style.decoration().visible())
-                pen.text(label, x, y, align, new Type(style.size(), style.bold(), style.italic()), false);
-            else pen.styled(new StyledText(label, java.util.List.of(new StyledText.Run(label, style))), x, y, align);
+            fingerText(pen, frame.argb(), label, x, y, align, style);
         }
+    }
+
+    private static void fingerText(Drawing pen, int boardColor, String label, double x, double y, Align align, Score.TextStyle style) {
+        boolean colored = style.argb() != boardColor;
+        if (colored) pen.color(style.argb());
+        if (style.families().isEmpty() && !style.decoration().visible())
+            pen.text(label, x, y, align, new Type(style.size(), style.bold(), style.italic()), false);
+        else pen.styled(new StyledText(label, java.util.List.of(new StyledText.Run(label, style))), x, y, align);
+        if (colored) pen.restore();
     }
 
     private static void number(Drawing pen, FretDiagram frame, double x, double y, Align align) {

@@ -16,7 +16,18 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
                            Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
                            NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles,
-                           Map<Integer, List<HorizontalFrame>> horizontalFrames, SystemDividers dividers) {
+                           Map<Integer, List<HorizontalFrame>> horizontalFrames, SystemDividers dividers, SectionBreaks sections) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
+                        NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles,
+                        Map<Integer, List<HorizontalFrame>> horizontalFrames, SystemDividers dividers) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, lines, slurs, rules, ties,
+                nativeVisibility, nativeProfiles, horizontalFrames, dividers, SectionBreaks.NONE);
+    }
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
@@ -415,6 +426,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     public SystemLayout {
         java.util.Objects.requireNonNull(dividers);
+        java.util.Objects.requireNonNull(sections);
         java.util.Objects.requireNonNull(nativeVisibility);
         var profiles = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Boolean>>();
         nativeProfiles.forEach((staff, changes) -> profiles.put(staff,

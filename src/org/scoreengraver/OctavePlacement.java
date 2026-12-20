@@ -59,6 +59,8 @@ final class OctavePlacement {
     }
 
     private int destination(List<List<Bar>> staves, int source, Endpoint start, Endpoint stop) {
+        var placement = start.direction.placement();
+        if (placement.staffY() != null && !placement.automatic()) return -1;
         int destination = -1;
         for (int staff = 0; staff < staves.size(); staff++) {
             var bars = staves.get(staff);

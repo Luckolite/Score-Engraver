@@ -21,6 +21,7 @@ final class FretDiagramTest {
         diagramSpacing();
         frameDimensions();
         multipleFingerings();
+        authoredFrameFingerings();
         extendedBoard();
         outerStrings();
         nativeDiagramStyle();
@@ -311,6 +312,45 @@ final class FretDiagramTest {
             if (second - first < 1 || second >= edge)
                 throw new AssertionError("Stacked fingering placement");
         }
+    }
+
+    private static void authoredFrameFingerings() throws Exception {
+        String source = """
+                <frame color="#804020"><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                    <frame-note><string>6</string><fret>0</fret><fingering %s>0</fingering></frame-note>
+                    <frame-note><string>1</string><fret>2</fret><fingering %s>3</fingering></frame-note>
+                    <frame-note><string>1</string><fret>3</fret><fingering %s>4</fingering></frame-note>
+                </frame>
+                """;
+        var normal = DiagramReader.musicXml(parse(source.formatted("", "", "")));
+        var styled = DiagramReader.musicXml(parse(source.formatted(
+                "font-family='Courier New' font-size='15' font-style='italic' color='#123456'",
+                "font-size='20' font-weight='bold' color='#000000'",
+                "alternate='yes' font-size='14'")));
+        var open = styled.fingerings();
+        if (!open.style(0).families().equals(List.of("Courier New")) || !open.style(0).italic()
+                || open.style(0).size() != 3 || open.style(0).argb() != 0xff123456
+                || !styled.dots().get(0).fingerStyle().bold() || styled.dots().get(0).fingerStyle().size() != 4
+                || styled.dots().get(0).fingerStyle().argb() != 0xff000000
+                || !styled.dots().get(1).finger().equals("(4)") || styled.dots().get(1).fingerStyle().argb() != 0xff804020)
+            throw new AssertionError("Fret-board labels preserve authored styling and alternate fingering");
+        var a = normal.reach("", List.of());
+        var b = styled.reach("", List.of());
+        if (b.left() <= a.left() || b.right() <= a.right()
+                || styled.height("") <= normal.height("") + 4
+                || styled.dotFingerings().get(1).y() - styled.dotFingerings().get(0).y() < 3)
+            throw new AssertionError("Enclose both large finger-label bearings and preserve legible stacked positions");
+        var scene = new Scene(24, 24, List.of(new Scene.Diagram(12, 1, "", styled)), List.of());
+        String svg = Svg.render(scene, new byte[0]);
+        if (!svg.contains("#123456") || !svg.contains("#000000") || !svg.contains("#804020")
+                || !svg.contains("Courier New") || !svg.contains("(4)"))
+            throw new AssertionError("Independent fingering labels and board colors reach engraving output");
+        var rotated = new FretDiagram(styled.firstFret(), styled.rows(), styled.markers(), styled.dots(), styled.barres(),
+                true, styled.legend(), styled.scale(), styled.nut(), styled.geometry(), styled.spacing(), styled.position(),
+                styled.argb(), styled.fingerings());
+        if (rotated.reach("", List.of()).right() < rotated.gridWidth() / 2 + styled.dotFingerings().get(0).width()
+                || rotated.dotFingerings().get(1).x() <= rotated.dotFingerings().get(0).x())
+            throw new AssertionError("Rotate board without rotating or clipping authored fingering captions");
     }
 
     private static void nativeFingerings() throws Exception {

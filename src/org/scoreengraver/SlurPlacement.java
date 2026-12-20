@@ -83,7 +83,8 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
 
     static SlurPlacement nativeScore(Element definition, boolean legacy) {
         var result = new HashMap<Integer, Segment>();
-        for (Element element : children(definition, "SlurSegment")) {
+        for (Element element : children(definition, null)) {
+            if (!element.getTagName().equals("SlurSegment") && !element.getTagName().equals("TieSegment")) continue;
             String raw = element.getAttribute("no");
             int index = raw.isEmpty() ? 0 : Integer.parseInt(raw);
             if (index < 0) continue;

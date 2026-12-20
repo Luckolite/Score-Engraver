@@ -7,6 +7,7 @@ import static org.scoreengraver.Score.*;
 /** Distances are measured from the ink edge and between dot origins. */
 public record DotStyle(boolean authored, double gap, double advance, double magnification) {
     static final DotStyle STANDARD = new DotStyle(false, .36, .55, 1);
+    static final DotStyle LEGACY = new DotStyle(true, .35, .5, 1);
     static final DotStyle NATIVE = new DotStyle(true, .5, .65, 1);
 
     public DotStyle {
@@ -15,7 +16,7 @@ public record DotStyle(boolean authored, double gap, double advance, double magn
     }
 
     static DotStyle nativeScore(Element styles, String version) {
-        DotStyle fallback = version.isBlank() ? STANDARD : NATIVE;
+        DotStyle fallback = version.isBlank() ? STANDARD : version.startsWith("2.") ? LEGACY : NATIVE;
         double gap = fallback.gap, advance = fallback.advance, magnification = fallback.magnification;
         boolean authored = fallback.authored;
         for (Element style : children(styles, "Style")) {

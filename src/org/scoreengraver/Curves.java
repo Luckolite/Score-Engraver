@@ -94,7 +94,8 @@ final class Curves {
                         continue;
                     }
                     Integer pitch = end.kind() == CurveKind.TIE ? event.step() : null;
-                    String voice = (end.kind() == CurveKind.SLUR || end.kind().connectsHeads()) ? "" : event.voice();
+                    String voice = (end.kind() == CurveKind.SLUR || end.kind().connectsHeads()
+                            || end.kind() == CurveKind.TIE && end.slurScope() == NativeSpanners.CROSS_TRACK_TIE_SCOPE) ? "" : event.voice();
                     Key key = new Key(voice, end.kind(), end.number(), pitch);
                     var starts = open.computeIfAbsent(key, k -> new ArrayDeque<>());
                     Point point = new Point(bar, i);
@@ -110,7 +111,10 @@ final class Curves {
                     } else if (!starts.isEmpty()) {
                         Start start = takeStart(starts, event);
                         if (!start.mark.appearance().visible()) continue;
-                        var span = new Span(start.point, point, start.mark, end, start.direction);
+                        int direction = start.direction;
+                        if ((end.kind() == CurveKind.TIE || end.kind() == CurveKind.SLUR)
+                                && start.mark.direction() == 0 && end.direction() != 0) direction = end.direction();
+                        var span = new Span(start.point, point, start.mark, end, direction);
                         if (end.kind() == CurveKind.BEND) {
                             var source = bars.get(start.point.bar).events().get(start.point.event);
                             bends.put(point, GuitarBend.Link.join(bends.get(start.point), start.mark.bend(),
@@ -166,14 +170,34 @@ final class Curves {
 
     boolean continues() { return !active.isEmpty(); }
 
+    /** Resolve the arrival stem even when its system has not yet been rendered. */
+    private int arrivalStem(Point target, Map<Point, Anchor> notes, Map<Integer, List<Chord>> future) {
+        Anchor anchor = notes.get(target);
+        if (anchor != null) return anchor.stem();
+        var bar = bars.get(target.bar);
+        Event event = bar.events().get(target.event);
+        if (event.stem() != 0) return event.stem();
+        for (Chord chord : future.computeIfAbsent(target.bar, ignored -> Chord.plan(bar)))
+            for (var head : chord.heads()) if (head.index() == target.event) return chord.direction();
+        return 0;
+    }
+
     void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks) {
         if (active.isEmpty() && (pending.isEmpty() || pending.peek().from.bar >= end)) return;
         Map<Point, Anchor> notes = new HashMap<>();
+        Map<Integer, List<Chord>> future = new HashMap<>();
         for (Anchor a : line.notes) notes.put(new Point(a.bar(), a.index()), a);
         while (!pending.isEmpty() && pending.peek().from.bar < end) {
             Span span = pending.remove();
             Anchor a = notes.get(span.from);
             int direction = span.direction == 0 ? -a.stem() : span.direction;
+            if (span.direction == 0 && span.mark.kind() == CurveKind.SLUR
+                    && bars.get(span.from.bar).events().get(span.from.event).grace()) direction = -1;
+            boolean ordinarySlur = span.mark.kind() == CurveKind.SLUR
+                    && !bars.get(span.from.bar).events().get(span.from.event).grace();
+            if (span.direction == 0 && direction < 0 && (span.mark.kind() == CurveKind.TIE || ordinarySlur)
+                    && !bars.get(span.from.bar).tab() && arrivalStem(span.to, notes, future) < 0)
+                direction = 1;
             active.add(new Continuation(span, direction, a.y() - line.top, 0));
         }
         for (Continuation item : active) {

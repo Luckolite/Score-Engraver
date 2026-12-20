@@ -14,7 +14,10 @@ import static org.scoreengraver.Xml.*;
 
 /** Instrument captions are centered between the outside staff lines of each part. */
 public record PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel, double clearance,
-                        List<Part> groupLabels) {
+                        List<Part> groupLabels, SectionBreaks sections) {
+    public PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel, double clearance, List<Part> groupLabels) {
+        this(parts, full, shortLabel, clearance, groupLabels, SectionBreaks.NONE);
+    }
     public PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel, double clearance) {
         this(parts, full, shortLabel, clearance, List.of());
     }
@@ -103,28 +106,29 @@ public record PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel
                     : Collections.unmodifiableNavigableMap(new TreeMap<>(displays));
         }
 
-        StyledText display(int start) {
+        StyledText display(int start, boolean full) {
             var entry = displays.floorEntry(start);
             if (entry == null) return null;
-            return start == 0 ? entry.getValue().full() : entry.getValue().abbreviated();
+            return full ? entry.getValue().full() : entry.getValue().abbreviated();
         }
 
-        String label(int start) {
+        String label(int start, boolean full) {
             var entry = changes.floorEntry(start);
-            if (entry == null) return start == 0 ? name : abbreviation;
-            return start == 0 ? entry.getValue().name : entry.getValue().abbreviation;
+            if (entry == null) return full ? name : abbreviation;
+            return full ? entry.getValue().name : entry.getValue().abbreviation;
         }
     }
 
     public PartNames {
         parts = List.copyOf(parts);
         groupLabels = List.copyOf(groupLabels);
+        java.util.Objects.requireNonNull(sections);
         java.util.Objects.requireNonNull(full);
         java.util.Objects.requireNonNull(shortLabel);
         if (!(clearance >= 0 && Double.isFinite(clearance))) throw new IllegalArgumentException("Invalid instrument name distance");
     }
 
-    static PartNames nativeScore(Element score, Element styles, int count, Map<Element, InstrumentTrack> tracks) {
+    static PartNames nativeScore(Element score, Element styles, int count, Map<Element, InstrumentTrack> tracks, SectionBreaks sections) {
         List<Part> parts = new ArrayList<>();
         int offset = 0;
         for (Element part : children(score, "Part")) {
@@ -150,7 +154,7 @@ public record PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel
         double clearance = DEFAULT_CLEARANCE;
         for (Element style : children(styles, "Style")) clearance = Math.max(0, decimal(style, "instrumentNameOffset", clearance));
         return new PartNames(parts, LabelStyle.nativeStyle(styles, "longInstrument"),
-                LabelStyle.nativeStyle(styles, "shortInstrument"), clearance);
+                LabelStyle.nativeStyle(styles, "shortInstrument"), clearance, List.of(), sections);
     }
 
     static PartNames musicXml(Element root, Map<String, StaffGroups.Part> bounds, List<StaffGroups.Named> groups) {
@@ -254,14 +258,16 @@ public record PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel
         return "";
     }
 
+    private boolean longName(int measure) { return measure == 0 || sections.longNames(measure); }
+
     private LabelStyle style(Part part, int first) {
-        return first == 0 ? (part.fullStyle == null ? full : part.fullStyle)
+        return longName(first) ? (part.fullStyle == null ? full : part.fullStyle)
                 : (part.shortStyle == null ? shortLabel : part.shortStyle);
     }
 
     private boolean visible(Part part, int first) {
-        var display = part.display(first);
-        return display == null ? !part.label(first).isEmpty() : !display.value().isBlank();
+        var display = part.display(first, longName(first));
+        return display == null ? !part.label(first, longName(first)).isEmpty() : !display.value().isBlank();
     }
 
     boolean hasLabel(int first) {
@@ -273,8 +279,8 @@ public record PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel
     private Label label(Part part, int first, Paper paper) {
         var style = style(part, first);
         double size = style.size(paper);
-        StyledText display = part.display(first);
-        return new Label((display == null ? style.text(part.label(first), size) : display).lines(), size, style);
+        StyledText display = part.display(first, longName(first));
+        return new Label((display == null ? style.text(part.label(first, longName(first)), size) : display).lines(), size, style);
     }
 
     /** The label's line breaks, font runs and measured width share the same scale. */

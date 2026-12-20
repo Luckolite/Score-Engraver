@@ -35,13 +35,14 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
     }
 
     static Numbering nativeScore(Element score, Element styles, Element document,
-                                 java.util.Map<String, String> source) {
+                                 java.util.Map<String, String> source, SectionBreaks sections) {
         List<String> labels = new ArrayList<>();
         List<Element> nativeMeasures = new ArrayList<>();
         int current = 0;
         for (Element staff : children(score, "Staff")) {
             for (Element measure : children(staff, "Measure")) {
                 if (has(measure, "multiMeasureRest")) continue;
+                if (sections.resetNumbers(nativeMeasures.size())) current = 0;
                 nativeMeasures.add(measure);
                 current += number(measure, "noOffset", 0);
                 boolean irregular = number(measure, "irregular", 0) != 0;
@@ -56,9 +57,9 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
                     number(style, "showMeasureNumberOne", 0) != 0,
                     number(style, "showPageNumber", 1) != 0,
                     number(style, "showPageNumberOne", 0) != 0,
-                    number(style, "pageNumberOddEven", 1) != 0, PageText.nativeScore(score, style, document, source), MeasureNumbers.nativeScore(style, nativeMeasures), PageNumbers.nativeScore(score));
+                    number(style, "pageNumberOddEven", 1) != 0, PageText.nativeScore(score, style, document, source), MeasureNumbers.nativeScore(style, nativeMeasures, sections), PageNumbers.nativeScore(score));
         return new Numbering(labels, true, false, true, false, true, PageText.EMPTY,
-                MeasureNumbers.nativeScore(null, nativeMeasures), PageNumbers.nativeScore(score));
+                MeasureNumbers.nativeScore(null, nativeMeasures, sections), PageNumbers.nativeScore(score));
     }
 
     String system(int index) {

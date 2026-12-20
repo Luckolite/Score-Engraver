@@ -164,7 +164,53 @@ public record Accidental(String name, Display display, double centOffset, double
         };
     }
 
-    private double enclosure() {
+    static double inkWidth(int code) {
+        return switch (code) {
+            case 0xe260 -> .904;
+            case 0xe261 -> .672;
+            case 0xe262 -> .996;
+            case 0xe263 -> .988;
+            case 0xe264 -> 1.644;
+            case 0xe265 -> 2.052;
+            case 0xe266 -> 2.384;
+            case 0xe267 -> 1.836;
+            case 0xe268 -> 1.924;
+            case 0xe269 -> 2.076;
+            default -> advance(code);
+        };
+    }
+
+    /** The occupied vertical ink, including authored magnification and enclosure glyphs. */
+    double inkReach(int side) {
+        int code = code();
+        Microtone micro = Microtone.glyph(code);
+        double reach = micro != null ? side < 0 ? micro.ascent() : micro.descent() : switch (code) {
+            case 0xe260, 0xe266 -> side < 0 ? 1.756 : .7;
+            case 0xe261 -> side < 0 ? 1.364 : 1.34;
+            case 0xe262, 0xe265, 0xe268, 0xe269 -> side < 0 ? 1.4 : 1.392;
+            case 0xe263 -> side < 0 ? .508 : .5;
+            case 0xe264 -> side < 0 ? 1.748 : .7;
+            case 0xe267 -> side < 0 ? 1.756 : 1.34;
+            default -> side < 0 ? 1.76 : 1.4;
+        };
+        double enclosing = switch (display) {
+            case ROUND -> side < 0 ? .988 : .992;
+            case SQUARE -> side < 0 ? .752 : .748;
+            default -> 0;
+        };
+        return Math.max(reach, enclosing) * magnification;
+    }
+
+    private double width(AccidentalSpacing spacing, int code) {
+        return spacing.authored() ? inkWidth(code) : advance(code);
+    }
+
+    private double enclosure(AccidentalSpacing spacing) {
+        if (spacing.authored()) return switch (display) {
+            case ROUND -> .564 + spacing.enclosureGap();
+            case SQUARE -> .308 + spacing.enclosureGap();
+            default -> 0;
+        };
         return switch (display) {
             case ROUND -> .69;
             case SQUARE -> .44;
@@ -172,22 +218,27 @@ public record Accidental(String name, Display display, double centOffset, double
         };
     }
 
-    double width() { return magnification * (advance(code()) + 2 * enclosure()); }
+    double width() { return width(AccidentalSpacing.STANDARD); }
+    double width(AccidentalSpacing spacing) { return magnification * (width(spacing, code()) + 2 * enclosure(spacing)); }
 
     void draw(List<Scene.Ink> ink, double x, double y, double size) {
         draw(ink, x, y, size, NoteColors.BLACK);
     }
 
     void draw(List<Scene.Ink> ink, double x, double y, double size, int argb) {
+        draw(ink, x, y, size, argb, AccidentalSpacing.STANDARD);
+    }
+
+    void draw(List<Scene.Ink> ink, double x, double y, double size, int argb, AccidentalSpacing spacing) {
         int code = code();
         if (code == 0 || display == Display.HIDDEN) return;
         x += offset.x();
         y += offset.y();
         size *= magnification;
-        double inset = enclosure();
+        double inset = enclosure(spacing);
         int left = display == Display.ROUND ? 0xe26a : 0xe26c;
         if (inset > 0) ink.add(new Scene.Glyph(left, x, y, size, true, size, argb));
         ink.add(new Scene.Glyph(code, x + (inset + Microtone.origin(code)) * size, y, size, true, size, argb));
-        if (inset > 0) ink.add(new Scene.Glyph(left + 1, x + (inset + advance(code) + .12) * size, y, size, true, size, argb));
+        if (inset > 0) ink.add(new Scene.Glyph(left + 1, x + (inset + width(spacing, code) + (spacing.authored() ? spacing.enclosureGap() : .12)) * size, y, size, true, size, argb));
     }
 }

@@ -15,6 +15,8 @@ final class SystemSpacingTest {
         finalSystemSpacing();
         writtenSpacing();
         nativeSpacingControls();
+        legacyVerticalSpacing();
+        writtenEnsembleSpacing();
         flagClearance();
         lineEnding();
     }
@@ -50,6 +52,90 @@ final class SystemSpacingTest {
         check(limits.withStaffVisibility(StaffVisibility.FIT).horizontalStyle().equals(style),
                 "retain spacing through display policy");
         check(Layout.prepare(limits, limits.paper()).boxes().size() > systems, "authored measure and note clearances");
+    }
+
+    private static void legacyVerticalSpacing() throws Exception {
+        String chord = "<Chord><durationType>whole</durationType><Note><pitch>%s</pitch><tpc>%s</tpc></Note></Chord>";
+        String upper = "<Measure>" + chord.formatted(64, 18)
+                + "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>";
+        String lower = "<Measure>" + chord.formatted(48, 14) + "</Measure>";
+        String source = """
+                <museScore version="2.06"><Score>%s
+                  <Part><Staff id="1"><StaffType group="pitched"/><bracket type="1" span="2"/></Staff>
+                    <Staff id="2"><defaultClef>F</defaultClef><StaffType group="pitched"/><distOffset>0.75</distOffset></Staff>
+                  </Part>
+                  <Staff id="1">%s</Staff><Staff id="2">%s</Staff>
+                </Score></museScore>
+                """;
+        for (String style : List.of("", "<Style/>")) {
+            Score score = nativeScore(source.formatted(style, upper.repeat(3), lower.repeat(3)));
+            var spacing = score.paper().spacing();
+            check(spacing.fill() == 0 && spacing.maxGap() == 15 && spacing.staves().brace() == 6.5
+                    && spacing.staves().clearance() == .5, "legacy native defaults use fixed vertical spread");
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var rules = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                    .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+            check(rules.size() == 30, "three written piano systems");
+            for (int row = 0; row < 3; row++) {
+                int first = row * 10;
+                check(Math.abs(rules.get(first + 5) - rules.get(first + 4) - 7.25) < 1e-6,
+                        "legacy brace gap and authored staff offset");
+                if (row > 0) check(Math.abs(rules.get(first) - rules.get(first - 1) - 15) < 1e-6,
+                        "legacy default maximum inter-system distance");
+            }
+        }
+        String authored = "<Style><enableVerticalSpread>1</enableVerticalSpread><staffDistance>9</staffDistance>"
+                + "<akkoladeDistance>7</akkoladeDistance><minVerticalDistance>1.25</minVerticalDistance></Style>";
+        var spacing = nativeScore(source.formatted(authored, upper, lower)).paper().spacing();
+        check(spacing.fill() == 6 && spacing.maxGap() == 32 && spacing.staves().clearance() == 1.25
+                && spacing.staves().ordinary() == 9, "explicit legacy vertical controls take precedence");
+    }
+
+    private static Score writtenEnsemble(int staves, int rows, boolean braced) throws Exception {
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String line = "<Measure><voice>" + note + "</voice>%s</Measure>";
+        String lineBreak = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
+        var definition = new StringBuilder("<museScore version='4.70'><Score>");
+        if (braced) definition.append("<Part>");
+        for (int staff = 1; staff <= staves; staff++) {
+            if (!braced) definition.append("<Part>");
+            definition.append("<Staff id='").append(staff)
+                    .append("'><StaffType group='pitched'/>");
+            if (braced && staff == 1) definition.append("<bracket type='1' span='").append(staves).append("'/>");
+            definition.append("</Staff>");
+            if (!braced) definition.append("</Part>");
+        }
+        if (braced) definition.append("</Part>");
+        for (int staff = 1; staff <= staves; staff++) {
+            definition.append("<Staff id='").append(staff).append("'>");
+            for (int i = 0; i < rows; i++)
+                definition.append(line.formatted(staff == 1 && i + 1 < rows ? lineBreak : ""));
+            definition.append("</Staff>");
+        }
+        return nativeScore(definition.append("</Score></museScore>").toString());
+    }
+
+    private static void writtenEnsembleSpacing() throws Exception {
+        for (int staves : new int[]{2, 3, 4}) {
+            int rows = staves == 4 ? 10 : 7;
+            List<Integer> expected = staves == 2 ? List.of(6, 1)
+                    : staves == 3 ? List.of(4, 3) : List.of(3, 3, 3, 1);
+            for (boolean braced : new boolean[]{false, true}) {
+                Score source = writtenEnsemble(staves, rows, braced);
+                var pages = Layout.pages(source, source.paper());
+                check(pages.stream().map(p -> p.end() - p.first()).toList().equals(expected),
+                        "complete written systems fill ensemble pages in source order");
+            }
+        }
+        for (boolean braced : new boolean[]{false, true}) {
+            Score source = writtenEnsemble(2, 3, braced);
+            var scene = Layout.pages(source, source.paper()).get(0).scene();
+            var rules = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                    .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+            double staff = rules.get(5) - rules.get(4), system = rules.get(10) - rules.get(9);
+            check(Math.abs(staff - (braced ? 6.5 : 8.114)) < .2, "weighted inner staff spread");
+            check(Math.abs(system - (braced ? 22.704 : 20.284)) < .5, "weighted system spread and brace cap");
+        }
     }
 
     private static void lineEnding() throws Exception {

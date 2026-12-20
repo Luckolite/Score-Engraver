@@ -14,7 +14,7 @@ import static org.scoreengraver.Scene.*;
 
 /** Resolve part-wide slurs and slides before local pairing, then fit them after staff spacing. */
 final class CrossSlurs {
-    private record Key(int scope, int number, CurveKind kind) {}
+    private record Key(int scope, int number, CurveKind kind, String voice, Integer pitch, double alteration) {}
     private record Tip(int staff, int bar, int index, Event event, Endpoint mark) {
         Anchor find(List<Anchor> notes) {
             for (var a : notes)
@@ -55,14 +55,19 @@ final class CrossSlurs {
                     for (int i = 0; i < events.size(); i++) {
                         var event = events.get(i);
                         for (var mark : event.style().endpoints())
-                            if ((mark.kind() == CurveKind.SLUR || mark.kind().connectsHeads()) && mark.number() >= 0)
+                            if ((mark.kind() == CurveKind.SLUR || mark.kind().connectsHeads()
+                                    || mark.kind() == CurveKind.TIE && mark.slurScope() != 0) && mark.number() >= 0)
                                 tips.add(new Tip(staff, bar, i, event, mark));
                     }
                 }
                 tips.sort(Comparator.comparing((Tip t) -> new HorizontalLayout.Column(t.event))
                         .thenComparing(t -> t.mark.start()));
                 for (Tip tip : tips) {
-                    var key = new Key(tip.mark.slurScope(), tip.mark.number(), tip.mark.kind());
+                    boolean xmlTie = tip.mark.kind() == CurveKind.TIE && tip.mark.slurScope() > 0;
+                    boolean pitchTie = tip.mark.kind() == CurveKind.TIE && tip.mark.slurScope() != NativeSpanners.CROSS_TRACK_TIE_SCOPE;
+                    var key = new Key(tip.mark.slurScope(), tip.mark.number(), tip.mark.kind(),
+                            xmlTie ? tip.event.voice() : "", pitchTie ? tip.event.step() : null,
+                            pitchTie ? tip.event.alteration() : 0);
                     if (tip.mark.start()) open.computeIfAbsent(key, k -> new ArrayList<>()).add(tip);
                     else if (open.containsKey(key)) {
                         var starts = open.get(key);
@@ -101,7 +106,15 @@ final class CrossSlurs {
     int fragments(int first, int end, boolean slides) {
         int count = 0;
         for (var span : spans)
-            if (span.from.mark.kind().connectsHeads() == slides && span.intersects(first, end)) count++;
+            if (span.from.mark.kind() != CurveKind.TIE && span.from.mark.kind().connectsHeads() == slides
+                    && span.intersects(first, end)) count++;
+        return count;
+    }
+
+    int tieFragments(int first, int end) {
+        int count = 0;
+        for (var span : spans)
+            if (span.from.mark.kind() == CurveKind.TIE && span.intersects(first, end)) count++;
         return count;
     }
 
@@ -138,6 +151,14 @@ final class CrossSlurs {
         return new SlurPlacement.Tip(anchor, source.event, bar, null, true);
     }
 
+    private static int stem(Score score, Tip tip, Anchor anchor) {
+        if (anchor != null) return anchor.stem();
+        Bar bar = score.staves().get(tip.staff).get(tip.bar);
+        for (Chord chord : Chord.plan(bar))
+            for (Chord.Head head : chord.heads()) if (head.index() == tip.index) return chord.direction();
+        return tip.event.stem();
+    }
+
     void draw(Score score, int first, int end, double left, double right, double[] tops,
               List<Anchor> notes, List<Ink> ink) {
         for (var span : spans) {
@@ -171,13 +192,26 @@ final class CrossSlurs {
                 if (slide != null) ink.add(slide.withColor(span.from.mark.appearance().argb()));
                 continue;
             }
-            int direction = span.from.mark.direction();
-            if (direction == 0) {
-                if (a != null) directions.put(span, a.stem() > 0 ? -1 : 1);
+            boolean tie = span.from.mark.kind() == CurveKind.TIE;
+            int direction = span.from.mark.direction() != 0 ? span.from.mark.direction() : span.to.mark.direction();
+            boolean automatic = direction == 0;
+            if (automatic) {
+                if (tie) {
+                    if (!directions.containsKey(span)) {
+                        boolean sourceUpper = span.from.staff < span.to.staff;
+                        Tip upperTip = sourceUpper ? span.from : span.to;
+                        Anchor upper = sourceUpper ? a : b;
+                        directions.put(span, stem(score, upperTip, upper) > 0 ? -1 : 1);
+                    }
+                } else if (a != null) directions.put(span, span.from.event.grace() || a.stem() > 0 ? -1 : 1);
                 direction = directions.getOrDefault(span, 1);
             }
-            Curve curve = SlurFit.fit(line, opening ? null : a, b, direction,
-                    span.from.mark.direction() == 0 && a != null && b != null && !opening, a != null && span.from.event.grace());
+            Curve curve;
+            if (tie) {
+                double pitch = a != null ? a.y() : b != null ? b.y() : line.top() + line.height() / 2;
+                curve = TieFit.fit(line, bar, a, b, pitch - line.top(), direction, automatic);
+            } else curve = SlurFit.fit(line, opening ? null : a, b, direction,
+                    automatic && a != null && b != null && !opening, a != null && span.from.event.grace());
             int fragment = fragments.getOrDefault(span, 0);
             if (curve != null) {
                 double sourceScale = score.systemLayout().staffSize(span.from.staff, first);
@@ -189,7 +223,8 @@ final class CrossSlurs {
                             span.to.mark.slurPlacement(),
                             closing ? boundaryTip(score, span.to, staff, end - 1, curve.endX(), curve.endY(), tops[staff], factor)
                                     : xmlTip(score, b, span.to.mark.slurPlacement(), notes, first, end, left, right));
-                ink.add(score.systemLayout().slurs().apply(curve, sourceScale).withColor(span.from.mark.appearance().argb()));
+                var weights = tie ? score.systemLayout().ties() : score.systemLayout().slurs();
+                ink.add(weights.apply(curve, sourceScale).withColor(span.from.mark.appearance().argb()));
             }
             if (!span.from.mark.slurPlacement().segments().isEmpty()) {
                 if (span.to.bar >= end) fragments.put(span, fragment + 1);

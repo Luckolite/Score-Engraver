@@ -49,7 +49,8 @@ final class NoteOffsets {
         if (chord == Offset.ZERO && stem == Offset.ZERO && extension == 0)
             return defaults.note(head, dots, HeadSide.AUTO, side).withStemTip(stemTip);
         return new Placement(chord, head, stem, Offset.ZERO, dots, HeadSide.AUTO, side, extension)
-                .withStemWidth(defaults.stemWidth()).withDotStyle(defaults.dotStyle()).withStemTip(stemTip);
+                .withStemWidth(defaults.stemWidth()).withDotStyle(defaults.dotStyle())
+                .withAccidentalSpacing(defaults.accidentalSpacing()).withStemTip(stemTip);
     }
 
     static Offset relative(Element item) {

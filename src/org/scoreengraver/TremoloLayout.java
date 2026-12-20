@@ -15,14 +15,34 @@ final class TremoloLayout {
 
     // Alternating strokes stay nearly level even across large leaps.
     static double slope(Stem first, Stem last, double slope) {
-        if (last.x() == first.x()) return 0;
-        double limit = .25 / Math.abs(last.x() - first.x());
+        double span = Math.abs(last.x() - first.x());
+        var mark = first.note().style().tremolo();
+        if (mark.appearance().nativeGeometry() && first.note().stemmedValue() && last.note().stemmedValue())
+            span = Math.abs(last.axis() - first.axis()) + (first.width() + last.width()) / 2;
+        if (span == 0) return 0;
+        double limit = .25 / span;
         return Math.max(-limit, Math.min(limit, slope));
     }
 
+    private record PairInk(double thickness, double gap, boolean connected) {
+        double depth(int strokes) { return thickness + gap * (strokes - 1); }
+    }
+
+    private static PairInk pairInk(Score.Event note, boolean connectable, boolean tab) {
+        var mark = note.style().tremolo();
+        var shape = note.style().beamShape();
+        var appearance = mark.appearance();
+        if (!appearance.nativeGeometry()) return new PairInk(shape.dimensions().width(), tab ? .75 : .8, false);
+        boolean connected = connectable && !tab && appearance.pairMode() != TremoloAppearance.PairMode.DETACHED;
+        double gap = shape.dimensions().gap();
+        if (connected && appearance.pairMode() == TremoloAppearance.PairMode.CONNECTED_COMPACT) gap -= .07;
+        return new PairInk(shape.dimensions().width(), Math.max(.05, gap), connected);
+    }
+
     static double halfDepth(Stem first) {
-        var mark = first.note().style().tremolo();
-        return (.25 + .4 * (mark.strokes() - 1)) * first.size() * mark.scale();
+        var note = first.note();
+        var mark = note.style().tremolo();
+        return pairInk(note, note.stemmedValue(), false).depth(mark.strokes()) * first.size() * mark.scale() / 2;
     }
 
     static void betweenStaves(List<Ink> ink, List<Stem> group, double center, double slope) {
@@ -48,9 +68,14 @@ final class TremoloLayout {
     static double minimum(Stem stem, boolean beamed, boolean pair) {
         var mark = stem.note().style().tremolo();
         if (mark == null || mark.kind() == Tremolo.Kind.STOP) return 0;
-        double depth = mark.kind() == Tremolo.Kind.BUZZ
-                ? mark.symbol().height() * mark.scale() - Tremolo.Unmeasured.BUZZ.height()
-                : ((mark.strokes() - 1) * .8 + .5) * mark.scale() - .5;
+        var appearance = mark.appearance();
+        double depth;
+        if (mark.kind() == Tremolo.Kind.BUZZ)
+            depth = mark.symbol().height() * mark.scale() - Tremolo.Unmeasured.BUZZ.height();
+        else if (pair) depth = pairInk(stem.note(), stem.note().stemmedValue(), false).depth(mark.strokes()) * mark.scale() - .5;
+        else if (appearance.nativeGeometry())
+            depth = ((mark.strokes() - 1) * appearance.distance() + 2 * appearance.thickness()) * mark.scale() - 1;
+        else depth = ((mark.strokes() - 1) * .8 + .5) * mark.scale() - .5;
         return Math.max(0, depth) + (pair ? 1.85 : 2.15 + inset(stem, beamed))
                 + Math.abs(mark.offset().y()) / stem.size();
     }
@@ -73,7 +98,7 @@ final class TremoloLayout {
 
     private static double tabHalfHeight(Tremolo mark) {
         return (mark.kind() == Tremolo.Kind.BUZZ ? mark.symbol().height() / 2 + .096
-                : .5 + .4 * (mark.strokes() - 1)) * mark.scale();
+                : mark.appearance().thickness() + mark.appearance().distance() * (mark.strokes() - 1) / 2) * mark.scale();
     }
 
     private static double tabFlagClearance(Score.Event note, boolean beamed) {
@@ -113,35 +138,89 @@ final class TremoloLayout {
             ink.add(new Glyph(symbol.code, x, middle, size, false, size, mark.argb()));
             return;
         }
+        var appearance = mark.appearance();
+        double half = appearance.width() * size / 2;
+        double thickness = appearance.thickness() * size;
         for (int i = 0; i < mark.strokes(); i++) {
-            double y = middle + (i - (mark.strokes() - 1) * .5) * .8 * size;
-            ink.add(new Beam(x - .60 * size, y, x + .60 * size, y - .5 * size, .5 * size, Stroke.TREMOLO, mark.argb()));
+            double y = middle + (i - (mark.strokes() - 1) * .5) * appearance.distance() * size;
+            ink.add(new Beam(x - half, y, x + half, y - thickness, thickness, Stroke.TREMOLO, mark.argb()));
         }
     }
 
-    static void tabPair(List<Ink> ink, Tremolo mark, double start, double y, double end, double endY, int sign) {
+    static void tabPair(List<Ink> ink, Score.Event first, Score.Event last, TabStyle tab,
+                        double start, double y, double end, double endY, int sign) {
         if (end <= start) return;
-        pairAt(ink, mark, start, end, start, y, (endY - y) / (end - start), sign, 1, .75);
+        var mark = first.style().tremolo();
+        PairInk metrics = pairInk(first, false, true);
+        double slope = (endY - y) / (end - start);
+        if (!mark.appearance().nativeGeometry()) {
+            double pad = Math.min((end - start) * .2, .6);
+            pairAt(ink, mark, start + pad, end - pad, start, y, slope, sign, 1, metrics);
+            return;
+        }
+        boolean aStem = tabStemmed(tab, first), bStem = tabStemmed(tab, last);
+        double a = aStem ? start : start + sign * fretRadius(tab, first);
+        double b = bStem ? end : end + sign * fretRadius(tab, last);
+        double leftPad = aStem ? 1 - Chord.stemWidth(first) / 2 : 1;
+        double rightPad = bStem ? 1 - Chord.stemWidth(last) / 2 : 1;
+        nativePair(ink, mark, a, b, start, y, slope, sign, 1, metrics, leftPad, rightPad);
+    }
+
+    private static boolean tabStemmed(TabStyle tab, Score.Event note) {
+        return !tab.stemless() && !note.style().placement().stemless() && note.value() > 1
+                && (note.value() != 2 || tab.minim() != TabStyle.Minim.NONE);
+    }
+
+    private static double fretRadius(TabStyle tab, Score.Event note) {
+        if (note.style().fret() == null) return 0;
+        var fret = new TabNumber(0, 0, note.style().fret().number(), false, tab,
+                note.style().head() == Notehead.CROSS, note.headScale());
+        return fret.halfWidth() - tab.font().padding();
     }
 
     static void pair(List<Ink> ink, Stem first, Stem last, double baseline, double slope) {
         int sign = first.direction();
         double size = first.size();
-        boolean whole = !first.note().stemmedValue();
-        double a = whole ? first.x() : first.axis();
-        double b = whole ? last.x() : last.axis();
-        pairAt(ink, first.note().style().tremolo(), a, b, first.axis(), baseline, slope, sign, size, .8);
+        boolean aStem = first.note().stemmedValue(), bStem = last.note().stemmedValue();
+        var mark = first.note().style().tremolo();
+        PairInk metrics = pairInk(first.note(), aStem && bStem, false);
+        if (!mark.appearance().nativeGeometry()) {
+            double a = aStem ? first.axis() : first.x();
+            double b = aStem ? last.axis() : last.x();
+            double pad = Math.min((b - a) * .2, .6 * size);
+            pairAt(ink, mark, a + pad, b - pad, first.axis(), baseline, slope, sign, size, metrics);
+            return;
+        }
+        double a = aStem ? first.axis() : first.x() + first.direction() * first.baseNote().printedHeadRadius() * first.baseSize();
+        double b = bStem ? last.axis() : last.x() + last.direction() * last.baseNote().printedHeadRadius() * last.baseSize();
+        double leftPad = metrics.connected() ? -first.width() / 2 : size - (aStem ? first.width() / 2 : 0);
+        double rightPad = metrics.connected() ? -last.width() / 2 : size - (bStem ? last.width() / 2 : 0);
+        nativePair(ink, mark, a, b, first.axis(), baseline, slope, sign, size, metrics, leftPad, rightPad);
     }
 
-    private static void pairAt(List<Ink> ink, Tremolo mark, double start, double end, double origin,
-                               double baseline, double slope, int sign, double size, double spacing) {
+    private static void nativePair(List<Ink> ink, Tremolo mark, double start, double end, double origin,
+                                   double baseline, double slope, int sign, double size, PairInk metrics,
+                                   double leftPad, double rightPad) {
         if (end <= start) return;
-        double inset = Math.min((end - start) * .2, .6 * size);
-        double left = start + inset, right = end - inset;
+        double padding = leftPad + rightPad;
+        if (padding > 0 && end - start - padding < .5 * size) {
+            double fit = Math.max(0, (end - start - .5 * size) / padding);
+            leftPad *= fit;
+            rightPad *= fit;
+        }
+        pairAt(ink, mark, start + leftPad, end - rightPad, origin, baseline, slope, sign, size, metrics);
+    }
+
+    private static void pairAt(List<Ink> ink, Tremolo mark, double left, double right, double origin,
+                               double baseline, double slope, int sign, double size, PairInk metrics) {
+        if (right <= left) return;
+        double scale = size * mark.scale();
+        double thickness = metrics.thickness * scale;
+        if (mark.appearance().nativeGeometry()) thickness *= Math.sqrt(1 + slope * slope);
         for (int i = 0; i < mark.strokes(); i++) {
-            double y = baseline + sign * i * spacing * size * mark.scale() + mark.offset().y();
+            double y = baseline + sign * i * metrics.gap * scale + mark.offset().y();
             ink.add(new Beam(left + mark.offset().x(), y + slope * (left - origin), right + mark.offset().x(),
-                    y + slope * (right - origin), sign * .5 * size * mark.scale(), Stroke.ALTERNATING, mark.argb()));
+                    y + slope * (right - origin), sign * thickness, Stroke.ALTERNATING, mark.argb()));
         }
     }
 }

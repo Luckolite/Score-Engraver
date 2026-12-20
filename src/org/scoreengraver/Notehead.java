@@ -267,6 +267,33 @@ public enum Notehead {
     // contour. Direction is in page coordinates, negative above the staff.
     static double verticalReach(int code, int side) {
         return switch (code) {
+            case 0xe0a0, 0xe0a6, 0xe0ac, 0xe0b0, 0xe0ba, 0xe0c3, 0xe0d7, 0xe0df -> .62;
+            case 0xe0a1 -> side < 0 ? .792 : .760;
+            case 0xe0ce -> side < 0 ? .728 : .720;
+            case 0xe0cf -> side < 0 ? .668 : .660;
+            case 0xe0d0 -> side < 0 ? .672 : .656;
+            case 0xe0d1 -> side < 0 ? .640 : .568;
+            case 0xe0d2 -> side < 0 ? .672 : .536;
+            case 0xe0d3 -> side < 0 ? .592 : .628;
+            case 0xe0d4 -> side < 0 ? .604 : .616;
+            case 0xe0d5 -> side < 0 ? .672 : .716;
+            case 0xe0d6 -> side < 0 ? .676 : .712;
+            case 0xe0d8, 0xe0d9, 0xe0db, 0xe0dd -> .564;
+            case 0xe0e4 -> side < 0 ? .668 : .684;
+            case 0xe0e5 -> side < 0 ? .668 : .648;
+            case 0xe0f5, 0xe0f6 -> .724;
+            case 0xe12c -> side < 0 ? .620 : .660;
+            case 0xe12e -> side < 0 ? .744 : .620;
+            case 0xe132 -> side < 0 ? .5 : .604;
+            case 0xe134 -> side < 0 ? .560 : .5;
+            case 0xe135 -> side < 0 ? .5 : .708;
+            case 0xe137 -> side < 0 ? .804 : .5;
+            case 0xe142, 0xe145 -> side < 0 ? .5 : .54;
+            case 0xe144, 0xe147 -> side < 0 ? .54 : .5;
+            case 0xe1b0 -> .548;
+            case 0xe1b1 -> .552;
+            case 0xe1b8 -> side < 0 ? .544 : .556;
+            case 0xe1b9 -> side < 0 ? .548 : .552;
             case 0xe0e6 -> side < 0 ? .844 : .9;
             case 0xe0e7 -> side < 0 ? .852 : .872;
             case 0xe0ab -> .676;

@@ -7,6 +7,7 @@ import static org.scoreengraver.Xml.*;
 public record NoteSize(double chord, double head) {
     static final NoteSize NORMAL = new NoteSize(1, 1);
     static final double DEFAULT_CUE = .7;
+    static final double GRACE_SCALE = .68;
 
     public NoteSize {
         if (!valid(chord) || !valid(head)) throw new IllegalArgumentException("Invalid note size");

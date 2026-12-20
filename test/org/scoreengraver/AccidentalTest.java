@@ -20,6 +20,9 @@ final class AccidentalTest {
 
     static void run(Path file) throws Exception {
         columns();
+        inkEnvelopes();
+        wideNeighborSigns();
+        authoredSpacing(file);
         ledgerOverhang();
         ledgerSpans();
         quarterTones(file);
@@ -68,6 +71,93 @@ final class AccidentalTest {
             throw new AssertionError("Narrow signs preserve the right bearing and column gap");
         if (sharp + 1 >= flat || Math.abs(lanes.width() - (1.18 + 1.09 + .86 + .22)) > 1e-6)
             throw new AssertionError("A sharp cannot reuse the narrower natural column");
+    }
+
+    private static void inkEnvelopes() {
+        Accidental upper = Accidental.explicit("natural-sharp"), lower = Accidental.explicit("flat");
+        for (var spacing : List.of(AccidentalSpacing.STANDARD, new AccidentalSpacing(true, .25, .25, .175, .51))) {
+            var lanes = new Accidentals.Columns(spacing);
+            double a = lanes.place(0, upper, 0), b = lanes.place(3, lower, 0);
+            if (a <= b + lower.width(spacing))
+                throw new AssertionError("A flat's upper stem overlaps a sharp three spaces above");
+
+            var close = new Accidentals.Columns(spacing);
+            Accidental doubleSharp = Accidental.explicit("double-sharp");
+            if (close.place(0, doubleSharp, 0) != close.place(1.5, doubleSharp, 0))
+                throw new AssertionError("Compact signs should share a clear column");
+
+            var enclosed = new Accidentals.Columns(spacing);
+            var bracketed = new Accidental("double-sharp", Accidental.Display.ROUND);
+            if (enclosed.place(0, bracketed, 0) == enclosed.place(1.5, bracketed, 0))
+                throw new AssertionError("Parentheses contribute their own ink to collision clearance");
+
+            var arrows = new Accidentals.Columns(spacing);
+            var tall = new Accidental("flat-up", Accidental.Display.ROUND);
+            double first = arrows.place(0, tall, 0), second = arrows.place(2.5, lower, 0);
+            if (first <= second + lower.width(spacing))
+                throw new AssertionError("Tall accidental variants respect their vertical ink bounds");
+        }
+    }
+
+    private static void wideNeighborSigns() throws Exception {
+        String signed = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<voice>1</voice><type>quarter</type><stem>up</stem><accidental>sharp</accidental></note>";
+        for (String head : List.of("<notehead smufl='noteheadClusterDoubleWholeBottom'>other</notehead>",
+                "<notehead-text><display-text>WIDE</display-text></notehead-text>")) {
+            for (boolean separate : List.of(false, true)) {
+                String neighbor = "<note>" + (separate ? "" : "<chord/>") + "<pitch><step>"
+                        + (separate ? "A" : "F") + "</step><octave>4</octave></pitch><duration>1</duration><voice>"
+                        + (separate ? "2" : "1") + "</voice><type>quarter</type><stem>"
+                        + (separate ? "down" : "up") + "</stem>" + head + "</note>";
+                var score = TestScores.parse("<measure>" + signed + (separate ? "<backup><duration>1</duration></backup>" : "")
+                        + neighbor + "</measure>");
+                var scene = Layout.engrave(score, 115);
+                var glyphs = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph).map(Glyph.class::cast).toList();
+                var sharp = glyphs.stream().filter(Glyph::noteAccidental).findFirst().orElseThrow();
+                var wide = glyphs.stream().filter(g -> Notehead.radius(g.code()) > 0)
+                        .max(java.util.Comparator.comparingDouble(g -> Notehead.radius(g.code()) * g.scale())).orElseThrow();
+                if (sharp.x() + Accidental.inkWidth(sharp.code()) * sharp.scale() > wide.x())
+                    throw new AssertionError("Accidental collides with adjacent wide head");
+            }
+        }
+    }
+
+    private static void authoredSpacing(Path file) throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>%d</pitch><tpc>%d</tpc>"
+                + "<Accidental><subtype>accidentalSharp</subtype><role>1</role>%s</Accidental></Note></Chord>";
+        for (boolean custom : new boolean[]{false, true}) {
+            String style = custom ? "<accidentalNoteDistance>.8</accidentalNoteDistance><accidentalDistance>.6</accidentalDistance>"
+                    + "<bracketedAccidentalPadding>.6</bracketedAccidentalPadding>" : "";
+            String xml = "<museScore version='4.7'><Score><Style>" + style + "</Style><Staff id='1'><Measure><voice>"
+                    + note.formatted(66, 20, "") + note.formatted(61, 21, "")
+                    + note.formatted(65, 25, "<bracket>1</bracket>")
+                    + note.formatted(68, 22, "<bracket>2</bracket>") + "</voice></Measure></Staff></Score></museScore>";
+            var score = read(file, xml);
+            var scene = Layout.engrave(score, 125);
+            var events = score.staves().get(0).get(0).events();
+            var ink = scene.ink().stream().filter(op -> op instanceof Glyph g && g.noteAccidental())
+                    .map(Glyph.class::cast).sorted(java.util.Comparator.comparingDouble(Glyph::x)).toList();
+            if (ink.size() != 8) throw new AssertionError("Native authored signs");
+            double gap = custom ? .8 : .25;
+            double ledgerGap = custom ? .8 : .51;
+            double bracket = custom ? .6 : .175;
+            double head = events.get(0).printedHeadRadius();
+            if (Math.abs(scene.anchors().get(0).headX() - head - ink.get(0).x() - Accidental.inkWidth(0xe262) - gap) > .001
+                    || Math.abs(scene.anchors().get(1).headX() - head - ink.get(1).x() - Accidental.inkWidth(0xe262) - ledgerGap) > .001)
+                throw new AssertionError("Native in-staff/ledger accidental-to-head gap");
+            for (int index : new int[]{2, 5}) {
+                double width = index == 2 ? .564 : .308;
+                if (Math.abs(ink.get(index + 1).x() - ink.get(index).x() - width - bracket) > .001
+                        || Math.abs(ink.get(index + 2).x() - ink.get(index + 1).x() - Accidental.inkWidth(0xe262) - bracket) > .001)
+                    throw new AssertionError("Native authored enclosure padding");
+            }
+            AccidentalSpacing spacing = AccidentalSpacing.of(events.get(0));
+            var lanes = new Accidentals.Columns(spacing);
+            double first = lanes.place(0, Accidental.explicit("sharp"), 0);
+            double second = lanes.place(1, Accidental.explicit("sharp"), 0);
+            if (Math.abs(first - second - Accidental.inkWidth(0xe262) - (custom ? .6 : .25)) > .001)
+                throw new AssertionError("Native authored column gap");
+        }
     }
 
     private static void quarterTones(Path file) throws Exception {

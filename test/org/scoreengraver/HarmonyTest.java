@@ -175,6 +175,12 @@ public final class HarmonyTest {
         }
         check("C♯/E♯", sharp + "<kind>major</kind><inversion>1</inversion>");
         check("Cdim7/B♭♭", c + "<kind>diminished-seventh</kind><inversion>3</inversion>");
+        check("C Tristan/F♯", c + "<kind>Tristan</kind><inversion>1</inversion>");
+        check("C Tristan/A♯", c + "<kind>Tristan</kind><inversion>2</inversion>");
+        check("C Tristan/D♯", c + "<kind>Tristan</kind><inversion>3</inversion>");
+        check("C Tristan/F♯", c + "<kind>Tristan</kind><inversion>2</inversion>"
+                + "<bass><bass-step>F</bass-step><bass-alter>1</bass-alter></bass>");
+
         check("C7♭5/G♭", c + """
                 <kind>dominant</kind><inversion>2</inversion>
                 <degree><degree-value>5</degree-value><degree-alter>-1</degree-alter><degree-type>alter</degree-type></degree>
@@ -217,7 +223,6 @@ public final class HarmonyTest {
         check("C7 | Dm/F", c + "<kind>dominant</kind><root><root-step>D</root-step></root>"
                 + "<kind>minor</kind><inversion>1</inversion>");
         check("N.C.", c + "<kind>none</kind>");
-        check("C(+0.5)m", "<root><root-step>C</root-step><root-alter>0.5</root-alter></root><kind>minor</kind>");
         roman();
         denseChart();
         chordAlignment();
@@ -225,6 +230,12 @@ public final class HarmonyTest {
         nativeNumbers();
         ChordSpellingTest.run();
         alteredDegrees();
+        microtonalHarmony();
+        compositeHarmony();
+        musicXmlComponentStyles();
+        musicXmlComponentPositions();
+        harmonyGroupAlignment();
+        nativeJazzTypography();
         nativeFonts();
         nativeFrames();
         chartFonts();
@@ -239,6 +250,300 @@ public final class HarmonyTest {
                 List.of("f♭♭m7/g", "Cmaj7/f♭♭", "N.C."));
         DegreeStackTest.main(args);
         System.out.println("Harmony checks passed");
+    }
+
+    private static void microtonalHarmony() throws Exception {
+        String xml = """
+                <score-partwise><part><measure>
+                <harmony font-family="Courier New" color="#123456"><root><root-step>C</root-step><root-alter>0.5</root-alter></root>
+                  <kind stack-degrees="yes">dominant</kind><bass><bass-step>G</bass-step><bass-alter>-1.5</bass-alter></bass>
+                  <degree><degree-value>9</degree-value><degree-alter>-0.5</degree-alter><degree-type>alter</degree-type></degree>
+                  <degree><degree-value>11</degree-value><degree-alter>1.5</degree-alter><degree-type>alter</degree-type></degree>
+                </harmony><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var mark = score.staves().get(0).get(0).directions().stream().filter(d -> d.mark() == Score.Mark.HARMONY).findFirst().orElseThrow();
+        if (!mark.value().contains("(+0.5)") || !mark.value().contains("(-0.5)") || !mark.value().contains("(-1.5)") || mark.stacks().size() != 1)
+            throw new AssertionError("Microtonal chord spellings retain exact source alterations");
+        var scene = Layout.engrave(score, 80);
+        String svg = Svg.render(scene, new byte[0]);
+        var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var runs = root.getElementsByTagName("text");
+        var glyphs = new java.util.ArrayList<Integer>();
+        for (int i = 0; i < runs.getLength(); i++) {
+            String value = runs.item(i).getTextContent();
+            if (!value.isEmpty() && Microtone.glyph(value.codePointAt(0)) != null) glyphs.add(value.codePointAt(0));
+        }
+        if (!glyphs.equals(List.of(0xe282, 0xe280, 0xe283, 0xe281)) || !svg.contains("Courier New") || !svg.contains("#123456"))
+            throw new AssertionError("Microtonal chord and stacked degree signs use music glyphs independent of the authored text family: " + glyphs);
+        var roman = new Scene(32, 20, List.of(new Scene.Label(Score.Mark.HARMONY, "(+0.5)IV7", 10, 8)), List.of());
+        if (!RomanHarmony.root("(+0.5)IV") || !Svg.render(roman, new byte[0]).contains("&#" + 0xe282 + ";"))
+            throw new AssertionError("Microtonal Roman functions retain the numeral and accidental");
+        var number = new Scene(32, 20, List.of(new Scene.Label(Score.Mark.HARMONY, "(+0.5)37/(-0.5)5", 10, 8)), List.of());
+        String numeric = Svg.render(number, new byte[0]);
+        if (!numeric.contains("&#" + 0xe282 + ";") || !numeric.contains("&#" + 0xe280 + ";"))
+            throw new AssertionError("Microtonal Nashville roots and bass retain their signs");
+        var unknown = new Scene(32, 20, List.of(new Scene.Label(Score.Mark.HARMONY, "C(+0.37)7", 10, 8)), List.of());
+        if (!Svg.render(unknown, new byte[0]).contains("(+0.37)"))
+            throw new AssertionError("Unsupported tuning remains exact as a textual alteration");
+    }
+
+    private static void compositeHarmony() throws Exception {
+        String header = "<score-partwise><part><measure><harmony %s>";
+        String first = "<root><root-step>C</root-step></root><kind>major-seventh</kind>";
+        String second = "<root><root-step>D</root-step></root><kind>minor-seventh</kind>";
+        String footer = "</harmony><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>"
+                + "<type>whole</type></note></measure></part></score-partwise>";
+        var dimensions = new java.util.EnumMap<HarmonyStructure.Arrangement, HarmonyLayout.Metrics>(HarmonyStructure.Arrangement.class);
+        for (String arrangement : List.of("horizontal", "vertical", "diagonal")) {
+            String xml = header.formatted("arrangement='" + arrangement + "'") + first + second + footer;
+            var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var direction = score.staves().get(0).get(0).directions().get(0);
+            var structure = direction.harmonyStructure();
+            var mode = HarmonyStructure.Arrangement.read(arrangement);
+            if (!direction.value().equals("Cmaj7 | Dm7") || structure.arrangement() != mode || structure.groups().size() != 2
+                    || !Reflow.ALL.apply(score, true).staves().get(0).get(0).directions().get(0).harmonyStructure().equals(structure))
+                throw new AssertionError("Authored polychord layout survives import and reflow without changing its spelling");
+            var scene = Layout.engrave(score, 80);
+            var label = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
+            var metrics = HarmonyLayout.metrics(label.value(), label.stacks(), label.style(), structure);
+            dimensions.put(mode, metrics);
+            String svg = Svg.render(scene, new byte[0]);
+            var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+            var texts = root.getElementsByTagName("text");
+            Element c = null, d = null;
+            for (int j = 0; j < texts.getLength(); j++) {
+                Element text = (Element) texts.item(j);
+                if (text.getTextContent().equals("C")) c = text;
+                if (text.getTextContent().equals("D")) d = text;
+            }
+            if (c == null || d == null || !label.harmonyStructure().equals(structure))
+                throw new AssertionError("Each polychord group is painted and metadata reaches the scene");
+            double y1 = Double.parseDouble(c.getAttribute("y")), y2 = Double.parseDouble(d.getAttribute("y"));
+            if (mode == HarmonyStructure.Arrangement.HORIZONTAL) {
+                if (Math.abs(y1 - y2) > .001 || svg.contains("HarmonySeparator") || !svg.contains(">/</text>"))
+                    throw new AssertionError("Horizontal arrangement follows a shared baseline and slash");
+            } else if (!(y1 < y2) || !svg.contains("HarmonySeparator"))
+                throw new AssertionError("Vertical separation is visible in a stacked arrangement");
+            if (mode == HarmonyStructure.Arrangement.DIAGONAL
+                    && !(Double.parseDouble(c.getAttribute("x")) < Double.parseDouble(d.getAttribute("x"))))
+                throw new AssertionError("Diagonal arrangement also shifts the second chord right");
+        }
+        if (!(dimensions.get(HarmonyStructure.Arrangement.VERTICAL).width() < dimensions.get(HarmonyStructure.Arrangement.HORIZONTAL).width())
+                || !(dimensions.get(HarmonyStructure.Arrangement.VERTICAL).rise() > dimensions.get(HarmonyStructure.Arrangement.DIAGONAL).rise()))
+            throw new AssertionError("Polychord spacing and vertical clearance follow the actual arrangement");
+        String nested = header.formatted("arrangement='horizontal' placement='below'") + first
+                + "<bass arrangement='vertical'><bass-step>G</bass-step></bass>" + second + footer;
+        var scene = Layout.engrave(MusicXml.read(new ByteArrayInputStream(nested.getBytes(StandardCharsets.UTF_8))), 80);
+        var label = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
+        var structure = label.harmonyStructure();
+        var metrics = HarmonyLayout.metrics(label.value(), label.stacks(), label.style(), structure);
+        if (!structure.groups().get(0).arrangedBass() || structure.groups().get(1).arrangedBass()
+                || label.y() - metrics.rise() < scene.anchors().get(0).top() + 4
+                || !Svg.render(scene, new byte[0]).contains("HarmonySeparator"))
+            throw new AssertionError("A vertical bass remains nested within a horizontal polychord below the staff");
+        String custom = header.formatted("") + first + "<bass arrangement='vertical'><bass-separator> on </bass-separator>"
+                + "<bass-step>G</bass-step></bass>" + footer;
+        var customScene = Layout.engrave(MusicXml.read(new ByteArrayInputStream(custom.getBytes(StandardCharsets.UTF_8))), 80);
+        String customSvg = Svg.render(customScene, new byte[0]);
+        if (customSvg.contains("HarmonySeparator") || !customSvg.contains("> on </text>"))
+            throw new AssertionError("Authored separator text replaces the vertical rule");
+        String board = header.formatted("arrangement='vertical'") + first.replace("<kind>", "<kind stack-degrees='yes'>")
+                + "<degree><degree-value>9</degree-value><degree-alter>0</degree-alter><degree-type>add</degree-type></degree>"
+                + "<degree><degree-value>11</degree-value><degree-alter>1</degree-alter><degree-type>alter</degree-type></degree>"
+                + second + "<frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets>"
+                + "<frame-note><string>2</string><fret>1</fret></frame-note></frame>" + footer;
+        var boardScene = Layout.engrave(MusicXml.read(new ByteArrayInputStream(board.getBytes(StandardCharsets.UTF_8))), 80);
+        var diagram = Scene.leaves(boardScene.ink()).filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast)
+                .findFirst().orElseThrow();
+        var frame = diagram.frame();
+        var arranged = frame.legend().structure();
+        double base = frame.withHarmonyStructure(HarmonyStructure.NONE).gridTop(diagram.name(), diagram.stacks());
+        if (!arranged.arranged() || diagram.stacks().size() != 1 || frame.gridTop(diagram.name(), diagram.stacks()) <= base
+                || !Svg.render(boardScene, new byte[0]).contains("HarmonySeparator"))
+            throw new AssertionError("Fretboard envelopes include arranged chord rows and their localized degree stacks");
+        var boxedStyle = label.style().withEnclosure(Enclosure.BOX);
+        var box = HarmonyLayout.frame(label.value(), label.stacks(), boxedStyle, structure);
+        var enclosed = new Scene(32, 24, List.of(new Scene.Label(HARMONY, label.content(), 5, 14, boxedStyle,
+                List.of(), 0, label.stacks(), FigureStyle.STANDARD, structure)), List.of());
+        String enclosedSvg = Svg.render(enclosed, new byte[0]);
+        if (box.height() < metrics.height() || !enclosedSvg.contains("enclosure") || !enclosedSvg.contains("HarmonySeparator"))
+            throw new AssertionError("A framed composite preserves its complete height and internal separators");
+    }
+
+    private static void musicXmlComponentStyles() throws Exception {
+        String xml = """
+                <score-partwise><part><measure>
+                  <harmony font-size="10" color="#902020">
+                    <root><root-step font-family="Courier New" font-size="14" color="#008040">C</root-step>
+                      <root-alter color="#ff8800">1</root-alter></root>
+                    <kind font-size="18" color="#2040cc" font-weight="bold">minor-seventh</kind>
+                    <bass arrangement="vertical"><bass-separator color="#5522aa"> on </bass-separator>
+                      <bass-step font-size="16" color="#000000">G</bass-step>
+                      <bass-alter color="#0088aa">-0.5</bass-alter></bass>
+                    <degree><degree-value color="#cc0044">9</degree-value>
+                      <degree-alter color="#8844cc">-1</degree-alter><degree-type>alter</degree-type></degree>
+                  </harmony><note><rest/><duration>4</duration><type>whole</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var mark = score.staves().get(0).get(0).directions().get(0);
+        if (!mark.value().equals("C♯m7♭9 on G(-0.5)") || mark.style().argb() != 0xff902020)
+            throw new AssertionError("Component styles do not replace harmony semantics or default style");
+        var ranges = mark.harmonyStructure().styles();
+        var texts = ranges.stream().map(r -> mark.value().substring(r.start(), r.end())).toList();
+        var colors = ranges.stream().map(r -> r.style().argb()).toList();
+        if (!texts.equals(List.of("C", "♯", "m7", "♭", "9", " on ", "G", "(-0.5)"))
+                || !colors.equals(List.of(0xff008040, 0xffff8800, 0xff2040cc, 0xff8844cc,
+                    0xffcc0044, 0xff5522aa, 0xff000000, 0xff0088aa))
+                || !ranges.get(0).style().families().equals(List.of("Courier New"))
+                || !ranges.get(2).style().bold()
+                || Math.abs(ranges.get(2).style().size() / mark.style().size() - 1.8) > .001)
+            throw new AssertionError("Preserve individual component and inherited typography: " + texts);
+        var scene = Layout.engrave(score, 80);
+        var label = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
+        if (!label.harmonyStructure().equals(mark.harmonyStructure()))
+            throw new AssertionError("Component ranges survive layout");
+        String svg = Svg.render(scene, new byte[0]);
+        for (int color : colors)
+            if (!svg.contains(String.format("#%06x", color & 0xffffff)))
+                throw new AssertionError("Missing authored component color");
+        if (!svg.contains("Courier New") || !svg.contains("&#" + 0xe280 + ";"))
+            throw new AssertionError("Use the authored text family and independent microtonal glyph");
+        var plain = new HarmonyStructure(mark.harmonyStructure().arrangement(), mark.harmonyStructure().groups());
+        if (HarmonyLayout.metrics(mark.value(), mark.stacks(), mark.style(), mark.harmonyStructure()).rise()
+                <= HarmonyLayout.metrics(mark.value(), mark.stacks(), mark.style(), plain).rise())
+            throw new AssertionError("Reserve larger authored component typography in vertical arrangements");
+    }
+
+    private static void musicXmlComponentPositions() throws Exception {
+        String root = "<root><root-step%s>C</root-step></root>";
+        String kind = "<kind>dominant</kind>";
+        String bass = "<bass><bass-step%s>G</bass-step></bass>";
+        var normal = check("C7/G", root.formatted("") + kind + bass.formatted(""));
+        var moved = check("C7/G", root.formatted(" relative-x='-20' relative-y='30'")
+                + kind + bass.formatted(" relative-x='25' relative-y='-10'"));
+        double[] first = textPosition(normal.get(0)), extension = textPosition(normal.get(1)), last = textPosition(normal.get(normal.size()-1));
+        double[] shiftedFirst = textPosition(moved.get(0)), shiftedExtension = textPosition(moved.get(1)), shiftedLast = textPosition(moved.get(moved.size()-1));
+        if (Math.abs((shiftedExtension[0] - shiftedFirst[0]) - (extension[0] - first[0]) - 2) > .001
+                || Math.abs((shiftedExtension[1] - shiftedFirst[1]) - (extension[1] - first[1]) - 3) > .001
+                || Math.abs((shiftedLast[0] - shiftedExtension[0]) - (last[0] - extension[0]) - 2.5) > .001
+                || Math.abs((shiftedLast[1] - shiftedExtension[1]) - (last[1] - extension[1]) - 1) > .001)
+            throw new AssertionError("Component-relative coordinates move only their own runs");
+        String source = """
+                <score-partwise><part><measure><harmony>
+                  <root><root-step relative-x="-20" relative-y="30">C</root-step>
+                    <root-alter relative-x="5" relative-y="15">0.5</root-alter></root>
+                  <kind stack-degrees="yes" bracket-degrees="yes">dominant</kind>
+                  <degree><degree-value relative-x="25" relative-y="-40">9</degree-value>
+                    <degree-alter>-0.5</degree-alter><degree-type>add</degree-type></degree>
+                  <degree><degree-value>11</degree-value><degree-alter>1</degree-alter><degree-type>add</degree-type></degree>
+                </harmony><note><rest/><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+        var mark = score.staves().get(0).get(0).directions().get(0);
+        var ranges = mark.harmonyStructure().styles();
+        if (ranges.size() != 3 || ranges.get(0).x() != -2 || ranges.get(0).lift() != 3
+                || ranges.get(1).x() != .5 || ranges.get(1).lift() != 1.5
+                || ranges.get(2).x() != 2.5 || ranges.get(2).lift() != -4)
+            throw new AssertionError("Preserve component tenths and microtonal sign offsets");
+        var plain = HarmonyLayout.metrics(mark.value(), mark.stacks(), mark.style(), HarmonyStructure.NONE);
+        var placed = HarmonyLayout.metrics(mark.value(), mark.stacks(), mark.style(), mark.harmonyStructure());
+        if (placed.width() < plain.width() + 4.4 || placed.rise() < plain.rise() + 1
+                || placed.drop() < plain.drop() + 1)
+            throw new AssertionError("Reserve displaced root, degree frame and glyph extent: " + placed + " vs " + plain);
+        String svg = Svg.render(Layout.engrave(score, 80), new byte[0]);
+        if (!svg.contains("DegreeFrame") || !svg.contains("&#" + 0xe282 + ";"))
+            throw new AssertionError("Retain displaced degree frame and quarter-sharp glyph");
+    }
+
+    private static double[] textPosition(Element text) {
+        return new double[]{ Double.parseDouble(text.getAttribute("x")), Double.parseDouble(text.getAttribute("y")) };
+    }
+
+    private static void harmonyGroupAlignment() throws Exception {
+        String source = """
+                <score-partwise><part><measure><harmony arrangement="%s">
+                  <root><root-step>C</root-step></root><kind %s>major</kind>
+                  <root><root-step>G</root-step></root><kind %s>dominant-13th</kind>
+                  <root><root-step>A</root-step></root><kind %s>minor</kind>
+                </harmony><note><rest/><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+                """;
+        var vertical = MusicXml.read(new ByteArrayInputStream(source.formatted("vertical",
+                "halign='left'", "halign='center'", "halign='right'").getBytes(StandardCharsets.UTF_8)));
+        var directions = vertical.staves().get(0).get(0).directions();
+        if (!directions.get(0).harmonyStructure().groups().stream().map(HarmonyStructure.Group::align).toList()
+                .equals(List.of(Scene.Align.LEFT, Scene.Align.CENTER, Scene.Align.RIGHT)))
+            throw new AssertionError("Retain each chord alignment independently");
+        var positions = chordTextPositions(Layout.engrave(vertical, 80));
+        if (Math.abs(positions.get("C")[0] - positions.get("G")[0]) > .001
+                || positions.get("A")[0] <= positions.get("C")[0] + .2
+                || !(positions.get("C")[1] < positions.get("G")[1] && positions.get("G")[1] < positions.get("A")[1]))
+            throw new AssertionError("Stack vertically with a shared width and authored per-group alignment: " + positions.entrySet().stream().map(e -> e.getKey() + java.util.Arrays.toString(e.getValue())).toList());
+        var horizontal = MusicXml.read(new ByteArrayInputStream(source.formatted("horizontal",
+                "valign='top'", "font-size='36' relative-y='-10'", "valign='bottom'").getBytes(StandardCharsets.UTF_8)));
+        positions = chordTextPositions(Layout.engrave(horizontal, 80));
+        if (!(positions.get("C")[0] < positions.get("G")[0] && positions.get("G")[0] < positions.get("A")[0])
+                || positions.get("C")[1] >= positions.get("G")[1] - .5
+                || positions.get("A")[1] <= positions.get("G")[1] + .1)
+            throw new AssertionError("Align the top and bottom of differently sized horizontal chords: " + positions.entrySet().stream().map(e -> e.getKey() + java.util.Arrays.toString(e.getValue())).toList());
+        String single = source.formatted("horizontal", "valign='middle'", "", "")
+                .replaceAll("(?s)<root><root-step>G.*?</harmony>", "</harmony>");
+        var score = MusicXml.read(new ByteArrayInputStream(single.getBytes(StandardCharsets.UTF_8)));
+        if (score.staves().get(0).get(0).directions().get(0).placement().vertical() != LabelPlacement.Vertical.MIDDLE)
+            throw new AssertionError("A single harmony inherits kind vertical alignment");
+    }
+
+    private static java.util.Map<String, double[]> chordTextPositions(Scene scene) throws Exception {
+        String svg = Svg.render(scene, new byte[0]);
+        var document = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var texts = document.getElementsByTagName("text");
+        var positions = new java.util.HashMap<String, double[]>();
+        for (int i = 0; i < texts.getLength(); i++) {
+            Element text = (Element) texts.item(i);
+            String value = text.getTextContent();
+            if (List.of("C", "G", "A").contains(value)) positions.put(value, textPosition(text));
+        }
+        return positions;
+    }
+
+    private static void nativeJazzTypography() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style><chordStyle>jazz</chordStyle>%s</Style><Staff><Measure><voice>
+                  <Harmony><harmonyInfo><root>14</root><name>m7b5</name></harmonyInfo></Harmony>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <Harmony><harmonyInfo><root>14</root><name>sus2</name></harmonyInfo></Harmony>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var normal = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("").getBytes(StandardCharsets.UTF_8))), null);
+        var jazz = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(
+                "<chordDescriptionFile>chords_jazz.xml</chordDescriptionFile>").getBytes(StandardCharsets.UTF_8))), null);
+        var controls = normal.staves().get(0).get(0).directions();
+        var directions = jazz.staves().get(0).get(0).directions();
+        if (controls.stream().anyMatch(d -> d.harmonyStructure().typography() != HarmonyStructure.Typography.STANDARD)
+                || directions.stream().anyMatch(d -> d.harmonyStructure().typography() != HarmonyStructure.Typography.JAZZ)
+                || !controls.stream().map(Score.Direction::value).toList().equals(directions.stream().map(Score.Direction::value).toList())
+                || !directions.get(0).style().families().equals(List.of("MuseJazz Text", "cursive", "Comic Sans MS", "sans-serif")))
+            throw new AssertionError("Only an explicit jazz descriptor chooses jazz typography without modifying chord spelling");
+        String svg = Svg.render(Layout.engrave(jazz, 80), new byte[0]);
+        var document = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var texts = document.getElementsByTagName("text");
+        var positions = new java.util.HashMap<String, double[]>();
+        for (int i = 0; i < texts.getLength(); i++) {
+            Element text = (Element) texts.item(i);
+            String value = text.getTextContent();
+            if (List.of("C", "m7", "♭5", "sus", "2").contains(value)) positions.put(value, textPosition(text));
+        }
+        if (positions.size() != 5 || Math.abs(positions.get("C")[1] - positions.get("m7")[1]) > .001
+                || positions.get("♭5")[1] >= positions.get("m7")[1] - .5
+                || positions.get("2")[1] >= positions.get("sus")[1] - .5
+                || !svg.contains("MuseJazz Text"))
+            throw new AssertionError("Jazz primary extension baseline, raised alteration and suspension");
     }
 
     private static void nativeQualities() throws Exception {

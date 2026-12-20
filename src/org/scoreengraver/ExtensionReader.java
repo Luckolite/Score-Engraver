@@ -65,11 +65,12 @@ final class ExtensionReader {
         }
     }
 
-    static void trill(Time time, boolean below, List<Direction> out, int color) {
-        add(out, time, new Extension(TRILL, SINGLE, "", PedalSign.DEFAULT, DirectionLine.PLAIN.withColor(color)), below, null);
+    static void trill(Time time, boolean below, List<Direction> out, int color, double scale, double distanceDelta) {
+        var extension = new Extension(TRILL, SINGLE, "", PedalSign.DEFAULT, DirectionLine.PLAIN.withColor(color));
+        add(out, time, extension.withAppearance(new Extension.SymbolAppearance(scale, distanceDelta)), below, null);
     }
 
-    static void ornaments(Element group, Time time, List<Direction> out) {
+    static void ornaments(Element group, Time time, List<Direction> out, double noteScale) {
         Element trill = children(group, "trill-mark").stream().filter(ExtensionReader::printed).findFirst().orElse(null);
         for (Element wave : children(group, "wavy-line")) {
             if (!printed(wave)) continue;
@@ -80,6 +81,8 @@ final class ExtensionReader {
                     int color = NoteColors.color(wave, trill == null ? NoteColors.BLACK : NoteColors.color(trill, NoteColors.BLACK));
                     var extension = new Extension(trill == null ? WAVE : TRILL, START, number,
                             PedalSign.DEFAULT, DirectionLine.PLAIN.withColor(color));
+                    if (trill != null) extension = extension.withAppearance(new Extension.SymbolAppearance(
+                            MarkAppearance.fontScale(trill, 1) * noteScale, 0));
                     add(out, time, extension.withSigns(OrnamentSigns.following(trill, wave)), below, null);
                     trill = null;
                 }
@@ -87,7 +90,9 @@ final class ExtensionReader {
             }
         }
         if (trill != null) add(out, time, new Extension(TRILL, SINGLE, "", PedalSign.DEFAULT,
-                        DirectionLine.PLAIN.withColor(NoteColors.color(trill, NoteColors.BLACK))).withSigns(OrnamentSigns.following(trill)),
+                        DirectionLine.PLAIN.withColor(NoteColors.color(trill, NoteColors.BLACK)))
+                        .withAppearance(new Extension.SymbolAppearance(MarkAppearance.fontScale(trill, 1) * noteScale, 0))
+                        .withSigns(OrnamentSigns.following(trill)),
                 "below".equals(trill.getAttribute("placement")), null);
     }
 

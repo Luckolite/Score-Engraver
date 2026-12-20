@@ -4,7 +4,11 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** A stroke count is independent of the event's written value and performed duration. */
-public record Tremolo(Kind kind, int strokes, Unmeasured symbol, int argb, double scale, Score.Offset offset) {
+public record Tremolo(Kind kind, int strokes, Unmeasured symbol, int argb, double scale, Score.Offset offset,
+                      TremoloAppearance appearance) {
+    public Tremolo(Kind kind, int strokes, Unmeasured symbol, int argb, double scale, Score.Offset offset) {
+        this(kind, strokes, symbol, argb, scale, offset, TremoloAppearance.STANDARD);
+    }
     public Tremolo(Kind kind, int strokes) {
         this(kind, strokes, kind == Kind.BUZZ ? Unmeasured.BUZZ : null, NoteColors.BLACK, 1, Score.Offset.ZERO);
     }
@@ -59,7 +63,7 @@ public record Tremolo(Kind kind, int strokes, Unmeasured symbol, int argb, doubl
 
     public Tremolo {
         if (kind == null || strokes < 1 || strokes > 8 || (kind == Kind.BUZZ) != (symbol != null)
-                || !(scale > 0 && scale <= 4) || offset == null) throw new IllegalArgumentException("Invalid tremolo");
+                || !(scale > 0 && scale <= 4) || offset == null || appearance == null) throw new IllegalArgumentException("Invalid tremolo");
     }
 
     static Tremolo musicXml(Element mark) {
@@ -79,7 +83,7 @@ public record Tremolo(Kind kind, int strokes, Unmeasured symbol, int argb, doubl
         return new Tremolo(kind, count.charAt(0) - '0', null, argb, scale, offset);
     }
 
-    static Tremolo nativeChord(Element chord) {
+    static Tremolo nativeChord(Element chord, TremoloAppearance appearance) {
         for (var node = chord.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (!(node instanceof Element item)) continue;
             String tag = item.getTagName();
@@ -89,7 +93,7 @@ public record Tremolo(Kind kind, int strokes, Unmeasured symbol, int argb, doubl
             String type = text(item, "subtype");
             int argb = NoteColors.nativeColor(item, NoteColors.BLACK);
             var offset = NativeNotes.offset(item);
-            if (type.equals("buzzroll")) return new Tremolo(Kind.BUZZ, 1, Unmeasured.BUZZ, argb, 1, offset);
+            if (type.equals("buzzroll")) return new Tremolo(Kind.BUZZ, 1, Unmeasured.BUZZ, argb, 1, offset, appearance);
             if (!type.startsWith("r") && !type.startsWith("c")) continue;
             int count = switch (type.substring(1)) {
                 case "8" -> 1;
@@ -99,7 +103,7 @@ public record Tremolo(Kind kind, int strokes, Unmeasured symbol, int argb, doubl
                 case "128" -> 5;
                 default -> 0;
             };
-            if (count > 0) return new Tremolo(type.startsWith("c") ? Kind.PAIR : Kind.SINGLE, count, null, argb, 1, offset);
+            if (count > 0) return new Tremolo(type.startsWith("c") ? Kind.PAIR : Kind.SINGLE, count, null, argb, 1, offset, appearance);
         }
         return null;
     }

@@ -16,6 +16,8 @@ final class NativeSpanners {
     private final DirectionLine.Defaults glissando;
     private final String glissandoType;
     private final String glissandoText;
+    static final int CROSS_TRACK_TIE_SCOPE = Integer.MIN_VALUE;
+    private final Links crossTies = new Links();
 
     NativeSpanners(Element styles) {
         glissando = new DirectionLine.Defaults("solid", 0, .15, 5, 5).read(styles, "glissando");
@@ -162,8 +164,8 @@ final class NativeSpanners {
                     result.add(new Endpoint(CurveKind.LET_RING, true, 1, MuseScore.direction(text(ring, "up")),
                             SlideStyle.PLAIN, "", null, StrokePattern.nativeLine(ring), 0, SlurPlacement.NONE, CurveAppearance.nativeItem(ring)));
             for (Element tie : children(parent, "Tie"))
-                result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0, SlideStyle.PLAIN,
-                        "", null, StrokePattern.nativeLine(tie), 0, SlurPlacement.NONE, CurveAppearance.nativeItem(tie)));
+                result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), MuseScore.direction(text(tie, "up")), SlideStyle.PLAIN,
+                        "", null, StrokePattern.nativeLine(tie), 0, SlurPlacement.nativeScore(tie, true), CurveAppearance.nativeItem(tie)));
             for (Element stop : children(parent, "endSpanner"))
                 result.add(new Endpoint(CurveKind.TIE, false, legacyId(stop), 0));
         }
@@ -189,10 +191,28 @@ final class NativeSpanners {
             for (Element detail : children(span, name)) {
                 if (type == CurveKind.SLIDE) slide = slide(detail);
                 else stroke = StrokePattern.nativeLine(detail);
-                if (type == CurveKind.SLUR) placement = SlurPlacement.nativeScore(detail, false);
+                if (type == CurveKind.SLUR || type == CurveKind.TIE) placement = SlurPlacement.nativeScore(detail, false);
                 if (type == CurveKind.SLUR || type == CurveKind.TIE || type.connectsHeads())
                     appearance = CurveAppearance.nativeItem(detail, appearance);
                 direction = MuseScore.direction(text(detail, "up"));
+            }
+            if (type == CurveKind.TIE) {
+                Point here = new Point(track, bar, time, grace, noteIndex);
+                for (var prev : children(span, "prev")) {
+                    Point start = here.relative(prev);
+                    boolean cross = start != null && start.track != here.track;
+                    int id = cross ? crossTies.finish(here, start) : 1;
+                    result.add(new Endpoint(type, false, id, 0, slide, "", null, stroke,
+                            cross ? CROSS_TRACK_TIE_SCOPE : -track - 1, SlurPlacement.NONE, appearance));
+                }
+                for (var next : children(span, "next")) {
+                    Point end = here.relative(next);
+                    boolean cross = end != null && end.track != here.track;
+                    int id = cross ? crossTies.begin(here, end) : 1;
+                    result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke,
+                            cross ? CROSS_TRACK_TIE_SCOPE : -track - 1, placement, appearance));
+                }
+                continue;
             }
             // A native slide can connect individual heads of two chords. Its
             // location carries a signed note-index offset within the target chord.

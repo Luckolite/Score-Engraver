@@ -13,7 +13,11 @@ final class CurveLayoutTest {
         nativeWeights();
         manualPlacement();
         tieClearance();
+        automaticTieSides();
+        tieStemSwitches();
         slurClearance();
+        graceSlurDirection();
+        mixedStemSlurs();
         phraseHeight();
         tallHeadClearance();
     }
@@ -250,6 +254,87 @@ final class CurveLayoutTest {
         double gap = heads.get(1).headX() - heads.get(0).headX();
         check(heads.get(0).x() == heads.get(1).x() && Math.abs(gap - (2 * Notehead.NORMAL.printedRadius(4) - .12)) < .001,
                 "offset seconds preserve authored order and minimum clearance");
+    }
+
+    private static void automaticTieSides() throws Exception {
+        String attributes = "<attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time>"
+                + "<clef><sign>G</sign><line>2</line></clef></attributes>";
+        String note = "<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>1</duration><type>eighth</type>"
+                + "%s<beam number='1'>%s</beam>%s</note>";
+        for (int order = 0; order < 3; order++) {
+            String first = order == 0 ? "B" : order == 1 ? "C" : "F";
+            String last = order == 0 ? "B" : order == 1 ? "F" : "C";
+            int firstOctave = order == 2 ? 5 : 4;
+            int lastOctave = order == 1 ? 5 : 4;
+            String xml = attributes + note.formatted(first, firstOctave, "", "begin", "")
+                    + note.formatted("B", 4, "", "continue", "<notations><tied type='start'/></notations>")
+                    + note.formatted("B", 4, "", "continue", "<notations><tied type='stop'/></notations>")
+                    + note.formatted(last, lastOctave, "", "end", "");
+            var score = parse("<measure>" + xml + "</measure>");
+            int direction = order == 0 ? -1 : 1;
+            var chords = Chord.plan(score.staves().get(0).get(0));
+            check(chords.stream().allMatch(c -> c.direction() == direction), "automatic beam uses its extremal pitches in either order");
+            var scene = Layout.engrave(score, 90);
+            var tie = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                    .filter(c -> c.kind() == CurveKind.TIE).findFirst().orElseThrow();
+            check(Math.signum(tie.leftLift()) == direction, "middle-line automatic tie follows the resolved beam stem");
+        }
+        String whole = "<note><pitch><step>B</step><octave>4</octave></pitch><duration>8</duration><type>whole</type>"
+                + "<notations><tied type='%s'/></notations></note>";
+        var score = parse("<measure>" + attributes + whole.formatted("start") + "</measure><measure>"
+                + whole.formatted("stop") + "</measure>");
+        var tie = Scene.leaves(Layout.engrave(score, 90).ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).findFirst().orElseThrow();
+        check(tie.leftLift() < 0, "stemless note on the middle rule has an upward automatic tie");
+    }
+
+    private static void tieStemSwitches() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type>"
+                + "<stem>%s</stem><notations><tied type='%s'%s/></notations></note>";
+        String start = note.formatted("up", "start", "");
+        for (boolean split : new boolean[]{false, true}) {
+            for (boolean explicit : new boolean[]{false, true}) {
+                String stop = note.formatted("down", "stop", explicit ? " orientation='under'" : "");
+                String music = split ? start + "</measure><measure><print new-system='yes'/>" + stop : start + stop;
+                var score = parse("<measure>" + music + "</measure>");
+                var ties = Scene.leaves(Layout.engrave(score, 90).ink()).filter(Scene.Curve.class::isInstance)
+                        .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).toList();
+                check(ties.size() == (split ? 2 : 1) && ties.stream().allMatch(c -> (c.leftLift() > 0) == explicit),
+                        "a tie respects either downward stem or an authored endpoint direction across a system break");
+            }
+        }
+    }
+
+    private static void graceSlurDirection() throws Exception {
+        String score = """
+                <measure><note><grace slash="yes"/><pitch><step>D</step><octave>5</octave></pitch>
+                  <type>eighth</type><notations><slur type="start" %s/></notations></note>
+                <note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                  <notations><slur type="stop"/></notations></note></measure>""";
+        for (boolean above : new boolean[]{false, true}) {
+            var scene = Layout.engrave(parse(score.formatted(above ? "placement='above'" : "")), 90);
+            var curve = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                    .filter(c -> c.kind() == CurveKind.SLUR).findFirst().orElseThrow();
+            check((curve.leftLift() < 0) == above, "grace slurs default below unless an explicit placement is authored");
+            if (!above) {
+                check(curve.endY() - curve.y() > 1 && curve.leftLift() > .45,
+                        "a descending grace slur retains its pitch slope and rounded arch");
+            }
+        }
+    }
+
+    private static void mixedStemSlurs() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type>"
+                + "<stem>%s</stem><notations><slur type='%s'/></notations></note>";
+        String start = note.formatted("up", "start"), stop = note.formatted("down", "stop");
+        for (boolean split : new boolean[]{false, true}) {
+            String body = start + (split ? "</measure><measure><print new-system='yes'/>" : "") + stop;
+            var curves = Scene.leaves(Layout.engrave(parse("<measure>" + body + "</measure>"), 90).ink())
+                    .filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                    .filter(c -> c.kind() == CurveKind.SLUR).toList();
+            check(curves.size() == (split ? 2 : 1) && curves.stream().allMatch(c -> c.leftLift() < 0),
+                    "automatic mixed-stem slurs prefer the upper side across systems");
+        }
     }
 
     private static void tieClearance() throws Exception {

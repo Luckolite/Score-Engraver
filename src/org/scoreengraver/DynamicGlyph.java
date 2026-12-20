@@ -120,6 +120,19 @@ enum DynamicGlyph {
         }
     }
 
+    private static final double STANDARD_SIZE = Score.TextStyle.standard(Score.Mark.DYNAMIC).size();
+
+    static double scale(Score.TextStyle style) {
+        return style.size() / STANDARD_SIZE;
+    }
+
+    static Metrics measure(String value, Score.TextStyle style) {
+        var metrics = measure(value);
+        double scale = scale(style);
+        return new Metrics(metrics.width * scale, metrics.ascent * scale, metrics.descent * scale,
+                metrics.inset * scale, metrics.compound);
+    }
+
     static Metrics measure(String value) {
         var glyph = DynamicGlyph.find(value);
         boolean compound = glyph == null && value.length() > 1 && DynamicGlyph.code(value.charAt(0)) != null

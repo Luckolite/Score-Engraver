@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 final class RomanHarmony {
     private RomanHarmony() {}
 
-    private static final String ROOT = "[♭♯]{0,2}(?:I{1,3}|IV|VI{0,2}|i{1,3}|iv|vi{0,2})[♭♯]{0,2}";
+    private static final String ROOT = "(?:[♭♯]{0,2}|" + HarmonyLayout.MICRO_SIGN + ")(?:I{1,3}|IV|VI{0,2}|i{1,3}|iv|vi{0,2})(?:[♭♯]{0,2}|" + HarmonyLayout.MICRO_SIGN + ")";
     private static final Pattern NUMERAL = Pattern.compile(ROOT);
     // Keep authored 6/5 figures together while splitting secondary
     // dominants. Only compact inversions occupy a stacked column.

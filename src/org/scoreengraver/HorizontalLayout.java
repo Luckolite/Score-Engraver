@@ -296,6 +296,10 @@ final class HorizontalLayout {
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
                 var tremolo = chord.event().style().tremolo();
+                if (tremolo != null && tremolo.paired() && tremolo.appearance().nativeGeometry()
+                        && (measure.tab() || !chord.event().stemmedValue()
+                        || tremolo.appearance().pairMode() == TremoloAppearance.PairMode.DETACHED))
+                    metrics.tremoloGap = Math.max(metrics.tremoloGap, 3 * chord.size() * size);
                 if (chord.event().style().bridge() != null && tremolo != null && tremolo.paired()
                         && chord.direction() > 0 && chord.event().stemmedValue()) {
                     // Two inward-facing shafts consume a head width. Leave room
@@ -797,7 +801,7 @@ final class HorizontalLayout {
                 indent = 0;
                 labelShift = brackets.labelShift(false);
             }
-            double firstIndent = first == 0 ? Math.min(style.firstSystemIndent(), Math.max(0, margin + labelShift)) : 0;
+            double firstIndent = first == 0 || score.systemLayout().sections().at(first) ? Math.min(style.firstSystemIndent(), Math.max(0, margin + labelShift)) : 0;
             double left = paper.left() + Math.max(firstIndent, Math.max(insets.left(), labelShift + indent));
             double capacity = availableWidth - left - paper.right() - insets.right() - header;
             // A written line can clear every individual head yet be too dense
@@ -888,7 +892,7 @@ final class HorizontalLayout {
                 double spare = (available - fixed - rhythmic - spacingCredit) / available;
                 double penalty = breakPenalty(spare, compact, written, first, end, trailers, crossings);
                 double trim = 0;
-                if (end == count && scale > 1) {
+                if ((end == count || score.systemLayout().sections().at(end)) && scale > 1) {
                     // Include instrument labels and signatures in the occupied fraction.
                     // Exclude the header gap, bar-end padding and closing rule.
                     double occupied = left - paper.left() + header - Signatures.GAP + fixed - paddedBars * BAR_PADDING

@@ -33,6 +33,8 @@ final class NativeSpannersTest {
         crossVoice(file);
         manualPlacement(file);
         crossStaff(file);
+        crossStaffTies();
+        manualTiePlacement();
         afterGraces(file);
         String next = "<location><fractions>1/2</fractions></location>";
         String prev = "<location><fractions>-1/2</fractions></location>";
@@ -139,6 +141,58 @@ final class NativeSpannersTest {
         String lower = pair.replace("<voice>1", "<voice>2").replace("<octave>4", "<octave>3");
         var parallel = slides(TestScores.parse("<measure>" + pair + backup + lower + "</measure>"));
         require(parallel.size() == 2 && parallel.stream().allMatch(s -> s.y() == s.endY()));
+    }
+
+    private static void manualTiePlacement() throws Exception {
+        String source = "<museScore><Score><Staff><Measure><voice>"
+                + chord("").replace("</Note>", "<Spanner type='Tie'><Tie>%s</Tie><next/></Spanner></Note>")
+                + chord("").replace("</Note>", "<Spanner type='Tie'><prev/></Spanner></Note>")
+                + "</voice></Measure></Staff></Score></museScore>";
+        var original = ties(TestScores.nativeScore(source.formatted(""))).get(0);
+        for (String tag : List.of("SlurSegment", "TieSegment")) {
+            String points = "<%s no='0'><o1 x='.35' y='-.4'/><o2 x='.2' y='-.6'/>"
+                    + "<o3 x='-.2' y='-.6'/><o4 x='-.35' y='-.4'/></%s>";
+            // The edited tie body retains the independent displacements of its four cubic points.
+            var edited = ties(TestScores.nativeScore(source.formatted(points.formatted(tag, tag)))).get(0);
+            require(Math.abs(edited.x() - original.x() - .35) < 1e-8
+                    && Math.abs(edited.endX() - original.endX() + .35) < 1e-8
+                    && Math.abs(edited.y() - original.y() + .4) < 1e-8
+                    && Math.abs(edited.endY() - original.endY() + .4) < 1e-8
+                    && edited.leftLift() < original.leftLift() && edited.rightLift() < original.rightLift());
+        }
+    }
+
+    private static void crossStaffTies() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<voice>1</voice><type>quarter</type><staff>%d</staff><notations><tied type='%s'/></notations></note>";
+        String setup = "<attributes><staves>2</staves></attributes>";
+        for (boolean split : new boolean[]{false, true}) {
+            String content = note.formatted(1, "start") + (split ? "</measure><measure><print new-system='yes'/>" : "")
+                    + note.formatted(2, "stop");
+            var score = TestScores.parse("<measure>" + setup + content + "</measure>");
+            var ties = ties(score);
+            require(ties.size() == (split ? 2 : 1) && new CrossSlurs(score).tieFragments(0, 1) == 1);
+            if (!split) require(ties.get(0).endY() > ties.get(0).y());
+        }
+        var separate = MusicXml.read(new java.io.ByteArrayInputStream(("<score-partwise><part><measure>"
+                + note.formatted(1, "start") + "</measure><measure/></part><part><measure>" + note.formatted(1, "stop")
+                + "</measure><measure/></part></score-partwise>").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        require(new CrossSlurs(separate).tieFragments(0, 2) == 0);
+        String staff = "<Staff><Measure><voice>%s</voice></Measure></Staff>";
+        String two = "<museScore version='4.0'><Score>" + staff + staff + "</Score></museScore>";
+        String start = chord("").replace("</Note>", "<Spanner type='Tie'><Tie/><next><location><fractions>1/4</fractions></location></next></Spanner></Note>");
+        String stop = chord("<staffMove>1</staffMove>").replace("</Note>", "<Spanner type='Tie'><prev><location><fractions>-1/4</fractions></location></prev></Spanner></Note>");
+        var moved = ties(TestScores.nativeScore(two.formatted(start + stop, "")));
+        require(moved.size() == 1 && moved.get(0).endY() > moved.get(0).y());
+        String crossStart = start.replace("<fractions>1/4", "<staves>-1</staves><fractions>1/4");
+        String crossStop = stop.replace("<staffMove>1</staffMove>", "").replace("<fractions>-1/4", "<staves>1</staves><fractions>-1/4");
+        var reverse = ties(TestScores.nativeScore(two.formatted(chord("") + crossStop, crossStart + chord(""))));
+        require(reverse.size() == 1 && reverse.get(0).y() > reverse.get(0).endY());
+    }
+
+    private static List<Scene.Curve> ties(Score score) {
+        return Scene.leaves(Layout.engrave(score, 110).ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).toList();
     }
 
     private static void crossStaff(Path file) throws Exception {

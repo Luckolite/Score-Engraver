@@ -5,7 +5,11 @@ import static org.scoreengraver.Xml.*;
 
 /** Optional authored offsets for text labels, expressed in staff spaces. */
 public record LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
-                             boolean staffBottom) {
+                             boolean staffBottom, boolean automatic) {
+    public LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
+                          boolean staffBottom) {
+        this(measureX, staffY, x, y, align, vertical, staffBottom, true);
+    }
     public LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical) {
         this(measureX, staffY, x, y, align, vertical, false);
     }
@@ -45,6 +49,18 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         };
         return new LabelPlacement(null, null, x, y, align,
                 alignment.length > 1 ? vertical(alignment[1].strip()) : Vertical.BASELINE);
+    }
+
+    static LabelPlacement nativeDynamic(Element item, Element style, boolean below) {
+        Element offset = children(item, "offset").stream().findFirst().orElse(null);
+        if (offset == null && style != null)
+            offset = children(style, below ? "dynamicsPosBelow" : "dynamicsPosAbove").stream().findFirst().orElse(null);
+        boolean automatic = number(item, "autoplace", 1) != 0;
+        var position = nativeItem(item);
+        if (offset == null && automatic) return position;
+        double x = offset == null ? 0 : coordinate(offset, "x");
+        double y = offset == null ? (below ? 2 : -1) : coordinate(offset, "y");
+        return new LabelPlacement(null, y, x, 0, position.align(), position.vertical(), below, automatic);
     }
 
     private static double coordinate(Element offset, String name) {
@@ -87,6 +103,6 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         };
         double requested = (staffY == null ? natural : top + (staffBottom ? height : 0) + staffY + inset) + y;
         // Respect the authored position wherever the notation leaves space.
-        return below ? Math.max(natural, requested) : Math.min(natural, requested);
+        return automatic ? (below ? Math.max(natural, requested) : Math.min(natural, requested)) : requested;
     }
 }

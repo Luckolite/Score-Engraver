@@ -265,7 +265,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
 
     // Wide turns and mordents can span more than one rhythmic column.
     // Reuse the nearest clear row instead of building a staircase.
-    private static double clearMarks(List<Ink> ink, int first, Symbol symbol, double left, int side, double edge) {
+    private static double clearMarks(List<Ink> ink, int first, Symbol symbol, double left, int side, double edge,
+                                     double clearance) {
         double height = symbol.ascent + symbol.descent;
         for (int i = first; i < ink.size(); i++) {
             if (!(ink.get(i) instanceof Glyph g)) continue;
@@ -275,8 +276,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             if (g.x() >= left + symbol.width || g.x() + width <= left) continue;
             double near = side * g.y() - g.reach(-side);
             double far = side * g.y() + g.reach(side);
-            if (edge + height + .32 > near && edge < far + .32) {
-                edge = far + .32;
+            if (edge + height + clearance > near && edge < far + clearance) {
+                edge = far + clearance;
                 i = first - 1; // The new row may meet a previously cleared mark.
             }
         }
@@ -376,7 +377,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 signs.draw(ink, left + s.width * size / 2, y - s.ascent * size, y + s.descent * size);
                 continue;
             }
-            double scale = appearance.scale();
+            double scale = chord.size() * appearance.scale();
             s = s.scaled(scale);
             cross *= scale;
             double ascent = s.ascent, descent = s.descent;
@@ -395,12 +396,13 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             double noteEdge = side < 0 ? -high : low;
             boolean shortMark = (s.code == 0xe4a4 || !tablature && s.code == 0xe4a2) && signs.signs().isEmpty();
             boolean articulation = !s.ornament() && s.code != 0;
-            double clearance = tablature ? (shortMark ? .15 : .30)
-                    : articulation && side == chord.direction() ? .38 : .42;
+            double distanceDelta = shortMark ? 0 : appearance.distanceDelta();
+            double clearance = Math.max(0, (tablature ? (shortMark ? .15 : .30)
+                    : articulation && side == chord.direction() ? .38 : .42) + distanceDelta);
             double headGap = shortMark && noteEdge <= staffEdge - 1 + 1e-6 ? .27 : clearance;
             double edge = Math.max(side < 0 ? -above : below, shortMark
-                    ? noteEdge + .5 + headGap : articulation ? Math.max(staffEdge + .46, noteEdge + .92)
-                    : Math.max(staffEdge, noteEdge) + (tablature ? .46 : 1));
+                    ? noteEdge + .5 + headGap : articulation ? Math.max(staffEdge + .46, noteEdge + .92) + distanceDelta
+                    : Math.max(staffEdge, noteEdge) + (tablature ? .46 : 1) + distanceDelta);
             for (int i = first; i < ink.size(); i++) {
                 Ink op = ink.get(i);
                 double obstacle;
@@ -438,8 +440,17 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                         obstacle = side * g.y() + contour.reach(side, from, to) * g.verticalScale();
                     } else {
                         double width = duration ? TabDurations.width(g.code()) : Math.max(1.4, 2 * radius);
-                        if (g.x() > left + s.width || g.x() + width * g.scale() < left) continue;
-                        obstacle = side * g.y() + (radius > 0 ? .5 * (g.headLabel() == null ? g.scale() : g.verticalScale()) : g.reach(side));
+                        double inkLeft = g.x(), inkRight = g.x() + width * g.scale();
+                        if (radius > 0) {
+                            double headCenter = g.x() + radius * g.scale();
+                            double extent = Notehead.protrusionRadius(g.code()) * g.scale();
+                            inkLeft = Math.min(inkLeft, headCenter - extent);
+                            inkRight = Math.max(inkRight, headCenter + extent);
+                        }
+                        if (inkLeft > left + s.width || inkRight < left) continue;
+                        double reach = radius > 0 ? Math.max(.5 * (g.headLabel() == null ? g.scale() : g.verticalScale()),
+                                Notehead.verticalReach(g.code(), side) * g.verticalScale()) : g.reach(side);
+                        obstacle = side * g.y() + reach;
                     }
                 } else continue;
                 edge = Math.max(edge, obstacle + (obstacle < staffEdge - .2 ? headGap : clearance));
@@ -454,7 +465,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                         edge = staffEdge + Math.ceil((offset - spacing / 2) / spacing - 1e-6)
                                 * spacing + spacing / 2 - half;
                 }
-                double next = clearMarks(ink, first, s, left, side, edge);
+                double next = clearMarks(ink, first, s, left, side, edge, Math.max(0, .32 + distanceDelta));
                 if (next <= edge + 1e-6) break;
                 edge = next;
             }
@@ -465,13 +476,14 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             if (!placed.equals(LabelPlacement.AUTO)) {
                 double requested = placed.baseline(y, top, side > 0, s.ascent, s.descent);
                 edge = Math.max(edge, side * requested - originOffset);
-                edge = clearMarks(ink, first, s, left, side, edge);
+                edge = clearMarks(ink, first, s, left, side, edge, Math.max(0, .32 + distanceDelta));
                 y = side * (edge + originOffset);
             }
             if (s.code != 0) ink.add(new Glyph(s.code + (reflected ? 1 : 0), glyphLeft, y, scale, false, scale, appearance.argb()));
             if (cross != 0) ink.add(new Glyph(0xe59f, glyphLeft + cross, y, scale, false, scale, appearance.argb()));
             signs.draw(ink, center, y - ascent, y + descent);
-            double next = edge + (shortMark ? s.ascent + s.descent + .36 : Math.max(1, s.ascent + s.descent + .36));
+            double next = edge + (shortMark ? s.ascent + s.descent + .36
+                    : Math.max(1, s.ascent + s.descent + Math.max(0, .36 + distanceDelta)));
             if (side < 0) above = -next;
             else below = next;
         }

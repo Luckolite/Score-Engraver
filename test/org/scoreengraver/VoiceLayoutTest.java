@@ -12,6 +12,9 @@ final class VoiceLayoutTest {
         voices();
         restPlacement();
         dotAppearance();
+        wideDotClearance();
+        scaledDotRows();
+        legacyDotAppearance();
         verticalSpace();
         inferredNotation();
         multipleRests();
@@ -153,6 +156,71 @@ final class VoiceLayoutTest {
                 check(Math.abs(b.x() - a.x() - (custom ? 1.2 : .65) * scale) < .001, "dot-to-dot distance follows cue scale");
                 check(Math.abs(a.scale() - (custom ? 1.5 : 1) * scale) < .001, "authored dot magnification");
             }
+        }
+    }
+
+    private static void legacyDotAppearance() throws Exception {
+        String source = "<museScore version='2.06'><Score><Style>STYLE</Style><Staff id='1'><Measure>"
+                + "<Chord><durationType>quarter</durationType><dots>2</dots><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                + "</Measure></Staff></Score></museScore>";
+        for (boolean custom : new boolean[]{false, true}) {
+            String style = custom ? "<dotNoteDistance>.8</dotNoteDistance><dotDotDistance>.9</dotDotDistance>" : "";
+            var score = nativeScore(source.replace("STYLE", style));
+            var scene = Layout.engrave(score, 120);
+            var dots = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                    .map(Scene.Glyph.class::cast).sorted(java.util.Comparator.comparingDouble(Scene.Glyph::x)).toList();
+            var event = score.staves().get(0).get(0).events().get(0);
+            var anchor = scene.anchors().get(0);
+            check(dots.size() == 2 && Math.abs(dots.get(0).x() - anchor.headX() - event.inkHeadRadius() - (custom ? .8 : .35)) < .001,
+                    "legacy v2 dot distance from glyph edge");
+            check(Math.abs(dots.get(1).x() - dots.get(0).x() - (custom ? .9 : .5)) < .001,
+                    "legacy v2 default and authored inter-dot distances");
+        }
+    }
+
+    private static void wideDotClearance() throws Exception {
+        String dotted = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<voice>1</voice><type>quarter</type><dot/><dot/><stem>up</stem></note>";
+        for (String head : java.util.List.of("<notehead smufl='noteheadClusterDoubleWholeBottom'>other</notehead>",
+                "<notehead-text><display-text>WIDE</display-text></notehead-text>")) {
+            for (boolean separate : java.util.List.of(false, true)) {
+                String neighbor = "<note>" + (separate ? "" : "<chord/>")
+                        + "<pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>"
+                        + (separate ? "2" : "1") + "</voice><type>quarter</type><stem>"
+                        + (separate ? "down" : "up") + "</stem>" + head + "</note>";
+                var scene = Layout.engrave(parse("<measure>" + dotted + (separate ? "<backup><duration>1</duration></backup>" : "")
+                        + neighbor + "</measure>"), 115);
+                var glyphs = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Glyph).map(Scene.Glyph.class::cast).toList();
+                var dots = glyphs.stream().filter(g -> g.code() == 0xe1e7).toList();
+                var wide = glyphs.stream().filter(g -> Notehead.radius(g.code()) > 0)
+                        .max(java.util.Comparator.comparingDouble(g -> Notehead.radius(g.code()) * g.scale())).orElseThrow();
+                check(dots.size() == 2 && dots.get(0).x() >= wide.x() + 2 * Notehead.radius(wide.code()) * wide.scale(),
+                        "Augmentation dots clear a neighboring wide head");
+            }
+        }
+    }
+
+    private static void scaledDotRows() throws Exception {
+        String note = "<Note><pitch>%d</pitch><tpc>%d</tpc></Note>";
+        String chord = "<Chord><durationType>quarter</durationType><dots>1</dots><StemDirection>%s</StemDirection>%s</Chord>";
+        for (double spacing : new double[]{.5, .75, 1.5}) for (boolean separate : java.util.List.of(false, true)) {
+            String xml = "<museScore version='4.7'><Score><Style><dotMag>3</dotMag></Style><Part><Staff id='1'>"
+                    + "<StaffType group='pitched'><lines>5</lines><lineDistance>" + spacing + "</lineDistance>"
+                    + "</StaffType></Staff></Part><Staff id='1'><Measure><voice>";
+            String first = note.formatted(67, 15), second = note.formatted(69, 17);
+            String music = separate ? chord.formatted("up", first) + "</voice><voice>" + chord.formatted("down", second)
+                    : chord.formatted("up", first + second);
+            xml += music + "</voice></Measure></Staff></Score></museScore>";
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+            var scene = Layout.engrave(score, 100);
+            var dots = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                    .map(Scene.Glyph.class::cast).toList();
+            check(dots.size() == 2, "Two magnified native dots");
+            var a = dots.get(0);
+            var b = dots.get(1);
+            check(Math.hypot(a.x() - b.x(), a.y() - b.y()) >= .4 * 3, "Magnified augmentation dots keep their ink separate");
+            double rows = Math.abs(a.y() - b.y()) / spacing;
+            check(Math.abs(rows - Math.rint(rows)) < .001, "Dot movement follows pitched staff space");
         }
     }
 

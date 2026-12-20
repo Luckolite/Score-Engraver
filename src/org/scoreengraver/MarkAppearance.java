@@ -5,7 +5,30 @@ import org.scoreengraver.Score.Mark;
 import org.scoreengraver.Score.TextStyle;
 
 /** Appearance in the existing compact chord-mark key; unstyled marks retain their original key. */
-record MarkAppearance(String name, int argb, double scale, LabelPlacement position) {
+record MarkAppearance(String name, int argb, double scale, LabelPlacement position, double distanceDelta) {
+    record NativeArticulation(double magnification, double distanceDelta) {
+        static final NativeArticulation STANDARD = new NativeArticulation(1, 0);
+
+        static NativeArticulation read(Element styles) {
+            double magnification = 1, distance = .4;
+            for (Element style : Xml.children(styles, "Style")) {
+                magnification = numeric(style, "articulationMag", magnification, false);
+                distance = numeric(style, "articulationMinDistance", distance, true);
+            }
+            return new NativeArticulation(Math.min(4, magnification), distance - .4);
+        }
+
+        private static double numeric(Element style, String name, double fallback, boolean allowZero) {
+            try {
+                double value = Xml.decimal(style, name, fallback);
+                return Double.isFinite(value) && (value > 0 || allowZero && value == 0) ? value : fallback;
+            } catch (NumberFormatException ignored) { return fallback; }
+        }
+    }
+
+    MarkAppearance(String name, int argb, double scale, LabelPlacement position) {
+        this(name, argb, scale, position, 0);
+    }
     static String write(String name, int argb) { return write(name, argb, 1); }
 
     static String write(String name, int argb, double scale) {
@@ -13,13 +36,19 @@ record MarkAppearance(String name, int argb, double scale, LabelPlacement positi
     }
 
     static String write(String name, int argb, double scale, LabelPlacement position) {
+        return write(name, argb, scale, position, 0);
+    }
+
+    private static String write(String name, int argb, double scale, LabelPlacement position, double distanceDelta) {
         boolean located = position.measureX() != null || position.staffY() != null || position.x() != 0 || position.y() != 0;
-        if (argb == NoteColors.BLACK && scale == 1 && !located) return name;
+        boolean extended = distanceDelta != 0;
+        if (argb == NoteColors.BLACK && scale == 1 && !located && !extended) return name;
         String encoded = name + "@" + Integer.toHexString(argb);
-        if (scale != 1 || located) encoded += "/" + scale;
-        if (located) encoded += "/" + position.x() + "/" + position.y() + "/"
+        if (scale != 1 || located || extended) encoded += "/" + scale;
+        if (located || extended) encoded += "/" + position.x() + "/" + position.y() + "/"
                 + (position.measureX() == null ? "" : position.measureX()) + "/"
                 + (position.staffY() == null ? "" : position.staffY());
+        if (extended) encoded += "/" + distanceDelta;
         return encoded;
     }
 
@@ -29,6 +58,11 @@ record MarkAppearance(String name, int argb, double scale, LabelPlacement positi
 
     static String nativeMark(String name, Element mark) {
         return write(name, NoteColors.nativeColor(mark, NoteColors.BLACK), 1, LabelPlacement.nativeItem(mark));
+    }
+
+    static String nativeArticulation(String name, Element mark, NativeArticulation style) {
+        return write(name, NoteColors.nativeColor(mark, NoteColors.BLACK), style.magnification,
+                LabelPlacement.nativeItem(mark), style.distanceDelta);
     }
 
     static TextStyle symbolStyle(Element item, Mark mark, double normal, boolean nativeFormat) {
@@ -79,11 +113,13 @@ record MarkAppearance(String name, int argb, double scale, LabelPlacement positi
             int color = Integer.parseUnsignedInt(fields[0], 16);
             double scale = fields.length < 2 ? 1 : Double.parseDouble(fields[1]);
             LabelPlacement position = LabelPlacement.AUTO;
-            if (fields.length == 6)
+            if (fields.length == 6 || fields.length == 7)
                 position = new LabelPlacement(nullable(fields[4]), nullable(fields[5]), Double.parseDouble(fields[2]),
                         Double.parseDouble(fields[3]), null, LabelPlacement.Vertical.BASELINE);
-            if (scale > 0 && scale <= 4 && (fields.length == 1 || fields.length == 2 || fields.length == 6))
-                return new MarkAppearance(value.substring(0, separator), color, scale, position);
+            double distanceDelta = fields.length == 7 ? Double.parseDouble(fields[6]) : 0;
+            if (scale > 0 && scale <= 4 && Double.isFinite(distanceDelta)
+                    && (fields.length == 1 || fields.length == 2 || fields.length == 6 || fields.length == 7))
+                return new MarkAppearance(value.substring(0, separator), color, scale, position, distanceDelta);
         } catch (IllegalArgumentException ignored) { }
         return new MarkAppearance(value, NoteColors.BLACK, 1, LabelPlacement.AUTO);
     }

@@ -14,11 +14,12 @@ import static org.scoreengraver.Score.Mark.*;
 final class Expressions {
     static final double HEADER_PADDING = 2;
     static final double REHEARSAL_NOTE_OFFSET = 1.15;
-    private record Dynamic(double at, double left, double right, double baseline, double incomingLimit) {
+    private record Dynamic(double at, double left, double right, double axis, double incomingLimit) {
         static Dynamic place(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
                              double left, double right, double top, double height) {
             Direction d = item.direction;
-            var metrics = DynamicGlyph.measure(d.value());
+            var metrics = DynamicGlyph.measure(d.value(), d.style());
+            double scale = DynamicGlyph.scale(d.style());
             var frame = d.style().enclosure();
             boolean compound = metrics.compound() && !frame.visible();
             double width = metrics.width(), ascent = metrics.ascent(), descent = metrics.descent(), inset = metrics.inset();
@@ -31,28 +32,30 @@ final class Expressions {
             }
             // Keep the onset for matching wedges, but inset the printed sign from a joined rule.
             double x = Math.max(left - 1, Math.min(right - width, Math.max(item.minimumX, item.x - width / 2)));
+            x = d.placement().left(x, item.x, item.measureStart, width, Align.CENTER);
             double edge = edge(ranges, x, x + width, d.below(), top, height, rows);
             double gap = d.below() ? Math.max(.4, 2.05 - ascent) : Math.max(.4, 1 - descent);
             edge = cueEdge(ranges, rows, x, x + width, d.below(), edge, ascent + descent, gap);
             double y = d.below() ? edge + Math.max(2.05, ascent + .4) : edge - Math.max(1, descent + .4);
+            y = d.placement().baseline(y, top, height, d.below(), ascent, descent);
             if (compound) {
                 double origin = x;
                 for (int i = 0; i < d.value().length(); i++) {
                     var part = DynamicGlyph.code(d.value().charAt(i));
-                    ink.add(new Label(DYNAMIC, part.text, origin - part.left, y, d.style()));
-                    origin += part.width() + DynamicGlyph.GAP;
+                    ink.add(new Label(DYNAMIC, part.text, origin - part.left * scale, y, d.style()));
+                    origin += (part.width() + DynamicGlyph.GAP) * scale;
                 }
             } else ink.add(new Label(DYNAMIC, d.content(), x + inset, y, d.style()));
             rows.set(ranges.size());
             ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + descent));
-            return new Dynamic(item.x, x, x + width, y, item.incomingLimit);
+            return new Dynamic(item.x, x, x + width, y - .55 * scale, item.incomingLimit);
         }
     }
     private record Pin(boolean below, boolean growing, double x, boolean continuation, Dynamic start, WedgeStyle style,
-                       LabelPlacement position, double measureStart, Double incomingGap, boolean joined) {
+                       LabelPlacement position, double measureStart, Double incomingGap, boolean joined, int segmentIndex) {
         Pin next(double left) {
             var vertical = new LabelPlacement(null, position.staffY(), 0, position.y(), null, position.vertical(), position.staffBottom());
-            return new Pin(below, growing, left, true, null, style, vertical, Double.NaN, null, false);
+            return new Pin(below, growing, left, true, null, style, vertical, Double.NaN, null, false, segmentIndex + 1);
         }
     }
     record Located(Direction direction, double x, double minimumX, double incomingLimit, double measureStart) {}
@@ -276,7 +279,7 @@ final class Expressions {
                 case INSTRUMENT_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge(),
-                            d.placement(), item.measureStart, null, false));
+                            d.placement(), item.measureStart, null, false, 0));
                 }
                 case WEDGE_CONTINUE -> {
                     Pin pin = open.get(d.value());
@@ -298,7 +301,7 @@ final class Expressions {
                                 position.vertical(), position.staffBottom());
                     }
                     open.put(d.value(), new Pin(pin.below, pin.growing, startX, true, null, pin.style.continued(change),
-                            position, item.measureStart, gap, !opening));
+                            position, item.measureStart, gap, !opening, pin.segmentIndex));
                 }
                 case STOP -> {
                     Pin pin = open.remove(d.value());
@@ -358,7 +361,7 @@ final class Expressions {
                     }
                     boolean framed = d.mark() == REHEARSAL || d.style().enclosure().visible();
                     var frame = !framed ? null : d.mark() == HARMONY
-                            ? HarmonyLayout.frame(d.value(), d.stacks(), d.style()) : TextFrame.measure(d.content(), d.style());
+                            ? HarmonyLayout.frame(d.value(), d.stacks(), d.style(), d.harmonyStructure()) : TextFrame.measure(d.content(), d.style());
                     List<StyledText> lines = framed ? frame.lines() : switch (d.mark()) {
                         case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
                         default -> List.of(d.content());
@@ -410,7 +413,7 @@ final class Expressions {
                         double start = d.below() ? edge + gap : edge - gap - frame.height();
                         start = d.placement().baseline(start + frame.ascent(), top, height, d.below(),
                                 frame.ascent(), frame.height() - frame.ascent()) - frame.ascent();
-                        ink.add(new Label(d.mark(), d.content(), x, start + frame.ascent(), d.style(), List.of(), 0, d.stacks()));
+                        ink.add(new Label(d.mark(), d.content(), x, start + frame.ascent(), d.style(), List.of(), 0, d.stacks(), d.figureStyle(), d.harmonyStructure()));
                         ranges.add(new Range(x - margin, x + width + margin, start - margin,
                                 start + frame.height() + margin));
                         continue;
@@ -438,13 +441,19 @@ final class Expressions {
                         drop = padding + .65 * chordScale;
                         y = d.below() ? edge + rise + .1 : edge - drop - .35;
                     } else y += d.below() ? padding : -padding;
+                    if (d.mark() == HARMONY && d.harmonyStructure().arranged()) {
+                        var metrics = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
+                        rise = metrics.rise();
+                        drop = metrics.drop();
+                        y = d.below() ? edge + rise + .1 : edge - drop - .35;
+                    }
                     y = d.placement().baseline(y, top, height, d.below(), rise, drop);
                     if (!rows.isEmpty()) {
                         ink.add(new Label(d.mark(), d.content(), x, y, d.style(), lines, leading));
                     } else {
                         for (int i = 0; i < lines.size(); i++)
                             if (!lines.get(i).value().isBlank())
-                                ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style(), List.of(), 0, d.stacks()));
+                                ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style(), List.of(), 0, d.stacks(), d.figureStyle(), d.harmonyStructure()));
                     }
                     if (cue) {
                         if (cueRows == null) cueRows = new BitSet();
@@ -534,7 +543,7 @@ final class Expressions {
         }
         int length = line.value().length();
         return switch (d.mark()) {
-            case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style());
+            case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style(), d.harmonyStructure());
             case TEMPO -> 1.1 * length;
             case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
                     line.width(textSize(d)) + InstrumentDirection.extraWidth(line.value(), textSize(d));
@@ -627,7 +636,7 @@ final class Expressions {
         y = octave.position.baseline(y, top, octave.below, 0, 0);
         var fragment = new OctaveStyle(new DirectionLine(line.stroke(), line.wavy(), start, finish,
                 line.width(), line.argb()), appearance.visible(), appearance.start(), appearance.continuation(),
-                appearance.endOffsetX(), appearance.glyphScale());
+                appearance.endOffsetX(), appearance.glyphScale(), appearance.edgeAligned());
         ink.add(new Ottava(octave.label, octave.x, end, y, octave.below, stop, fragment));
         if (appearance.visible()) {
             double half = Math.max(.1, line.width() / 2);
@@ -640,8 +649,16 @@ final class Expressions {
                     ranges.add(new Range(labelEnd - half, labelEnd + half, y - start.up() - half, y + start.down() + half));
             }
         }
-        if (!octave.label.isEmpty())
-            ranges.add(new Range(octave.x, labelEnd, y - 1.25 * appearance.glyphScale(), y + 1.25 * appearance.glyphScale()));
+        if (!octave.label.isEmpty()) {
+            double scale = appearance.glyphScale();
+            double rise = 1.25 * scale, drop = rise;
+            if (appearance.edgeAligned() && OctaveGlyph.find(octave.label) != null) {
+                double baseline = appearance.glyphBaseline(octave.below);
+                rise = Math.max(0, OctaveGlyph.ASCENT * scale - baseline);
+                drop = Math.max(0, OctaveGlyph.DESCENT * scale + baseline);
+            }
+            ranges.add(new Range(octave.x, labelEnd, y - rise, y + drop));
+        }
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,
@@ -660,6 +677,11 @@ final class Expressions {
         double stop = target == null ? end - stopInset : target.left - pin.style.dynamicGap();
         start = pin.position.left(start, pin.x, pin.measureStart, 0, Align.LEFT);
         stop = finishPosition.left(stop, end, endMeasureStart, 0, Align.LEFT);
+        var segment = pin.style.segment(pin.segmentIndex);
+        if (segment != null) {
+            start += segment.x();
+            stop += segment.endX();
+        }
         // Keep very short wedges on a separate row if the two signs leave no room.
         if (stop - start < .75) {
             start = pin.x;
@@ -684,7 +706,7 @@ final class Expressions {
         double y = limit + (pin.below ? 1 : -1) * (1.1 + extent);
         if (adjacent != null) {
             // Align with the centre of the lowercase letters, ignoring tails.
-            double axis = adjacent.baseline - .55;
+            double axis = adjacent.axis;
             y = pin.below ? Math.max(axis, limit + extent + .4) : Math.min(axis, limit - extent - .4);
         }
         // Keep the wide end open on every system. Only a continued
@@ -695,6 +717,11 @@ final class Expressions {
         double bY = finishPosition.baseline(y, top, height, pin.below, extent, extent);
         if (!openingY) aY = bY;
         if (!closingY) bY = aY;
+        if (segment != null && segment.y() != null) {
+            double requested = top + (pin.below ? height : 0) + segment.y();
+            aY = bY = !segment.autoplace() ? requested
+                    : pin.below ? Math.max(y, requested) : Math.min(y, requested);
+        }
         ink.add(new Hairpin(start, stop, aY, left, right, circle, pin.style.width(), pin.style.stroke(), pin.style.wavy(), pin.style.argb(), bY));
         ranges.add(new Range(start, stop, Math.min(aY, bY) - extent, Math.max(aY, bY) + extent));
     }

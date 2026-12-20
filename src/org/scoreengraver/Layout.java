@@ -588,7 +588,7 @@ public final class Layout {
                                 ? score.credits() : List.<Credits.Entry>of();
                         int frameStart = ink.size();
                         edge = Heading.frames(ink, attachedFrames, edge, paper, width, openingCredits, top - edge);
-                        if (attachedFrames.get(0).separateGaps()) frameInk = new Pagination.FrameInk(frameStart, ink.size());
+                        if (attachedFrames.get(0).nativeGaps()) frameInk = new Pagination.FrameInk(frameStart, ink.size());
                         skyline.include(0, width, edge, top);
                     } else if (first == 0 && (!paged || frameGroups.independent().isEmpty()))
                         edge = heading.above(ink, edge);

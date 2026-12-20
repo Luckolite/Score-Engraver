@@ -11,7 +11,8 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Xml.*;
 
 /** Measure-number rules retain their source cadence, part association and presentation. */
-public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts) {
+public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts, SectionBreaks sections) {
+    public MeasureNumbers(List<Track> tracks, List<PartSpan> parts) { this(tracks, parts, SectionBreaks.NONE); }
     enum Mode {
         NONE, SYSTEM, EVERY, INTERVAL;
 
@@ -197,6 +198,7 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts) {
     public MeasureNumbers {
         tracks = List.copyOf(tracks);
         parts = List.copyOf(parts);
+        java.util.Objects.requireNonNull(sections);
     }
 
     record XmlResult(List<String> labels, MeasureNumbers numbers) {}
@@ -239,7 +241,7 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts) {
         return new XmlResult(primary, new MeasureNumbers(tracks, parts));
     }
 
-    static MeasureNumbers nativeScore(Element style, List<Element> measures) {
+    static MeasureNumbers nativeScore(Element style, List<Element> measures, SectionBreaks sections) {
         var appearance = Appearance.nativeStyle(style);
         Mode mode = style != null && number(style, "measureNumberSystem", 1) == 0 ? Mode.INTERVAL : Mode.SYSTEM;
         int interval = style == null ? 5 : Math.max(1, number(style, "measureNumberInterval", 5));
@@ -254,7 +256,7 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts) {
             if (visibility != Visibility.AUTO || item != null)
                 manual.put(i, new Manual(visibility, item == null ? null : appearance.local(item)));
         }
-        return new MeasureNumbers(List.of(Track.global(rule, manual)), List.of());
+        return new MeasureNumbers(List.of(Track.global(rule, manual)), List.of(), sections);
     }
 
     static Visibility nativeVisibility(Element measure) {
@@ -282,7 +284,7 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts) {
             var manual = track.manual.get(measure);
             Visibility override = manual == null ? Visibility.AUTO : manual.visibility;
             if (label.isEmpty() || override == Visibility.HIDE || (override != Visibility.SHOW
-                    && (!enabled || !rule.shows(measure, systemStart, restCount, first, label)))) continue;
+                    && (!enabled || sections.at(measure) && !first || !rule.shows(measure, systemStart, restCount, first, label)))) continue;
             if (restCount > 1 && rule.restRange) {
                 String end = label(labels, measure + restCount - 1);
                 if (!end.isEmpty() && !end.equals(label)) label += "\u2013" + end;

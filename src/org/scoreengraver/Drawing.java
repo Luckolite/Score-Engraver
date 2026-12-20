@@ -331,7 +331,7 @@ abstract class Drawing {
                 var type = Score.TextStyle.standard(Score.Mark.OCTAVE);
                 label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85 * scale,
                         type.withSize(type.size() * scale)));
-            } else music(glyph.code, start, o.y() + .72 * scale, OctaveGlyph.SIZE * scale);
+            } else music(glyph.code, start, o.y() + o.style().glyphBaseline(o.below()), OctaveGlyph.SIZE * scale);
             start += OctaveGlyph.width(o.label()) * scale + .25;
         }
         if (!o.style().visible() || start >= o.endX()) return;
@@ -469,7 +469,8 @@ abstract class Drawing {
             return;
         }
         if (label.mark() == Score.Mark.DYNAMIC && label.style().enclosure().visible()) {
-            var metrics = DynamicGlyph.measure(label.value());
+            var metrics = DynamicGlyph.measure(label.value(), label.style());
+            double scale = DynamicGlyph.scale(label.style());
             var box = metrics.frame(label.style().enclosure());
             boolean colored = label.style().argb() != NoteColors.BLACK;
             if (colored) color(label.style().argb());
@@ -479,8 +480,8 @@ abstract class Drawing {
             if (metrics.compound()) {
                 for (int i = 0; i < label.value().length(); i++) {
                     var part = DynamicGlyph.code(label.value().charAt(i));
-                    music(part.code, x - part.left, label.y(), 4);
-                    x += part.width() + DynamicGlyph.GAP;
+                    music(part.code, x - part.left * scale, label.y(), 4 * scale);
+                    x += (part.width() + DynamicGlyph.GAP) * scale;
                 }
                 if (colored) restore();
             } else {
@@ -513,14 +514,15 @@ abstract class Drawing {
         }
         String value = content.value();
         if (label.mark() == Score.Mark.HARMONY) {
-            HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT, label.stacks(), label.style());
+            HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT, label.stacks(), label.style(), label.harmonyStructure());
             return;
         }
         var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
-        if (glyph != null && label.style().argb() != NoteColors.BLACK) {
-            color(label.style().argb());
-            music(glyph.code, label.x(), y, 4);
-            restore();
+        if (glyph != null) {
+            boolean colored = label.style().argb() != NoteColors.BLACK;
+            if (colored) color(label.style().argb());
+            music(glyph.code, label.x(), y, 4 * DynamicGlyph.scale(label.style()));
+            if (colored) restore();
             return;
         }
         if (!value.isEmpty() && label.style().hasExplicitAppearance()) {
@@ -529,12 +531,8 @@ abstract class Drawing {
         }
         if (label.mark() == Score.Mark.FINGERING && Fingering.draw(this, value, label.x(), y)) return;
         double x = label.x();
-        if (glyph != null) {
-            music(glyph.code, x, y, 4);
-            return;
-        }
         Type type = switch (label.mark()) {
-            case DYNAMIC -> new Type(2, true, true);
+            case DYNAMIC -> new Type(2 * DynamicGlyph.scale(label.style()), true, true);
             case LEGATO -> new Type(1.5, true, false);
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);

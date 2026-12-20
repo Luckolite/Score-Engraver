@@ -5,13 +5,16 @@ import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
 
 /** Relative sizing keeps letter, numeral and number-chart defaults independent. */
-record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville) {
+record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville, boolean jazz) {
     static final TextStyle BASE = TextStyle.standard(Mark.HARMONY);
-    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE);
+    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, false);
 
     static HarmonyFonts read(Element style) {
-        return new HarmonyFonts(read(style, "chordSymbolA", 10, BASE), read(style, "chordSymbolB", 10, BASE),
-                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE));
+        String description = text(style, "chordDescriptionFile");
+        boolean jazz = description.replace('\\', '/').endsWith("/chords_jazz.xml") || description.equals("chords_jazz.xml");
+        TextStyle chord = jazz ? BASE.withFamilies(java.util.List.of("MuseJazz Text", "cursive", "Comic Sans MS", "sans-serif")) : BASE;
+        return new HarmonyFonts(read(style, "chordSymbolA", 10, chord), read(style, "chordSymbolB", 10, chord),
+                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE), jazz);
     }
 
     private static TextStyle read(Element item, String prefix, double standard, TextStyle inherited) {
@@ -38,6 +41,8 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
         };
     }
 
+    boolean jazz(Element item) { return jazz && prefix(item).startsWith("chordSymbol"); }
+
     TextStyle forItem(Element item) {
         return switch (prefix(item)) {
             case "romanNumeral" -> read(item, "", 12, roman);
@@ -47,22 +52,32 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
         };
     }
 
-    static TextStyle musicXml(Element harmony) {
-        boolean bold = "bold".equals(harmony.getAttribute("font-weight"));
-        boolean italic = "italic".equals(harmony.getAttribute("font-style"));
+    static TextStyle musicXml(Element harmony) { return musicXml(harmony, BASE); }
+
+    static boolean hasXmlStyle(Element item) {
+        return item.hasAttribute("font-weight") || item.hasAttribute("font-style") || item.hasAttribute("font-size")
+                || item.hasAttribute("font-family") || item.hasAttribute("color");
+    }
+
+    static TextStyle musicXml(Element harmony, TextStyle inherited) {
+        boolean bold = harmony.hasAttribute("font-weight") ? "bold".equals(harmony.getAttribute("font-weight")) : inherited.bold();
+        boolean italic = harmony.hasAttribute("font-style") ? "italic".equals(harmony.getAttribute("font-style")) : inherited.italic();
         String size = harmony.getAttribute("font-size");
         // MusicXML css-font-size ratios use the default root as medium.
         double ratio = switch (size) {
             case "xx-small" -> .6;
             case "x-small" -> .75;
             case "small" -> 8.0 / 9;
-            case "", "medium" -> 1;
+            case "" -> scale(inherited);
+            case "medium" -> 1;
             case "large" -> 1.2;
             case "x-large" -> 1.5;
             case "xx-large" -> 2;
-            default -> TextMetrics.staffSize(size, HarmonyLayout.ROOT_SIZE) / HarmonyLayout.ROOT_SIZE;
+            default -> TextMetrics.staffSize(size, HarmonyLayout.ROOT_SIZE * scale(inherited)) / HarmonyLayout.ROOT_SIZE;
         };
-        var style = ratio == 1 && !bold && !italic ? BASE : new TextStyle(bold, italic, BASE.size() * ratio);
+        double points = size.isEmpty() ? inherited.size() : BASE.size() * ratio;
+        var style = points == inherited.size() && bold == inherited.bold() && italic == inherited.italic() ? inherited
+                : new TextStyle(bold, italic, points, inherited.enclosure(), inherited.families(), inherited.decoration(), inherited.argb());
         var families = TextFonts.parse(harmony.getAttribute("font-family"));
         if (!families.isEmpty()) style = style.withFamilies(families);
         int color = NoteColors.color(harmony, style.argb());

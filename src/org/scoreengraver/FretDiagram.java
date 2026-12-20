@@ -14,19 +14,38 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     static final Score.TextStyle NUMBER_STYLE = new Score.TextStyle(false, false, 1.17);
 
     /** Per-string finger labels are independent of the stopped frets. */
-    public record Fingerings(List<String> labels, Score.TextStyle style) {
+    public record Fingerings(List<String> labels, Score.TextStyle style, java.util.Map<Integer, Score.TextStyle> overrides) {
+        public Fingerings(List<String> labels, Score.TextStyle style) { this(labels, style, java.util.Map.of()); }
+
         static final Fingerings NONE = new Fingerings(List.of(), NUMBER_STYLE);
         static final double GAP = .24;
 
         public Fingerings {
             labels = List.copyOf(labels);
+            overrides = java.util.Map.copyOf(overrides);
             java.util.Objects.requireNonNull(style);
+            for (int index : overrides.keySet())
+                if (index < 0 || index >= labels.size()) throw new IllegalArgumentException("Fingering style references an invalid string");
         }
 
         boolean visible() { return labels.stream().anyMatch(label -> !label.isBlank()); }
-        double height() { return visible() ? GAP + .76 * style.size() : 0; }
-        double width(String label) { return TextMetrics.ems(label) * style.size(); }
-        double reach() { return visible() ? GAP + labels.stream().mapToDouble(this::width).max().orElse(0) : 0; }
+        Score.TextStyle style(int index) { return overrides.getOrDefault(index, style); }
+        double height() {
+            double size = 0;
+            for (int i = 0; i < labels.size(); i++)
+                if (!labels.get(i).isBlank()) size = Math.max(size, style(i).size());
+            return size > 0 ? GAP + .76 * size : 0;
+        }
+        double width(int index) {
+            String label = labels.get(index);
+            return label.isBlank() ? 0 : overrides.containsKey(index)
+                    ? new StyledText.Run(label, style(index)).width() : TextMetrics.ems(label) * style.size();
+        }
+        double reach() {
+            double width = 0;
+            for (int i = 0; i < labels.size(); i++) width = Math.max(width, width(i));
+            return visible() ? GAP + width : 0;
+        }
     }
 
     public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
@@ -100,7 +119,11 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     /** Display-only text is separate from the fret used to locate dots and barres. */
     public record Legend(String position, boolean right, String unplayed, Scene.Align chordAlign,
-                         Score.TextStyle chordStyle, boolean below, Score.TextStyle numberStyle) {
+                         Score.TextStyle chordStyle, boolean below, Score.TextStyle numberStyle, HarmonyStructure structure) {
+        public Legend(String position, boolean right, String unplayed, Scene.Align chordAlign,
+                      Score.TextStyle chordStyle, boolean below, Score.TextStyle numberStyle) {
+            this(position, right, unplayed, chordAlign, chordStyle, below, numberStyle, HarmonyStructure.NONE);
+        }
         public Legend(String position, boolean right, String unplayed, Scene.Align chordAlign,
                       Score.TextStyle chordStyle, boolean below) {
             this(position, right, unplayed, chordAlign, chordStyle, below, NUMBER_STYLE);
@@ -122,6 +145,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
             java.util.Objects.requireNonNull(chordAlign);
             java.util.Objects.requireNonNull(chordStyle);
             java.util.Objects.requireNonNull(numberStyle);
+            java.util.Objects.requireNonNull(structure);
         }
 
         static Legend standard(int firstFret) {
@@ -140,8 +164,9 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     public enum Marker { NONE, OPEN, MUTED }
     public enum DotShape { ROUND, CROSS, SQUARE, TRIANGLE }
-    public record Dot(int string, int fret, String finger, DotShape shape) {
+    public record Dot(int string, int fret, String finger, DotShape shape, Score.TextStyle fingerStyle) {
         public Dot(int string, int fret, String finger) { this(string, fret, finger, DotShape.ROUND); }
+        public Dot(int string, int fret, String finger, DotShape shape) { this(string, fret, finger, shape, null); }
         public Dot { java.util.Objects.requireNonNull(shape); }
     }
     public record Barre(int left, int right, int fret, Integer argb) {
@@ -173,13 +198,20 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     FretDiagram withChordStyle(Score.TextStyle style) {
         if (style.equals(legend.chordStyle)) return this;
-        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, style, legend.below, legend.numberStyle);
+        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, style, legend.below, legend.numberStyle, legend.structure);
         return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, label, scale, nut, geometry, spacing, position, argb, fingerings);
     }
 
     FretDiagram withChordSide(boolean below) {
         if (legend.below == below) return this;
-        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, legend.chordStyle, below, legend.numberStyle);
+        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, legend.chordStyle, below, legend.numberStyle, legend.structure);
+        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, label, scale, nut, geometry, spacing, position, argb, fingerings);
+    }
+
+    FretDiagram withHarmonyStructure(HarmonyStructure structure) {
+        if (legend.structure.equals(structure)) return this;
+        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, legend.chordStyle,
+                legend.below, legend.numberStyle, structure);
         return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, label, scale, nut, geometry, spacing, position, argb, fingerings);
     }
 
@@ -220,16 +252,55 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     double gridHeight() { return scale * (horizontal ? stringSpan() : fretSpan()); }
     static final double FINGER_STEP = 1.1;
 
-    // Fingerings share the string coordinate. Separate labels on one string
-    // need distinct rows (or columns for a horizontal board).
-    private double fingerSpace() {
+    /** Fretted finger labels share measured positions between drawing and reservation. */
+    record DotFinger(int string, String text, Score.TextStyle style, double x, double y, double extent,
+                     double width, boolean authored) {}
+
+    static double standardFingerSize(String value, Geometry geometry) {
+        double room = Math.min(.72, .93 * geometry.stringGap());
+        return Math.min(.95, room / TextMetrics.ems(value));
+    }
+
+    List<DotFinger> dotFingerings() {
+        java.util.ArrayList<DotFinger> labels = null;
         int[] counts = null;
-        double extent = horizontal ? fingerings.reach() : fingerings.height();
+        double[] extra = null;
         for (Dot dot : dots) {
             if (dot.finger.isBlank()) continue;
-            if (counts == null) counts = new int[markers.size()];
-            extent = Math.max(extent, stringFingerOffset(dot.string) + 1.2 + counts[dot.string]++ * FINGER_STEP);
+            if (counts == null) {
+                labels = new java.util.ArrayList<>();
+                counts = new int[markers.size()];
+                extra = new double[markers.size()];
+            }
+            int string = dot.string;
+            double shift = stringFingerOffset(string) + counts[string]++ * FINGER_STEP + extra[string];
+            boolean authored = dot.fingerStyle != null;
+            var style = authored ? dot.fingerStyle : new Score.TextStyle(false, false, standardFingerSize(dot.finger, geometry)).withColor(argb);
+            double size = style.size(), width = new StyledText.Run(dot.finger, style).width();
+            double x = horizontal ? .65 + shift : string * geometry.stringGap;
+            double y = horizontal ? -string * geometry.stringGap + .32 * size : .94 + shift;
+            double extent = 1.2 + shift;
+            if (authored) {
+                if (horizontal) {
+                    x += Math.max(0, (width - .72) / 2);
+                    extent = Math.max(extent, x + width / 2 + .12);
+                    extra[string] += Math.max(0, width + .38 - FINGER_STEP);
+                } else {
+                    y += Math.max(0, .76 * (size - .95));
+                    extent = Math.max(extent, y + .26 * size);
+                    extra[string] += Math.max(0, 1.16 * size - FINGER_STEP);
+                }
+            }
+            labels.add(new DotFinger(string, dot.finger, style, x, y, extent, width, authored));
         }
+        return labels == null ? List.of() : labels;
+    }
+
+    // Fingerings share their string coordinate. Distinct labels on one string
+    // occupy consecutive rows (or columns for a horizontal board).
+    private double fingerSpace() {
+        double extent = horizontal ? fingerings.reach() : fingerings.height();
+        for (var finger : dotFingerings()) extent = Math.max(extent, finger.extent());
         return extent;
     }
 
@@ -268,12 +339,19 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         if (!horizontal && fingerings.visible()) {
             for (int i = 0; i < markers.size(); i++) {
                 double x = scale * i * geometry.stringGap - half;
-                double labelWidth = scale * fingerings.width(fingerings.labels.get(i)) / 2;
+                double labelWidth = scale * fingerings.width(i) / 2;
                 left = Math.max(left, labelWidth - x);
                 right = Math.max(right, labelWidth + x);
             }
         }
-        double width = HarmonyLayout.width(name, stacks, legend.chordStyle);
+        if (!horizontal) for (var finger : dotFingerings()) {
+            if (!finger.authored()) continue;
+            double x = scale * finger.x() - half;
+            double width = scale * finger.width() / 2;
+            left = Math.max(left, width - x);
+            right = Math.max(right, width + x);
+        }
+        double width = HarmonyLayout.width(name, stacks, legend.chordStyle, legend.structure);
         double start = switch (legend.chordAlign) {
             case LEFT -> -half;
             case CENTER -> -width / 2;
@@ -307,9 +385,14 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         double stop = geometry.dotDiameter / 2;
         if (!geometry.barreSlur && !barres.isEmpty()) stop *= Math.max(1, geometry.barreLineWidth);
         double edge = Math.max(markerRadius() + .05, stop + .08);
-        if (fingerings.visible() && (!fingerings.labels.get(0).isBlank()
-                || !fingerings.labels.get(markers.size() - 1).isBlank()))
-            edge = Math.max(edge, .4 * fingerings.style.size());
+        if (fingerings.visible()) {
+            if (!fingerings.labels.get(0).isBlank()) edge = Math.max(edge, .4 * fingerings.style(0).size());
+            int last = markers.size() - 1;
+            if (!fingerings.labels.get(last).isBlank()) edge = Math.max(edge, .4 * fingerings.style(last).size());
+        }
+        for (var finger : dotFingerings())
+            if (finger.authored() && (finger.string() == 0 || finger.string() == markers.size() - 1))
+                edge = Math.max(edge, .4 * finger.style().size());
         return edge;
     }
 
@@ -323,7 +406,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         if (!horizontal) return scale * fingerings.height();
         double padding = markerRadius();
         if (fingerings.visible() && !fingerings.labels.get(0).isBlank())
-            padding = Math.max(padding, .4 * fingerings.style.size());
+            padding = Math.max(padding, .4 * fingerings.style(0).size());
         if (!legend.right && !legend.position.isBlank()) padding += markerRadius() + numberInkHeight();
         return scale * padding;
     }
@@ -336,6 +419,10 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         if (name.isBlank() || legend.below) return above * scale;
         double edge = horizontal ? .04 : topRule() / 2;
         double label = HarmonyFonts.scale(legend.chordStyle);
+        if (legend.structure.arranged() && !legend.chordStyle.enclosure().visible()) {
+            var metrics = HarmonyLayout.metrics(name, stacks, legend.chordStyle, legend.structure);
+            return metrics.height() + Math.max(above * scale, spacing.chord + edge * scale);
+        }
         if (position.gridBottom) {
             double gap;
             if (horizontal) {
@@ -351,7 +438,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
                     + gap;
         }
         if (legend.chordStyle.enclosure().visible()) {
-            var box = HarmonyLayout.frame(name, stacks, legend.chordStyle);
+            var box = HarmonyLayout.frame(name, stacks, legend.chordStyle, legend.structure);
             return box.height() + legend.chordStyle.enclosure().stroke()
                     + Math.max(above * scale, spacing.chord + edge * scale);
         }
@@ -377,23 +464,23 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     private double chordAscent(String name, List<DegreeStack> stacks) {
         var style = legend.chordStyle;
-        return style.enclosure().visible()
-                ? HarmonyLayout.frame(name, stacks, style).ascent() + style.enclosure().stroke() / 2
-                : HarmonyLayout.ASCENT * HarmonyFonts.scale(style) + degreePadding(stacks);
+        if (style.enclosure().visible()) return HarmonyLayout.frame(name, stacks, style, legend.structure).ascent() + style.enclosure().stroke() / 2;
+        if (legend.structure.arranged()) return HarmonyLayout.metrics(name, stacks, style, legend.structure).rise();
+        return HarmonyLayout.ASCENT * HarmonyFonts.scale(style) + degreePadding(stacks);
     }
 
     private double chordHeight(String name, List<DegreeStack> stacks) {
         var style = legend.chordStyle;
-        return style.enclosure().visible()
-                ? HarmonyLayout.frame(name, stacks, style).height() + style.enclosure().stroke()
-                : (HarmonyLayout.ASCENT + .65) * HarmonyFonts.scale(style) + 2 * degreePadding(stacks);
+        if (style.enclosure().visible()) return HarmonyLayout.frame(name, stacks, style, legend.structure).height() + style.enclosure().stroke();
+        if (legend.structure.arranged()) return HarmonyLayout.metrics(name, stacks, style, legend.structure).height();
+        return (HarmonyLayout.ASCENT + .65) * HarmonyFonts.scale(style) + 2 * degreePadding(stacks);
     }
 
     double chordBaseline(String name, List<DegreeStack> stacks) {
         double ascent = chordAscent(name, stacks);
         if (!legend.below) return ascent;
         // Native below legends clear the printed capital height, not the nominal collision box.
-        if (position.gridBottom && !legend.chordStyle.enclosure().visible())
+        if (position.gridBottom && !legend.structure.arranged() && !legend.chordStyle.enclosure().visible())
             ascent = 1.5 * HarmonyFonts.scale(legend.chordStyle) + degreePadding(stacks);
         return gridTop(name, stacks) + gridHeight() + chordBelowGap() + ascent;
     }

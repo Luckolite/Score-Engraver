@@ -66,7 +66,8 @@ final class NativeNotes {
         if (group == Offset.ZERO && stem == Offset.ZERO && roll == Offset.ZERO && extension == 0)
             return defaults;
         return new Placement(group, Offset.ZERO, stem, roll, List.of(), HeadSide.AUTO, DotSide.AUTO, extension)
-                .withStemWidth(defaults.stemWidth()).withDotStyle(defaults.dotStyle());
+                .withStemWidth(defaults.stemWidth()).withDotStyle(defaults.dotStyle())
+                .withAccidentalSpacing(defaults.accidentalSpacing());
     }
 
     static Placement notePlacement(Element note, Placement placement, int dotCount) {
@@ -154,7 +155,7 @@ final class NativeNotes {
         return !"0".equals(text(item, "visible"));
     }
 
-    static List<String> marks(Element chord, boolean tablature) {
+    static List<String> marks(Element chord, boolean tablature, MarkAppearance.NativeArticulation style) {
         List<String> result = new ArrayList<>();
         for (Element item : children(chord, null)) {
             if (item.getTagName().equals("Note")) {
@@ -179,7 +180,7 @@ final class NativeNotes {
             // Native TAB uses the direction to orient the glyph, while its
             // articulation row stays above the staff unless placed explicitly.
             String side = tablature ? text(item, "placement") : text(item, "direction");
-            if (mark != null) result.add(MarkAppearance.nativeMark(Articulations.placed(mark, side), item));
+            if (mark != null) result.add(MarkAppearance.nativeArticulation(Articulations.placed(mark, side), item, style));
         }
         return result;
     }

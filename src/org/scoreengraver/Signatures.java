@@ -55,8 +55,19 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     static Signatures start(Score score, int staff, int index) {
         var bars = score.staves().get(staff);
-        return StaffSections.reentry(score, staff, index) ? entry(bars, index)
-                : opening(bars, index, true, score.systemLayout().openingRules());
+        if (StaffSections.reentry(score, staff, index)) return entry(bars, index);
+        var rules = score.systemLayout().openingRules();
+        if (index > 0 && score.systemLayout().sections().at(index)) {
+            Bar bar = bars.get(index);
+            Signature old = bars.get(index - 1).closing(), now = bar.opening();
+            boolean changedKey = !old.key().sameKey(now.key());
+            // Restate the system signatures without inherited cancellation naturals.
+            // An unchanged time signature is not repeated merely for a section break.
+            old = new Signature(old.clef(), now.key(), old.meter());
+            return new Signatures(old, now, true, bar.height(), bar.tab(),
+                    rules.repeatClef(), rules.repeatKey() || changedKey, null, bar.ruleSpacing());
+        }
+        return opening(bars, index, true, rules);
     }
 
     private static Signatures preview(List<Bar> bars, int end) {
@@ -74,7 +85,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0, 0, 0, 0, BarlineStyle.DEFAULT);
 
         static Boundary at(Score score, int end, boolean warning) {
-            if (end == 0 || end == score.staves().get(0).size()) return EMPTY;
+            if (end == 0 || end == score.staves().get(0).size() || warning && score.systemLayout().sections().at(end)) return EMPTY;
             double before = 0, keys = 0, time = 0, entryWidth = 0, naturals = 0, afterClef = 0;
             for (int staff = 0; staff < score.staves().size(); staff++) {
                 var bars = score.staves().get(staff);

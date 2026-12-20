@@ -227,6 +227,51 @@ final class GuitarTest {
         }
     }
 
+    private static void tabDotAppearance(Path file) throws Exception {
+        String header = "<museScore version='4.70'><Score><Style>%s</Style><Part><Staff id='1'>"
+                + "<StaffType group='tablature'><lines>6</lines><lineDistance>1.5</lineDistance>"
+                + "<stemsThrough>%d</stemsThrough><stemless>0</stemless><minimStyle>2</minimStyle>"
+                + "</StaffType><defaultClef>TAB</defaultClef></Staff></Part><Staff id='1'><Measure><voice>";
+        String chord = "<Chord><BeamMode>%s</BeamMode><durationType>%s</durationType><dots>2</dots>"
+                + "<Note><pitch>64</pitch><tpc>18</tpc><string>0</string><fret>0</fret></Note></Chord>";
+        String end = "</voice></Measure></Staff></Score></museScore>";
+        for (int through : new int[]{0, 1}) for (boolean custom : new boolean[]{false, true}) {
+            String style = custom ? "<dotNoteDistance>1</dotNoteDistance><dotDotDistance>1.2</dotDotDistance>"
+                    + "<dotMag>1.5</dotMag>" : "";
+            for (String duration : List.of("quarter", "eighth")) {
+                var scene = render(file, header.formatted(style, through) + chord.formatted("no", duration) + end);
+                var dots = find(scene, Glyph.class).stream().filter(g -> g.code() == 0xe1e7).toList();
+                var fret = find(scene, TabNumber.class).get(0);
+                if (dots.size() != 2) throw new AssertionError("Two native TAB augmentation dots");
+                double step = through == 1 ? .75 : custom ? 1.2 : .65;
+                double scale = through == 1 && custom ? 1.5 : 1;
+                if (Math.abs(dots.get(1).x() - dots.get(0).x() - step) > .001
+                        || Math.abs(dots.get(0).scale() - scale) > .001)
+                    throw new AssertionError("Native TAB dot spacing or magnification");
+                if (through == 1 || duration.equals("quarter")) {
+                    double x = through == 1 ? 1.03 : .75;
+                    if (Math.abs(dots.get(0).x() - fret.x() - x) > .001)
+                        throw new AssertionError("TAB first-dot position on fret or quarter stem");
+                } else {
+                    var flag = find(scene, Glyph.class).stream().filter(Glyph::flag).findFirst().orElseThrow();
+                    double width = flag.code() == 0xe240 ? 1.056 : 1.224;
+                    if (Math.abs(dots.get(0).x() - flag.x() - width - (custom ? 1 : .5)) > .001)
+                        throw new AssertionError("Native TAB flag-to-dot ink gap");
+                }
+            }
+            var beamed = render(file, header.formatted(style, through) + chord.formatted("begin", "eighth")
+                    + chord.formatted("mid", "eighth") + end);
+            var dots = find(beamed, Glyph.class).stream().filter(g -> g.code() == 0xe1e7)
+                    .sorted(java.util.Comparator.comparingDouble(Glyph::x)).toList();
+            var frets = find(beamed, TabNumber.class);
+            if (dots.size() != 4 || frets.size() != 2 || find(beamed, Beam.class).isEmpty())
+                throw new AssertionError("TAB beamed augmentation dots");
+            for (int i = 0; i < 2; i++)
+                if (Math.abs(dots.get(2 * i).x() - frets.get(i).x() - (through == 1 ? 1.03 : .75)) > .001)
+                    throw new AssertionError("Beamed TAB dot position has no flag inset");
+        }
+    }
+
     private static void tabArticulations(Path file) throws Exception {
         String header = """
                 <museScore version="4.70"><Score><Part><Staff id="1">
@@ -345,7 +390,7 @@ final class GuitarTest {
                 for (int i : new int[]{0, 2}) {
                     Beam outside = strokes.get(i), inside = strokes.get(i + 1);
                     if (outside.y() < baseline - .1 || outside.y() > baseline + .5
-                            || Math.abs(outside.y() - inside.y() - .75) > .001 || outside.endY() <= outside.y())
+                            || Math.abs(outside.y() - inside.y() - .75) > .001 || Math.abs(outside.endY() - outside.y()) > .001)
                         throw new AssertionError("TAB paired tremolo position near stem tips");
                 }
             }
@@ -583,6 +628,7 @@ final class GuitarTest {
         nativeTabProfileChange(file);
         tabTies(file);
         tabDottedValues(file);
+        tabDotAppearance(file);
         tabArticulations(file);
         tabTremolos(file);
         tabAlternatingTremolos(file);

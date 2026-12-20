@@ -379,7 +379,9 @@ and `Svg.render(scene, font)`.
 * Durations reads written note and rest values from whole through 1024th.
   [Short values](../examples/short-values.musicxml) shows both flag directions
   beside their matching rests. Additional flag strokes extend away from the head.
-  Beamed stems make room for the stacked beams toward the head.
+  Beamed stems make room for the stacked beams toward the head. Automatic
+  beam direction follows the extremal pitch, then the majority of pitches
+  in a balanced group. Written stem directions take priority.
 * MeterReader preserves common and cut time in MusicXML and MuseScore files.
   A single additive numerator such as `3+2` over 8 controls the printed
   grouping and automatic beams. Written beams take precedence. MuseScore
@@ -620,13 +622,22 @@ and `Svg.render(scene, font)`.
   open space. Outer arcs fan away from a chord and inner arcs clear the
   dots. A visible tie start on the final MusicXML attack also produces a
   release arc when there is no following attack or repeat instruction.
-  Grace slurs keep their separate attachment rules. TieFit keeps
+  Automatic grace slurs curve below the notes, preserving the source-to-target
+  pitch slope and a rounded arch. Phrases with opposing stem directions
+  prefer an upper arc, including across systems. Authored placements override
+  the default.
+  TieFit keeps
   ties near their pitch. Exposed heads can take a tie directly above or
   below them. At a system break an incoming tie can use the empty
   part of the header gap after the clef and key. Stems constrain each
   attachment separately. Other tips move beyond wide heads, dots and
   accidentals. Automatic ties fan outward from the median pitch of the
-  chord. Written direction and voice placement take priority. TieFit moves
+  chord. Automatic ties between single notes curve above if either stem points
+  down, including across system boundaries. Written endpoint direction and voice
+  placement take priority. Cross-staff ties retain the connected pitch and
+  voice in MusicXML and native staff moves, including split systems. Native
+  manual tie control points and legacy offsets are retained.
+  TieFit moves
   blocked attachments around other voices. Only automatic ties within one
   system can switch sides. Tie weights follow their own MusicXML tip
   and middle widths or native end, middle and dotted settings. Longer
@@ -642,7 +653,9 @@ and `Svg.render(scene, font)`.
   a common string order and fret range. The layout shares lyric spacing
   constraints with diagrams and reserves vertical space for each chord box.
   DiagramPainter draws string markers, fingering dots, barres and first fret
-  numbers in SVG, PDF and Android. Native per-string fingering labels retain
+  numbers in SVG, PDF and Android. MusicXML open and stopped fingering labels
+  retain individual fonts, sizes, colors and alternate indications. Native
+  per-string fingering labels retain
   their visibility, string order and font size; MusicXML open-string fingers
   also print independently of the fret dots. MusicXML barres match typed
   endpoints by string rather than file order and retain authored colors.
@@ -684,12 +697,23 @@ and `Svg.render(scene, font)`.
   inversions. An explicit bass takes precedence over an inferred bass.
   [Chord symbols](../examples/chord-symbols.musicxml) share spacing between
   the staff and fret diagrams. HarmonyLayout raises accidentals and extensions
-  while keeping the root and slash bass aligned. Multiple groups appear side
-  by side. [Stacked degrees](../examples/stacked-degrees.musicxml) can use
+  while keeping the root and slash bass aligned. Authored horizontal, vertical
+  and diagonal polychords and bass arrangements share one composite layout
+  with the fretboard legend, including nested groups, custom separators and
+  the alignment of individual chords in horizontal and vertical groups.
+  Individual MusicXML components preserve their own family, size, weight,
+  posture, color and relative offsets, including altered degrees and bass separators.
+  Native jazz chord descriptors select a handwritten font preference with
+  baseline principal extensions and raised altered degrees; installed and
+  generic font fallbacks remain available.
+  [Stacked degrees](../examples/stacked-degrees.musicxml) can use
   parentheses or brackets. The scene retains the chord text and the ranges
   that form each stack. Unrecognized names keep their original text.
   [Functional harmony](../examples/functional-harmony.musicxml) prints
   explicit Roman functions such as V7/ii with stacked inversion figures.
+  Fractional roots, bass notes, Nashville numbers and stacked degrees use
+  matching microtonal music glyphs when their alterations have an exact sign;
+  unsupported tunings retain their written numeric value.
   [Number charts](../examples/number-chart.musicxml) raise chord extensions
   above numeric roots. Local major and minor keys apply to their own
   numeral group. Native chord labels center on the attack. MusicXML can
@@ -986,7 +1010,9 @@ and `Svg.render(scene, font)`.
   across systems. Each segment keeps a full opening on its wide side
   and leaves the narrow end open at a break. MusicXML wedge endpoints
   honor explicit measure/staff coordinates and relative offsets, including
-  diagonal wedges. Continuation directions retain their spread, color and
+  diagonal wedges. Native hairpins retain style positioning and per-system
+  fragment offsets, endpoint lengths, vertical alignment and automatic placement.
+  Continuation directions retain their spread, color and
   line appearance across system or intermediate segment boundaries. Octave shifts use SMuFL signs
   for 8, 15 and 22 above or below the staff. Numbered MusicXML octave ranges track each
   voice independently, including written-time offsets and nested scopes. A hidden scope still
@@ -1006,7 +1032,9 @@ and `Svg.render(scene, font)`.
 * DynamicGlyph shares 30 SMuFL symbols between layout and drawing. Rounded
   Bravura ink bounds include left overhangs and descenders. Between joined
   staves, a dynamic clears the opening rule while retaining its original
-  onset for alignment with hairpins and expression text. Hairpins leave
+  onset for alignment with hairpins and expression text. Native dynamic placement,
+  appearance size and authored color are retained. MusicXML dynamics retain
+  font size, explicit position and relative offsets. Hairpins leave
   0.9 staff spaces beside a dynamic by default. Native scores can specify
   a different gap. The arms clear intervening barlines and align with
   lowercase letters when the notes allow. A short wedge can move to a

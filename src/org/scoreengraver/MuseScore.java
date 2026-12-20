@@ -29,6 +29,7 @@ final class MuseScore {
         if (scores.isEmpty()) throw new SAXException("Missing Score");
         List<List<Bar>> staves = new ArrayList<>();
         Element score = scores.get(0);
+        var sections = SectionBreaks.nativeScore(score);
         StaffMoves moves = new StaffMoves();
         Element styles = style == null ? score : style;
         Paper paper = Paper.nativeStyle(styles);
@@ -59,8 +60,11 @@ final class MuseScore {
         var rules = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, StaffRules>>();
         double cueScale = spacing(styles, "smallNoteMag", .1, 2, NoteSize.DEFAULT_CUE);
         Placement defaults = Placement.DEFAULT.withStemWidth(StemWidths.nativeScore(styles, root.getAttribute("version")))
-                .withDotStyle(DotStyle.nativeScore(styles, root.getAttribute("version")));
+                .withDotStyle(DotStyle.nativeScore(styles, root.getAttribute("version")))
+                .withAccidentalSpacing(AccidentalSpacing.nativeScore(styles, root.getAttribute("version")));
         BeamShape beamDefaults = BeamShape.nativeDefaults(styles, root.getAttribute("version"));
+        TremoloAppearance tremoloAppearance = TremoloAppearance.nativeScore(styles, root.getAttribute("version"));
+        MarkAppearance.NativeArticulation articulationAppearance = MarkAppearance.NativeArticulation.read(styles);
         double clefScale = spacing(styles, "smallClefMag", .1, 2, Clef.DEFAULT_CHANGE_SCALE);
         var meterStyle = MeterStyle.nativeScore(styles);
         double smallStaff = .7;
@@ -89,6 +93,8 @@ final class MuseScore {
             state.cueScale = cueScale;
             state.placementDefaults = defaults;
             state.beamDefaults = beamDefaults;
+            state.tremoloAppearance = tremoloAppearance;
+            state.articulationAppearance = articulationAppearance;
             if (legacy)
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
@@ -177,6 +183,7 @@ final class MuseScore {
                         else if (wasTab && !"tablature".equals(group))
                             state.track.clef(Time.ZERO, "percussion".equals(group) ? Clef.percussion(false) : clef("G"));
                     }
+                if (sections.at(bars.size())) state.before = state.before.combine(Break.SYSTEM);
                 var parsed = state.bar(measure);
                 form.nativeMeasure(measure, bars.size(), staves.size(), parsed, state.inlineRules);
                 bars.add(parsed);
@@ -190,12 +197,12 @@ final class MuseScore {
         var staffVisibility = NativeStaffVisibility.read(definitions, root.getAttribute("version"), automaticVisibility);
         var layout = new SystemLayout(Map.of(), Map.of(), frames, staffVisibility.cutaways(staves), sizes, spacers.build(),
                 SystemLayout.OpeningRules.nativeScore(styles, legacy, definitions), lines, SlurStyle.nativeScore(styles, "slur"),
-                rules, SlurStyle.nativeScore(styles, "tie"), staffVisibility, nativeProfiles, horizontalFrames, SystemDividers.nativeScore(styles));
+                rules, SlurStyle.nativeScore(styles, "tie"), staffVisibility, nativeProfiles, horizontalFrames, SystemDividers.nativeScore(styles), sections);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size(), styles, legacy),
                 StaffGroups.nativeBarlines(definitions, staves.size()), paper,
                 form.nativeForm(staves, styles, legacy), Credits.nativeScore(score, layout.framesAt(0)),
-                Numbering.nativeScore(score, styles, root, sourceMacros),
-                PartNames.nativeScore(score, styles, staves.size(), changes),
+                Numbering.nativeScore(score, styles, root, sourceMacros, sections),
+                PartNames.nativeScore(score, styles, staves.size(), changes, sections),
                 staffVisibility.rules().isEmpty() ? automaticVisibility : StaffVisibility.NATIVE,
                 spacing(styles, "measureSpacing", 1, 2, Score.DEFAULT_SPACING_RATIO),
                 spacing(styles, "lastSystemFillLimit", 0, 1, Score.DEFAULT_LAST_SYSTEM_FILL), layout,
@@ -264,6 +271,8 @@ final class MuseScore {
         double cueScale;
         Placement placementDefaults = Placement.DEFAULT;
         BeamShape beamDefaults = BeamShape.AUTO;
+        TremoloAppearance tremoloAppearance = TremoloAppearance.STANDARD;
+        MarkAppearance.NativeArticulation articulationAppearance = MarkAppearance.NativeArticulation.STANDARD;
         Fingering.Visibility fingers = Fingering.Visibility.ALL;
         Time measureStart = Time.ZERO;
         final Tuplets tuplets = new Tuplets();
@@ -392,7 +401,8 @@ final class MuseScore {
                             int start = directions.size();
                             for (Element mark : children(item, null))
                                 if (mark.getTagName().equals("Articulation") || mark.getTagName().equals("Ornament"))
-                                    Directions.nativeItem(mark, cursor, directions);
+                                    Directions.nativeItem(mark, cursor, directions, Directions.NativeStyle.DEFAULT, articulationAppearance,
+                                            NoteSize.nativeSize(item, null, cueScale).chord() * (grace ? NoteSize.GRACE_SCALE : 1));
                             Directions.attach(directions, start, events.size());
                         }
                         String voice = has(item, "track")
@@ -423,8 +433,8 @@ final class MuseScore {
                                     beams.getOrDefault(item, List.of()), List.of(), rest));
                         } else {
                             boolean first = true;
-                            var marks = marks(item, track.tablatureAt(cursor));
-                            var tremolo = Tremolo.nativeChord(item);
+                            var marks = marks(item, track.tablatureAt(cursor), articulationAppearance);
+                            var tremolo = Tremolo.nativeChord(item, tremoloAppearance);
                             Placement placement = placement(item, placementDefaults);
                             var active = instrument(sourceOnset);
                             var drums = active.drums();
@@ -473,7 +483,7 @@ final class MuseScore {
                 }
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, harmonyDefaults, numbers);
                 case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
-                        Directions.nativeItem(item, cursor, directions, directionStyle);
+                        Directions.nativeItem(item, cursor, directions, directionStyle, articulationAppearance, 1);
                 case "Ottava" -> {
                     String id = item.getAttribute("id");
                     ottavas.add(id);

@@ -21,7 +21,7 @@ public enum Reflow {
                 if (this != SOURCE && before.forced()) {
                     // A frame between systems needs its own vertical space.
                     boolean frame = !score.systemLayout().framesAt(copy.size()).isEmpty();
-                    before = this == PAGES || frame ? Break.SYSTEM : Break.AUTO;
+                    before = this == PAGES || frame || score.systemLayout().sections().at(copy.size()) ? Break.SYSTEM : Break.AUTO;
                 }
                 double stretch = resetStretch ? 1 : bar.stretch();
                 copy.add(before == bar.before() && stretch == bar.stretch() ? bar

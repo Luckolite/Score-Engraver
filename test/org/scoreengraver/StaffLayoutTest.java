@@ -20,6 +20,7 @@ final class StaffLayoutTest {
         partNameGeometry();
         partNameDisplays();
         groupNameDisplays();
+        nativeSections();
         groupGeometry();
         staffSpacers();
         outerStaffSpacers();
@@ -418,6 +419,39 @@ final class StaffLayoutTest {
                 + "</attributes></measure></part></score-partwise>";
         var music = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         check(music.groups().get(0).width() == .5, "MusicXML bracket width");
+    }
+
+    private static void nativeSections() throws Exception {
+        String chord = "<Chord><durationType>whole</durationType><Note><pitch>71</pitch><tpc>19</tpc></Note></Chord>";
+        String line = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
+        String section = "<LayoutBreak><subtype>section</subtype>OPTIONS</LayoutBreak>";
+        String source = "<museScore version='4.70'><Score><Style><hideInstrumentNameIfOneInstrument>0</hideInstrumentNameIfOneInstrument>"
+                + "<enableIndentationOnFirstSystem>1</enableIndentationOnFirstSystem><firstSystemIndentationValue>5</firstSystemIndentationValue>"
+                + "<showMeasureNumber>1</showMeasureNumber><showMeasureNumberOne>0</showMeasureNumberOne></Style>"
+                + "<Part><Staff id='1'/><Instrument><longName>Piano</longName><shortName>Pno.</shortName></Instrument></Part><Staff id='1'>"
+                + "<Measure><voice><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>" + chord + "</voice>" + section + "</Measure>"
+                + "<Measure><voice><KeySig><accidental>2</accidental></KeySig>" + chord + "</voice>" + line + "</Measure>"
+                + "<Measure><voice>" + chord + "</voice></Measure></Staff></Score></museScore>";
+        for (boolean reset : new boolean[]{true, false}) {
+            String options = reset ? "" : "<startWithMeasureOne>0</startWithMeasureOne><startWithLongNames>0</startWithLongNames>";
+            var score = nativeScore(source.replace("OPTIONS", options));
+            check(score.systemLayout().sections().at(1) && score.staves().get(0).get(1).before().forced(), "section starts a new system");
+            check(score.numbering().labels().equals(reset ? List.of("1", "1", "2") : List.of("1", "2", "3")), "section measure-number reset");
+            check(score.numbering().measure(1, true).isEmpty() && score.numbering().measure(2, true).equals(reset ? "2" : "3"),
+                    "section opening suppresses automatic measure number");
+            check(Signatures.Boundary.at(score, 1, true).equals(Signatures.Boundary.EMPTY), "no courtesy before a new section");
+            check(Math.abs(Signatures.start(score, 0, 1).width() - Signatures.start(score, 0, 2).width()) < 1e-6,
+                    "unchanged time signature is not repeated at the section opening");
+            var scene = Layout.engrave(score, 120);
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.INSTRUMENT).map(Scene.Caption::text).toList();
+            check(labels.equals(reset ? List.of("Piano", "Piano", "Pno.") : List.of("Piano", "Pno.", "Pno.")),
+                    "section long instrument label selection");
+            var staff = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(lineInk -> lineInk.role() == Scene.LineRole.STAFF).toList();
+            check(staff.get(0).endX() < 60 && staff.get(5).x() >= Paper.LETTER.left() + 5 - 1e-6, "section final system ragged and next system indented");
+            check(Reflow.ALL.apply(score, false).staves().get(0).get(1).before().forced(), "reflow preserves section boundary");
+        }
     }
 
     private static void groupNameDisplays() throws Exception {

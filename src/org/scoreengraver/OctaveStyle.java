@@ -4,7 +4,10 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** Printed octave bracket and optional authored start and continuation labels. */
-public record OctaveStyle(DirectionLine line, boolean visible, String start, String continuation, double endOffsetX, double glyphScale) {
+public record OctaveStyle(DirectionLine line, boolean visible, String start, String continuation, double endOffsetX, double glyphScale, boolean edgeAligned) {
+    public OctaveStyle(DirectionLine line, boolean visible, String start, String continuation, double endOffsetX, double glyphScale) {
+        this(line, visible, start, continuation, endOffsetX, glyphScale, false);
+    }
     public OctaveStyle(DirectionLine line, boolean visible, String start, String continuation) {
         this(line, visible, start, continuation, 0, 1);
     }
@@ -39,10 +42,10 @@ public record OctaveStyle(DirectionLine line, boolean visible, String start, Str
         int color = update.color() == null ? line.argb() : update.color();
         var appearance = new DirectionLine(stroke, line.wavy(), line.start(), line.end(), line.width(), color);
         return new OctaveStyle(appearance, visible, start, continuation, endOffsetX,
-                update.glyphScale() == null ? glyphScale : update.glyphScale());
+                update.glyphScale() == null ? glyphScale : update.glyphScale(), edgeAligned);
     }
 
-    static OctaveStyle nativeItem(Element element, boolean below, DirectionLine.Defaults defaults, double scale, String start, String repeated) {
+    static OctaveStyle nativeItem(Element element, boolean below, DirectionLine.Defaults defaults, double scale, String start, String repeated, boolean edgeAligned) {
         DirectionLine base = defaults.line(element, below);
         double hook = decimal(element, "endHookHeight", below ? -Math.abs(defaults.height()) : Math.abs(defaults.height()));
         var end = has(element, "endHookType") ? base.end()
@@ -51,7 +54,14 @@ public record OctaveStyle(DirectionLine line, boolean visible, String start, Str
         String opening = label(element, "beginText");
         String continuation = label(element, "continueText");
         return new OctaveStyle(line, number(element, "lineVisible", 1) != 0, opening == null ? start : opening,
-                continuation == null ? repeated : continuation, endOffset(element), scale);
+                continuation == null ? repeated : continuation, endOffset(element), scale, edgeAligned);
+    }
+
+    // Legacy positioned octave labels align their ink to the outside edge of
+    // the dashed rule. These offsets use the actual music glyph baseline.
+    double glyphBaseline(boolean below) {
+        if (!edgeAligned) return .72 * glyphScale;
+        return (below ? .05 : OctaveGlyph.ASCENT) * glyphScale;
     }
 
     // The final native segment carries a manual adjustment to the end anchor.

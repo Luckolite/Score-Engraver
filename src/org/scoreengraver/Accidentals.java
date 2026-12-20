@@ -31,38 +31,34 @@ final class Accidentals {
 
     /** Signs arrive in vertical order. Reuse horizontal space once earlier signs clear. */
     static final class Columns {
-        private record Slot(double y, double near, double far, Microtone micro, double magnification) {}
+        private record Slot(double top, double bottom, double near, double far) {}
         private final List<Slot> active = new ArrayList<>();
+        private final AccidentalSpacing spacing;
         private double width;
 
+        Columns() { this(AccidentalSpacing.STANDARD); }
+
+        Columns(AccidentalSpacing spacing) { this.spacing = spacing; }
+
         double place(double y, Accidental sign, double clearance) {
-            // Keep the occupied intervals sorted outward from the head. A newly
-            // available gap may fit a natural but not a parenthesized double flat.
-            // Arrows project farther than ordinary accidentals. Retain a
-            // lane until even the tallest following arrow has passed it.
-            double magnification = sign.magnification();
-            active.removeIf(slot -> Math.abs(y - slot.y) >= 5 * Math.max(1, Math.max(magnification, slot.magnification)));
-            var micro = Microtone.glyph(sign.code());
-            double near = clearance, size = .18 + sign.width();
+            // Keep the occupied intervals sorted outward from the head. A sign may
+            // reuse a lane only if its measured ink clears both vertically asymmetric neighbors.
+            double top = y - sign.inkReach(-1), bottom = y + sign.inkReach(1);
+            double near = clearance, size = spacing.columnGap() + sign.width(spacing);
             int i = 0;
             while (i < active.size() && near + size > active.get(i).near + 1e-9) {
                 Slot slot = active.get(i++);
-                double gap = Math.abs(y - slot.y);
-                if (gap >= 3 || magnification != 1 || slot.magnification != 1) {
-                    if (micro == null && slot.micro == null && magnification == 1 && slot.magnification == 1) continue;
-                    boolean above = y < slot.y;
-                    Microtone upper = above ? micro : slot.micro;
-                    Microtone lower = above ? slot.micro : micro;
-                    double upperSize = above ? magnification : slot.magnification;
-                    double lowerSize = above ? slot.magnification : magnification;
-                    if (gap >= upperSize * (upper == null ? 1.4 : upper.descent())
-                            + lowerSize * (lower == null ? 1.76 : lower.ascent()) + .1) continue;
-                }
+                if (bottom + .1 <= slot.top || top >= slot.bottom + .1) continue;
                 near = Math.max(near, slot.far);
             }
             while (i > 0 && active.get(i - 1).near > near) i--;
             double far = near + size;
-            active.add(i, new Slot(y, near, far, micro, magnification));
+            active.add(i, new Slot(top, bottom, near, far));
+            if (spacing.authored()) {
+                double gap = spacing.noteGap() - spacing.columnGap();
+                width = Math.max(width, far + gap + .22);
+                return -Chord.STANDARD_RADIUS - gap - far;
+            }
             width = Math.max(width, far + .22);
             return -.7 - far;
         }

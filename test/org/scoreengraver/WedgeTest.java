@@ -24,11 +24,15 @@ final class WedgeTest {
     static void run() throws Exception {
         coloredWedge();
         authoredPositions();
+        nativeSegmentPositions();
+        nativeWedgeStylePositions();
         continuations();
         nativeLines();
         wavy();
         inheritedStyle();
         dynamicSpacing();
+        authoredDynamicPositions();
+        dynamicSizes();
         var score = TestScores.parse("""
                 <measure>
                 <direction><direction-type><wedge type="crescendo" niente="yes" spread="36" line-type="dashed"
@@ -105,6 +109,55 @@ final class WedgeTest {
         require(nativeMarks.get(0).placement().x() == 1.5 && nativeMarks.get(0).placement().y() == 2);
     }
 
+    private static void nativeSegmentPositions() throws Exception {
+        var nativeScore = TestScores.nativeScore("""
+                <museScore version="4.70"><Score><Staff><Measure><voice>
+                  <Spanner type="HairPin"><HairPin><subtype>0</subtype><direction>down</direction>
+                    <Segment><subtype>1</subtype><offset x="1.5" y="-2"/><off2 x="-1" y="3"/><autoplace>0</autoplace></Segment>
+                    <Segment><subtype>3</subtype><offset x="-1" y="5"/><off2 x="2" y="0"/></Segment>
+                  </HairPin></Spanner>
+                  <Rest><durationType>quarter</durationType></Rest><Spanner type="HairPin"><prev/></Spanner>
+                </voice></Measure></Staff></Score></museScore>""");
+        var directions = nativeScore.staves().get(0).get(0).directions();
+        require(directions.get(0).wedge().nativePlacement().segments().size() == 2);
+        var marks = new Expressions();
+        marks.addAtMeasure(directions.get(0), 20, 10);
+        var ink = new ArrayList<Ink>();
+        marks.finish(ink, 0, 8, 50, 20, 4, 60);
+        var first = ink.stream().filter(Hairpin.class::isInstance).map(Hairpin.class::cast).findFirst().orElseThrow();
+        require(first.x() == 21.5 && first.endX() == 50.5 && first.y() == 22 && first.endY() == 22);
+        ink.clear();
+        marks.addAtMeasure(directions.get(1), 40, 10);
+        marks.finish(ink, 0, 8, 50, 20, 4, 60);
+        var last = ink.stream().filter(Hairpin.class::isInstance).map(Hairpin.class::cast).findFirst().orElseThrow();
+        require(last.x() == 7 && last.endX() == 41 && last.y() == 29 && last.endY() == 29);
+    }
+
+    private static void nativeWedgeStylePositions() throws Exception {
+        String scoreXml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score>
+                %s<Staff><Measure><voice>
+                <Spanner type="HairPin"><HairPin><subtype>0</subtype><direction>down</direction>
+                  <Segment><subtype>0</subtype><off2 x="-1" y="3"/></Segment>
+                </HairPin></Spanner><Rest><durationType>quarter</durationType></Rest>
+                <Spanner type="HairPin"><prev/></Spanner>
+                </voice></Measure></Staff></Score></museScore>""";
+        for (boolean authored : new boolean[]{false, true}) {
+            var score = TestScores.nativeScore(scoreXml.formatted(authored
+                    ? "<Style><hairpinPosBelow x='1.5' y='5'/></Style>" : ""));
+            var directions = score.staves().get(0).get(0).directions();
+            require(directions.get(0).wedge().width() == .12 && directions.get(0).wedge().height() == 1.15);
+            var marks = new Expressions();
+            marks.addAtMeasure(directions.get(0), 20, 10);
+            marks.addAtMeasure(directions.get(1), 40, 10);
+            var ink = new ArrayList<Ink>();
+            marks.finish(ink, 0, 8, 50, 20, 4, 60);
+            var wedge = ink.stream().filter(Hairpin.class::isInstance).map(Hairpin.class::cast).findFirst().orElseThrow();
+            require(wedge.x() == (authored ? 21.5 : 20) && wedge.endX() == (authored ? 40.5 : 39));
+            if (authored) require(wedge.y() == 29 && wedge.endY() == 29);
+        }
+    }
+
     private static void continuations() throws Exception {
         String start = "<direction placement='below'><direction-type><wedge type='crescendo' color='#AA3300' "
                 + "line-type='dashed' dash-length='8'/></direction-type></direction>";
@@ -126,6 +179,55 @@ final class WedgeTest {
         require(Math.abs(fragments.get(0).endX() - fragments.get(1).x()) < 1e-8
                 && Math.abs(fragments.get(0).endY() - fragments.get(1).y()) < 1e-8);
         require(fragments.get(0).argb() == 0xffaa3300 && fragments.get(1).argb() == 0xff0033cc);
+    }
+
+    private static void authoredDynamicPositions() throws Exception {
+        var xml = TestScores.parse("""
+                <measure><direction placement="below"><direction-type>
+                <dynamics default-x="30" default-y="-90" relative-x="5" halign="left"><f/></dynamics>
+                </direction-type></direction><note><rest/><duration>1</duration><type>quarter</type></note></measure>""");
+        var xmlDirection = xml.staves().get(0).get(0).directions().get(0);
+        var label = dynamicLabel(xmlDirection);
+        double inset = DynamicGlyph.measure("f").inset();
+        require(label.x() == 13.5 + inset && label.y() == 29);
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Style><dynamicsPosBelow x="2" y="5"/></Style><Staff><Measure><voice>
+                <Dynamic><subtype>f</subtype><direction>down</direction><color r="0" g="128" b="0"/></Dynamic>
+                <Rest><durationType>quarter</durationType></Rest>
+                <Dynamic><subtype>f</subtype><direction>down</direction><offset x="-1" y="0"/><autoplace>0</autoplace></Dynamic>
+                <Rest><durationType>quarter</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>""");
+        var directions = nativeScore.staves().get(0).get(0).directions();
+        label = dynamicLabel(directions.get(0));
+        var other = dynamicLabel(directions.get(1));
+        require(Math.abs(label.x() - other.x() - 3) < 1e-8 && label.y() == 29 && other.y() == 24);
+        require(label.style().argb() == 0xff008000 && !directions.get(1).placement().automatic());
+    }
+
+    private static void dynamicSizes() throws Exception {
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Style><dynamicsSize>1.5</dynamicsSize></Style>
+                <Staff><Measure><voice><Dynamic><subtype>f</subtype></Dynamic>
+                <Rest><durationType>quarter</durationType></Rest></voice></Measure></Staff></Score></museScore>""");
+        var direction = nativeScore.staves().get(0).get(0).directions().get(0);
+        require(Math.abs(DynamicGlyph.scale(direction.style()) - 1.5) < 1e-8);
+        String svg = Svg.render(Layout.engrave(nativeScore, 90), new byte[0]);
+        require(svg.contains("font-size='6.0'") && svg.contains("&#" + DynamicGlyph.F.code + ";"));
+        var xmlScore = TestScores.parse("""
+                <measure><direction><direction-type><dynamics font-size="large" enclosure="rectangle">
+                <f/></dynamics></direction-type></direction><note><rest/><duration>1</duration><type>quarter</type></note></measure>""");
+        direction = xmlScore.staves().get(0).get(0).directions().get(0);
+        require(Math.abs(DynamicGlyph.scale(direction.style()) - 1.2) < 1e-8);
+        var metrics = DynamicGlyph.measure(direction.value(), direction.style());
+        require(Math.abs(metrics.width() - DynamicGlyph.F.width() * 1.2) < 1e-8);
+    }
+
+    private static Label dynamicLabel(Direction direction) {
+        var marks = new Expressions();
+        var ink = new ArrayList<Ink>();
+        marks.addAtMeasure(direction, 20, 10);
+        marks.finish(ink, 0, 8, 50, 20, 4, 60);
+        return ink.stream().filter(Label.class::isInstance).map(Label.class::cast).findFirst().orElseThrow();
     }
 
     private static void dynamicSpacing() throws Exception {

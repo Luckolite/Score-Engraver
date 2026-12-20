@@ -14,7 +14,7 @@ final class VoiceMarks {
 
     private record Positioned(Chord chord, Chord.Head head, Event note, double x, double y, boolean separate) {}
     private record Sign(double y, String name, Offset offset) {}
-    private record Dot(double x, double y) {}
+    private record Dot(double x, double y, double radius) {}
 
     // Keep the second spelling beside its own head. Use the chord's existing
     // sign columns so enclosures and ledger-line padding retain their space.
@@ -36,15 +36,17 @@ final class VoiceMarks {
             var note = bar.events().get(head.index());
             left = Math.min(left, note.style().placement().headX() + chord.left() + head.accidental() + note.sign().offset().x());
         }
-        return right + .28 - left;
+        AccidentalSpacing spacing = AccidentalSpacing.of(chord.event());
+        return right + (spacing.authored() ? spacing.noteGap() : .28) - left;
     }
 
     static void resolve(Bar bar, List<Chord> chords, List<Integer> column, BitSet separate) {
-        boolean marked = false;
+        boolean marked = false, signed = false;
         for (int i : column) {
             for (var h : chords.get(i).heads()) {
                 var e = bar.events().get(h.index());
-                if (e.visible() && !e.accidental().isEmpty() || e.printedDots() > 0) marked = true;
+                signed |= e.visible() && !e.accidental().isEmpty();
+                marked |= signed || e.printedDots() > 0;
             }
         }
         if (!marked) return;
@@ -63,12 +65,21 @@ final class VoiceMarks {
             }
         }
 
+        List<AccidentalHeads.Obstacle> obstacles = List.of();
+        if (signed) for (var n : notes) {
+            var obstacle = AccidentalHeads.obstacle(n.note, n.chord.direction(), n.x, n.y);
+            if (obstacle != null) {
+                if (obstacles.isEmpty()) obstacles = new ArrayList<>();
+                obstacles.add(obstacle);
+            }
+        }
         var signs = new HashSet<Sign>();
-        var lanes = new Accidentals.Columns();
+        AccidentalSpacing spacing = AccidentalSpacing.of(chords.get(column.get(0)).event());
+        var lanes = new Accidentals.Columns(spacing);
         double accidentalOffsetReserve = 0;
         var offsets = new HashMap<Integer, Double>();
         // Prefer a written enclosure when voices share the same sign.
-        notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().width())
+        notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().width(spacing))
                 .thenComparingDouble(n -> -n.x));
         for (var n : notes) {
             if (n.separate || n.note.accidental().isEmpty()) continue;
@@ -76,7 +87,9 @@ final class VoiceMarks {
             // The glyph origin is relative to its own chord. All voices use
             // a common left edge, including a displaced second in a chord.
             double origin = n.x - n.head.offset() + n.chord.left();
-            double dx = signs.add(sign) ? left + lanes.place(n.y + n.note.sign().offset().y(), n.note.sign(), Chord.signClearance(n.note, n.y, bar)) - origin : 0;
+            double y = n.y + n.note.sign().offset().y();
+            double clearance = AccidentalHeads.clearance(obstacles, n.note, y, left, 1, Chord.signClearance(n.note, n.y, bar));
+            double dx = signs.add(sign) ? left + lanes.place(y, n.note.sign(), clearance) - origin : 0;
             if (dx != 0) accidentalOffsetReserve = Math.max(accidentalOffsetReserve, -n.note.sign().offset().x());
             offsets.put(n.head.index(), dx);
         }
@@ -86,9 +99,10 @@ final class VoiceMarks {
         double dotColumn = 0;
         for (var n : notes) {
             double radius = n.note.printedHeadRadius();
-            if (n.note.headWidthFactor() > 1) radius *= n.note.headScale();
             DotStyle style = DotStyle.of(n.note);
-            dotColumn = Math.max(dotColumn, n.x + (style.authored() ? n.note.inkHeadRadius() * n.note.headScale()
+            boolean contour = style.authored() || n.note.inkHeadRadius() > Notehead.NORMAL.inkRadius(4) + .02
+                    || n.note.headScale() > 1.02;
+            dotColumn = Math.max(dotColumn, n.x + (contour ? n.note.inkHeadRadius() * n.note.headScale()
                     + style.gap() * n.chord.size() : radius + .36));
             if (n.head.dotShift() > 0 && n.note.printedDots() > 0)
                 dotColumn = Math.max(dotColumn, n.x - n.head.offset() + n.head.dotX(n.chord, 0));
@@ -105,15 +119,17 @@ final class VoiceMarks {
                     var p = note.style().placement();
                     double x = chord.shift() + p.headX() + h.dotX(chord, 0);
                     DotStyle style = DotStyle.of(note);
-                    double advance = style.authored() ? style.advance() * chord.size() : Chord.DOT_ADVANCE;
+                    boolean contour = chord.dotOrigin() > 0;
+                    double advance = contour ? style.advance() * chord.size() : Chord.DOT_ADVANCE;
+                    double radius = .2 * style.glyphScale(note);
                     if (p.dots().isEmpty()) {
                         dx = Math.max(0, dotColumn - x);
-                        while (occupied(dots, x + dx, y + p.headY(), note.printedDots(), advance))
-                            y += p.dotSide().step(chord.direction());
+                        double step = p.dotSide().step(chord.direction()) * bar.pitchedSpacing();
+                        y = clearRow(dots, x + dx, y + p.headY(), note.printedDots(), advance, radius, step) - p.headY();
                     }
                     for (int dot = 0; dot < note.printedDots(); dot++)
-                        dots.add(new Dot(x + dx + advance * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
-                    double bearing = style.authored() ? x + dx - Chord.STANDARD_RADIUS * chord.size()
+                        dots.add(new Dot(x + dx + advance * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y(), radius));
+                    double bearing = contour ? x + dx - Chord.STANDARD_RADIUS * chord.size()
                             + style.extent(note.printedDots(), chord.size(), note.headScale())
                             : chord.right() + chord.shift() + p.headX() + h.dotShift() + dx
                             + Chord.dotReserve(note) + Chord.DOT_ADVANCE * note.printedDots();
@@ -126,9 +142,17 @@ final class VoiceMarks {
         }
     }
 
-    private static boolean occupied(List<Dot> dots, double x, double y, int count, double advance) {
-        for (var dot : dots)
-            if (Math.abs(dot.y - y) < .5 && dot.x > x - .5 && dot.x < x + advance * count) return true;
-        return false;
+    private static double clearRow(List<Dot> dots, double x, double y, int count,
+                                   double advance, double radius, double step) {
+        double right = x + advance * (count - 1) + 2 * radius;
+        double previous;
+        do {
+            previous = y;
+            for (var dot : dots) {
+                if (dot.x + 2 * dot.radius + .1 <= x || dot.x >= right + .1) continue;
+                y = DotRows.clear(y, radius, dot.y, dot.radius, step);
+            }
+        } while (y != previous);
+        return y;
     }
 }

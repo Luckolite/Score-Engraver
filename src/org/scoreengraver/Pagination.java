@@ -100,6 +100,12 @@ public final class Pagination {
 
         double hardUpper() { return frameOnly() ? 0 : Math.max(0, edge.up() - above); }
 
+        boolean modernOpeningFrame(SystemLayout hints) {
+            if (frameOnly()) return false;
+            var frames = localFrames == null ? hints.attachedFramesAt(first) : localFrames;
+            return !frames.isEmpty() && frames.get(0).modernGaps();
+        }
+
         double upperInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
             if (frameOnly()) return 0;
             Double top = localFrames == null ? hints.at(first).top() : null;
@@ -197,8 +203,9 @@ public final class Pagination {
 
     static StaffAdjustment[] staffAdjustments(List<SystemBox> systems, Paper paper, SystemLayout hints, double defaultGap, PageNumbers pageNumbers) {
         var spacing = paper.spacing();
-        if (spacing.fill() == 0 || spacing.systemWeight() <= 1
-                || systems.stream().skip(1).noneMatch(SystemBox::pageBreak)) return null;
+        boolean writtenTurns = systems.stream().skip(1).anyMatch(SystemBox::pageBreak);
+        boolean automaticEnsemble = !writtenTurns && writtenEnsemble(systems, spacing);
+        if (spacing.fill() == 0 || spacing.systemWeight() <= 1 || !writtenTurns && !automaticEnsemble) return null;
         StaffAdjustment[] adjustments = null;
         int page = 0;
         for (int start = 0; start < systems.size();) {
@@ -218,6 +225,10 @@ public final class Pagination {
                 int stop = overflow ? ruleLimit(systems, first, end, capacity, geometry, hints, false) : end;
                 var adjustment = staffAdjustment(systems, first, stop, capacity, geometry, hints, defaultGap,
                         generated || overflow, overflow && first > start && stop == end, override);
+                if (automaticEnsemble) {
+                    var spread = ensembleSpread(systems.subList(first, stop), capacity, geometry, hints);
+                    if (spread != null) adjustment = spread;
+                }
                 if (adjustment != null) {
                     if (adjustments == null) adjustments = new StaffAdjustment[systems.size()];
                     java.util.Arrays.fill(adjustments, first, stop, adjustment);
@@ -297,6 +308,50 @@ public final class Pagination {
         return freed > 0 ? new StaffAdjustment(freed / gaps, 0) : null;
     }
 
+    // The source's page-fill allowance belongs to each visible staff.
+    // Inner gaps get unit weight and system boundaries get the style's system weight.
+    private static double ensembleLevel(Paper.VerticalSpacing spacing) {
+        return Math.max(spacing.staves().minimum(), spacing.systemGap() / spacing.systemWeight());
+    }
+
+    private static double ensembleBudget(List<SystemBox> rows, Paper.VerticalSpacing spacing) {
+        int staves = rows.stream().mapToInt(SystemBox::ordinaryStaves).sum();
+        int inner = staves - rows.size(), boundaries = rows.size() - 1;
+        int shares = staves;
+        if (rows.get(0).first == 0 && rows.get(0).above > spacing.upper()) shares++;
+        return ensembleLevel(spacing) * (inner + spacing.systemWeight() * boundaries) + spacing.fill() * shares;
+    }
+
+    private static StaffAdjustment ensembleSpread(List<SystemBox> rows, double capacity,
+                                                  Paper.VerticalSpacing spacing, SystemLayout hints) {
+        var staff = spacing.staves();
+        int staves = rows.stream().mapToInt(SystemBox::ordinaryStaves).sum();
+        int inner = staves - rows.size(), boundaries = rows.size() - 1;
+        int flexible = rows.stream().mapToInt(SystemBox::flexibleGaps).sum();
+        if (inner <= 0 || spacing.fill() <= 0) return null;
+        var first = rows.get(0);
+        var last = rows.get(rows.size() - 1);
+        double available = capacity - 4 * staves - first.above - first.preferredInset(spacing, hints)
+                - last.below - last.lowerInset(spacing);
+        double cap = ensembleBudget(rows, spacing);
+        // Dense notation still uses the prior skyline-sensitive compression.
+        if (available < cap) return null;
+        double low = ensembleLevel(spacing), high = low + spacing.fill();
+        double budget = Math.min(cap, available);
+        for (int i = 0; i < 32; i++) {
+            double level = (low + high) / 2;
+            double total = Math.min(level, staff.maximum()) * flexible
+                    + Math.min(level, staff.brace()) * (inner - flexible)
+                    + Math.min(level * spacing.systemWeight(), spacing.maxGap()) * boundaries;
+            if (total <= budget) low = level;
+            else high = level;
+        }
+        double ordinary = Math.max(staff.minimum(), Math.min(low, staff.maximum()));
+        double brace = Math.max(staff.minimum(), Math.min(low, staff.brace()));
+        return new StaffAdjustment(0, 0, false,
+                new Paper.StaffSpacing(ordinary, brace, staff.minimum(), staff.clearance(), staff.maximum()));
+    }
+
     private record WrittenPage(int end, int gaps, double excess) {}
 
     private static int writtenEnd(List<SystemBox> systems, int first) {
@@ -373,15 +428,15 @@ public final class Pagination {
         return result;
     }
 
-    private record SystemGaps(double[] offsets, double common) {}
+    private record SystemGaps(double[] offsets, double common, double opening) {}
 
     // Equalize rule-to-rule distances. A tall mark can force a larger gap,
     // so reserve those gaps first and divide the rest among unconstrained pairs.
     private static SystemGaps ruleDistances(List<SystemBox> rows, double budget, Paper.VerticalSpacing spacing,
                                           SystemLayout hints, Fill fill, boolean lastPage, double priorGap,
-                                          boolean automaticBook, boolean spreadOverflow) {
+                                          boolean automaticBook, boolean spreadOverflow, boolean automaticEnsemble) {
         double[] gaps = new double[rows.size() - 1];
-        if (gaps.length == 0) return new SystemGaps(gaps, priorGap);
+        if (gaps.length == 0) return new SystemGaps(gaps, priorGap, 0);
         double minimum = 0, requested = 0;
         for (int i = 0; i < gaps.length; i++) {
             SystemBox next = rows.get(i + 1);
@@ -403,7 +458,7 @@ public final class Pagination {
             }
         }
         double limit = switch (fill) {
-            case SOURCE -> spreadLimit(rows, spacing, automaticBook, lastPage, spreadOverflow);
+            case SOURCE -> spreadLimit(rows, spacing, automaticBook, lastPage, spreadOverflow, automaticEnsemble, budget);
             case JUSTIFY -> Double.POSITIVE_INFINITY;
             case RAGGED -> spacing.systemGap();
             case BALANCED -> lastPage ? Math.max(spacing.systemGap(), priorGap) : Double.POSITIVE_INFINITY;
@@ -412,27 +467,45 @@ public final class Pagination {
         // In source mode a section heading has its own frame and borders.
         // Distribute surplus height only among ordinary system gaps.
         boolean framed = fill == Fill.SOURCE && !hints.frames().isEmpty();
-        double[] floors = new double[gaps.length];
+        double[] floors = new double[gaps.length + 1];
         int count = 0;
         for (int i = 0; i < gaps.length; i++) {
             if (rows.get(i + 1).fixedGap(rows.get(i)) != null || framed && (rows.get(i + 1).frameOnly()
                     || !hints.attachedFramesAt(rows.get(i + 1).first).isEmpty())) budget -= gaps[i];
             else floors[count++] = gaps[i];
         }
+        // The gap below a modern opening frame participates in source vertical
+        // spread, while the heading itself stays against the page margin.
+        boolean opening = fill == Fill.SOURCE && count > 0 && rows.get(0).ordinaryStaves == 1
+                && rows.get(0).modernOpeningFrame(hints);
+        if (opening) {
+            floors[count++] = spacing.systemGap();
+            budget += spacing.systemGap();
+        }
         double common = count == 0 ? 0 : ruleDistance(budget, limit, floors, count);
+        double openingSpread = opening ? Math.max(0, common - spacing.systemGap()) : 0;
         for (int i = 0; i < gaps.length; i++) {
             if (rows.get(i + 1).fixedGap(rows.get(i)) == null && (!framed || !rows.get(i + 1).frameOnly()
                     && hints.attachedFramesAt(rows.get(i + 1).first).isEmpty())) gaps[i] = Math.max(gaps[i], common);
             gaps[i] = gaps[i] - rows.get(i).below - rows.get(i + 1).above;
         }
-        return new SystemGaps(gaps, common);
+        return new SystemGaps(gaps, common, openingSpread);
     }
 
     private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing,
-                                      boolean automaticBook, boolean lastPage, boolean spreadOverflow) {
+                                      boolean automaticBook, boolean lastPage, boolean spreadOverflow, boolean automaticEnsemble, double availableGap) {
         // On a sparse page, limit expansion by the number of staff rows.
         // A title block contributes one additional share on the first page.
         double limit = spacing.maxGap();
+        if (automaticEnsemble && spacing.fill() > 0 && spacing.systemWeight() > 1) {
+            double inner = rows.stream().mapToDouble(r ->
+                    r.height() - r.above - r.below - 4 * r.ordinaryStaves).sum();
+            double budget = ensembleBudget(rows, spacing) - inner;
+            if (availableGap >= budget) {
+                double levelCap = (ensembleLevel(spacing) + spacing.fill()) * spacing.systemWeight();
+                return Math.max(spacing.systemGap(), Math.min(limit, Math.min(levelCap, budget / (rows.size() - 1))));
+            }
+        }
         // On freely paginated scores, an extra staff inside each system
         // should not buy another share of whitespace between systems.
         if (automaticBook && spacing.fill() > 0 && spacing.staves() == null)
@@ -469,6 +542,11 @@ public final class Pagination {
     private static int ordinaryStaves(List<SystemBox> rows) {
         int count = rows.get(0).ordinaryStaves;
         return rows.stream().allMatch(row -> row.ordinaryStaves == count) ? count : 0;
+    }
+
+    private static boolean writtenEnsemble(List<SystemBox> rows, Paper.VerticalSpacing spacing) {
+        return rows.size() > 1 && spacing.staves() != null && ordinaryStaves(rows) > 1
+                && rows.stream().noneMatch(SystemBox::automaticBreak);
     }
 
     private record NaturalSection(int start, int end, boolean ordinary) {}
@@ -511,7 +589,10 @@ public final class Pagination {
     private static int ruleLimit(List<SystemBox> systems, int first, int end, double capacity,
                                  Paper.VerticalSpacing spacing, SystemLayout hints, boolean inkFloor) {
         var opening = systems.get(first);
+        boolean measuredFrame = opening.modernOpeningFrame(hints);
         double rules = Math.max(Math.max(spacing.upper(), opening.edge.up()), opening.above);
+        double frameInset = measuredFrame ? Math.max(0, opening.above + opening.preferredInset(spacing, hints) - rules) : 0;
+        double collision = 0;
         double ink = opening.hardUpper();
         for (int i = first; i < end; i++) {
             var row = systems.get(i);
@@ -521,10 +602,16 @@ public final class Pagination {
             ink += row.height();
             if (i > first) {
                 var prior = systems.get(i - 1);
-                rules += row.ruleDistance(prior, spacing, hints);
+                double distance = row.ruleDistance(prior, spacing, hints);
+                if (measuredFrame && row.ordinaryStaves == 1 && prior.ordinaryStaves == 1)
+                    collision = Math.max(collision, prior.below + row.above + row.minimumGap(prior) - distance);
+                rules += distance;
                 ink += row.minimumGap(prior);
             }
-            if (i > first && (rules + Math.max(spacing.lower(), row.below) > capacity + .25
+            // Account for the strongest skyline obstruction when a measured opening frame
+            // competes for the remaining page height. Full ink envelopes are checked separately.
+            double reserve = collision > 1e-6 ? frameInset + collision : 0;
+            if (i > first && (rules + reserve + Math.max(spacing.lower(), row.below) > capacity + .25
                     || inkFloor && ink > capacity)) return i;
         }
         return end;
@@ -553,7 +640,8 @@ public final class Pagination {
             explicitLabels[i] = firstAtBoundary ? pageNumbers.labelAt(measure) : "";
         }
         boolean automatic = systems.stream().skip(1).noneMatch(SystemBox::pageBreak);
-        NaturalSection[] packingSections = !automatic && fill == Fill.SOURCE
+        boolean automaticEnsemble = automatic && writtenEnsemble(systems, paper.spacing());
+        NaturalSection[] packingSections = fill == Fill.SOURCE && (!automatic || automaticEnsemble)
                 ? naturalSections(systems, paper.spacing().staves() != null) : new NaturalSection[n];
         boolean keeps = pageNumbers.hasKeeps();
         int[][] brokenKeeps = keeps ? new int[sideCount][n + 1] : null;
@@ -578,8 +666,10 @@ public final class Pagination {
                         ? ruleLimit(systems, i, section.end, capacity, spacing, hints, false)
                         : naturalLimit(systems, i, section.end, capacity, spacing, hints);
                 boolean overflow = section != null && limit < section.end;
-                if (overflow && section.ordinary)
+                if (overflow && section.ordinary) {
                     limit = Math.min(limit, ruleLimit(systems, i, section.end, capacity, spacing, hints, true));
+                    if (automatic) limit = Math.min(limit, naturalLimit(systems, i, section.end, capacity, spacing, hints));
+                }
                 double used = 0, minimum = 0, preferred = 0;
                 for (int j = i; j < n; j++) {
                     if (overflow && j >= limit) break;
@@ -698,9 +788,9 @@ public final class Pagination {
             double inset = upper + lower - hardUpper;
             double fraction = inset == 0 ? 0 : Math.max(0, Math.min(1, (spare - minimum - hardUpper) / inset));
             var gaps = ruleDistances(rows, spare - hardUpper - fraction * inset, spacing, hints, fill, end == n,
-                    priorGap, automatic && total > 1, spreadOverflow);
+                    priorGap, automatic && total > 1, spreadOverflow, automaticEnsemble);
             priorGap = gaps.common();
-            double y = sheet.top() + hardUpper + (upper - hardUpper) * fraction;
+            double y = sheet.top() + hardUpper + (upper - hardUpper) * fraction + gaps.opening();
             var ink = new ArrayList<Scene.Ink>();
             var anchors = new ArrayList<Scene.Anchor>();
             SystemDividers.Bounds previousRules = null;
@@ -713,7 +803,7 @@ public final class Pagination {
                 StaffShift.move(ink.subList(op, ink.size()), anchors.subList(note, anchors.size()),
                         sheet.left() - row.layoutLeft(paper), y - row.top);
                 if (index == 0 && row.frameInk != null) {
-                    double clearance = (upper - hardUpper) * fraction;
+                    double clearance = (upper - hardUpper) * fraction + gaps.opening();
                     var frame = row.frameInk;
                     StaffShift.move(ink.subList(op + frame.first - row.firstInk, op + frame.end - row.firstInk),
                             new ArrayList<>(), -clearance);

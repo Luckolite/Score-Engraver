@@ -1,10 +1,16 @@
 package org.scoreengraver;
 
 import org.w3c.dom.Element;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Open and continued heights are full distances between the two arms, in staff spaces. */
 public record WedgeStyle(double height, double continuation, boolean niente, double width,
-                         StrokePattern stroke, boolean wavy, double dynamicGap, int argb, boolean noteEdgeAnchors, Update update) {
+                         StrokePattern stroke, boolean wavy, double dynamicGap, int argb, boolean noteEdgeAnchors, Update update, NativePlacement nativePlacement) {
+    public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
+                      boolean wavy, double dynamicGap, int argb, boolean noteEdgeAnchors, Update update) {
+        this(height, continuation, niente, width, stroke, wavy, dynamicGap, argb, noteEdgeAnchors, update, NativePlacement.NONE);
+    }
     public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
                       boolean wavy, double dynamicGap, int argb, boolean noteEdgeAnchors) {
         this(height, continuation, niente, width, stroke, wavy, dynamicGap, argb, noteEdgeAnchors, null);
@@ -20,7 +26,7 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
     }
 
     WedgeStyle withColor(int color) {
-        return color == argb ? this : new WedgeStyle(height, continuation, niente, width, stroke, wavy, dynamicGap, color, noteEdgeAnchors, update);
+        return color == argb ? this : new WedgeStyle(height, continuation, niente, width, stroke, wavy, dynamicGap, color, noteEdgeAnchors, update, nativePlacement);
     }
     public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
                       boolean wavy) {
@@ -35,30 +41,38 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
 
     record Defaults(double height, double continuation, DirectionLine.Defaults wedge, DirectionLine.Defaults words,
                     boolean below, Score.TextStyle font, StyledText crescendo, StyledText diminuendo,
-                    StyledText crescContinuation, StyledText dimContinuation, double dynamicGap) {
+                    StyledText crescContinuation, StyledText dimContinuation, double dynamicGap,
+                    NativeSegment above, NativeSegment belowPlacement) {
         static final Defaults STANDARD = new Defaults(1.2, .5, new DirectionLine.Defaults("solid", 0, .13, 4, 4),
                 new DirectionLine.Defaults("dashed", 0, .13, 5, 5), true, new Score.TextStyle(false, true, 2),
-                new StyledText("cresc."), new StyledText("dim."), new StyledText(""), new StyledText(""), PLAIN.dynamicGap);
+                new StyledText("cresc."), new StyledText("dim."), new StyledText(""), new StyledText(""), PLAIN.dynamicGap, null, null);
 
-        static Defaults read(Element styles) {
+        static final Defaults MODERN = new Defaults(1.15, .5, new DirectionLine.Defaults("solid", 0, .12, 4, 4),
+                new DirectionLine.Defaults("dashed", 0, .12, 5, 5), STANDARD.below, STANDARD.font,
+                STANDARD.crescendo, STANDARD.diminuendo, STANDARD.crescContinuation, STANDARD.dimContinuation,
+                STANDARD.dynamicGap, null, null);
+
+        static Defaults read(Element styles, boolean savedModern) {
+            Defaults fallback = savedModern ? MODERN : STANDARD;
             for (var style : Xml.children(styles, "Style")) {
-                var wedge = STANDARD.wedge.read(styles, "hairpin");
-                var words = STANDARD.words.read(styles, "hairpinLine");
+                var wedge = fallback.wedge.read(styles, "hairpin");
+                var words = fallback.words.read(styles, "hairpinLine");
                 // Text and wedge strokes share a width but have distinct dash settings.
                 words = new DirectionLine.Defaults(words.style().isBlank() ? "dashed" : words.style(),
                         0, wedge.width(), words.dash(), words.gap());
                 var font = NativeText.font(style, "hairpinFont", STANDARD.font, false);
                 double gap = Xml.decimal(style, "autoplaceHairpinDynamicsDistance", PLAIN.dynamicGap);
-                return new Defaults(Xml.decimal(style, "hairpinHeight", STANDARD.height),
-                        Xml.decimal(style, "hairpinContHeight", STANDARD.continuation), wedge, words,
+                return new Defaults(Xml.decimal(style, "hairpinHeight", fallback.height),
+                        Xml.decimal(style, "hairpinContHeight", fallback.continuation), wedge, words,
                         !Xml.text(style, "hairpinPlacement").equals("0"), font,
                         label(style, "hairpinCrescText", font, STANDARD.crescendo),
                         label(style, "hairpinDecrescText", font, STANDARD.diminuendo),
                         NativeText.read(style, "hairpinCrescContText", font),
                         NativeText.read(style, "hairpinDecrescContText", font),
-                        gap >= 0 && Double.isFinite(gap) ? gap : PLAIN.dynamicGap);
+                        gap >= 0 && Double.isFinite(gap) ? gap : PLAIN.dynamicGap,
+                        NativeSegment.style(style, "hairpinPosAbove"), NativeSegment.style(style, "hairpinPosBelow"));
             }
-            return STANDARD;
+            return fallback;
         }
 
         private static StyledText label(Element style, String field, Score.TextStyle font, StyledText fallback) {
@@ -67,6 +81,7 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
     }
 
     public WedgeStyle {
+        if (nativePlacement == null) nativePlacement = NativePlacement.NONE;
         if (!(height > 0 && continuation >= 0 && width > 0 && Double.isFinite(height + continuation + width))
                 || !(dynamicGap >= 0 && Double.isFinite(dynamicGap)) || stroke == null) throw new IllegalArgumentException("Invalid hairpin");
     }
@@ -127,12 +142,55 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
                 change.color() == null ? argb : change.color(), noteEdgeAnchors);
     }
 
-    static WedgeStyle nativeItem(Element pin, Defaults defaults) {
+    /** Authored native line geometry is local to each displayed system fragment. */
+    public record NativeSegment(double x, Double y, double endX, boolean autoplace) {
+        private static double coordinate(Element point, String axis) {
+            if (point == null || point.getAttribute(axis).isBlank()) return 0;
+            double value = Double.parseDouble(point.getAttribute(axis));
+            return Double.isFinite(value) ? value : 0;
+        }
+
+        static NativeSegment style(Element style, String tag) {
+            Element point = Xml.children(style, tag).stream().findFirst().orElse(null);
+            if (point == null) return null;
+            double x = coordinate(point, "x");
+            return new NativeSegment(x, coordinate(point, "y"), x, true);
+        }
+    }
+
+    public record NativePlacement(NativeSegment fallback, List<NativeSegment> segments) {
+        static final NativePlacement NONE = new NativePlacement(null, List.of());
+
+        public NativePlacement {
+            segments = List.copyOf(segments);
+        }
+
+        static NativePlacement read(Element pin, NativeSegment fallback) {
+            var result = new ArrayList<NativeSegment>();
+            for (var segment : Xml.children(pin, "Segment")) {
+                Element offset = Xml.children(segment, "offset").stream().findFirst().orElse(null);
+                Element extension = Xml.children(segment, "off2").stream().findFirst().orElse(null);
+                double x = offset == null && fallback != null ? fallback.x() : NativeSegment.coordinate(offset, "x");
+                Double y = fallback == null ? null : fallback.y();
+                if (offset != null) y = NativeSegment.coordinate(offset, "y");
+                result.add(new NativeSegment(x, y, x + NativeSegment.coordinate(extension, "x"),
+                        Xml.number(segment, "autoplace", 1) != 0));
+            }
+            return new NativePlacement(fallback, result);
+        }
+    }
+
+    NativeSegment segment(int index) {
+        return index < nativePlacement.segments.size() ? nativePlacement.segments.get(index) : nativePlacement.fallback;
+    }
+
+    static WedgeStyle nativeItem(Element pin, Defaults defaults, boolean below) {
         double height = Xml.decimal(pin, "hairpinHeight", defaults.height);
         double continuation = Xml.decimal(pin, "hairpinContHeight", defaults.continuation);
         var line = defaults.wedge.line(pin, false);
         return new WedgeStyle(height > 0 && Double.isFinite(height) ? height : PLAIN.height,
                 continuation >= 0 && Double.isFinite(continuation) ? continuation : PLAIN.continuation,
-                Xml.number(pin, "hairpinCircledTip", 0) == 1, line.width(), line.stroke(), false, defaults.dynamicGap, NoteColors.nativeColor(pin, NoteColors.BLACK));
+                Xml.number(pin, "hairpinCircledTip", 0) == 1, line.width(), line.stroke(), false, defaults.dynamicGap, NoteColors.nativeColor(pin, NoteColors.BLACK),
+                false, null, NativePlacement.read(pin, below ? defaults.belowPlacement : defaults.above));
     }
 }

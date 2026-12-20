@@ -59,11 +59,12 @@ final class ExtensionLines {
             double x = Math.max(left, Math.min(right, item.x()));
             switch (e.action()) {
                 case SINGLE -> symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height,
-                        e.ornamentSigns(), e.line().argb());
+                        e.ornamentSigns(), e.line().argb(), e.appearance());
                 case START, RESUME -> {
                     if (e.kind() == PEDAL_SIGNS) symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height,
                             OrnamentSigns.NONE, e.line().argb());
-                    double prefix = d.value().isBlank() ? Symbol.of(e).width : d.content().width(d.style().size());
+                    double prefix = d.value().isBlank() ? Symbol.of(e).width * e.appearance().scale()
+                            : d.content().width(d.style().size());
                     double start = Math.max(left, Math.min(x - .55, right - prefix - .8));
                     open.put(key, new Span(d, start, e.action() == Extension.Action.START));
                 }
@@ -148,8 +149,10 @@ final class ExtensionLines {
             };
         }
 
-        void draw(List<Ink> ink, double x, double bottom, int argb) {
-            double scale = this == TRILL_MARK ? 1 : .88;
+        void draw(List<Ink> ink, double x, double bottom, int argb) { draw(ink, x, bottom, argb, 1); }
+
+        void draw(List<Ink> ink, double x, double bottom, int argb, double magnification) {
+            double scale = (this == TRILL_MARK ? 1 : .88) * magnification;
             ink.add(new Glyph(code, x, bottom, scale, false, scale, argb));
         }
     }
@@ -161,15 +164,22 @@ final class ExtensionLines {
 
     private static void symbol(Symbol mark, double x, boolean below, List<Ink> ink, List<Range> ranges,
                                double left, double right, double top, double height, OrnamentSigns signs, int argb) {
-        double width = mark.width;
+        symbol(mark, x, below, ink, ranges, left, right, top, height, signs, argb, Extension.SymbolAppearance.STANDARD);
+    }
+
+    private static void symbol(Symbol mark, double x, boolean below, List<Ink> ink, List<Range> ranges,
+                               double left, double right, double top, double height, OrnamentSigns signs, int argb,
+                               Extension.SymbolAppearance appearance) {
+        double width = mark.width * appearance.scale(), depth = mark.depth() * appearance.scale();
+        double gap = Math.max(0, .7 + appearance.distanceDelta());
         x = Math.max(left, Math.min(x - width / 2, right - width));
         double extra = Math.max(0, (signs.width() - width) / 2);
         double limit = edge(ranges, x - extra, x + width + extra, below, top, height);
         double above = signs.depth(false), under = signs.depth(true);
-        double bottom = below ? limit + .7 + mark.depth() + above : limit - .7 - under;
-        mark.draw(ink, x, bottom, argb);
-        signs.draw(ink, x + width / 2, bottom - mark.depth(), bottom);
-        ranges.add(new Range(x - extra, x + width + extra, bottom - mark.depth() - above, bottom + under));
+        double bottom = below ? limit + gap + depth + above : limit - gap - under;
+        mark.draw(ink, x, bottom, argb, appearance.scale());
+        signs.draw(ink, x + width / 2, bottom - depth, bottom);
+        ranges.add(new Range(x - extra, x + width + extra, bottom - depth - above, bottom + under));
     }
 
     private static void fragment(Span span, double end, Extension closing, double left, double right,
@@ -183,14 +193,15 @@ final class ExtensionLines {
             return;
         }
         Symbol mark = Symbol.of(d.extension());
-        double prefix = span.first ? mark.width : 0;
+        var appearance = d.extension().appearance();
+        double prefix = span.first ? mark.width * appearance.scale() : 0;
         // A star replaces the closing hook. Keep its centre on the release
         // beat unless the system edge would clip it.
         double liftX = Math.min(end - Symbol.LIFT.width / 2, right - Symbol.LIFT.width);
         double lineEnd = lift ? liftX - .35 : end;
         double extent = Math.max(span.x + prefix, lift ? liftX + Symbol.LIFT.width : end);
         if (extent <= span.x) return;
-        double depth = kind.family() == PEDAL ? PEDAL_DEPTH : prefix > 0 ? mark.depth() : .65;
+        double depth = kind.family() == PEDAL ? PEDAL_DEPTH : prefix > 0 ? mark.depth() * appearance.scale() : .65;
         var signs = span.first ? d.extension().ornamentSigns() : OrnamentSigns.NONE;
         double signWidth = prefix > 0 ? prefix : Math.min(2, extent - span.x);
         double extra = Math.max(0, (signs.width() - signWidth) / 2);
@@ -207,9 +218,10 @@ final class ExtensionLines {
             above = Math.max(above, up - (d.below() ? depth : 0));
             under = Math.max(under, down - (d.below() ? 0 : depth));
         }
-        double bottom = d.below() ? edge + .7 + depth + above : edge - .7 - under;
+        double gap = Math.max(0, .7 + appearance.distanceDelta());
+        double bottom = d.below() ? edge + gap + depth + above : edge - gap - under;
         double y = bottom - depth / 2;
-        if (prefix > 0) mark.draw(ink, span.x, bottom, line.argb());
+        if (prefix > 0) mark.draw(ink, span.x, bottom, line.argb(), appearance.scale());
         double start = span.x + (prefix == 0 ? 0 : prefix + .35);
         signs.draw(ink, span.x + signWidth / 2, bottom - depth, bottom);
         ranges.add(new Range(span.x - extra, signEdge, bottom - depth - above, bottom + under));

@@ -20,16 +20,20 @@ final class HarmonyLayout {
     // number belongs to the extension (6/9), not the inversion.
     // A number chart may join the root and extension (e.g. 57).
     // Restrict adjacent digits to chord intervals to keep unrelated numbers intact.
-    private static final String KEY = "[A-Ga-g][♭♯]?: ";
-    private static final String PITCH = "[♭♯]{0,2}(?:(?iu:do|re|ré|mi|fa|sol|la|si|[ac-h]is|[cdfg]es|[ae]s)|[A-Ha-h])";
+    static final String MICRO_SIGN = "\\([+-]\\d+\\.\\d+\\)";
+    private static final Pattern MICRO = Pattern.compile(MICRO_SIGN);
+    private static final String KEY = "[A-Ga-g](?:[♭♯]?|" + MICRO_SIGN + "): ";
+    private static final String PITCH = "(?:[♭♯]{0,2}|" + MICRO_SIGN + ")(?:(?iu:do|re|ré|mi|fa|sol|la|si|[ac-h]is|[cdfg]es|[ae]s)|[A-Ha-h])";
+    private static final String NUMBER = "(?:[♭♯]{0,3}|" + MICRO_SIGN + ")[1-7]";
+    private static final String ALTERATION = "(?:[♭♯#b]{0,2}|" + MICRO_SIGN + ")";
     private static final Pattern CHORD = Pattern.compile(
-            "(" + KEY + ")?(" + PITCH + "|[♭♯]{0,3}[1-7]"
+            "(" + KEY + ")?(" + PITCH + "|" + NUMBER
             + "(?=(?:[245679]|11|13)?(?:[^0-9/]|/" + PITCH + "|$)))"
-            + "([♭♯#b]{0,2})((?i:maj|min|dim|aug|sus|(?:ma|mi|o)(?=[0-9]))|m|M|ø|°|△|Δ|[-+])?"
-            + "((?:(?i:add|omit|no|maj|sus|alt)|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
-            + "(?:(/| on )(" + PITCH + ")([♭♯#b]{0,2}))?");
+            + "(" + ALTERATION + ")((?i:maj|min|dim|aug|sus|(?:ma|mi|o)(?=[0-9]))|m|M|ø|°|△|Δ|[-+])?"
+            + "((?:(?i:add|omit|no|maj|sus|alt)|" + MICRO_SIGN + "|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
+            + "(?:(/| on )(" + PITCH + ")(" + ALTERATION + "))?");
     private static final Pattern NUMERIC_BASS = Pattern.compile(
-            "((?:" + KEY + ")?[♭♯]{0,3}[1-7][^/]*)(/| on )([♭♯]{0,3}[1-7])([♭♯]{0,3})");
+            "((?:" + KEY + ")?" + NUMBER + "[^/]*)(/| on )(" + NUMBER + ")((?:[♭♯]{0,3}|" + MICRO_SIGN + "))");
     private static final Pattern DEGREE_SIGN = Pattern.compile("[b#]{1,2}(?=[0-9])");
 
     // Native files use ASCII accidentals in altered intervals, including
@@ -48,7 +52,7 @@ final class HarmonyLayout {
     private static final Type DEGREE = new Type(Face.SANS, 1.32, false, false);
     private static final Type FIGURE = new Type(Face.SANS, 1.18, false, false);
 
-    private record Run(String text, Type type, double x, double lift) {}
+    private record Run(String text, Type type, double x, double lift, TextStyle appearance) {}
     private record Frame(DegreeStack.Frame style, double left, double right, double half) {
         void draw(Drawing pen, double x, double y) {
             for (int side = 1; side >= -1; side -= 2) {
@@ -69,131 +73,293 @@ final class HarmonyLayout {
         }
     }
 
-    private static final class Line {
-        final ArrayList<Run> runs;
-        ArrayList<Frame> frames;
-        double width;
-
-        final double weight, slashAdvance;
-        final boolean fixed, fixedFallback, serif;
-
-        Line(boolean painting, TextStyle style) {
-            runs = painting ? new ArrayList<>(6) : null;
-            weight = style.bold() ? 1.1 : 1;
-            fixed = !style.families().isEmpty() && style.families().get(0).equals("monospace");
-            serif = !fixed && !style.families().isEmpty() && !style.families().contains("sans-serif")
+    private record Profile(double weight, double slashAdvance, boolean fixed, boolean fixedFallback, boolean serif) {
+        static Profile of(TextStyle style) {
+            boolean fixed = !style.families().isEmpty() && style.families().get(0).equals("monospace");
+            boolean serif = !fixed && !style.families().isEmpty() && !style.families().contains("sans-serif")
                     && !style.families().contains("system-ui");
-            slashAdvance = style.families().isEmpty() ? .29 : serif ? .48 : .35;
-            fixedFallback = !fixed && !style.families().isEmpty() && fixedPitch(style.families());
+            double slash = style.families().isEmpty() ? .29 : serif ? .48 : .35;
+            boolean fixedFallback = !fixed && !style.families().isEmpty() && fixedPitch(style.families());
+            return new Profile(style.bold() ? 1.1 : 1, slash, fixed, fixedFallback, serif);
         }
 
-        void add(String text, Type type, double lift) {
-            if (text == null || text.isEmpty()) return;
-            if (runs != null) runs.add(new Run(text, type, width, lift));
-            for (int i = 0; i < text.length(); i++) {
-                width += ems(text.charAt(i)) * type.size() * weight;
-            }
-        }
-
-        private double ems(char c) {
+        double ems(char c) {
             if (fixed) return .65;
             if (c == '/') return fixedFallback ? .65 : slashAdvance;
             double width = serif ? serifAdvance(c) : advance(c);
             return fixedFallback ? Math.max(.65, width) : width;
         }
 
-        private void slash() {
+        double fallback(String text) {
+            double ems = TextMetrics.ems(text);
+            if (fixed || fixedFallback) {
+                double mono = .65 * text.codePointCount(0, text.length());
+                ems = fixed ? mono : Math.max(mono, ems);
+            }
+            return ems;
+        }
+    }
+
+    private static final class Line {
+        final ArrayList<Run> runs;
+        ArrayList<Frame> frames;
+        double width, inkLeft, inkRight, rise = ASCENT, drop = .65;
+        final TextStyle style;
+        final Profile profile;
+        final List<HarmonyStructure.StyleRange> overrides;
+        final HarmonyStructure.Typography typography;
+
+        Line(boolean painting, TextStyle style, List<HarmonyStructure.StyleRange> overrides, HarmonyStructure.Typography typography) {
+            this.typography = typography;
+            runs = painting ? new ArrayList<>(6) : null;
+            this.style = style;
+            this.overrides = overrides;
+            profile = Profile.of(style);
+        }
+
+        void add(String text, Type type, double lift) { add(text, type, lift, -1, false); }
+
+        void add(String text, Type type, double lift, int source) { add(text, type, lift, source, false); }
+
+        private void add(String text, Type type, double lift, int source, boolean fallback) {
+            if (text == null || text.isEmpty()) return;
+            if (source < 0 || overrides.isEmpty()) {
+                uniform(text, type, lift, null, fallback);
+                return;
+            }
+            int offset = 0;
+            for (var range : overrides) {
+                if (range.end() <= source) continue;
+                if (range.start() >= source + text.length()) break;
+                int start = Math.max(0, range.start() - source), end = Math.min(text.length(), range.end() - source);
+                uniform(text.substring(offset, start), type, lift, null, fallback);
+                uniform(text.substring(start, end), type, lift, range, fallback);
+                offset = end;
+            }
+            uniform(text.substring(offset), type, lift, null, fallback);
+        }
+
+        private double leftEdge() { return Math.min(0, inkLeft); }
+        private double extentWidth() { return Math.max(width, inkRight) - leftEdge(); }
+
+        private double offsetX(HarmonyStructure.StyleRange range) { return range == null ? 0 : range.x() / HarmonyFonts.scale(style); }
+        private double offsetLift(HarmonyStructure.StyleRange range) { return range == null ? 0 : range.lift() / HarmonyFonts.scale(style); }
+
+        private void extend(double start, double end) {
+            inkLeft = Math.min(inkLeft, start);
+            inkRight = Math.max(inkRight, end);
+        }
+
+        private void uniform(String text, Type type, double lift, HarmonyStructure.StyleRange range, boolean fallback) {
+            if (text.isEmpty()) return;
+            TextStyle appearance = range == null ? null : range.style();
+            double factor = appearance == null ? 1 : HarmonyFonts.scale(appearance) / HarmonyFonts.scale(style);
+            double dx = offsetX(range), dy = offsetLift(range);
+            double start = width;
+            lift += dy;
+            if (factor != 1) type = new Type(type.face(), type.size() * factor, type.bold(), type.italic(), type.height() * factor);
+            if (runs != null) runs.add(new Run(text, type, width + dx, lift, appearance));
+            Profile metrics = appearance == null ? profile : Profile.of(appearance);
+            if (fallback) width += metrics.fallback(text) * type.size() * metrics.weight;
+            else for (int i = 0; i < text.length(); i++) width += metrics.ems(text.charAt(i)) * type.size() * metrics.weight;
+            if (dx != 0) extend(start + dx, width + dx);
+            if (factor != 1 || dy != 0) {
+                rise = Math.max(rise, lift + .9 * type.size());
+                drop = Math.max(drop, .28 * type.size() - lift);
+            }
+        }
+
+        private HarmonyStructure.StyleRange rangeAt(int source) {
+            for (var range : overrides) {
+                if (range.start() > source) break;
+                if (range.end() > source) return range;
+            }
+            return null;
+        }
+
+        private void altered(String text, Type type, double lift, int source) {
+            if (text == null || text.isEmpty()) return;
+            if (!text.contains("(+") && !text.contains("(-")) {
+                add(text, type, lift, source);
+                return;
+            }
+            Matcher marks = MICRO.matcher(text);
+            int offset = 0;
+            while (marks.find()) {
+                add(text.substring(offset, marks.start()), type, lift, source < 0 ? -1 : source + offset);
+                Microtone sign;
+                try {
+                    double alteration = Double.parseDouble(marks.group().substring(1, marks.group().length() - 1));
+                    String name = alteration == .5 ? "quarter-sharp" : alteration == -.5 ? "quarter-flat"
+                            : alteration == 1.5 ? "three-quarters-sharp" : alteration == -1.5 ? "three-quarters-flat"
+                            : Microtone.spelling(alteration);
+                    sign = Microtone.named(name);
+                } catch (IllegalArgumentException unknown) {
+                    sign = null;
+                }
+                int position = source < 0 ? -1 : source + marks.start();
+                if (sign == null) add(marks.group(), type, lift, position);
+                else {
+                    var range = rangeAt(position);
+                    TextStyle appearance = range == null ? null : range.style();
+                    double dx = offsetX(range), dy = offsetLift(range);
+                    double factor = appearance == null ? 1 : HarmonyFonts.scale(appearance) / HarmonyFonts.scale(style);
+                    double size = type.size() * factor;
+                    double scale = .75 * size / (sign.ascent() + sign.descent());
+                    double origin = lift + dy + .35 * size + (sign.descent() - sign.ascent()) * scale / 2;
+                    if (runs != null) runs.add(new Run(Character.toString(sign.code()), new Type(Face.MUSIC, 4 * scale, false, false),
+                            width + dx - sign.left() * scale, origin, appearance));
+                    if (dx != 0) extend(width + dx, width + dx + sign.width() * scale);
+                    width += sign.width() * scale + .08;
+                    if (factor != 1 || dy != 0) {
+                        rise = Math.max(rise, origin + sign.ascent() * scale);
+                        drop = Math.max(drop, sign.descent() * scale - origin);
+                    }
+                }
+                offset = marks.end();
+            }
+            add(text.substring(offset), type, lift, source < 0 ? -1 : source + offset);
+        }
+
+        private void slash(int source) {
             width += .12;
-            add("/", ROOT, 0);
+            add("/", ROOT, 0, source);
             width += .12;
         }
 
-        private boolean roman(String name) {
+        private void group(Matcher matcher, int index, Type type, double lift, int source, boolean micro) {
+            String value = matcher.group(index);
+            if (value == null || value.isEmpty()) return;
+            int position = source + matcher.start(index);
+            if (micro) altered(value, type, lift, position);
+            else add(value, type, lift, position);
+        }
+
+        private boolean roman(String name, int source) {
             String[] parts = RomanHarmony.SECONDARY.split(name, -1);
             var symbols = new Matcher[parts.length];
             for (int i = 0; i < parts.length; i++) {
                 symbols[i] = RomanHarmony.FIGURED.matcher(parts[i]);
                 if (!symbols[i].matches()) return false;
             }
+            int at = source;
             for (int i = 0; i < symbols.length; i++) {
-                if (i > 0) slash();
+                if (i > 0) slash(at++);
                 var m = symbols[i];
-                add(m.group(1), QUALITY, 0);
-                add(m.group(2), ROOT, 0);
-                add(m.group(3), QUALITY, 0);
+                group(m, 1, QUALITY, 0, at, true);
+                group(m, 2, ROOT, 0, at, true);
+                group(m, 3, QUALITY, 0, at, false);
                 String figures = m.group(4);
                 if (figures != null) {
                     double left = width;
-                    add(figures.substring(0, 1), FIGURE, .89);
+                    int position = at + m.start(4);
+                    add(figures.substring(0, 1), FIGURE, .89, position);
                     width = left;
-                    add(figures.substring(1), FIGURE, -.12);
-                } else add(m.group(5), EXTENSION, .66);
+                    add(figures.substring(1), FIGURE, -.12, position + 1);
+                } else group(m, 5, EXTENSION, .66, at, true);
+                at += parts[i].length();
             }
             return true;
         }
 
-        void stack(DegreeStack column) {
+        void stack(DegreeStack column, String source) {
             boolean framed = column.frame() != DegreeStack.Frame.NONE;
             double left = width + .14;
             double start = left + (framed ? .43 : 0);
             double right = start;
-            double half = column.degrees().size() * .62;
-            double lift = .8 + half - 1.08;
+            double growth = 1, frameLeft = 0, frameRight = 0, frameLift = 0;
+            for (var range : overrides) if (range.start() < column.end() && range.end() > column.start()) {
+                growth = Math.max(growth, HarmonyFonts.scale(range.style()) / HarmonyFonts.scale(style));
+                frameLeft = Math.min(frameLeft, offsetX(range));
+                frameRight = Math.max(frameRight, offsetX(range));
+                frameLift = Math.max(frameLift, Math.abs(offsetLift(range)));
+            }
+            double half = column.degrees().size() * .62 * growth;
+            double lift = .8 + half - 1.08 * growth;
+            int at = column.start();
             for (String degree : column.degrees()) {
                 width = start;
-                add(degree, DEGREE, lift);
+                int position = overrides.isEmpty() ? -1 : source.indexOf(degree, at);
+                if (position >= 0 && position + degree.length() <= column.end()) at = position + degree.length();
+                else position = -1;
+                altered(degree, DEGREE, lift, position);
                 right = Math.max(right, width);
-                lift -= 1.24;
+                lift -= 1.24 * growth;
             }
-            if (framed && runs != null) {
-                if (frames == null) frames = new ArrayList<>();
-                frames.add(new Frame(column.frame(), left, right + .43, half));
+            if (framed) {
+                right += frameRight;
+                half += frameLift;
+                if (frameLeft != 0) extend(left + frameLeft, right);
+                if (runs != null) {
+                    if (frames == null) frames = new ArrayList<>();
+                    frames.add(new Frame(column.frame(), left + frameLeft, right + .43, half));
+                }
+            }
+            if (growth > 1 || frameLift != 0) {
+                rise = Math.max(rise, .8 + half);
+                drop = Math.max(drop, half - .8);
             }
             width = right + (framed ? .57 : .14);
         }
 
-        private void pitch(String name, String suffix) {
+        private void pitch(String name, String suffix, int source, int suffixSource) {
             int start = 0;
-            while (start < name.length() && (name.charAt(start) == '♭' || name.charAt(start) == '♯')) start++;
-            if (start > 0) add(name.substring(0, start), ALTER, .32);
-            add(name.substring(start), ROOT, 0);
-            add(suffix, ALTER, .32);
+            var micro = MICRO.matcher(name);
+            if (micro.lookingAt()) start = micro.end();
+            else while (start < name.length() && (name.charAt(start) == '♭' || name.charAt(start) == '♯')) start++;
+            if (start > 0) altered(name.substring(0, start), ALTER, .32, source);
+            add(name.substring(start), ROOT, 0, source + start);
+            altered(suffix, ALTER, .32, suffixSource);
         }
 
-        void chord(String name) {
+        void chord(String name, int source) {
             if (name.isEmpty()) return;
             if (name.startsWith("/") && CHORD.matcher(name.substring(1)).matches()) {
-                slash();
+                slash(source++);
                 name = name.substring(1);
             } else if (name.startsWith(" on ") && CHORD.matcher(name.substring(4)).matches()) {
-                add(" on ", QUALITY, 0);
+                add(" on ", QUALITY, 0, source);
+                source += 4;
                 name = name.substring(4);
             }
             var numeric = name.indexOf('/') >= 0 || name.contains(" on ") ? NUMERIC_BASS.matcher(name) : null;
             boolean numbered = numeric != null && numeric.matches();
             var chord = CHORD.matcher(numbered ? numeric.group(1) : name);
             if (!chord.matches()) {
-                if (roman(name)) return;
-                if (runs != null) runs.add(new Run(name, ROOT, width, 0));
-                double ems = TextMetrics.ems(name);
-                if (fixed || fixedFallback) {
-                    double mono = .65 * name.codePointCount(0, name.length());
-                    ems = fixed ? mono : Math.max(mono, ems);
-                }
-                width += ems * ROOT.size() * weight;
+                if (roman(name, source)) return;
+                add(name, ROOT, 0, source, true);
                 return;
             }
-            add(chord.group(1), QUALITY, 0);
-            pitch(chord.group(2), chord.group(3));
-            add(chord.group(4), QUALITY, 0);
-            add(chord.group(5), EXTENSION, .66);
+            group(chord, 1, QUALITY, 0, source, true);
+            pitch(chord.group(2), chord.group(3), source + chord.start(2), source + chord.start(3));
+            String quality = chord.group(4);
+            boolean jazz = typography == HarmonyStructure.Typography.JAZZ;
+            boolean suspension = jazz && "sus".equalsIgnoreCase(quality);
+            if (jazz && !suspension) jazzExtension(chord, source);
+            else {
+                group(chord, 4, suspension ? DEGREE : QUALITY, 0, source, false);
+                group(chord, 5, EXTENSION, .66, source, true);
+            }
             var bass = numbered ? numeric : chord;
             int separator = numbered ? 2 : 6;
             if (bass.group(separator) != null) {
-                if (bass.group(separator).equals("/")) slash();
-                else add(bass.group(separator), QUALITY, 0);
-                pitch(bass.group(separator + 1), bass.group(separator + 2));
+                if (bass.group(separator).equals("/")) slash(source + bass.start(separator));
+                else group(bass, separator, QUALITY, 0, source, false);
+                pitch(bass.group(separator + 1), bass.group(separator + 2), source + bass.start(separator + 1), source + bass.start(separator + 2));
             }
+        }
+
+        private void jazzExtension(Matcher chord, int source) {
+            String extension = chord.group(5);
+            int end = 0;
+            // The primary seventh or extension shares the quality baseline,
+            // while chromatic alterations and added intervals sit above it.
+            while (end < extension.length() && Character.isDigit(extension.charAt(end))) end++;
+            int position = source + chord.start(5);
+            String quality = chord.group(4);
+            String principal = (quality == null ? "" : quality) + extension.substring(0, end);
+            add(principal, QUALITY, 0, quality == null ? position : source + chord.start(4));
+            altered(extension.substring(end), EXTENSION, .66, position + end);
         }
     }
 
@@ -260,25 +426,217 @@ final class HarmonyLayout {
         };
     }
 
-    private static void groups(Line line, String name) {
+    private static void groups(Line line, String name, int source) {
         int offset = 0;
         for (int at; (at = name.indexOf(" | ", offset)) >= 0; offset = at + 3) {
-            line.chord(name.substring(offset, at));
-            line.add(" | ", ROOT, 0);
+            line.chord(name.substring(offset, at), source + offset);
+            line.add(" | ", ROOT, 0, source + at);
         }
-        line.chord(name.substring(offset));
+        line.chord(name.substring(offset), source + offset);
     }
 
     private static Line layout(String name, boolean painting, List<DegreeStack> stacks, TextStyle style) {
-        var line = new Line(painting, style);
+        return layout(name, painting, stacks, style, List.of(), HarmonyStructure.Typography.STANDARD);
+    }
+
+    private static Line layout(String name, boolean painting, List<DegreeStack> stacks, TextStyle style,
+                               List<HarmonyStructure.StyleRange> overrides, HarmonyStructure.Typography typography) {
+        var line = new Line(painting, style, overrides, typography);
         int offset = 0;
         for (DegreeStack stack : stacks) {
-            groups(line, name.substring(offset, stack.start()));
-            line.stack(stack);
+            groups(line, name.substring(offset, stack.start()), offset);
+            line.stack(stack, name);
             offset = stack.end();
         }
-        groups(line, name.substring(offset));
+        groups(line, name.substring(offset), offset);
         return line;
+    }
+
+    private record Part(Block block, double x, double y) {}
+    private record Rule(double x, double y, double endX, double endY) {}
+    private record Block(Line line, double width, double rise, double drop, List<Part> parts, List<Rule> rules) {
+        static Block leaf(Line line, double rise, double drop) {
+            return new Block(line, line.extentWidth(), rise, drop, List.of(), List.of());
+        }
+    }
+
+    record Metrics(double width, double rise, double drop) {
+        double height() { return rise + drop; }
+    }
+
+    private static List<HarmonyStructure.StyleRange> localStyles(List<HarmonyStructure.StyleRange> styles, int from, int to) {
+        if (styles.isEmpty()) return List.of();
+        var local = new ArrayList<HarmonyStructure.StyleRange>();
+        for (var range : styles) {
+            int start = Math.max(from, range.start()), end = Math.min(to, range.end());
+            if (start < end) local.add(new HarmonyStructure.StyleRange(start - from, end - from, range.style(), range.x(), range.lift()));
+        }
+        return local;
+    }
+
+    private static Block leaf(String name, int from, int to, List<DegreeStack> stacks, boolean painting, TextStyle style,
+                              List<HarmonyStructure.StyleRange> styles, HarmonyStructure.Typography typography) {
+        var local = new ArrayList<DegreeStack>();
+        for (DegreeStack stack : stacks)
+            if (stack.start() >= from && stack.end() <= to)
+                local.add(new DegreeStack(stack.start() - from, stack.end() - from, stack.degrees(), stack.frame()));
+        double padding = DegreeStack.padding(local);
+        var line = layout(name.substring(from, to), painting, local, style, localStyles(styles, from, to), typography);
+        return Block.leaf(line, Math.max(ASCENT + padding, line.rise), Math.max(.65 + padding, line.drop));
+    }
+
+    private static Block separator(String value, boolean bass, boolean painting, TextStyle style,
+                                   List<HarmonyStructure.StyleRange> styles) {
+        var line = new Line(painting, style, styles, HarmonyStructure.Typography.STANDARD);
+        if (value.equals("/")) line.slash(0);
+        else line.add(value, bass ? QUALITY : ROOT, 0, 0);
+        double rise = value.isEmpty() ? 0 : styles.isEmpty() ? 1.45 : Math.max(1.45, line.rise);
+        double drop = value.isEmpty() ? 0 : styles.isEmpty() ? .45 : Math.max(.45, line.drop);
+        return Block.leaf(line, rise, drop);
+    }
+
+    private static Block arranged(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure,
+                                  boolean painting) {
+        structure.checked(name);
+        boolean vertical = structure.arrangement() == HarmonyStructure.Arrangement.VERTICAL
+                && structure.groups().stream().anyMatch(group -> group.align() != null);
+        boolean horizontal = structure.arrangement() == HarmonyStructure.Arrangement.HORIZONTAL
+                && structure.groups().stream().anyMatch(group -> group.vertical() != null);
+        List<Block> aligned = vertical || horizontal ? new ArrayList<>() : null;
+        Block combined = null;
+        int previous = 0;
+        for (var group : structure.groups()) {
+            Block next;
+            if (group.arrangedBass() && group.separatorStart() > group.start()) {
+                var first = leaf(name, group.start(), group.separatorStart(), stacks, painting, style, structure.styles(), structure.typography());
+                var second = leaf(name, group.bassStart(), group.end(), stacks, painting, style, structure.styles(), structure.typography());
+                String text = group.textSeparator() ? name.substring(group.separatorStart(), group.bassStart()) : null;
+                next = join(first, second, group.bassArrangement(), text, true, painting, style,
+                        localStyles(structure.styles(), group.separatorStart(), group.bassStart()));
+            } else next = leaf(name, group.start(), group.end(), stacks, painting, style, structure.styles(), structure.typography());
+            if (aligned != null) aligned.add(next);
+            else if (combined == null) combined = next;
+            else {
+                String text = structure.arrangement() == HarmonyStructure.Arrangement.DEFAULT
+                        ? name.substring(previous, group.start()) : null;
+                combined = join(combined, next, structure.arrangement(), text, false, painting, style, List.of());
+            }
+            previous = group.end();
+        }
+        if (aligned == null || aligned.isEmpty()) return combined;
+        if (aligned.size() == 1) return aligned.get(0);
+        return vertical ? alignedStack(aligned, structure.groups())
+                : alignedRow(aligned, structure.groups(), separator("/", false, painting, style, List.of()));
+    }
+
+    private static Block alignedStack(List<Block> blocks, List<HarmonyStructure.Group> groups) {
+        double width = blocks.stream().mapToDouble(Block::width).max().orElseThrow() + .24;
+        var parts = new ArrayList<Part>();
+        var rules = new ArrayList<Rule>();
+        double y = 0;
+        for (int i = blocks.size() - 1; i >= 0; i--) {
+            var block = blocks.get(i);
+            var alignment = groups.get(i).align();
+            double x = alignment == Align.LEFT ? .12 : alignment == Align.RIGHT ? width - block.width - .12 : (width - block.width) / 2;
+            parts.add(new Part(block, x, y));
+            if (i > 0) {
+                double line = y - block.rise - .325;
+                rules.add(new Rule(0, line, width, line));
+                y = line - .325 - blocks.get(i - 1).drop;
+            }
+        }
+        java.util.Collections.reverse(parts);
+        return new Block(null, width, blocks.get(0).rise - y, blocks.get(blocks.size() - 1).drop, parts, rules);
+    }
+
+    private static Block alignedRow(List<Block> blocks, List<HarmonyStructure.Group> groups, Block separator) {
+        double rise = Math.max(separator.rise, blocks.stream().mapToDouble(Block::rise).max().orElseThrow());
+        double drop = Math.max(separator.drop, blocks.stream().mapToDouble(Block::drop).max().orElseThrow());
+        var parts = new ArrayList<Part>();
+        double x = 0;
+        for (int i = 0; i < blocks.size(); i++) {
+            if (i > 0) {
+                parts.add(new Part(separator, x, 0));
+                x += separator.width;
+            }
+            var block = blocks.get(i);
+            var alignment = groups.get(i).vertical();
+            double y = alignment == null ? 0 : switch (alignment) {
+                case BASELINE -> 0;
+                case TOP -> block.rise - rise;
+                case MIDDLE -> (block.rise - block.drop - rise + drop) / 2;
+                case BOTTOM -> drop - block.drop;
+            };
+            parts.add(new Part(block, x, y));
+            x += block.width;
+        }
+        return new Block(null, x, rise, drop, parts, List.of());
+    }
+
+    private static Block join(Block first, Block second, HarmonyStructure.Arrangement arrangement, String text,
+                              boolean bass, boolean painting, TextStyle style, List<HarmonyStructure.StyleRange> styles) {
+        return switch (arrangement) {
+            case DEFAULT, HORIZONTAL -> horizontal(first, second, separator(text == null ? "/" : text, bass, painting, style, styles));
+            case VERTICAL -> vertical(first, second, text == null ? null : separator(text, bass, painting, style, styles));
+            case DIAGONAL -> diagonal(first, second, text == null ? null : separator(text, bass, painting, style, styles));
+        };
+    }
+
+    private static Block horizontal(Block first, Block second, Block join) {
+        double right = first.width + join.width;
+        return new Block(null, right + second.width, Math.max(Math.max(first.rise, second.rise), join.rise),
+                Math.max(Math.max(first.drop, second.drop), join.drop),
+                List.of(new Part(first, 0, 0), new Part(join, first.width, 0), new Part(second, right, 0)), List.of());
+    }
+
+    private static Block vertical(Block upper, Block lower, Block join) {
+        double width = Math.max(upper.width, lower.width) + .24;
+        double y;
+        var parts = new ArrayList<Part>();
+        Part connector = null;
+        List<Rule> rules = List.of();
+        if (join == null) {
+            double line = -lower.rise - .325;
+            y = line - .325 - upper.drop;
+            rules = List.of(new Rule(0, line, width, line));
+        } else {
+            width = Math.max(width, join.width + .24);
+            double baseline = -lower.rise - .25 - join.drop;
+            y = baseline - join.rise - .25 - upper.drop;
+            connector = new Part(join, (width - join.width) / 2, baseline);
+        }
+        parts.add(new Part(upper, (width - upper.width) / 2, y));
+        if (connector != null) parts.add(connector);
+        parts.add(new Part(lower, (width - lower.width) / 2, 0));
+        return new Block(null, width, upper.rise - y, lower.drop, parts, rules);
+    }
+
+    private static Block diagonal(Block upper, Block lower, Block join) {
+        double y = -Math.max(1.1, Math.min(2.2, (upper.rise + upper.drop + lower.rise + lower.drop) / 4));
+        double gap = join == null ? 1.15 : join.width + .24;
+        double rise = Math.max(upper.rise - y, lower.rise), drop = Math.max(lower.drop, upper.drop + y);
+        var parts = new ArrayList<Part>();
+        parts.add(new Part(upper, 0, y));
+        List<Rule> rules = List.of();
+        if (join == null) rules = List.of(new Rule(upper.width + .16, -.15, upper.width + gap - .16, y - .8));
+        else {
+            parts.add(new Part(join, upper.width + .12, y / 2));
+            rise = Math.max(rise, join.rise - y / 2);
+            drop = Math.max(drop, join.drop + y / 2);
+        }
+        parts.add(new Part(lower, upper.width + gap, 0));
+        return new Block(null, upper.width + gap + lower.width, rise, drop, parts, rules);
+    }
+
+    static Metrics metrics(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure) {
+        double scale = HarmonyFonts.scale(style);
+        if (!structure.arranged()) {
+            double padding = DegreeStack.padding(stacks);
+            return new Metrics(layout(name, false, stacks, style).width * scale,
+                    (ASCENT + padding) * scale, (.65 + padding) * scale);
+        }
+        Block block = arranged(name, stacks, style, structure, false);
+        return new Metrics(block.width * scale, block.rise * scale, block.drop * scale);
     }
 
     static double width(String name, List<DegreeStack> stacks) {
@@ -290,8 +648,25 @@ final class HarmonyLayout {
         return style.enclosure().visible() ? frame(width, stacks, style).width() : width;
     }
 
+    static double width(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure) {
+        if (!structure.arranged()) return width(name, stacks, style);
+        var metrics = metrics(name, stacks, style, structure);
+        return style.enclosure().visible() ? frame(metrics, style).width() : metrics.width();
+    }
+
     static TextFrame frame(String name, List<DegreeStack> stacks, TextStyle style) {
         return frame(layout(name, false, stacks, style).width * HarmonyFonts.scale(style), stacks, style);
+    }
+
+    static TextFrame frame(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure) {
+        if (!structure.arranged()) return frame(name, stacks, style);
+        return frame(metrics(name, stacks, style, structure), style);
+    }
+
+    private static TextFrame frame(Metrics metrics, TextStyle style) {
+        double stroke = style.enclosure().stroke();
+        return TextFrame.fit(style.enclosure(), metrics.width + stroke, metrics.height() + stroke,
+                (metrics.rise - metrics.drop) / 2, 0, List.of());
     }
 
     // Raised extensions and inversion figures need the same vertical allowance
@@ -305,10 +680,18 @@ final class HarmonyLayout {
     }
 
     static void draw(Drawing pen, String name, double x, double y, Align align, List<DegreeStack> stacks, TextStyle style) {
-        var line = layout(name, true, stacks, style);
+        draw(pen, name, x, y, align, stacks, style, HarmonyStructure.NONE);
+    }
+
+    static void draw(Drawing pen, String name, double x, double y, Align align, List<DegreeStack> stacks, TextStyle style,
+                     HarmonyStructure structure) {
+        Line line = structure.arranged() ? null : layout(name, true, stacks, style);
+        Block block = structure.arranged() ? arranged(name, stacks, style, structure, true) : null;
+        double width = block == null ? line.width : block.width;
         double scale = HarmonyFonts.scale(style);
         if (style.enclosure().visible()) {
-            var frame = frame(line.width * scale, stacks, style);
+            var frame = block == null ? frame(width * scale, stacks, style)
+                    : frame(new Metrics(width * scale, block.rise * scale, block.drop * scale), style);
             double half = frame.width() / 2;
             if (align == Align.LEFT) x += half;
             if (align == Align.RIGHT) x -= half;
@@ -322,25 +705,50 @@ final class HarmonyLayout {
             x = y = 0;
         }
         double left = switch (align) {
-            case CENTER -> x - line.width / 2;
-            case RIGHT -> x - line.width;
+            case CENTER -> x - width / 2;
+            case RIGHT -> x - width;
             case LEFT -> x;
         };
-        if (line.frames != null) for (var frame : line.frames) frame.draw(pen, left, y - .8);
         // The styled text backend defaults to serif. Preserve the chord face
         // when only an underline or strike was requested.
         if (style.families().isEmpty() && style.decoration().visible()) style = style.withFamilies(List.of("sans-serif"));
-        for (Run run : line.runs) {
-            Type type = run.type;
-            if (!style.families().isEmpty()) {
-                var span = new StyledText.Run(run.text, style.withSize(type.size()));
-                pen.styled(new StyledText(run.text, List.of(span)), left + run.x, y - run.lift, Align.LEFT);
-            } else {
-                if (style.bold() || style.italic()) type = new Type(type.face(), type.size(), style.bold(), style.italic());
-                pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, type, false);
-            }
-        }
+        if (block == null) paintLine(pen, line, left, y, style);
+        else paint(pen, block, left, y, style);
         if (scale != 1) pen.restore();
         if (colored) pen.restore();
+    }
+
+    private static void paint(Drawing pen, Block block, double left, double y, TextStyle style) {
+        if (block.line != null) paintLine(pen, block.line, left, y, style);
+        else {
+            for (Rule rule : block.rules) {
+                pen.begin("HarmonySeparator", .10, false, false);
+                pen.move(left + rule.x, y + rule.y);
+                pen.line(left + rule.endX, y + rule.endY);
+                pen.end();
+            }
+            for (Part part : block.parts) paint(pen, part.block, left + part.x, y + part.y, style);
+        }
+    }
+
+    private static void paintLine(Drawing pen, Line line, double left, double y, TextStyle style) {
+        left -= line.leftEdge();
+        if (line.frames != null) for (var frame : line.frames) frame.draw(pen, left, y - .8);
+        for (Run run : line.runs) {
+            Type type = run.type;
+            TextStyle appearance = run.appearance == null ? style : run.appearance;
+            if (appearance.families().isEmpty() && appearance.decoration().visible()) appearance = appearance.withFamilies(List.of("sans-serif"));
+            boolean ownColor = appearance.argb() != style.argb();
+            if (ownColor) pen.color(appearance.argb());
+            if (type.face() == Face.MUSIC) pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, type, false);
+            else if (!appearance.families().isEmpty()) {
+                var span = new StyledText.Run(run.text, appearance.withSize(type.size()));
+                pen.styled(new StyledText(run.text, List.of(span)), left + run.x, y - run.lift, Align.LEFT);
+            } else {
+                if (appearance.bold() || appearance.italic()) type = new Type(type.face(), type.size(), appearance.bold(), appearance.italic());
+                pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, type, false);
+            }
+            if (ownColor) pen.restore();
+        }
     }
 }

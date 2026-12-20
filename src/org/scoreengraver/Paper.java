@@ -62,14 +62,14 @@ public record Paper(double width, double height, double left, double right,
                 throw new IllegalArgumentException("Invalid vertical spacing");
         }
 
-        static VerticalSpacing nativeStyle(Element style, boolean modern) {
-            boolean spread = number(style, "enableVerticalSpread", 1) != 0;
+        static VerticalSpacing nativeStyle(Element style, boolean modern, boolean legacy) {
+            boolean spread = number(style, "enableVerticalSpread", legacy ? 0 : 1) != 0;
             double gap = decimal(style, spread ? "minSystemSpread" : "minSystemDistance", DEFAULT.systemGap);
             double max = decimal(style, spread ? "maxSystemSpread" : "maxSystemDistance", spread ? DEFAULT.maxGap : 15);
             return new VerticalSpacing(decimal(style, "staffUpperBorder", DEFAULT.upper),
                     decimal(style, "staffLowerBorder", DEFAULT.lower), gap, Math.max(max, gap),
                     spread ? decimal(style, "maxPageFillSpread", DEFAULT.fill) : 0,
-                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread, modern));
+                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread, modern || legacy));
         }
     }
 
@@ -223,9 +223,10 @@ public record Paper(double width, double height, double left, double right,
 
     static Paper nativeStyle(Element root) {
         boolean modern = modernNativeDefaults(root);
+        boolean legacy = root.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("2.");
         for (Element style : children(root, "Style")) {
             double mm = decimal(style, "spatium", decimal(style, "Spatium", 1.75));
-            var spacing = VerticalSpacing.nativeStyle(style, modern);
+            var spacing = VerticalSpacing.nativeStyle(style, modern, legacy);
             for (Element page : children(style, "page-layout")) {
                 Paper p = layout(page, mm);
                 return new Paper(p.width, p.height, p.left, p.right, p.top, p.bottom, mm, p.even, spacing);
@@ -249,7 +250,9 @@ public record Paper(double width, double height, double left, double right,
         }
         double space = 1.75, margin = 15 / space;
         var spacing = modern ? new VerticalSpacing(7, 7, 8.5, 32, 6, 2.5,
-                new StaffSpacing(6.5, 6.5, 3.5, .5, 20)) : VerticalSpacing.DEFAULT;
+                new StaffSpacing(6.5, 6.5, 3.5, .5, 20)) : legacy
+                ? new VerticalSpacing(7, 7, 8.5, 15, 0, 2.5, new StaffSpacing(6.5, 6.5, 0, .5))
+                : VerticalSpacing.DEFAULT;
         return new Paper(LETTER_WIDTH_MM / space, LETTER_HEIGHT_MM / space, margin, margin, margin, margin, space, null, spacing);
     }
 }

@@ -2,7 +2,6 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,13 +57,17 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
 
     static double signClearance(Event e, double y, Bar bar) {
         boolean ledger = y <= bar.ruleInset() - bar.ruleSpacing() || y >= bar.firstLowerLedger();
-        return extraRadius(e) + (ledger && e.printedLedger() ? .2 : 0);
+        AccidentalSpacing spacing = AccidentalSpacing.of(e);
+        double ledgerExtra = spacing.authored() ? Math.max(0, spacing.ledgerGap() - spacing.noteGap()) : .2;
+        return extraRadius(e) + (ledger && e.printedLedger() ? ledgerExtra : 0);
     }
     private record Attack(String voice, Time onset, int grace) {}
+    private record AttackPlan(List<Integer> indices, Event event, BeamPlan.Member member, double size,
+                              double high, double low, boolean contourChord) {}
     record Head(int index, double offset, double y, double accidental, double dotShift, double dotY, boolean shared) {
         double dotX(Chord chord, int number) {
             DotStyle style = DotStyle.of(chord.event);
-            return style.authored() ? chord.dotOrigin + dotShift + number * style.advance() * chord.size
+            return chord.dotOrigin > 0 ? chord.dotOrigin + dotShift + number * style.advance() * chord.size
                     : chord.right + dotShift + (.95 + extraRadius(chord.event) + number * DOT_ADVANCE) * chord.size;
         }
     }
@@ -99,12 +102,19 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             var attack = new Attack(e.voice(), e.onset(), e.graceIndex());
             groups.computeIfAbsent(attack, k -> new ArrayList<>()).add(i);
         }
-        List<Chord> result = new ArrayList<>();
+        List<Chord> result = new ArrayList<>(groups.size());
         var plan = new BeamPlan();
         var voices = new VoicePlan(bar);
-        for (var indices : groups.values()) result.add(place(bar, indices, plan, voices, sides));
+        List<AttackPlan> attacks = new ArrayList<>(groups.size());
+        for (var indices : groups.values()) attacks.add(analyze(bar, indices, plan, voices));
+        for (var attack : attacks) {
+            int direction = attack.member.direction();
+            if (sides != null) direction = sides.getOrDefault(attack.member.group(), direction);
+            result.add(place(bar, attack, direction));
+        }
         if (!bar.tab()) clearFlags(bar, result, upFlags);
         voices.resolve(bar, result);
+        if (bar.tab()) TabRhythm.reserveDots(bar.tabStyle(), result);
         return result;
     }
 
@@ -204,11 +214,13 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 || !java.util.Objects.equals(a.style().headLabel(), b.style().headLabel());
     }
 
-    private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices,
-                               Map<Integer, Integer> sides) {
+    private static AttackPlan analyze(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices) {
         List<Event> notes = bar.events();
         Event first = notes.get(indices.get(0));
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY, size = 0;
+        double pitchHigh = Double.POSITIVE_INFINITY, pitchLow = Double.NEGATIVE_INFINITY;
+        double middle = 2 * bar.pitchedSpacing();
+        int upper = 0, lower = 0, authored = 0;
         boolean contourChord = false;
         for (int i : indices) {
             Event e = notes.get(i);
@@ -224,25 +236,44 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             double y = height(bar, e);
             high = Math.min(y, high);
             low = Math.max(y, low);
+            if (e.step() != null) {
+                double relative = y - middle;
+                pitchHigh = Math.min(pitchHigh, relative);
+                pitchLow = Math.max(pitchLow, relative);
+                if (relative < 0) upper++;
+                if (relative > 0) lower++;
+                if (authored == 0) authored = e.stem();
+            }
         }
-        // At the middle line an isolated note with an unbeamed, unflagged stem points down.
-        double middle = 2 * bar.pitchedSpacing();
+        boolean conventional = !bar.tab() && bar.lines() == 5 && first.step() != null;
         boolean middleNote = high == middle && low == middle
                 && (first.value() == 2 || first.value() == 4 || first.style().headType().longStem()) && !bar.tab();
-        boolean up = first.grace() || !middleNote && high + low >= 2 * middle;
+        // Notes on the centre rule and balanced chords default down. Rest and specialized-staff conventions are retained.
+        boolean up = first.grace() || (conventional ? high + low > 2 * middle : !middleNote && high + low >= 2 * middle);
         int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
-        int direction = sides == null ? member.direction() : sides.getOrDefault(member.group(), member.direction());
+        if (!bar.tab() && bar.lines() == 5 && !voices.active() && !first.grace() && first.value() >= 8
+                && first.style().bridge() == null && first.style().tremolo() == null && Double.isFinite(pitchHigh))
+            member.include(pitchHigh, pitchLow, upper, lower, authored);
         if (size == 0) size = first.chordScale();
+        return new AttackPlan(indices, first, member, size, high, low, contourChord);
+    }
+
+    private static Chord place(Bar bar, AttackPlan attack, int direction) {
+        var indices = attack.indices;
+        var notes = bar.events();
+        Event first = attack.event;
+        double size = attack.size, high = attack.high, low = attack.low;
+        boolean contourChord = attack.contourChord;
         // Start at the stem base and alternate sides for each run of seconds.
         if (indices.size() > 1)
             indices.sort(Comparator.comparingDouble(i -> -direction * height(bar, notes.get(i))));
         List<Head> heads = new ArrayList<>(indices.size());
-        var lanes = new Accidentals.Columns();
-        var dots = new HashSet<Double>();
+        var dots = new DotRows();
+        boolean hasSigns = false;
         double previous = Double.NaN, left = 0, right = 0, after = 0;
         DotStyle dotStyle = DotStyle.of(first);
-        double dotEdge = 0;
+        boolean wideDots = false, hasDots = false;
         double labelBefore = 0, labelAfter = 0;
         double opening = 0, closing = 0, accidentalOffsetReserve = 0;
         boolean shifted = false;
@@ -255,7 +286,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (!note.visible()) {
                 double dotY = placement.dotSide().row(y, bar.pitchedSpacing());
                 if (note.printedDots() > 0) {
-                    while (!dots.add(dotY)) dotY += placement.dotSide().step(direction) * bar.pitchedSpacing();
+                    hasDots = true;
+                    double step = placement.dotSide().step(direction) * bar.pitchedSpacing();
+                    dotY = dots.place(dotY + placement.headY(), .2 * DotStyle.of(note).glyphScale(note), step) - placement.headY();
                     if (!dotStyle.authored()) after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * note.printedDots()));
                 }
                 heads.add(new Head(i, 0, y, 0, 0, dotY, false));
@@ -292,27 +325,53 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             }
             left = Math.min(left, offset);
             right = Math.max(right, offset);
-            if (dotStyle.authored()) {
-                double radius = note.step() == null ? DotStyle.restRight(note) : note.inkHeadRadius();
-                dotEdge = Math.max(dotEdge, offset + radius * note.headScale());
-            }
+            wideDots |= note.step() != null && (note.inkHeadRadius() > Notehead.NORMAL.inkRadius(4) + .02 || note.headScale() > 1.02);
             if (note.headWidthFactor() > 1) {
                 double extra = (note.inkHeadRadius() - note.style().head().inkRadius(note.headValue())) * note.headScale();
                 double center = offset + note.style().placement().headX();
                 labelBefore = Math.max(labelBefore, extra - center);
                 labelAfter = Math.max(labelAfter, extra + center);
             }
-            double sign = bar.tab() || note.style().placement().fixedLine() != null || note.accidental().isEmpty()
-                    ? 0 : lanes.place(y + note.sign().offset().y(), note.sign(), signClearance(note, y, bar)) * size;
-            if (sign != 0) accidentalOffsetReserve = Math.max(accidentalOffsetReserve, -note.sign().offset().x());
+            hasSigns |= !bar.tab() && placement.fixedLine() == null && !note.accidental().isEmpty();
             double dotY = placement.dotSide().row(y, bar.pitchedSpacing());
             if (note.printedDots() > 0) {
-                int step = placement.dotSide().step(direction);
-                while (!dots.add(dotY)) dotY += step * bar.pitchedSpacing();
+                hasDots = true;
+                double step = placement.dotSide().step(direction) * bar.pitchedSpacing();
+                dotY = dots.place(dotY + placement.headY(), .2 * DotStyle.of(note).glyphScale(note), step) - placement.headY();
                 if (!dotStyle.authored()) for (int dot = 0; dot < note.printedDots(); dot++)
                     after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * (dot + 1)) + placement.dot(dot).x());
             }
-            heads.add(new Head(i, offset, y, sign, 0, dotY, false));
+            heads.add(new Head(i, offset, y, 0, 0, dotY, false));
+        }
+        // Final head centres are known now. Place the sign columns against
+        // their combined left contour rather than only the head carrying each sign.
+        double signWidth = 0;
+        if (hasSigns) {
+            var lanes = new Accidentals.Columns(AccidentalSpacing.of(first));
+            List<AccidentalHeads.Obstacle> obstacles = List.of();
+            for (Head head : heads) {
+                Event note = notes.get(head.index);
+                var placement = note.style().placement();
+                var obstacle = AccidentalHeads.obstacle(note, direction, head.offset + placement.headX(),
+                        head.y + placement.headY());
+                if (obstacle != null) {
+                    if (obstacles.isEmpty()) obstacles = new ArrayList<>();
+                    obstacles.add(obstacle);
+                }
+            }
+            for (int i = 0; i < heads.size(); i++) {
+                Head head = heads.get(i);
+                Event note = notes.get(head.index);
+                var placement = note.style().placement();
+                if (!note.visible() || placement.fixedLine() != null || note.accidental().isEmpty()) continue;
+                double y = head.y + note.sign().offset().y();
+                double clearance = AccidentalHeads.clearance(obstacles, note, y + placement.headY(),
+                        left + placement.headX(), size, signClearance(note, head.y, bar));
+                double sign = lanes.place(y, note.sign(), clearance) * size;
+                accidentalOffsetReserve = Math.max(accidentalOffsetReserve, -note.sign().offset().x());
+                heads.set(i, new Head(head.index, head.offset, head.y, sign, head.dotShift, head.dotY, head.shared));
+            }
+            signWidth = lanes.width() * size;
         }
         if (first.step() == null && first.visible()) {
             double bearing = restBearing(first) * size;
@@ -324,10 +383,19 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (opening > 0) opening += .5 * size;
             if (closing > 0) closing += .5 * size;
         }
-        double before = Math.max(-left + lanes.width() * size + opening + accidentalOffsetReserve, labelBefore + opening);
+        double before = Math.max(-left + signWidth + opening + accidentalOffsetReserve, labelBefore + opening);
         double dotOrigin = 0;
-        if (dotStyle.authored()) {
-            dotOrigin = (dotEdge == 0 ? STANDARD_RADIUS * size : dotEdge) + dotStyle.gap() * size;
+        if (hasDots && (dotStyle.authored() || wideDots)) {
+            double edge = 0;
+            for (Head head : heads) {
+                Event note = notes.get(head.index);
+                if (!note.visible()) continue;
+                double radius = note.step() == null ? DotStyle.restRight(note) : note.inkHeadRadius();
+                edge = Math.max(edge, head.offset + radius * note.headScale());
+            }
+            dotOrigin = (edge == 0 ? STANDARD_RADIUS * size : edge) + dotStyle.gap() * size;
+            if (!dotStyle.authored())
+                dotOrigin = Math.max(dotOrigin, right + (.95 + extraRadius(first)) * size);
             for (var head : heads) {
                 Event note = notes.get(head.index);
                 for (int i = 0; i < note.printedDots(); i++)
@@ -336,7 +404,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             }
         }
         after += closing;
-        return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before,
+        return new Chord(first, heads, attack.member.group(), direction, size, high, low, left, right, before,
                 Math.max(right + after, labelAfter + closing), 0, dotOrigin);
     }
     private static double headOffset(Event note, Event base, boolean opposite, int direction, double size) {

@@ -196,13 +196,29 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
-                            LineText text, OrnamentSigns ornamentSigns) {
+                            LineText text, OrnamentSigns ornamentSigns, SymbolAppearance appearance) {
+        public Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
+                         LineText text, OrnamentSigns ornamentSigns) {
+            this(kind, action, number, sign, line, text, ornamentSigns, SymbolAppearance.STANDARD);
+        }
+
+        public record SymbolAppearance(double scale, double distanceDelta) {
+            static final SymbolAppearance STANDARD = new SymbolAppearance(1, 0);
+            public SymbolAppearance {
+                if (!(scale > 0 && Double.isFinite(scale) && Double.isFinite(distanceDelta)))
+                    throw new IllegalArgumentException("Invalid extension symbol appearance");
+            }
+        }
+
+        Extension withAppearance(SymbolAppearance style) {
+            return style.equals(appearance) ? this : new Extension(kind, action, number, sign, line, text, ornamentSigns, style);
+        }
         public Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line, LineText text) {
             this(kind, action, number, sign, line, text, OrnamentSigns.NONE);
         }
 
         Extension withSigns(OrnamentSigns signs) {
-            return signs.signs().isEmpty() ? this : new Extension(kind, action, number, sign, line, text, signs);
+            return signs.signs().isEmpty() ? this : new Extension(kind, action, number, sign, line, text, signs, appearance);
         }
 
         public record LineText(StyledText continuation, StyledText end, boolean visible) {
@@ -314,7 +330,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                             FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
                             WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
-                            OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle) {
+                            OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle, HarmonyStructure harmonyStructure) {
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
+                         WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
+                         OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, HarmonyStructure.NONE);
+        }
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
                          WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
@@ -338,16 +361,21 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         Direction withOctave(OctaveStyle appearance) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, appearance, octaveSpan, figureStyle);
+                    wedge, harmonyAlign, placement, raster, appearance, octaveSpan, figureStyle, harmonyStructure);
         }
 
         Direction withOctaveSpan(OctaveSpan span) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, octave, span, figureStyle);
+                    wedge, harmonyAlign, placement, raster, octave, span, figureStyle, harmonyStructure);
         }
         Direction withFigureStyle(FigureStyle appearance) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, appearance);
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, appearance, harmonyStructure);
+        }
+        Direction withHarmonyStructure(HarmonyStructure structure) {
+            if (harmonyStructure.equals(structure)) return this;
+            return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, structure);
         }
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
@@ -389,6 +417,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (placement == null) placement = LabelPlacement.AUTO;
             if (wedge == null) wedge = WedgeStyle.PLAIN;
             if (figureStyle == null) figureStyle = FigureStyle.STANDARD;
+            if (harmonyStructure == null) harmonyStructure = HarmonyStructure.NONE;
+            if (diagram != null && !harmonyStructure.arranged()) harmonyStructure = diagram.legend().structure();
+            harmonyStructure = harmonyStructure.checked(content.value());
+            if (harmonyStructure.arranged() && mark != Mark.HARMONY) throw new IllegalArgumentException("Harmony structure requires a harmony mark");
+            if (diagram != null) diagram = diagram.withHarmonyStructure(harmonyStructure);
             if (mark == Mark.OCTAVE && octave == null) octave = OctaveStyle.standard(below, style.argb());
             if ((mark == Mark.OCTAVE || mark == Mark.OCTAVE_END || mark == Mark.OCTAVE_CONTINUE) && octaveSpan == null)
                 octaveSpan = OctaveSpan.standard(mark, content.value(), below);
@@ -409,11 +442,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public String value() { return content.value(); }
         Direction attached(int index) {
             return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge,
-                    harmonyAlign, placement, raster, octave, octaveSpan, figureStyle);
+                    harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure);
         }
         Direction positioned(LabelPlacement requested) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, requested, raster, octave, octaveSpan, figureStyle);
+                    wedge, harmonyAlign, requested, raster, octave, octaveSpan, figureStyle, harmonyStructure);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);
@@ -823,7 +856,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                             HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
                             boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger, Double stemTip,
-                            boolean doubleStem, double stemWidth, DotStyle dotStyle) {
+                            boolean doubleStem, double stemWidth, DotStyle dotStyle, AccidentalSpacing accidentalSpacing) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
+                        HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
+                        boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger, Double stemTip,
+                        boolean doubleStem, double stemWidth, DotStyle dotStyle) {
+            this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, AccidentalSpacing.STANDARD);
+        }
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                         HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
                         boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger, Double stemTip,
@@ -860,7 +900,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement withPrint(NotePrint dot, NotePrint ledger) {
             if (dot == printDot && ledger == printLedger) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, dot, ledger, stemTip, doubleStem, stemWidth, dotStyle);
+                    stemless, fixedLine, dot, ledger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
         }
 
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
@@ -872,7 +912,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement withRhythm(boolean hideStem, Integer line) {
             if (hideStem == stemless && java.util.Objects.equals(line, fixedLine)) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    hideStem, line, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle);
+                    hideStem, line, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
         }
 
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
@@ -892,7 +932,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             dots = List.copyOf(dots);
             if (headSide == null || dotSide == null || printDot == null || printLedger == null
                     || !Double.isFinite(stemExtension) || stemTip != null && !Double.isFinite(stemTip)
-                    || !StemWidths.valid(stemWidth) || dotStyle == null)
+                    || !StemWidths.valid(stemWidth) || dotStyle == null || accidentalSpacing == null)
                 throw new IllegalArgumentException("Invalid engraving override");
         }
 
@@ -900,35 +940,41 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (head == Offset.ZERO && dots.isEmpty() && headSide == HeadSide.AUTO && dotSide == DotSide.AUTO)
                 return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
         }
 
         Placement withRestStep(int step) {
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
         }
 
         Placement withStemTip(Double y) {
             return y == null ? this : new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension,
-                    restStep, stemless, fixedLine, printDot, printLedger, y, doubleStem, stemWidth, dotStyle);
+                    restStep, stemless, fixedLine, printDot, printLedger, y, doubleStem, stemWidth, dotStyle, accidentalSpacing);
         }
 
         Placement withDoubleStem(boolean doubled) {
             if (doubleStem == doubled) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubled, stemWidth, dotStyle);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubled, stemWidth, dotStyle, accidentalSpacing);
         }
 
         Placement withStemWidth(double width) {
             if (width == stemWidth) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, width, dotStyle);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, width, dotStyle, accidentalSpacing);
         }
 
         Placement withDotStyle(DotStyle style) {
             if (style.equals(dotStyle)) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, style);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, style, accidentalSpacing);
+        }
+
+        Placement withAccidentalSpacing(AccidentalSpacing style) {
+            if (style.equals(accidentalSpacing)) return this;
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, style);
         }
 
         Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
@@ -1076,7 +1122,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         public String accidental() { return sign.display() == Accidental.Display.HIDDEN ? "" : sign.name(); }
 
-        private double scale() { return grace ? .68 : 1; }
+        private double scale() { return grace ? NoteSize.GRACE_SCALE : 1; }
         double chordScale() { return scale() * style.size.chord(); }
         double headScale() { return scale() * style.size.head(); }
         double headWidthFactor() { return style.headLabel == null ? 1 : style.headLabel.widthFactor(); }

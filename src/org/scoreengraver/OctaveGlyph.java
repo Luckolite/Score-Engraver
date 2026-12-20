@@ -7,6 +7,8 @@ enum OctaveGlyph {
     TWENTY_TWO("22", 0xe517, 2.4), TWENTY_TWO_ABOVE("22ma", 0xe518, 4.57), TWENTY_TWO_BELOW("22mb", 0xe51e, 4.28);
 
     static final double SIZE = 3.2;
+    // Ink bounds at SIZE from the music glyph baseline.
+    static final double ASCENT = 1.482, DESCENT = .033;
     private final String label;
     final int code;
     final double width;
