@@ -491,8 +491,10 @@ and `Svg.render(scene, font)`.
   The slur fitter and geometry
   checks use the same head widths as the renderer. With Bravura, the
   standard filled head spans 1.27 staff spaces. Half and filled heads use
-  108% of the base glyph size and whole heads use 105%. The chord layout
-  centres them on the original pitch and moves the stem to the outer edge.
+  108% of the base glyph size and whole heads use 105%. For aligned thirds,
+  the engraver keeps that width and limits height to 98% of the original
+  glyph so the outlines stay separate. The chord layout centres each head
+  on its pitch and moves the stem to the outer edge.
   Flags, staff rules and stem thickness keep their original weight.
 * Arpeggios reserves a shared column for rolled chords, then joins the marked
   notes across staves after vertical placement. MusicXML numbers are local
@@ -686,6 +688,13 @@ system. The library replay covered 9,435 dots. The check ignores stems, flags
 and other symbols near the dot. It does not compare to a reference.
 Append `JUSTIFY` or `RAGGED` to exercise a final system override. Both
 passed on all 184 files with 155,587 anchors and 709 pages each.
+
+Run `java -cp build org.scoreengraver.InkAudit Bravura.otf build/paths.txt`
+to check printed outlines in page coordinates. The audit compares noteheads,
+accidentals, rests and augmentation dots against each other and against
+vertical rules at least 1.9 spaces tall and 0.15 spaces thick. It permits
+contact between two heads only inside a shared stem. It does not check
+text, flags or the distance between nonintersecting shapes.
 
 Run `java -cp build org.scoreengraver.BreakAudit build/paths.txt` to compare
 system and page starts with the imported measure boundaries. Append

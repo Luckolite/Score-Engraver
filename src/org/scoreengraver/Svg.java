@@ -98,6 +98,10 @@ public final class Svg extends Drawing {
         startText(x, y, align);
         if (type.face() == Face.MUSIC) {
             double radius = value.length() == 1 ? Notehead.radius(value.charAt(0)) : 0;
+            if (type.height() != type.size()) {
+                double ratio = type.height() / type.size();
+                out.append("transform='matrix(1 0 0 ").append(ratio).append(" 0 ").append(y * (1 - ratio)).append(")' ");
+            }
             if (radius > 0) out.append("data-head-radius='").append(radius).append("' ");
             out.append("font-size='").append(type.size()).append("'>");
             value.codePoints().forEach(code -> out.append("&#").append(code).append(';'));

@@ -1,6 +1,9 @@
 package org.scoreengraver;
 
+import java.util.List;
 import org.w3c.dom.Element;
+import org.scoreengraver.Scene.Glyph;
+import org.scoreengraver.Scene.Ink;
 
 /** SMuFL whole, half and filled glyphs and optical half-widths in staff spaces. */
 public enum Notehead {
@@ -49,6 +52,26 @@ public enum Notehead {
             case 0xe0a3, 0xe0a4 -> 1.08;
             default -> 1;
         };
+    }
+
+    // Retain the optical width and stem axis, but leave a sliver of white
+    // between aligned thirds. Seconds already meet on a shared stem.
+    static Glyph stack(List<Ink> ink, List<Integer> column, Glyph head) {
+        if (opticalScaleForGlyph(head.code()) == 1) return head;
+        double center = head.x() + radius(head.code()) * head.scale();
+        for (int i : column) {
+            Glyph other = (Glyph) ink.get(i);
+            if (Math.abs(Math.abs(head.y() - other.y()) - 1) > 1e-6) continue;
+            if (Math.abs(other.x() + radius(other.code()) * other.scale() - center) > .3) continue;
+            ink.set(i, stacked(other));
+            head = stacked(head);
+        }
+        column.add(ink.size());
+        return head;
+    }
+
+    private static Glyph stacked(Glyph g) {
+        return g.verticalScale() <= .98 ? g : new Glyph(g.code(), g.x(), g.y(), g.scale(), false, .98);
     }
 
     double opticalScale(int value) { return opticalScaleForGlyph(glyph(value)); }

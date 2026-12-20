@@ -878,7 +878,18 @@ public final class Regression {
         String upper = "<note>" + pitch + "<duration>1</duration><voice>1</voice><type>quarter</type></note>";
         String lower = upper.replace("voice>1", "voice>2");
         String start = "<measure>" + upper + "<backup><duration>1</duration></backup>";
+        String third = upper.replace("step>B", "step>G").replace("<note>", "<note><chord/>");
+        for (String notes : List.of("<measure>" + upper + third, start + lower.replace("step>B", "step>G"))) {
+            var stack = Layout.engrave(parse(notes + "</measure>"), 100);
+            var heads = stack.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe0a4)
+                    .map(Scene.Glyph.class::cast).toList();
+            check(heads.size() == 2 && heads.stream().allMatch(g -> g.scale() == 1.08 && g.verticalScale() < 1),
+                    "thirds retain optical width without vertical overlap");
+            check(Svg.render(stack, new byte[0]).contains("transform='matrix(1 0 0 "), "SVG scales about the pitch");
+        }
         var unison = Layout.engrave(parse(start + lower + "</measure>"), 100);
+        check(unison.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe0a4
+                && g.verticalScale() == 1.08), "shared unison retains full optical height");
         var a = unison.anchors();
         check(a.size() == 2 && a.get(0).stem() == 1 && a.get(1).stem() == -1, "opposing stems");
         check(a.get(0).headX() == a.get(1).headX() && unison.ink().stream()

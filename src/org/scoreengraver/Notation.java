@@ -24,8 +24,21 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         int first = ink.size();
         List<Articulations> pending = new ArrayList<>();
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
+        // MusicXML can interleave voices or store them in separate blocks.
+        Map<Time, List<Integer>> simultaneous = null;
+        for (int i = 1; i < chords.size(); i++) {
+            if (!chords.get(i).event().voice().equals(chords.get(0).event().voice())) {
+                simultaneous = new java.util.HashMap<>();
+                break;
+            }
+        }
         for (Chord chord : chords) {
             Event e = chord.event();
+            List<Integer> stack = null;
+            if (e.step() != null && !e.grace() && !measure.tab()) {
+                if (simultaneous != null) stack = simultaneous.computeIfAbsent(e.onset(), k -> new ArrayList<>());
+                else if (chord.heads().size() > 1) stack = new ArrayList<>(chord.heads().size());
+            }
             double column = position.applyAsDouble(e);
             Placement placement = e.style().placement();
             double x = chord.origin(column);
@@ -50,7 +63,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 }
                 if (measure.tab() && note.step() != null)
                     curves.tabNumber(ink, bar, h.index(), origin, y, note.style().fret().number());
-                else head(note, chord, h, origin, y);
+                else head(note, chord, h, origin, y, stack);
                 if (note.style().bend() != null)
                     BendLayout.place(ink, note, measure.tab(), origin + h.offset(), y, top);
             }
@@ -90,7 +103,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         tuplets.collect(measure, chords, position);
     }
 
-    private void head(Event note, Chord chord, Chord.Head h, double origin, double y) {
+    private void head(Event note, Chord chord, Chord.Head h, double origin, double y, List<Integer> stack) {
         double x = origin + h.offset(), size = chord.size();
         int value = note.value();
         if (note.step() == null) {
@@ -99,8 +112,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - (.55 + Chord.restBearing(note)) * size, y, size));
         } else {
             Notehead shape = note.style().head();
-            if (!h.shared()) ink.add(new Glyph(shape.glyph(value), x - shape.printedRadius(value) * size,
-                    y, shape.opticalScale(value) * size));
+            if (!h.shared()) {
+                Glyph glyph = new Glyph(shape.glyph(value), x - shape.printedRadius(value) * size,
+                        y, shape.opticalScale(value) * size);
+                ink.add(stack == null ? glyph : Notehead.stack(ink, stack, glyph));
+            }
             if (h.accidental() != 0)
                 note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size);
         }

@@ -125,20 +125,19 @@ final class PdfDrawing extends Drawing {
         return new Symbol("G" + code, bounds, path, glyph.getGlyphMetrics(0).getAdvanceX());
     }
 
-    private double music(String value, double x, double y, double size, Align align) {
-        double scale = size / EM;
+    private void music(String value, double x, double y, Type type, Align align) {
+        double scale = type.size() / EM;
         double length = 0;
         for (int i = 0; i < value.length(); i++)
             length += forms.computeIfAbsent((int) value.charAt(i), this::symbol).advance * scale;
         x -= offset(align, length);
         for (int i = 0; i < value.length(); i++) {
             Symbol s = forms.get((int) value.charAt(i));
-            out.append("q ").append(number(scale)).append(" 0 0 ").append(number(scale)).append(' ');
+            out.append("q ").append(number(scale)).append(" 0 0 ").append(number(type.height() / EM)).append(' ');
             point(x, y);
             out.append("cm /").append(s.name).append(" Do Q\n");
             x += s.advance * scale;
         }
-        return x;
     }
 
     private static double offset(Align align, double width) {
@@ -151,7 +150,7 @@ final class PdfDrawing extends Drawing {
 
     @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {
         if (type.face() == Face.MUSIC) {
-            music(value, x, y, type.size(), align);
+            music(value, x, y, type, align);
             return;
         }
         if (Metronome.contains(value)) {

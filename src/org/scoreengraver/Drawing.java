@@ -5,7 +5,8 @@ import static org.scoreengraver.Scene.*;
 /** Expand notation into paths and text runs in staff spaces, with y increasing downwards. */
 abstract class Drawing {
     enum Face { MUSIC, SERIF, SANS }
-    record Type(Face face, double size, boolean bold, boolean italic) {
+    record Type(Face face, double size, boolean bold, boolean italic, double height) {
+        Type(Face face, double size, boolean bold, boolean italic) { this(face, size, bold, italic, size); }
         Type(double size, boolean bold, boolean italic) { this(Face.SERIF, size, bold, italic); }
     }
     abstract void text(String value, double x, double y, Align align, Type type, boolean halo);
@@ -31,7 +32,11 @@ abstract class Drawing {
     }
 
     private void music(int code, double x, double y, double size) {
-        text(Character.toString(code), x, y, Align.LEFT, new Type(Face.MUSIC, size, false, false), false);
+        music(code, x, y, size, size);
+    }
+
+    private void music(int code, double x, double y, double size, double height) {
+        text(Character.toString(code), x, y, Align.LEFT, new Type(Face.MUSIC, size, false, false, height), false);
     }
 
     final void draw(Scene scene) {
@@ -48,7 +53,8 @@ abstract class Drawing {
                 rotate(m.x(), m.y(), 0);
                 drawItems(m.parts());
                 restore();
-            } else if (op instanceof Glyph g) music(g.code(), g.x(), g.y(), 4 * g.scale());
+            } else if (op instanceof Glyph g)
+                music(g.code(), g.x(), g.y(), 4 * g.scale(), 4 * g.verticalScale());
             else if (op instanceof Caption c) {
                 if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),

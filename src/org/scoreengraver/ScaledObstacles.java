@@ -26,7 +26,7 @@ final class ScaledObstacles {
         if (op instanceof Line l)
             return new Line(x + f * l.x(), y + f * l.y(), x + f * l.endX(), y + f * l.endY(), f * l.thickness(), l.stem());
         if (op instanceof Glyph g)
-            return new Glyph(g.code(), x + f * g.x(), y + f * g.y(), f * g.scale(), g.noteAccidental());
+            return g.placed(x + f * g.x(), y + f * g.y(), f);
         if (op instanceof Beam b)
             return new Beam(x + f * b.x(), y + f * b.y(), x + f * b.endX(), y + f * b.endY(), f * b.thickness(), b.stroke());
         if (op instanceof Curve c)

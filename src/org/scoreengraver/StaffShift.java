@@ -32,7 +32,7 @@ final class StaffShift {
             return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy);
         if (op instanceof Line l)
             return new Line(l.x() + dx, l.y() + dy, l.endX() + dx, l.endY() + dy, l.thickness(), l.stem());
-        if (op instanceof Glyph g) return new Glyph(g.code(), g.x() + dx, g.y() + dy, g.scale(), g.noteAccidental());
+        if (op instanceof Glyph g) return g.placed(g.x() + dx, g.y() + dy, 1);
         if (op instanceof Beam b)
             return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke());
         if (op instanceof TabNumber t) return new TabNumber(t.x() + dx, t.y() + dy, t.fret(), t.parentheses());

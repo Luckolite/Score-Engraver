@@ -37,7 +37,7 @@ public final class PrintRegression {
     public static void main(String[] args) throws IOException {
         byte[] font = Files.readAllBytes(Path.of(args[0]));
         var scene = new Scene(120, 160, List.of(
-                new Glyph(0xe0a4, 15, 34, 1), new Glyph(0xe0a4, 26, 35, .65),
+                new Glyph(0xe0a4, 15, 34, 1.08, false, .98), new Glyph(0xe0a4, 26, 35, .65),
                 new Caption(Credits.Role.LYRIC, new StyledText("Daylight", List.of(
                         new StyledText.Run("Day", new Score.TextStyle(true, false, 2)),
                         new StyledText.Run("light", new Score.TextStyle(false, true, 3)
@@ -86,6 +86,7 @@ public final class PrintRegression {
                     procedures++;
                 } else if (operators.contains(" Do ")) {
                     printed++;
+                    check(operators.contains("q 0.00432 0 0 0.00392 15 34 cm "));
                     check(operators.contains("BT 3 Tr") && operators.contains("> Tj ET Q"));
                     check(operators.split(" Do ").length == 3);
                     check(operators.contains("q 0 -1 1 0 "));

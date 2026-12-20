@@ -137,7 +137,14 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(x, y, endX, endY, thickness, false);
         }
     }
-    public record Glyph(int code, double x, double y, double scale, boolean noteAccidental) implements Ink {
+    /** Vertical scale can differ from horizontal scale for tightly stacked heads. */
+    public record Glyph(int code, double x, double y, double scale, boolean noteAccidental, double verticalScale) implements Ink {
+        public Glyph(int code, double x, double y, double scale, boolean noteAccidental) {
+            this(code, x, y, scale, noteAccidental, scale);
+        }
+        Glyph placed(double x, double y, double factor) {
+            return new Glyph(code, x, y, scale * factor, noteAccidental, verticalScale * factor);
+        }
         public Glyph(int code, double x, double y, double scale) { this(code, x, y, scale, false); }
         boolean accidental() { return noteAccidental || code >= 0xe260 && code <= 0xe26d; }
 
