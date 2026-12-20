@@ -21,7 +21,8 @@ final class TremoloLayout {
     }
 
     static double halfDepth(Stem first) {
-        return (.25 + .4 * (first.note().style().tremolo().strokes() - 1)) * first.size();
+        var mark = first.note().style().tremolo();
+        return (.25 + .4 * (mark.strokes() - 1)) * first.size() * mark.scale();
     }
 
     static void betweenStaves(List<Ink> ink, List<Stem> group, double center, double slope) {
@@ -45,8 +46,11 @@ final class TremoloLayout {
     static double minimum(Stem stem, boolean beamed, boolean pair) {
         var mark = stem.note().style().tremolo();
         if (mark == null || mark.kind() == Tremolo.Kind.STOP) return 0;
-        double depth = (mark.strokes() - 1) * .8;
-        return depth + (pair ? 1.85 : 2.15 + inset(stem, beamed));
+        double depth = mark.kind() == Tremolo.Kind.BUZZ
+                ? mark.symbol().height() * mark.scale() - Tremolo.Unmeasured.BUZZ.height()
+                : ((mark.strokes() - 1) * .8 + .5) * mark.scale() - .5;
+        return Math.max(0, depth) + (pair ? 1.85 : 2.15 + inset(stem, beamed))
+                + Math.abs(mark.offset().y()) / stem.size();
     }
 
     static void single(List<Ink> ink, Stem stem, double tip, boolean beamed) {
@@ -66,7 +70,8 @@ final class TremoloLayout {
     }
 
     private static double tabHalfHeight(Tremolo mark) {
-        return mark.kind() == Tremolo.Kind.BUZZ ? .56 : .5 + .4 * (mark.strokes() - 1);
+        return (mark.kind() == Tremolo.Kind.BUZZ ? mark.symbol().height() / 2 + .096
+                : .5 + .4 * (mark.strokes() - 1)) * mark.scale();
     }
 
     private static double tabFlagClearance(Score.Event note, boolean beamed) {
@@ -76,7 +81,8 @@ final class TremoloLayout {
 
     static double tabMinimum(Score.Event note, boolean beamed) {
         Tremolo mark = note.style().tremolo();
-        return singleMark(mark) ? 2 * tabHalfHeight(mark) + .5 + tabFlagClearance(note, beamed) : 0;
+        return singleMark(mark) ? 2 * tabHalfHeight(mark) + .5 + tabFlagClearance(note, beamed)
+                + Math.abs(mark.offset().y()) : 0;
     }
 
     // TAB tremolos have strokes at the stem tip, or below the fret when the
@@ -87,18 +93,26 @@ final class TremoloLayout {
         if (!singleMark(mark)) return;
         double half = tabHalfHeight(mark), gap = mark.kind() == Tremolo.Kind.BUZZ ? .44 : .25;
         double middle = stemmed ? tip + sign * (half + gap + tabFlagClearance(note, beamed)) * size
-                : fretY - sign * (mark.kind() == Tremolo.Kind.BUZZ ? 1.37 : 1 + half) * size;
+                : fretY - sign * (mark.kind() == Tremolo.Kind.BUZZ ? 1.37 + Math.max(0, half - .56) : 1 + half) * size;
         singleAt(ink, mark, x, middle, size);
     }
 
     private static void singleAt(List<Ink> ink, Tremolo mark, double x, double middle, double size) {
+        x += mark.offset().x();
+        middle += mark.offset().y();
+        size *= mark.scale();
         if (mark.kind() == Tremolo.Kind.BUZZ) {
-            ink.add(new Glyph(0xe22a, x, middle, size));
+            var symbol = mark.symbol();
+            if (symbol != Tremolo.Unmeasured.BUZZ) {
+                x -= (symbol.left + symbol.right) * size / 2;
+                middle += (symbol.ascent - symbol.descent) * size / 2;
+            }
+            ink.add(new Glyph(symbol.code, x, middle, size, false, size, mark.argb()));
             return;
         }
         for (int i = 0; i < mark.strokes(); i++) {
             double y = middle + (i - (mark.strokes() - 1) * .5) * .8 * size;
-            ink.add(new Beam(x - .60 * size, y, x + .60 * size, y - .5 * size, .5 * size, Stroke.TREMOLO));
+            ink.add(new Beam(x - .60 * size, y, x + .60 * size, y - .5 * size, .5 * size, Stroke.TREMOLO, mark.argb()));
         }
     }
 
@@ -122,9 +136,9 @@ final class TremoloLayout {
         double inset = Math.min((end - start) * .2, .6 * size);
         double left = start + inset, right = end - inset;
         for (int i = 0; i < mark.strokes(); i++) {
-            double y = baseline + sign * i * spacing * size;
-            ink.add(new Beam(left, y + slope * (left - origin), right,
-                    y + slope * (right - origin), sign * .5 * size, Stroke.ALTERNATING));
+            double y = baseline + sign * i * spacing * size * mark.scale() + mark.offset().y();
+            ink.add(new Beam(left + mark.offset().x(), y + slope * (left - origin), right + mark.offset().x(),
+                    y + slope * (right - origin), sign * .5 * size * mark.scale(), Stroke.ALTERNATING, mark.argb()));
         }
     }
 }

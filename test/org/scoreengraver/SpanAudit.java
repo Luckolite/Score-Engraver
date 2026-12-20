@@ -96,6 +96,21 @@ public final class SpanAudit {
                         }
                     }
                     for (Direction d : bar.directions()) {
+                        if (d.mark() == Mark.OCTAVE_CONTINUE) {
+                            var span = d.octaveSpan();
+                            var update = span.continuation();
+                            if (update == null || update.printed() == null || i != system.first()) continue;
+                            var match = OctaveSpan.matching(octaveKeys, span.key());
+                            var active = match == null ? null : open.get(octaveKeys.get(match));
+                            if (active == null || active.isEmpty()) continue;
+                            Start first = active.peek();
+                            if (first.system >= row || first.visible == update.printed()) continue;
+                            active.pop();
+                            if (first.visible) for (int j = first.system; j < row; j++)
+                                expected.get(j).merge(Kind.OCTAVE, 1, Integer::sum);
+                            active.push(new Start(row, i, -1, update.printed()));
+                            continue;
+                        }
                         if (d.extension() != null) {
                             Extension e = d.extension();
                             if (e.action() == Extension.Action.SINGLE || e.action() == Extension.Action.CHANGE) continue;

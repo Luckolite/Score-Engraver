@@ -96,6 +96,11 @@ final class Heading {
     // Stack from the following system upwards so adjacent frames retain file order.
     static double frames(List<Ink> ink, List<SystemLayout.Frame> frames, double edge,
                          Paper paper, double width, List<Credits.Entry> opening) {
+        return frames(ink, frames, edge, paper, width, opening, Double.POSITIVE_INFINITY);
+    }
+
+    static double frames(List<Ink> ink, List<SystemLayout.Frame> frames, double edge,
+                         Paper paper, double width, List<Credits.Entry> opening, double staffClearance) {
         for (int i = frames.size() - 1; i >= 0; i--) {
             var frame = frames.get(i);
             var entries = frame.entries();
@@ -112,14 +117,23 @@ final class Heading {
             var block = new Heading(entries, paper, width, margins);
             double top = margins.top() / paper.spaceMm(), bottom = margins.bottom() / paper.spaceMm();
             double minimum = frame.autoSize() ? 0 : Math.max(0, frame.height() - top - bottom);
-            double textEdge = edge - bottom, gap = frame.bottomGap();
+            for (HorizontalFrame child : frame.horizontalChildren()) minimum = Math.max(minimum, child.naturalHeight(paper));
+            double textEdge = edge - bottom;
+            double gap = i + 1 < frames.size() ? frame.gapToNext(frames.get(i + 1))
+                    : frame.horizontalChildren().isEmpty() ? frame.bottomGap()
+                    : Math.max(frame.bottomGap(), frame.interFrameGap() - staffClearance);
+            double contentBottom = textEdge - gap;
             if (!frame.images().isEmpty()) {
                 double imageTop = block.imagesAbove(ink, frame.images(), textEdge - gap);
                 minimum = Math.max(0, minimum - (textEdge - imageTop));
                 textEdge = imageTop;
                 gap = entries.isEmpty() ? 0 : .5;
             }
-            edge = block.above(ink, textEdge, minimum, gap, opening.isEmpty()) - top - frame.topGap();
+            double contentTop = block.above(ink, textEdge, minimum, gap, opening.isEmpty());
+            if (!frame.horizontalChildren().isEmpty())
+                new HorizontalFrame.Placement(frame.horizontalChildren(), block.left).draw(ink, contentTop, contentBottom,
+                        paper, block.left, block.right);
+            edge = contentTop - top - frame.topGap();
         }
         return edge;
     }

@@ -15,6 +15,7 @@ final class NoteOffsets {
         Offset noteShift = relative(note), stem = Offset.ZERO;
         boolean individual = false;
         double extension = 0;
+        Double stemTip = null;
         int dotIndex = 0;
         List<Offset> positions = null;
         for (var node = note.getFirstChild(); node != null; node = node.getNextSibling()) {
@@ -32,10 +33,11 @@ final class NoteOffsets {
                 }
                 case "stem" -> {
                     Offset shift = relative(item);
-                    if (shift == Offset.ZERO) continue;
+                    Double tip = tenths(item, "default-y");
                     String direction = item.getTextContent().strip();
                     if (direction.equals("up") || direction.equals("down")) {
-                        extension = direction.equals("up") ? -shift.y() : shift.y();
+                        if (tip == null) extension = direction.equals("up") ? -shift.y() : shift.y();
+                        else stemTip = -tip + shift.y();
                         if (shift.x() != 0) stem = new Offset(shift.x(), 0);
                     }
                 }
@@ -45,8 +47,8 @@ final class NoteOffsets {
         Offset head = individual ? noteShift : Offset.ZERO;
         List<Offset> dots = positions == null ? List.of() : positions;
         if (chord == Offset.ZERO && stem == Offset.ZERO && extension == 0)
-            return Placement.DEFAULT.note(head, dots, HeadSide.AUTO, side);
-        return new Placement(chord, head, stem, Offset.ZERO, dots, HeadSide.AUTO, side, extension);
+            return Placement.DEFAULT.note(head, dots, HeadSide.AUTO, side).withStemTip(stemTip);
+        return new Placement(chord, head, stem, Offset.ZERO, dots, HeadSide.AUTO, side, extension).withStemTip(stemTip);
     }
 
     static Offset relative(Element item) {

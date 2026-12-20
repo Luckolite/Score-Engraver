@@ -16,7 +16,7 @@ final class OctaveTrack {
     boolean prepare(List<Direction> directions) {
         timeline.clear();
         var endpoints = new ArrayList<Direction>();
-        for (Direction d : directions) if (d.octaveSpan() != null) endpoints.add(d);
+        for (Direction d : directions) if (d.octaveSpan() != null && d.mark() != Mark.OCTAVE_CONTINUE) endpoints.add(d);
         endpoints.sort(Comparator.comparing(Direction::time));
         boolean shifted = !active.isEmpty() || !endpoints.isEmpty();
         timeline.put(Time.ZERO, List.copyOf(active.values()));

@@ -16,7 +16,19 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
                            Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
                            NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles,
-                           Map<Integer, List<HorizontalFrame>> horizontalFrames) {
+                           Map<Integer, List<HorizontalFrame>> horizontalFrames, SystemDividers dividers) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
+                        NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles,
+                        Map<Integer, List<HorizontalFrame>> horizontalFrames) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, lines, slurs, rules, ties,
+                nativeVisibility, nativeProfiles, horizontalFrames, SystemDividers.NONE);
+    }
+
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
@@ -195,7 +207,38 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     /** Height and gaps follow staff size. Frame margins stay in millimetres. */
     public record Frame(double height, double topGap, double bottomGap, boolean autoSize,
                         Paper.Margins marginsMm, List<Credits.Entry> entries,
-                        boolean pageBefore, boolean pageAfter, List<FrameImage> images) {
+                        boolean pageBefore, boolean pageAfter, List<FrameImage> images, List<HorizontalFrame> horizontalChildren,
+                        int sourceOrder, double interFrameGap) {
+        public Frame(double height, double topGap, double bottomGap, boolean autoSize,
+                     Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter,
+                     List<FrameImage> images, List<HorizontalFrame> horizontalChildren, int sourceOrder) {
+            this(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter, images,
+                    horizontalChildren, sourceOrder, 0);
+        }
+        public Frame(double height, double topGap, double bottomGap, boolean autoSize,
+                     Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter,
+                     List<FrameImage> images, List<HorizontalFrame> horizontalChildren) {
+            this(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter, images, horizontalChildren, -1);
+        }
+
+        Frame withSourceOrder(int order) {
+            return new Frame(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter,
+                    images, horizontalChildren, order, interFrameGap);
+        }
+
+        Frame withInterFrameGap(double gap) {
+            return new Frame(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter,
+                    images, horizontalChildren, sourceOrder, gap);
+        }
+
+        double gapToNext(Frame next) {
+            return Math.max(bottomGap, interFrameGap - next.topGap);
+        }
+        public Frame(double height, double topGap, double bottomGap, boolean autoSize,
+                     Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter,
+                     List<FrameImage> images) {
+            this(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter, images, List.of());
+        }
         public Frame(double height, double topGap, double bottomGap, boolean autoSize,
                      Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter) {
             this(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter, List.of());
@@ -208,12 +251,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             checkDistance(height);
             checkDistance(topGap);
             checkDistance(bottomGap);
+            checkDistance(interFrameGap);
             checkDistance(marginsMm.left());
             checkDistance(marginsMm.right());
             checkDistance(marginsMm.top());
             checkDistance(marginsMm.bottom());
             entries = List.copyOf(entries);
             images = List.copyOf(images);
+            horizontalChildren = List.copyOf(horizontalChildren);
         }
     }
 
@@ -232,21 +277,62 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     public List<HorizontalFrame> horizontalBefore(int measure) {
         var items = horizontalFrames.getOrDefault(measure, List.of());
-        return measure == 0 || items.isEmpty() ? items : items.subList(horizontalSplit(items), items.size());
+        if (items.isEmpty()) return items;
+        int start = 0;
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0 && items.get(i).breakBefore().forced()) start = i;
+            if (items.get(i).breakAfter().forced()) start = i + 1;
+        }
+        return items.subList(start, items.size());
+    }
+
+    public List<HorizontalFrame> openingFrames(int measure) {
+        var frames = horizontalBefore(measure);
+        return frames.stream().anyMatch(HorizontalFrame::interiorOnly)
+                ? frames.stream().filter(frame -> !frame.interiorOnly()).toList() : frames;
     }
 
     public List<HorizontalFrame> horizontalAfter(int boundary, int measures) {
         var items = horizontalFrames.getOrDefault(boundary, List.of());
-        return boundary == measures || items.isEmpty() ? items : items.subList(0, horizontalSplit(items));
+        if (items.isEmpty() || boundary == 0 || items.get(0).breakBefore().forced()) return List.of();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0 && items.get(i).breakBefore().forced()) return items.subList(0, i);
+            if (items.get(i).breakAfter().forced()) return items.subList(0, i + 1);
+        }
+        return boundary == measures ? items : List.of();
     }
 
-    private static int horizontalSplit(List<HorizontalFrame> items) {
-        int split = 0;
-        for (int i = 0; i < items.size(); i++) if (items.get(i).breakAfter().forced()) split = i + 1;
-        return split;
+    sealed interface FrameRow permits FrameGroup, HorizontalGroup {
+        int order();
     }
 
-    record FrameGroup(List<Frame> frames, boolean pageBefore) {}
+    record HorizontalGroup(List<HorizontalFrame> frames, boolean pageBefore, List<Frame> leadingFrames) implements FrameRow {
+        HorizontalGroup(List<HorizontalFrame> frames, boolean pageBefore) { this(frames, pageBefore, List.of()); }
+        @Override public int order() { return frames.get(0).sourceOrder(); }
+    }
+
+    List<HorizontalGroup> horizontalIndependent(int boundary, int measures) {
+        var items = horizontalFrames.getOrDefault(boundary, List.of());
+        if (items.isEmpty()) return List.of();
+        int first = horizontalAfter(boundary, measures).size();
+        int end = items.size() - (boundary == measures ? 0 : horizontalBefore(boundary).size());
+        if (first >= end) return List.of();
+        var groups = new java.util.ArrayList<HorizontalGroup>();
+        for (int start = first; start < end;) {
+            int stop = start + 1;
+            while (stop < end && !items.get(stop - 1).breakAfter().forced()
+                    && !items.get(stop).breakBefore().forced()) stop++;
+            boolean pageBefore = items.get(start).breakBefore() == Score.Break.PAGE
+                    || start > 0 && items.get(start - 1).breakAfter() == Score.Break.PAGE;
+            groups.add(new HorizontalGroup(items.subList(start, stop), pageBefore));
+            start = stop;
+        }
+        return List.copyOf(groups);
+    }
+
+    record FrameGroup(List<Frame> frames, boolean pageBefore) implements FrameRow {
+        @Override public int order() { return frames.get(0).sourceOrder(); }
+    }
     record FrameGroups(List<FrameGroup> independent, List<Frame> attached) {
         static final FrameGroups EMPTY = new FrameGroups(List.of(), List.of());
     }
@@ -255,9 +341,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         var frames = framesAt(measure);
         if (frames.isEmpty()) return FrameGroups.EMPTY;
         var independent = new java.util.ArrayList<FrameGroup>();
+        var horizontal = horizontalIndependent(measure, trailing ? measure : measure + 1);
         int start = 0;
         for (int i = 0; i < frames.size(); i++) {
-            if (!frames.get(i).pageAfter()) continue;
+            int order = frames.get(i).sourceOrder();
+            int nextOrder = i + 1 < frames.size() ? frames.get(i + 1).sourceOrder() : Integer.MAX_VALUE;
+            boolean beforeHorizontal = order >= 0 && horizontal.stream()
+                    .anyMatch(row -> row.order() > order && row.order() < nextOrder);
+            if (!frames.get(i).pageAfter() && !beforeHorizontal) continue;
             independent.add(new FrameGroup(frames.subList(start, i + 1), frames.get(start).pageBefore()));
             start = i + 1;
         }
@@ -266,6 +357,24 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             start = frames.size();
         }
         return new FrameGroups(List.copyOf(independent), frames.subList(start, frames.size()));
+    }
+
+    List<FrameRow> independentFrames(int measure, boolean trailing) {
+        if (!frames.containsKey(measure) && !horizontalFrames.containsKey(measure)) return List.of();
+        var rows = new java.util.ArrayList<FrameRow>();
+        rows.addAll(frameGroups(measure, trailing).independent());
+        rows.addAll(horizontalIndependent(measure, trailing ? measure : measure + 1));
+        rows.sort(java.util.Comparator.comparingInt(FrameRow::order));
+        var combined = new java.util.ArrayList<FrameRow>();
+        for (FrameRow row : rows) {
+            if (row instanceof HorizontalGroup horizontal && !horizontal.pageBefore() && !combined.isEmpty()
+                    && combined.get(combined.size() - 1) instanceof FrameGroup vertical
+                    && !vertical.frames().get(vertical.frames().size() - 1).pageAfter()) {
+                combined.remove(combined.size() - 1);
+                combined.add(new HorizontalGroup(horizontal.frames(), vertical.pageBefore(), vertical.frames()));
+            } else combined.add(row);
+        }
+        return List.copyOf(combined);
     }
 
     List<Frame> attachedFramesAt(int measure) { return frameGroups(measure, false).attached(); }
@@ -287,6 +396,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     }
 
     public SystemLayout {
+        java.util.Objects.requireNonNull(dividers);
         java.util.Objects.requireNonNull(nativeVisibility);
         var profiles = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Boolean>>();
         nativeProfiles.forEach((staff, changes) -> profiles.put(staff,
@@ -396,6 +506,9 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         private final Map<Integer, java.util.NavigableMap<Integer, Double>> sizes = new HashMap<>();
 
         private final Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules = new HashMap<>();
+        private final Map<Integer, List<HorizontalFrame>> measureDistances = new HashMap<>();
+        private SystemDividers.Pair defaultDividers = SystemDividers.Pair.NONE;
+        private final Map<Integer, SystemDividers.Pair> dividerOverrides = new HashMap<>();
 
         void staffDetails(Element attributes, int measure, int firstStaff, int count) {
             for (Element detail : children(attributes, "staff-details")) {
@@ -469,9 +582,23 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         StaffLines lines() { return lines; }
 
         void read(Element source, int measure, int firstStaff, PartPlacement placement) {
-            if (placement != null && ("yes".equals(source.getAttribute("new-system"))
-                    || "yes".equals(source.getAttribute("new-page")))) placement.newSystem();
+            boolean newSystem = "yes".equals(source.getAttribute("new-system"))
+                    || "yes".equals(source.getAttribute("new-page"));
+            if (placement != null && newSystem) placement.newSystem();
+            if (measure > 0 && !newSystem) {
+                for (Element layout : children(source, "measure-layout")) {
+                    Double gap = distance(layout, "measure-distance", null);
+                    if (gap == null || gap == 0) continue;
+                    double width = Math.max(gap, HorizontalFrame.span(measureDistances.getOrDefault(measure, List.of())));
+                    measureDistances.put(measure, List.of(HorizontalFrame.measureDistance(width)));
+                }
+            }
             for (Element layout : children(source, "system-layout")) {
+                for (Element item : children(layout, "system-dividers")) {
+                    var pair = SystemDividers.Pair.xml(item);
+                    if (measure == DEFAULT) defaultDividers = pair;
+                    else dividerOverrides.put(measure, pair);
+                }
                 Insets base = systems.getOrDefault(measure, systems.getOrDefault(DEFAULT, Insets.NONE));
                 double left = base.left, right = base.right;
                 for (Element margins : children(layout, "system-margins")) {
@@ -499,8 +626,9 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         SystemLayout finish() {
             return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty() && sizes.isEmpty()
                     && lines.equals(StaffLines.DEFAULT) && slurs.equals(SlurStyle.DEFAULT)
-                    && ties.equals(SlurStyle.DEFAULT) && rules.isEmpty()
-                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes, StaffSpacers.EMPTY, OpeningRules.DEFAULT, lines, slurs, rules, ties);
+                    && ties.equals(SlurStyle.DEFAULT) && rules.isEmpty() && measureDistances.isEmpty() && !defaultDividers.visible() && dividerOverrides.isEmpty()
+                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes, StaffSpacers.EMPTY, OpeningRules.DEFAULT,
+                            lines, slurs, rules, ties, NativeStaffVisibility.EMPTY, Map.of(), measureDistances, new SystemDividers(defaultDividers, dividerOverrides));
         }
     }
 }

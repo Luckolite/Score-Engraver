@@ -170,7 +170,7 @@ final class MetricLayout {
             while (!marks.isEmpty() && marks.peek().left() >= left)
                 edge = Math.min(edge, marks.pop().top());
             var mark = new TupletMark(t.actual(), left, positions[t.last()] + 1.15,
-                    edge - 1.1, true, bracket, t.style().label(), true, true);
+                    edge - 1.1, true, bracket, t.style().label(), true, true, 0, t.style().appearance());
             marks.push(mark);
             parts.add(mark);
             ascent = Math.max(ascent, -mark.top());

@@ -192,7 +192,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION, IMAGE }
+    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION, IMAGE }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
@@ -378,7 +378,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (placement == null) placement = LabelPlacement.AUTO;
             if (wedge == null) wedge = WedgeStyle.PLAIN;
             if (mark == Mark.OCTAVE && octave == null) octave = OctaveStyle.standard(below, style.argb());
-            if ((mark == Mark.OCTAVE || mark == Mark.OCTAVE_END) && octaveSpan == null)
+            if ((mark == Mark.OCTAVE || mark == Mark.OCTAVE_END || mark == Mark.OCTAVE_CONTINUE) && octaveSpan == null)
                 octaveSpan = OctaveSpan.standard(mark, content.value(), below);
             stacks = DegreeStack.checked(content.value(), stacks);
             if ((mark == Mark.IMAGE) != (raster != null))
@@ -571,7 +571,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public enum TupletBracket { AUTO, SHOW, HIDE }
-    public record TupletStyle(TupletBracket bracket, int side, String label) {}
+    public record TupletStyle(TupletBracket bracket, int side, String label, TupletAppearance appearance) {
+        public TupletStyle(TupletBracket bracket, int side, String label) {
+            this(bracket, side, label, TupletAppearance.DEFAULT);
+        }
+    }
     /** A local fragment of a logical tuplet. Positive group IDs are scoped to one staff. */
     public record Tuplet(Time start, Time end, String voice, int actual, int normal,
                          TupletStyle style, int group, boolean continued, boolean continues) {
@@ -736,9 +740,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
     public enum RollStyle { NORMAL, UP, DOWN, BRACKET, STRAIGHT_UP, STRAIGHT_DOWN }
     /** MusicXML links numbered notes within a part. Native rolls specify a staff span. */
-    public record Roll(int part, int number, int staffSpan, RollStyle style, double extendTop, double extendBottom) {
+    public record Roll(int part, int number, int staffSpan, RollStyle style, double extendTop, double extendBottom,
+                       int argb, LabelPlacement position) {
+        public Roll(int part, int number, int staffSpan, RollStyle style, double extendTop, double extendBottom) {
+            this(part, number, staffSpan, style, extendTop, extendBottom, NoteColors.BLACK, LabelPlacement.AUTO);
+        }
         public Roll {
-            if (!Double.isFinite(extendTop) || !Double.isFinite(extendBottom))
+            if (!Double.isFinite(extendTop) || !Double.isFinite(extendBottom) || position == null)
                 throw new IllegalArgumentException("Invalid arpeggio extension");
         }
         public Roll(int part, int number, int staffSpan, RollStyle style) {
@@ -789,7 +797,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                             HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
-                            boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger) {
+                            boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger, Double stemTip) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
+                         HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
+                         boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger) {
+            this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
+                    stemless, fixedLine, printDot, printLedger, null);
+        }
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                          HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
                          boolean stemless, Integer fixedLine) {
@@ -800,7 +814,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement withPrint(NotePrint dot, NotePrint ledger) {
             if (dot == printDot && ledger == printLedger) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, dot, ledger);
+                    stemless, fixedLine, dot, ledger, stemTip);
         }
 
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
@@ -812,7 +826,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement withRhythm(boolean hideStem, Integer line) {
             if (hideStem == stemless && java.util.Objects.equals(line, fixedLine)) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    hideStem, line, printDot, printLedger);
+                    hideStem, line, printDot, printLedger, stemTip);
         }
 
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
@@ -831,7 +845,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public Placement {
             dots = List.copyOf(dots);
             if (headSide == null || dotSide == null || printDot == null || printLedger == null
-                    || !Double.isFinite(stemExtension))
+                    || !Double.isFinite(stemExtension) || stemTip != null && !Double.isFinite(stemTip))
                 throw new IllegalArgumentException("Invalid engraving override");
         }
 
@@ -839,12 +853,17 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (head == Offset.ZERO && dots.isEmpty() && headSide == HeadSide.AUTO && dotSide == DotSide.AUTO)
                 return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger);
+                    stemless, fixedLine, printDot, printLedger, stemTip);
         }
 
         Placement withRestStep(int step) {
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step,
-                    stemless, fixedLine, printDot, printLedger);
+                    stemless, fixedLine, printDot, printLedger, stemTip);
+        }
+
+        Placement withStemTip(Double y) {
+            return y == null ? this : new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension,
+                    restStep, stemless, fixedLine, printDot, printLedger, y);
         }
 
         Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
@@ -858,7 +877,21 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                         Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
                         Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape,
-                        NoteColors colors, HeadType headType, HeadType writtenType) {
+                        NoteColors colors, HeadType headType, HeadType writtenType, HeadLabel headLabel, boolean afterGrace) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
+                     Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape,
+                     NoteColors colors, HeadType headType, HeadType writtenType, HeadLabel headLabel) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, tremolo, bend,
+                    size, parentheses, beamShape, colors, headType, writtenType, headLabel, false);
+        }
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
+                     Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape,
+                     NoteColors colors, HeadType headType, HeadType writtenType) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, tremolo, bend,
+                    size, parentheses, beamShape, colors, headType, writtenType, null);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                      Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
                      Tremolo tremolo, Bend bend, NoteSize size, HeadParentheses parentheses, BeamShape beamShape,
@@ -986,7 +1019,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             var placed = style.placement.withRhythm(!withStem, line);
             var visual = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, null,
                     null, Notehead.SLASH, style.unpitched, placed, style.tremolo, style.bend, style.size, style.parentheses,
-                    style.beamShape, style.colors, style.headType, style.writtenType);
+                    style.beamShape, style.colors, style.headType, style.writtenType, null, style.afterGrace);
             return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, -1, grace,
                     graceIndex, visible && !inner, beams, marks, visual);
         }
@@ -1002,7 +1035,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         private Event withStrokes(BeamLink bridge, int side, Tremolo tremolo) {
             Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
                     bridge, style.head, style.unpitched, style.placement, tremolo, style.bend, style.size, style.parentheses,
-                    style.beamShape, style.colors, style.headType, style.writtenType);
+                    style.beamShape, style.colors, style.headType, style.writtenType, style.headLabel, style.afterGrace);
             return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }

@@ -91,6 +91,7 @@ final class VoicePlan {
                         if (distance == 0 && separation == 0
                                 && note.style().parentheses().equals(other.style().parentheses())
                                 && note.style().colors().equals(other.style().colors())
+                                && java.util.Objects.equals(note.style().headLabel(), other.style().headLabel())
                                 && note.style().head() == other.style().head() && note.headScale() == other.headScale()
                                 && note.alteration() == other.alteration() && note.value() == other.value()
                                 && note.headValue() == other.headValue()

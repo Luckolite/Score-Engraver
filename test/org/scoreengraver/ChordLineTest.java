@@ -130,7 +130,33 @@ final class ChordLineTest {
         TestScores.check(hidden.size() == 1 && hidden.get(0).argb() == 0xff1e3c5a, "Hidden native glissando");
     }
 
+    private static void authoredPosition() throws Exception {
+        String xml = "<measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><notations><articulations><scoop %s/></articulations></notations></note></measure>";
+        Scene plain = Layout.engrave(TestScores.parse(xml.formatted("")), 90);
+        Scene moved = Layout.engrave(TestScores.parse(xml.formatted("relative-x='-15' relative-y='20'")), 90);
+        Slide a = lines(plain).get(0), b = lines(moved).get(0);
+        double dx = (b.endX() - moved.anchors().get(0).headX()) - (a.endX() - plain.anchors().get(0).headX());
+        double dy = (b.endY() - moved.anchors().get(0).y()) - (a.endY() - plain.anchors().get(0).y());
+        TestScores.check(Math.abs(dx + 1.5) < 1e-6 && Math.abs(dy + 2) < 1e-6,
+                "MusicXML relative chord-line position");
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                  <Note><pitch>60</pitch></Note><ChordLine><subtype>4</subtype>%s</ChordLine>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        plain = Layout.engrave(TestScores.nativeScore(nativeXml.formatted("")), 90);
+        moved = Layout.engrave(TestScores.nativeScore(nativeXml.formatted("<offset x='-1.5' y='2'/>")), 90);
+        a = lines(plain).get(0);
+        b = lines(moved).get(0);
+        dx = (b.endX() - moved.anchors().get(0).headX()) - (a.endX() - plain.anchors().get(0).headX());
+        dy = (b.endY() - moved.anchors().get(0).y()) - (a.endY() - plain.anchors().get(0).y());
+        TestScores.check(Math.abs(dx + 1.5) < 1e-6 && Math.abs(dy - 2) < 1e-6,
+                "Native relative chord-line position");
+    }
+
     static void run() throws Exception {
+        authoredPosition();
         authoredColors();
         customDashes();
         nativeSlides();

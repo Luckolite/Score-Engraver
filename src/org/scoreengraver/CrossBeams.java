@@ -25,23 +25,34 @@ final class CrossBeams {
             top *= factor;
             stem = new Stem(stem.x() * factor, stem.high() * factor, stem.low() * factor,
                     stem.direction(), stem.size() * factor, stem.note(), stem.division(), stem.baseNote(),
-                    stem.baseSize() * factor, stem.displacedRight());
+                    stem.baseSize() * factor, stem.displacedRight(),
+                    stem.authoredTip() == null ? null : stem.authoredTip() * factor);
         }
         var key = new Key(bar, stem.note().style().bridge());
         groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Placed(staff, top, stem));
     }
 
-    private record Fit(List<Stem> stems, double slope, double above, double below) {}
+    private record Limits(double above, double below) {
+        double fit(double requested) { return Math.max(above, Math.min(below, requested)); }
+    }
+    private record Fit(List<Stem> stems, double slope, double above, double below, Double requested) {}
 
     // Project both stem-length bounds to the first stem's axis. During
     // spacing, only the preceding staves have their final positions.
     private static Fit fit(List<Placed> group, double[] tops, int positioned) {
         List<Stem> stems = new ArrayList<>(group.size());
+        boolean authored = false;
+        double commonTop = positioned == tops.length ? tops[group.get(0).staff] : 0;
         for (Placed p : group) {
             Stem s = p.stem;
             double dy = p.staff < positioned ? tops[p.staff] - p.top : 0;
+            Double tip = s.authoredTip();
+            if (positioned == tops.length && tip != null) {
+                tip += p.top + dy - commonTop;
+                authored = true;
+            }
             stems.add(new Stem(s.x(), s.high() + dy, s.low() + dy, s.direction(), s.size(), s.note(), s.division(), s.baseNote(),
-                    s.baseSize(), s.displacedRight()));
+                    s.baseSize(), s.displacedRight(), tip));
         }
         stems.sort(Comparator.comparingDouble(Stem::x));
         double start = stems.get(0).axis();
@@ -50,8 +61,24 @@ final class CrossBeams {
         boolean alternating = TremoloLayout.alternating(stems);
         double half = alternating ? TremoloLayout.halfDepth(stems.get(0)) : 0;
         if (alternating) slope = TremoloLayout.slope(stems.get(0), stems.get(1), slope);
-        double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
         double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
+        Limits bounds = limits(stems, slope, start, alternating, half, beamSize, shape);
+        Double requested = null;
+        if (authored) {
+            var preferred = StemTips.preferred(stems, commonTop, start, slope, 0);
+            Limits alternate = limits(stems, preferred.slope(), start, alternating, half, beamSize, shape);
+            if (alternate.above <= alternate.below) {
+                slope = preferred.slope();
+                bounds = alternate;
+                requested = bounds.fit(preferred.baseline());
+            }
+        }
+        return new Fit(stems, slope, bounds.above, bounds.below, requested);
+    }
+
+    private static Limits limits(List<Stem> stems, double slope, double start, boolean alternating, double half,
+                                 double beamSize, BeamShape shape) {
+        double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
         for (Stem s : stems) {
             double edge = alternating ? s.edge(s.direction()) - s.direction() * (1.85 * s.size() + half)
                     : limit(s, beamSize, shape);
@@ -59,7 +86,7 @@ final class CrossBeams {
             if (s.direction() < 0) above = Math.max(above, intercept);
             else below = Math.min(below, intercept);
         }
-        return new Fit(stems, slope, above, below);
+        return new Limits(above, below);
     }
 
     private static List<Placed> visibleGroup(List<Placed> source, StaffSections sections, int bar) {
@@ -91,7 +118,7 @@ final class CrossBeams {
                 Notation.flush(ink, stems, tops[group.get(0).staff]);
                 continue;
             }
-            double center = (fit.above + fit.below) / 2;
+            double center = fit.requested == null ? (fit.above + fit.below) / 2 : fit.requested;
             if (TremoloLayout.alternating(stems)) {
                 TremoloLayout.betweenStaves(ink, stems, center, slope);
                 continue;

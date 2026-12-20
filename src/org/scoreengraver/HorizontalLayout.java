@@ -245,7 +245,8 @@ final class HorizontalLayout {
                 if (d.mark() == Mark.BREATH) {
                     if (pauses == null) pauses = new TreeMap<>();
                     // The widest simultaneous mark reserves space once across the ensemble.
-                    pauses.merge(Column.afterPause(measure, d), Breath.from(d).width * size, Math::max);
+                    pauses.merge(Column.afterPause(measure, d),
+                            (Breath.from(d).width * MarkAppearance.symbolScale(d) + Math.abs(d.placement().x())) * size, Math::max);
                 }
                 if (d.diagram() == null && d.mark() != Mark.FIGURED_BASS
                         && (!spaceChords || d.mark() != Mark.HARMONY)) continue;
@@ -290,7 +291,11 @@ final class HorizontalLayout {
                     if (head.accidental() != 0) metrics.accidental = true;
                     if (!note.visible()) continue;
                     Roll roll = note.style().roll();
-                    if (roll != null) metrics.rollWidth = Math.max(metrics.rollWidth, Arpeggios.width(roll.style()));
+                    if (roll != null) {
+                        var position = roll.position();
+                        double shift = position.x() + (position.measureX() == null ? 0 : position.measureX());
+                        metrics.rollWidth = Math.max(metrics.rollWidth, Arpeggios.width(roll.style()) + Math.max(0, -shift) * size);
+                    }
                     if (metrics.reserveMarks(note, chord, measure.tab(), size)) slides.add(column);
                 }
                 double extraBearing = (size - 1) * 1.1;
@@ -448,7 +453,7 @@ final class HorizontalLayout {
         double padding = 0;
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
-            cursor.advance(frameWidth(i) + (i == first ? 0 : frameHeaderWidth(i)));
+            cursor.advance(i == first ? openingFrameWidth(i) : frameWidth(i) + frameHeaderWidth(i));
             if (grid.words == null) {
                 cursor.advance(grid.width.at(scale));
                 continue;
@@ -494,7 +499,8 @@ final class HorizontalLayout {
         var clefs = new ArrayList<ClefSpace>();
         for (int i = first + 1; i <= end; i++) {
             var boundary = i == end ? plan.trailer : grids.get(i).prefix;
-            if (boundary.clefSpace() <= 0 || hasFrameBefore(i) || frameAfter(i, grids.size()) > 0) continue;
+            if (boundary.clefSpace() <= 0 || (i == end ? !score.systemLayout().openingFrames(i).isEmpty() : hasFrameBefore(i))
+                    || !score.systemLayout().horizontalAfter(i, grids.size()).isEmpty()) continue;
             var clef = clefSpace(grids.get(i - 1), i, boundary, i == end);
             if (clef == null) continue;
             allowance += clef.width;
@@ -652,6 +658,10 @@ final class HorizontalLayout {
         return HorizontalFrame.span(score.systemLayout().horizontalBefore(measure));
     }
 
+    double openingFrameWidth(int measure) {
+        return HorizontalFrame.span(score.systemLayout().openingFrames(measure));
+    }
+
     boolean frameHeader(int measure) {
         var frames = score.systemLayout().horizontalBefore(measure);
         return !frames.isEmpty() && frames.get(frames.size() - 1).header();
@@ -748,7 +758,7 @@ final class HorizontalLayout {
             Grid single = grids.get(first);
             double rules = Barlines.opening(score.form(), first) + Barlines.closing(score.form(), first + 1)
                     + trailers[first + 1].before() + trailers[first + 1].after()
-                    + frameWidth(first) + frameAfter(first + 1, count);
+                    + openingFrameWidth(first) + frameAfter(first + 1, count);
             double margin = printable - labelShift - header - rules - single.width.fixed - single.width.reserve;
             double indent = Math.min(score.names().indent(first, printable - labelShift), Math.max(0, margin));
             if (score.names().above(first, Math.max(insets.left() - labelShift, indent))) indent = 0;
@@ -758,7 +768,7 @@ final class HorizontalLayout {
             // to read. Keep the longest readable prefix on its original system.
             // Leave ordinary automatic wrapping and indivisible bars alone.
             writtenColumns += single.offsets.size();
-            writtenMinimum += single.width.fixed + single.width.reserve + frameWidth(first);
+            writtenMinimum += single.width.fixed + single.width.reserve + openingFrameWidth(first);
             boolean denseLine = (first == 0 ? writtenEnd < count : single.before.forced())
                     && writtenMinimum <= capacity && writtenColumns * MIN_ATTACK_SPACE > capacity;
             // A measure cannot split across lines. On a very narrow staff let chord names
@@ -773,7 +783,7 @@ final class HorizontalLayout {
             Underlay.Cursor underlay = null;
             double padding = 0, leading = 0, minimumScale = 0;
             boolean isolated = true;
-            boolean changedMeter = false;
+            boolean changedMeter = false, framedLine = false;
             int paddedBars = 0, columns = 0;
             costs[first] = Double.POSITIVE_INFINITY;
             splitKeeps[first] = Integer.MAX_VALUE;
@@ -782,7 +792,8 @@ final class HorizontalLayout {
                 if (i != first && next.before.forced()) break;
                 changedMeter |= next.prefix.time() > 0;
                 columns += next.offsets.size();
-                double gap = frameWidth(i);
+                double gap = i == first ? openingFrameWidth(i) : frameWidth(i);
+                framedLine |= i == first ? !score.systemLayout().openingFrames(i).isEmpty() : hasFrameBefore(i);
                 double headerAfterFrame = i == first ? 0 : frameHeaderWidth(i);
                 double prefixWidth = i == first ? 0 : frameHeader(i) ? headerAfterFrame : next.prefix.width();
                 fixed += next.width.fixed + gap + prefixWidth
@@ -849,11 +860,18 @@ final class HorizontalLayout {
                     boolean singleAttacks = isolated && underlay == null;
                     double ragged = Math.max(RAGGED_SCALE, minimumScale);
                     occupied += singleAttacks ? reserve : rhythmic * ragged;
+                    // A frame occupies print width even when there are no
+                    // attacks alongside it. Compare the full ragged footprint,
+                    // including a trailing frame outside the last staff rule.
+                    double raggedScale = singleAttacks
+                            ? Math.max(MIN_WRITTEN_SCALE, Math.min(1, rhythm(2) * paddedBars / rhythmic)) : ragged;
+                    double raggedTrim = underlay == null ? next.finalTrim(raggedScale, Barlines.closing(score.form(), end)) : 0;
+                    if (framedLine || !score.systemLayout().horizontalAfter(end, count).isEmpty())
+                        occupied = left - paper.left() + header + fixed + rhythmic * raggedScale - raggedTrim
+                                + trailer.before() + trailer.after() + frameAfter(end, count);
                     if (occupied < printable * score.lastSystemFillLimit()) {
-                        // An isolated onset has no following attack to space against.
-                        scale = singleAttacks ? Math.max(MIN_WRITTEN_SCALE, Math.min(1, rhythm(2) * paddedBars / rhythmic))
-                                : ragged;
-                        if (underlay == null) trim = next.finalTrim(scale, Barlines.closing(score.form(), end));
+                        scale = raggedScale;
+                        trim = raggedTrim;
                     }
                 }
                 double cost = 1 + penalty + costs[end];

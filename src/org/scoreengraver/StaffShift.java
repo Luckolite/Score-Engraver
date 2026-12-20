@@ -26,7 +26,7 @@ final class StaffShift {
             return new BendStroke(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.label(), b.shape());
         if (op instanceof Modulation m) return new Modulation(m.x() + dx, m.y() + dy, m.parts());
         if (op instanceof Slide s) return new Slide(s.x() + dx, s.y() + dy, s.endX() + dx, s.endY() + dy, s.style(), s.argb());
-        if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy, a.style());
+        if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy, a.style(), a.argb());
         if (op instanceof Raster image)
             return new Raster(image.x() + dx, image.y() + dy, image.width(), image.height(), image.asset(), image.pageCredit());
         if (op instanceof Caption c)
@@ -37,7 +37,7 @@ final class StaffShift {
             return new Line(l.x() + dx, l.y() + dy, l.endX() + dx, l.endY() + dy, l.thickness(), l.role(), l.stroke(), l.argb());
         if (op instanceof Glyph g) return g.placed(g.x() + dx, g.y() + dy, 1);
         if (op instanceof Beam b)
-            return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke());
+            return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke(), b.argb());
         if (op instanceof TabNumber t) return t.at(t.x() + dx, t.y() + dy);
         if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading(), l.stacks());
         if (op instanceof Curve c)
@@ -45,7 +45,7 @@ final class StaffShift {
                     c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm(), c.explicitRightArm(), c.strokeWidth(), c.argb());
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), t.left() + dx, t.right() + dx, t.y() + dy, t.above(), t.bracket(),
-                    t.label(), t.leftHook(), t.rightHook(), t.rise());
+                    t.label(), t.leftHook(), t.rightHook(), t.rise(), t.appearance());
         if (op instanceof ExtensionLine e)
             return new ExtensionLine(e.kind(), e.x() + dx, e.endX() + dx, e.y() + dy,
                     e.below(), e.start(), e.end(), e.line(), e.notches());

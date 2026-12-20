@@ -13,7 +13,12 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 double factor, BarlineGroups joins, SystemLayout.StaffLines lines, boolean printLedgers,
                 TabDurations tabDurations) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
-                Event baseNote, double baseSize, boolean displacedRight) {
+                Event baseNote, double baseSize, boolean displacedRight, Double authoredTip) {
+        Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
+             Event baseNote, double baseSize, boolean displacedRight) {
+            this(x, high, low, direction, size, note, division, baseNote, baseSize, displacedRight,
+                    note.style().placement().stemTip());
+        }
         double width() { return Chord.STEM_WIDTH * size; }
         double edge(int sign) { return sign > 0 ? high : low; }
         double base() {
@@ -53,6 +58,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double baseY = top + placement.chord().y();
             double high = baseY + chord.high(), low = baseY + chord.low();
             double size = chord.size();
+            Double authoredTip = placement.stemTip();
             LinkedHashSet<String> marks = null;
             HeadParentheses.Layout parentheses = null;
             boolean durationRest = tabDurations != null && tabDurations.draw(ink, e, x, center, top);
@@ -81,6 +87,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     if (!h.shared() && note.printedDots() > 0) dots(note, chord, h, origin, y);
                     continue;
                 }
+                if (authoredTip == null) authoredTip = note.style().placement().stemTip();
                 for (Endpoint endpoint : note.style().endpoints())
                     if (endpoint.kind().connectsHeads()) curves.slideHead(bar, h.index(), x, chord);
                 // MusicXML can repeat a chord marking or attach it only to an inner note.
@@ -137,7 +144,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             Offset stemOffset = placement.stem();
             Event base = chord.stemNote(measure);
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
-                    direction, size, e, Tuplets.division(measure, e), base, base.headScale(), chord.right() > 0);
+                    direction, size, e, Tuplets.division(measure, e), base, base.headScale(), chord.right() > 0,
+                    authoredTip == null ? null : authoredTip + measure.ruleInset());
             if (e.style().bridge() == null) group.add(stem);
             else cross.add(bar, staff, top, stem, factor);
         }
@@ -164,8 +172,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         } else {
             Notehead shape = note.style().head();
             if (!h.shared() && shape != Notehead.NONE) {
+                double scale = shape.opticalScale(value) * size;
                 Glyph glyph = new Glyph(shape.glyph(value, chord.direction()), x - shape.printedRadius(value) * size,
-                        y, shape.opticalScale(value) * size, note.style().colors().head());
+                        y, scale, false, scale, note.style().colors().head(), note.style().headLabel());
                 ink.add(stack == null ? glyph : Notehead.stack(ink, stack, glyph));
             }
             if (h.accidental() != 0)
@@ -296,10 +305,16 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
+        double inset = group.size() > 1 && !pair ? sign * .25 * beamSize : 0;
+        var stemTips = shape.heights() == null ? StemTips.authored(group, top, start, slope, inset, sign) : null;
+        if (stemTips != null) {
+            slope = stemTips.slope();
+            baseline = stemTips.baseline();
+        }
         if (pair) {
             int strips = ink.size();
             TremoloLayout.pair(ink, first, last, baseline, slope);
-            if (!signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
+            if (stemTips == null && !signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
         } else if (group.size() > 1) {
             var heights = shape.heights();
             double left = start - first.width() / 2, right = last.axis() + last.width() / 2;
@@ -309,10 +324,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
             int strips = ink.size();
             drawBeams(ink, group, sign, start, slope, baseline, beamSize);
-            if (heights == null && !signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
+            if (heights == null && stemTips == null && !signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
         }
         // Bury the stem tips in the primary strip so sloping beams have clean corners.
-        double inset = group.size() > 1 && !pair ? sign * .25 * beamSize : 0;
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
             if (s.rest()) continue;
@@ -336,7 +350,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
             if (i == 0 && s.note.style().slash()) {
                 double center = y + sign * 1.1;
-                ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13));
+                ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13,
+                        LineRole.PLAIN, StrokePattern.SOLID, s.note.style().colors().slash()));
             }
         }
         group.clear();
@@ -346,8 +361,10 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         // Interior rests have no stem to attach a secondary hook to.
         List<Stem> attacks = null;
         int depth = 0;
+        boolean colored = false;
         for (int i = 0; i < group.size(); i++) {
             Stem stem = group.get(i);
+            colored |= !stem.note.style().beamShape().colors().isEmpty();
             if (stem.rest() && i > 0 && i + 1 < group.size()) {
                 if (attacks == null) attacks = new ArrayList<>(group.subList(0, i));
                 continue;
@@ -359,6 +376,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         Stem first = group.get(0), lastStem = group.get(group.size() - 1);
         BeamShape shape = first.note.style().beamShape();
         double left = first.axis() - first.width() / 2, right = lastStem.axis() + lastStem.width() / 2;
+        FeatheredBeam fan = FeatheredBeam.between(group, left, right);
         for (int level = 0; level < depth; level++) {
             for (int i = 0; i < group.size(); i++) {
                 Stem s = group.get(i);
@@ -366,6 +384,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 double x = s.axis();
                 String type = segment(group, i, level);
                 if (s.rest() && type.endsWith("hook")) continue;
+                int firstIndex = i, lastIndex = i;
                 double end;
                 if (type.equals("forward hook")) end = x + 1.2;
                 else if (type.equals("backward hook")) end = x - 1.2;
@@ -376,6 +395,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                             && segment(group, j, level).equals("continue")) j++;
                     Stem last = group.get(j);
                     end = last.axis() + last.width() / 2;
+                    lastIndex = j;
                     i = j - 1;
                 }
                 // Extend only the attached end of a hook. Keep the slope fixed at the stem axes.
@@ -384,10 +404,55 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 int side = level == 0 ? sign : s.direction;
                 double gap = side * level * BeamShape.GAP * beamSize;
                 double base = y + (side == sign ? 0 : sign * .5 * beamSize);
-                double edge = base + gap * shape.growthAt(x, left, right);
-                double tip = base + gap * shape.growthAt(end, left, right) + slope * (end - x);
-                ink.add(new Beam(x, edge, end, tip, side * .5 * beamSize));
+                FeatheredBeam profile = level == 0 ? null : fan;
+                double edge = base + gap * (profile == null ? shape.growthAt(x, left, right) : profile.growthAt(x));
+                double tip = base + gap * (profile == null ? shape.growthAt(end, left, right) : profile.growthAt(end))
+                        + slope * (end - x);
+                if (colored || profile != null) paintedBeam(ink, group, firstIndex, lastIndex, level, x, edge, end, tip,
+                        side * .5 * beamSize, shape.uniformColor(), profile, base, slope, gap);
+                else ink.add(new Beam(x, edge, end, tip, side * .5 * beamSize));
             }
         }
     }
+    /** Explicit color changes belong to their stem junction, while an uncolored continuation inherits its strip. */
+    private static void paintedBeam(List<Ink> ink, List<Stem> group, int first, int last, int level,
+                                    double x, double y, double end, double tip, double thickness, int fallback,
+                                    FeatheredBeam profile, double baseline, double slope, double gap) {
+        int color = fallback;
+        for (int i = first; i <= last; i++) {
+            Integer authored = group.get(i).note.style().beamShape().levelColor(level);
+            if (authored != null) { color = authored; break; }
+        }
+        double start = x, startY = y;
+        for (int i = first + 1; i <= last; i++) {
+            Integer next = group.get(i).note.style().beamShape().levelColor(level);
+            double split = group.get(i).axis();
+            if (next == null || next == color || split <= start || split >= end) continue;
+            double at = profile == null ? y + (tip - y) * (split - x) / (end - x)
+                    : baseline + slope * (split - x) + gap * profile.growthAt(split);
+            emitStrip(ink, start, startY, split, at, thickness, color, profile, baseline, slope, gap, x);
+            start = split;
+            startY = at;
+            color = next;
+        }
+        emitStrip(ink, start, startY, end, tip, thickness, color, profile, baseline, slope, gap, x);
+    }
+
+    private static void emitStrip(List<Ink> ink, double x, double y, double end, double tip, double thickness,
+                                  int color, FeatheredBeam profile, double baseline, double slope, double gap, double origin) {
+        if (profile != null) {
+            var knots = profile.knots();
+            int step = end > x ? 1 : -1;
+            for (int i = step > 0 ? 1 : knots.size() - 2; i > 0 && i < knots.size() - 1; i += step) {
+                double at = knots.get(i).x();
+                if (step * (at - x) <= 0 || step * (end - at) <= 0) continue;
+                double edge = baseline + slope * (at - origin) + gap * profile.growthAt(at);
+                ink.add(new Beam(x, y, at, edge, thickness, Stroke.BEAM, color));
+                x = at;
+                y = edge;
+            }
+        }
+        ink.add(new Beam(x, y, end, tip, thickness, Stroke.BEAM, color));
+    }
+
 }

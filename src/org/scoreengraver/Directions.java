@@ -91,6 +91,10 @@ final class Directions {
         if (type.equals("stop")) {
             result.add(new Direction(time, OCTAVE_END, "stop", placement.equals("below"))
                     .withOctaveSpan(new OctaveSpan(number, voice, 0, printed)).positioned(position));
+        } else if (type.equals("continue")) {
+            result.add(new Direction(time, OCTAVE_CONTINUE, "continue", placement.equals("below"))
+                    .withOctaveSpan(new OctaveSpan(number, voice, 0, printed, OctaveSpan.Continuation.read(direction, item, printed)))
+                    .positioned(position));
         } else if (type.equals("up") || type.equals("down")) {
             boolean lower = type.equals("up");
             String size = item.getAttribute("size");
@@ -104,8 +108,6 @@ final class Directions {
                     .withOctaveSpan(new OctaveSpan(number, voice, lower ? amount : -amount, printed))
                     .positioned(position));
         }
-        // Continue endpoints indicate a written line break, which the pagination
-        // pass already handles without changing the active pitch displacement.
     }
 
     private static void placeLabels(List<Direction> result, int start, LabelPlacement position) {
@@ -231,19 +233,21 @@ final class Directions {
 
     record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines,
                        DirectionLine.Defaults pedals, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
-                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale) {
+                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element octaveLabels) {
         static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
-                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL, WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25);
+                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL, WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null);
 
-        static NativeStyle read(Element styles) {
-            boolean numbers = children(styles, "Style").stream().anyMatch(s -> number(s, "ottavaNumbersOnly", 0) != 0);
+        static NativeStyle read(Element styles, Element document) {
             var style = children(styles, "Style").stream().findFirst().orElse(null);
+            boolean savedModern = document.getAttribute("version").startsWith("4.")
+                    && !text(document, "programVersion").isEmpty();
+            boolean numbers = style == null ? savedModern : number(style, "ottavaNumbersOnly", savedModern ? 1 : 0) != 0;
             return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles),
                     DirectionLine.Defaults.PEDAL.read(styles, "pedal"), WedgeStyle.Defaults.read(styles),
                     style != null && text(style, "dynamicsPlacement").equals("0"),
                     style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE),
                     style == null ? OctaveStyle.BARE_DEFAULTS : OctaveStyle.DEFAULTS.read(styles, "ottava"),
-                    style == null ? 1.25 : Math.max(.1, decimal(style, "ottavaMusicalSymbolSize", 10) / 10));
+                    style == null ? 1.25 : Math.max(.1, decimal(style, "ottavaMusicalSymbolSize", 10) / 10), style);
         }
     }
 
@@ -258,8 +262,8 @@ final class Directions {
         int start = result.size();
         switch (item.getTagName()) {
             case "Marker", "Jump" -> Navigation.nativeItem(item, below(JUMP, placement), result);
-            case "Breath" -> result.add(new Direction(time, BREATH, text(item, "symbol"),
-                    placement.equals("below") || placement.equals("down")));
+            case "Breath" -> result.add(MarkAppearance.symbolDirection(time, BREATH, text(item, "symbol"),
+                    placement.equals("below") || placement.equals("down"), item, 1, true));
             case "Fingering" -> {
                 if (Fingering.stringStyle(item))
                     Fingering.stringNumber(richText(item), placement, time, result);
@@ -345,9 +349,11 @@ final class Directions {
         boolean numbers = number(item, "numbersOnly", defaults.octaveNumbers ? 1 : 0) != 0;
         String display = numbers ? label.substring(0, label.length() - 2) : label;
         var span = OctaveSpan.standard(OCTAVE, label, lower);
+        String opening = OctaveStyle.nativeLabel(defaults.octaveLabels, label, numbers, false, display);
+        String repeated = OctaveStyle.nativeLabel(defaults.octaveLabels, label, numbers, true, display);
         result.add(new Direction(time, OCTAVE, display, lower,
                 TextStyle.standard(OCTAVE).withColor(NoteColors.nativeColor(item, NoteColors.BLACK)))
-                .withOctave(OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale))
+                .withOctave(OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale, opening, repeated))
                 .withOctaveSpan(new OctaveSpan(number, "", span.octaves(), printed)));
     }
 

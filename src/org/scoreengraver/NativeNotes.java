@@ -99,7 +99,7 @@ final class NativeNotes {
     static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit, Notehead scheme,
                                HeadType headType, HeadType writtenType, Placement placement, int dotCount, Tremolo tremolo,
                                List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
-                               HeadParentheses group, BeamShape beamShape) throws SAXException {
+                               HeadParentheses group, BeamShape beamShape, boolean afterGrace) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
         Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
         placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
@@ -118,7 +118,8 @@ final class NativeNotes {
                     default -> RollStyle.NORMAL;
                 };
                 roll = new Roll(-1, 1, 1 + (tracks - 1) / 4, shape,
-                        decimal(arpeggio, "userLen1", 0), decimal(arpeggio, "userLen2", 0));
+                        decimal(arpeggio, "userLen1", 0), decimal(arpeggio, "userLen2", 0),
+                        NoteColors.nativeColor(arpeggio, NoteColors.BLACK), LabelPlacement.AUTO);
             }
         }
         int string = number(note, "string", -1), fret = number(note, "fret", -1);
@@ -127,12 +128,13 @@ final class NativeNotes {
         // A named or shape scheme supersedes the base head. Explicit
         // headScheme=normal restores the per-note head for this event.
         if (hit == null && scheme != Notehead.NORMAL) head = scheme;
-        return new Style(mode, has(chord, "acciaccatura"), endpoints,
+        boolean slash = has(chord, "acciaccatura") && children(chord, "StemSlash").stream().allMatch(NativeNotes::visible);
+        return new Style(mode, slash, endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null,
                 first && visible(chord) && visible(note) ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
                 NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group), beamShape,
-                NoteColors.nativeScore(chord, note), headType, writtenType);
+                NoteColors.nativeScore(chord, note), headType, writtenType, null, afterGrace);
     }
 
     // Native files can specify both properties. The later one determines
@@ -167,7 +169,7 @@ final class NativeNotes {
             }
             if (item.getTagName().equals("ChordLine") && visible(item)) {
                 String mark = ChordLine.nativeMark(item);
-                if (mark != null) result.add(MarkAppearance.write(mark, NoteColors.nativeColor(item, NoteColors.BLACK)));
+                if (mark != null) result.add(MarkAppearance.nativeMark(mark, item));
                 continue;
             }
             if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;

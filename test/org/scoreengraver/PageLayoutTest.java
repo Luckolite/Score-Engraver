@@ -16,6 +16,7 @@ final class PageLayoutTest {
         generatedPageOverflow();
         continuationPageOverflow();
         sourceFirstPageOverflow();
+        ensembleOverflow();
     }
 
     private static void generatedPageOverflow() {
@@ -42,7 +43,7 @@ final class PageLayoutTest {
             var rows = new java.util.ArrayList<Pagination.SystemBox>();
             for (int i = 0; i < 6; i++)
                 rows.add(new Pagination.SystemBox(i, i + 1, i == 1 || i == 5, 0, 10, 2,
-                        0, 0, 0, 0, 1, 2, 2, 0, false, ordinary));
+                        0, 0, 0, 0, 1, 2, 2, 0, false, ordinary ? 1 : 0));
             var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
             check(pages.stream().map(Pagination.Page::end).toList().equals(
                             ordinary ? List.of(1, 4, 5, 6) : List.of(1, 5, 6)),
@@ -56,10 +57,26 @@ final class PageLayoutTest {
         var rows = new java.util.ArrayList<Pagination.SystemBox>();
         for (int i = 0; i < 5; i++)
             rows.add(new Pagination.SystemBox(i, i + 1, i == 4, 0, 10, 2,
-                    0, 0, 0, 0, 1, 2, 2, 0, false, true));
+                    0, 0, 0, 0, 1, 2, 2, 0, false, 1));
         var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
         check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(3, 4, 5)),
                 "source first page respects ordinary staff rule spacing");
+    }
+
+    private static void ensembleOverflow() {
+        var paper = new Paper(100, 173.5, 4, 4, 7, 7, 1.75, null, Paper.VerticalSpacing.DEFAULT);
+        var scene = new Scene(100, 173.5, List.of(), List.of());
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        for (int i = 0; i < 9; i++)
+            rows.add(new Pagination.SystemBox(i, i + 1, i == 8, 0, 15.5, 1,
+                    0, 0, 0, 0, 2, 2, 2, 1, false, 2));
+        var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
+        check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(7, 8, 9)),
+                "ordinary ensemble honors minimum staff and system distances");
+        var adjustment = Pagination.staffAdjustments(rows, paper, SystemLayout.EMPTY, 6);
+        check(adjustment != null && adjustment[7] != null && adjustment[7].spacingOverride() != null
+                        && adjustment[7].ordinaryFloor() == 9.5,
+                "sparse ensemble overflow receives its own staff spread");
     }
 
     private static void defaultPaper() throws Exception {
@@ -67,7 +84,16 @@ final class PageLayoutTest {
         check(parse(rest).paper().equals(Paper.LETTER), "MusicXML fallback uses US Letter");
         var nativeScore = nativeScore("<museScore><Score><Staff id='1'><Measure><voice>"
                 + "<Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>");
-        check(nativeScore.paper().equals(Paper.LETTER), "Native fallback uses US Letter");
+        check(Math.abs(nativeScore.paper().width() * nativeScore.paper().spaceMm() - 215.9) < 1e-9
+                && Math.abs(nativeScore.paper().height() * nativeScore.paper().spaceMm() - 279.4) < 1e-9
+                && Math.abs(nativeScore.paper().left() * nativeScore.paper().spaceMm() - 15) < 1e-9,
+                "Native fallback uses Letter with the native default margin");
+        var modern = nativeScore("<museScore version='4.70'><programVersion>4.7.5</programVersion>"
+                + "<Score><Staff><Measure><voice><Rest><durationType>measure</durationType></Rest></voice>"
+                + "</Measure></Staff></Score></museScore>");
+        check(modern.paper().spaceMm() == 1.75 && modern.paper().spacing().staves().ordinary() == 6.5
+                && modern.paper().spacing().staves().clearance() == .5
+                && modern.horizontalStyle().minimumMeasureWidth() == 8, "Saved native scores retain modern style defaults");
         check(Math.abs(Paper.LETTER.width() * Paper.LETTER.spaceMm() - 215.9) < 1e-9
                 && Math.abs(Paper.LETTER.height() * Paper.LETTER.spaceMm() - 279.4) < 1e-9,
                 "Letter physical dimensions");

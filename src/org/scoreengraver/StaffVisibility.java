@@ -60,8 +60,16 @@ public enum StaffVisibility {
         return score.staves().get(staff).subList(first, end).stream().allMatch(StaffVisibility::silent);
     }
 
+    private static boolean printsDirection(Score.Direction direction) {
+        if (direction.mark() == Score.Mark.OCTAVE_CONTINUE) {
+            var update = direction.octaveSpan().continuation();
+            return update != null && Boolean.TRUE.equals(update.printed());
+        }
+        return direction.octaveSpan() == null || direction.octaveSpan().printed();
+    }
+
     static boolean silent(Score.Bar bar) {
-        if (bar.repeat() != null || bar.directions().stream().anyMatch(d -> d.octaveSpan() == null || d.octaveSpan().printed())
+        if (bar.repeat() != null || bar.directions().stream().anyMatch(StaffVisibility::printsDirection)
                 || !bar.tuplets().isEmpty() || bar.signatures().size() > 1) return false;
         for (var note : bar.events()) {
             if (note.step() != null || !note.marks().isEmpty() || !note.style().lyrics().isEmpty()

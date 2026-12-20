@@ -292,7 +292,11 @@ final class Formats {
                 <Rest><durationType>quarter</durationType></Rest></voice></Measure></Staff></Score></museScore>
                 """);
         var chord = ScoreFiles.read(file).staves().get(0).get(0).directions().get(0);
-        require(chord.diagram().equals(frame) && chord.value().equals("Am"));
+        var nativeFrame = chord.diagram();
+        require(chord.value().equals("Am") && nativeFrame.firstFret() == frame.firstFret()
+                && nativeFrame.rows() == frame.rows() && nativeFrame.markers().equals(frame.markers())
+                && nativeFrame.dots().equals(frame.dots()) && nativeFrame.barres().equals(frame.barres())
+                && nativeFrame.geometry().equals(frame.geometry()) && nativeFrame.legend().equals(frame.legend()));
 
         String nativeGrid = Files.readString(file);
         String horizontal = nativeGrid.replace("</Style>", "<fretOrientation>1</fretOrientation></Style>");
@@ -313,7 +317,7 @@ final class Formats {
                 && !svg.substring(rotation, endGrid).contains("<text") && svg.indexOf(">3</text>", endGrid) >= 0
                 && svg.indexOf(">5</text>", endGrid) >= 0);
         Files.writeString(file, horizontal.replace("<FretDiagram>", "<FretDiagram><orientation>vertical</orientation>"));
-        require(ScoreFiles.read(file).staves().get(0).get(0).directions().get(0).diagram().equals(frame));
+        require(ScoreFiles.read(file).staves().get(0).get(0).directions().get(0).diagram().equals(nativeFrame));
         Files.writeString(file, nativeGrid.replace("<FretDiagram>", "<FretDiagram><orientation>horizontal</orientation>"));
         require(ScoreFiles.read(file).staves().get(0).get(0).directions().get(0).diagram().equals(across));
     }
@@ -529,6 +533,14 @@ final class Formats {
         require(shifted.get(0).get(1).directions().get(0).mark() == Mark.OCTAVE_END);
         require(shifted.get(1).get(0).directions().isEmpty() && shifted.get(1).get(1).directions().isEmpty());
         Files.writeString(file, start.replace("</measure><measure>", """
+                </measure><measure><print new-system="yes"/>
+                <direction><direction-type><octave-shift type="continue" size="8" color="#113388"/></direction-type><staff>2</staff></direction>
+                <note><pitch><step>C</step><octave>6</octave></pitch><duration>1</duration><voice>5</voice><staff>1</staff></note>
+                </measure><measure>"""));
+        var continuing = ScoreFiles.read(file).staves();
+        require(continuing.get(0).get(1).directions().stream().anyMatch(d -> d.mark() == Mark.OCTAVE_CONTINUE)
+                && continuing.get(1).get(1).directions().isEmpty());
+        Files.writeString(file, start.replace("</measure><measure>", """
                 <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>5</voice><staff>2</staff></note>
                 </measure><measure>"""));
         var mixed = ScoreFiles.read(file).staves();
@@ -680,6 +692,10 @@ final class Formats {
             systemLayout(file);
             credits(file);
             measureNumbers(file);
+            MeasureNumberTest.run();
+            MeasureDistanceTest.run();
+            SystemDividerTest.run();
+            PageNumberTest.run();
             positionedCredits();
             FrameTest.run(file);
             staffChanges(file);

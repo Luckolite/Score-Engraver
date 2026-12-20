@@ -315,6 +315,8 @@ final class HarmonyLayout {
             frame.border(pen, style.enclosure(), x - half, y);
             align = Align.CENTER;
         }
+        boolean colored = style.argb() != NoteColors.BLACK;
+        if (colored) pen.color(style.argb());
         if (scale != 1) {
             pen.scale(x, y, scale);
             x = y = 0;
@@ -339,5 +341,6 @@ final class HarmonyLayout {
             }
         }
         if (scale != 1) pen.restore();
+        if (colored) pen.restore();
     }
 }

@@ -11,6 +11,8 @@ record HarmonyPositions(Map<String, Offset> positions) {
     private static final Map<String, Offset> BASE = Map.of(
             "chordSymbolAPosAbove", new Offset(0, -2.5),
             "chordSymbolAPosBelow", new Offset(0, 3.5),
+            "chordSymbolBPosAbove", new Offset(0, -5),
+            "chordSymbolBPosBelow", new Offset(0, 3.5),
             "nashvilleNumberPosAbove", new Offset(0, -2.5),
             "nashvilleNumberPosBelow", new Offset(0, 3.5),
             "romanNumeralPosAbove", new Offset(0, -3.5),
@@ -21,19 +23,20 @@ record HarmonyPositions(Map<String, Offset> positions) {
 
     static HarmonyPositions read(Element style) {
         var positions = new HashMap<>(BASE);
-        for (var entry : BASE.entrySet()) {
-            var item = children(style, entry.getKey()).stream().findFirst().orElse(null);
-            if (item != null) positions.put(entry.getKey(), point(item, entry.getValue()));
+        for (Element item : children(style, null)) {
+            String property = switch (item.getTagName()) {
+                case "chordSymbolPosAbove" -> "chordSymbolAPosAbove";
+                case "chordSymbolPosBelow" -> "chordSymbolAPosBelow";
+                default -> item.getTagName();
+            };
+            Offset previous = positions.get(property);
+            if (previous != null) positions.put(property, point(item, previous));
         }
         return new HarmonyPositions(positions);
     }
 
     LabelPlacement forItem(Element item, boolean below) {
-        String prefix = switch (text(item, "harmonyType")) {
-            case "1" -> "romanNumeral";
-            case "2" -> "nashvilleNumber";
-            default -> "chordSymbolA";
-        };
+        String prefix = HarmonyFonts.prefix(item);
         Offset position = positions.get(prefix + (below ? "PosBelow" : "PosAbove"));
         var offset = children(item, "offset").stream().findFirst().orElse(null);
         if (offset != null) position = point(offset, position);

@@ -10,7 +10,7 @@ final class BeamPlan {
     private static final Time EIGHTH = new Time(1, 2);
     private static final Time BEFORE_MIDDLE = new Time(3, 2);
     private static final Time AFTER_MIDDLE = new Time(5, 2);
-    private record Lane(String voice, Time graceOnset) {}
+    private record Lane(String voice, Time graceOnset, boolean afterGrace) {}
     record Member(int group, int direction) {}
     private record Previous(Event event, Member member) {}
 
@@ -27,7 +27,7 @@ final class BeamPlan {
     }
 
     Member add(Event event, int direction, Bar bar) {
-        var lane = new Lane(event.voice(), event.grace() ? event.onset() : null);
+        var lane = new Lane(event.voice(), event.grace() ? event.onset() : null, event.style().afterGrace());
         if (event.style().placement().stemless()) {
             active.remove(lane);
             return new Member(sequence++, direction);

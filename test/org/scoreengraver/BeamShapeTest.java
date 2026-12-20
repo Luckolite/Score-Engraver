@@ -26,7 +26,53 @@ final class BeamShapeTest {
         return Layout.engrave(MuseScore.read(root, null), 125);
     }
 
+    private static void authoredColors() throws Exception {
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>16th</type><stem>up</stem><beam number='1' %s>%s</beam><beam number='2' %s>%s</beam></note>";
+        String notes = note.formatted("color='#FF0000'", "begin", "color='#804080C0'", "begin")
+                + note.formatted("", "continue", "", "continue")
+                + note.formatted("color='#008000'", "continue", "", "continue")
+                + note.formatted("", "end", "", "end");
+        var score = TestScores.parse("<measure><attributes><divisions>4</divisions></attributes>" + notes + "</measure>");
+        var scene = Layout.engrave(score, 90);
+        var colors = strips(scene);
+        if (!colors.stream().map(Beam::argb).toList().equals(List.of(0xffff0000, 0xff008000, 0x804080c0)))
+            throw new AssertionError("Authored beam strip colors " + colors);
+        close(colors.get(0).endX(), colors.get(1).x(), "Color changes at single stem junction");
+        close(colors.get(0).endY(), colors.get(1).y(), "Painted beam polygons meet exactly");
+        if (!Svg.render(scene, new byte[0]).contains("color='#4080c0'"))
+            throw new AssertionError("Rendered secondary beam color");
+        var nativeColored = strips(nativeGroup("<color r='18' g='52' b='86'/>"));
+        if (nativeColored.size() != 3 || nativeColored.stream().anyMatch(beam -> beam.argb() != 0xff123456))
+            throw new AssertionError("Native beam color applies across all levels");
+    }
+
+    private static void changingFan(String first, String middle, double start, double peak) throws Exception {
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>16th</type><stem>up</stem><beam number='1' %s>%s</beam><beam number='2'>%s</beam></note>";
+        String notes = note.formatted("fan='" + first + "'", "begin", "begin")
+                + note.formatted("", "continue", "continue")
+                + note.formatted("fan='" + middle + "'", "continue", "continue")
+                + note.formatted("", "continue", "continue")
+                + note.formatted("", "end", "end");
+        var scene = Layout.engrave(TestScores.parse("<measure><attributes><divisions>4</divisions></attributes>"
+                + notes + "</measure>"), 90);
+        var strips = strips(scene);
+        if (strips.size() != 3) throw new AssertionError("Changing fan strips " + strips);
+        var primary = strips.get(0);
+        var left = strips.get(1);
+        var right = strips.get(2);
+        close(left.y() - primary.yAt(left.x()), start, "Initial fan gap");
+        close(left.endY() - primary.yAt(left.endX()), peak, "Fan gap at the change");
+        close(left.endX(), right.x(), "Fan changes at one junction");
+        close(left.endY(), right.y(), "Strip gap remains continuous");
+        close(right.endY() - primary.yAt(right.endX()), start, "Final fan gap");
+    }
+
     static void run() throws Exception {
+        authoredColors();
+        changingFan("accel", "rit", 0, .78);
+        changingFan("rit", "accel", .78, 0);
         var score = ScoreFiles.read(Path.of("examples/feathered-beams.musicxml"));
         var scene = Layout.engrave(score, 140);
         close(scene.anchors().size(), 16, "written attacks");

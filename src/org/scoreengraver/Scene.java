@@ -96,7 +96,10 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
         double clearance() { return style.wavy() ? .32 : Math.max(.1, style.width() / 2); }
     }
-    public record Arpeggio(double x, double top, double bottom, Score.RollStyle style) implements Ink {
+    public record Arpeggio(double x, double top, double bottom, Score.RollStyle style, int argb) implements Ink {
+        public Arpeggio(double x, double top, double bottom, Score.RollStyle style) {
+            this(x, top, bottom, style, NoteColors.BLACK);
+        }
         public Arpeggio(double x, double top, double bottom) {
             this(x, top, bottom, Score.RollStyle.NORMAL);
         }
@@ -117,7 +120,12 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public record TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
-                             String label, boolean leftHook, boolean rightHook, double rise) implements Ink {
+                             String label, boolean leftHook, boolean rightHook, double rise,
+                             TupletAppearance appearance) implements Ink {
+        public TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
+                          String label, boolean leftHook, boolean rightHook, double rise) {
+            this(actual, left, right, y, above, bracket, label, leftHook, rightHook, rise, TupletAppearance.DEFAULT);
+        }
         public TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket,
                           String label, boolean leftHook, boolean rightHook) {
             this(actual, left, right, y, above, bracket, label, leftHook, rightHook, 0);
@@ -129,7 +137,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         double top() { return y - extent(false); }
         double bottom() { return y + extent(true); }
         private double extent(boolean below) {
-            double text = label.isEmpty() ? 0 : .9;
+            double text = label.isEmpty() ? 0 : .9 * Math.max(1, size() / 1.85);
+            if (!below && Metronome.contains(label))
+                text = Math.max(text, (Metronome.ascent(label) / Metronome.SIZE - .32) * size());
             if (!bracket) return text;
             double delta = (below ? rise : -rise) / 2;
             double tip = below == above ? Math.abs(hook()) : 0;
@@ -139,8 +149,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(actual, left, right, y, above, bracket, Integer.toString(actual), true, true);
         }
         double size() {
+            return labelSize(label, right - left, appearance);
+        }
+        static double labelSize(String label, double width, TupletAppearance appearance) {
             if (label.isEmpty()) return 0;
-            return Math.min(1.85, (right - left) * .8 / TextMetrics.ems(label));
+            return Math.min(1.85 * appearance.numberScale(), width * .8 / TextMetrics.ems(label));
         }
         double halfLabel() { return .5 * size() * TextMetrics.ems(label); }
     }
@@ -282,7 +295,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     }
     /** Vertical scale can differ from horizontal scale for tightly stacked heads. */
     public record Glyph(int code, double x, double y, double scale, boolean noteAccidental,
-                        double verticalScale, int argb) implements Ink {
+                        double verticalScale, int argb, HeadLabel headLabel) implements Ink {
+        public Glyph(int code, double x, double y, double scale, boolean noteAccidental,
+                     double verticalScale, int argb) {
+            this(code, x, y, scale, noteAccidental, verticalScale, argb, null);
+        }
         public Glyph(int code, double x, double y, double scale, boolean noteAccidental, double verticalScale) {
             this(code, x, y, scale, noteAccidental, verticalScale, NoteColors.BLACK);
         }
@@ -293,7 +310,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(code, x, y, scale, noteAccidental, scale);
         }
         Glyph placed(double x, double y, double factor) {
-            return new Glyph(code, x, y, scale * factor, noteAccidental, verticalScale * factor, argb);
+            return new Glyph(code, x, y, scale * factor, noteAccidental, verticalScale * factor, argb, headLabel);
         }
         public Glyph(int code, double x, double y, double scale) { this(code, x, y, scale, false); }
         boolean accidental() { return noteAccidental || code >= 0xe260 && code <= 0xe26d; }
@@ -351,6 +368,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xe26c, 0xe26d -> .76;
                 default -> 1.4;
             };
+            var tremolo = Tremolo.Unmeasured.glyph(code);
+            if (tremolo != null) return (side < 0 ? tremolo.ascent : tremolo.descent) * scale;
             var ornament = Articulations.symbol(code);
             if (ornament != null) return (side < 0 ? ornament.ascent() : ornament.descent()) * scale;
             if (rest()) {
@@ -380,7 +399,10 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public enum Stroke { BEAM, TREMOLO, ALTERNATING, TAB_HALF }
-    public record Beam(double x, double y, double endX, double endY, double thickness, Stroke stroke) implements Ink {
+    public record Beam(double x, double y, double endX, double endY, double thickness, Stroke stroke, int argb) implements Ink {
+        public Beam(double x, double y, double endX, double endY, double thickness, Stroke stroke) {
+            this(x, y, endX, endY, thickness, stroke, NoteColors.BLACK);
+        }
         public Beam(double x, double y, double endX, double endY, double thickness) {
             this(x, y, endX, endY, thickness, Stroke.BEAM);
         }

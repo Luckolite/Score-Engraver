@@ -92,6 +92,9 @@ final class TupletLayout {
             if (span.width() <= 0 || !bracket && label.isEmpty()) continue;
             boolean above = style.side() == 0 ? span.direction >= 0 : style.side() > 0;
             double rise = bracket ? span.rise(above, ink, from) : 0;
+            var placement = style.appearance().position();
+            span.left += placement.x();
+            span.right += placement.x();
             double edge = above ? top - Math.abs(rise) / 2 : top + height + Math.abs(rise) / 2;
             // Project each obstacle back to the bracket midpoint along its slope.
             DoubleUnaryOperator offset = x -> rise * ((x - span.left) / span.width() - .5);
@@ -126,8 +129,16 @@ final class TupletLayout {
                 double b = offset.applyAsDouble(Math.min(span.right, right));
                 edge = above ? Math.min(edge, high - Math.max(a, b)) : Math.max(edge, low - Math.min(a, b));
             }
-            ink.add(new TupletMark(span.first.actual(), span.left, span.right, edge + (above ? -1.2 : 1.2),
-                    above, bracket, label, !span.first.continued(), !span.continues, rise));
+            double extra = label.isEmpty() ? 0 : Math.max(0, .9 * (style.appearance().numberScale() - 1));
+            if (!above && Metronome.contains(label)) {
+                double size = TupletMark.labelSize(label, span.width(), style.appearance());
+                double reach = (Metronome.ascent(label) / Metronome.SIZE - .32) * size;
+                extra = Math.max(extra, reach - .9);
+            }
+            double natural = edge + (above ? -1 : 1) * (1.2 + extra);
+            double y = placement.baseline(natural, top, height, !above, 0, 0);
+            ink.add(new TupletMark(span.first.actual(), span.left, span.right, y,
+                    above, bracket, label, !span.first.continued(), !span.continues, rise, style.appearance()));
         }
     }
 }

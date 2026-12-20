@@ -46,15 +46,16 @@ final class Tuplets {
     }
 
     static TupletStyle xmlStyle(Element tuplet, int actual, int normal) {
-        String label = switch (tuplet.getAttribute("show-number")) {
-            case "both" -> actual + ":" + normal;
-            case "none" -> "";
-            default -> Integer.toString(actual);
-        };
-        return style(tuplet.getAttribute("bracket"), tuplet.getAttribute("placement"), label);
+        return xmlStyle(tuplet, actual, normal, null);
     }
 
-    private static TupletStyle style(String bracket, String side, String label) {
+    private static TupletStyle xmlStyle(Element tuplet, int actual, int normal, Element note) {
+        String label = TupletLabel.musicXml(tuplet, actual, normal, note);
+        return style(tuplet.getAttribute("bracket"), tuplet.getAttribute("placement"), label,
+                TupletAppearance.musicXml(tuplet));
+    }
+
+    private static TupletStyle style(String bracket, String side, String label, TupletAppearance appearance) {
         TupletBracket mode = switch (bracket) {
             case "1", "yes", "show" -> TupletBracket.SHOW;
             case "2", "no", "hide" -> TupletBracket.HIDE;
@@ -65,19 +66,21 @@ final class Tuplets {
             case "down", "below", "2" -> -1;
             default -> 0;
         };
-        return new TupletStyle(mode, sign, label);
+        return new TupletStyle(mode, sign, label, appearance);
     }
 
     void begin(Element item, Time cursor, String voice) {
         int normal = number(item, "normalNotes", 2), actual = number(item, "actualNotes", 3);
         String label = Integer.toString(actual);
-        for (Element value : children(item, "Number")) label = text(value, "text");
+        for (Element value : children(item, "Number")) if (has(value, "text")) label = text(value, "text");
         label = switch (text(item, "numberType")) {
             case "1", "ratio" -> actual + ":" + normal;
             case "2", "none" -> "";
             default -> label;
         };
-        var format = style(text(item, "bracketType"), text(item, "direction"), label);
+        if (children(item, "Number").stream().anyMatch(n -> !NativeNotes.visible(n))) label = "";
+        var format = style(text(item, "bracketType"), text(item, "direction"), label, TupletAppearance.nativeScore(item));
+        if (!NativeNotes.visible(item)) format = new TupletStyle(TupletBracket.HIDE, format.side(), "", format.appearance());
         stacks.computeIfAbsent(voice, k -> new ArrayDeque<>()).push(new Group(cursor, voice, actual, normal, format));
     }
 
@@ -118,7 +121,7 @@ final class Tuplets {
                             actual = number(value, "tuplet-number", actual);
                         for (Element value : children(tuplet, "tuplet-normal"))
                             normal = number(value, "tuplet-number", normal);
-                        var format = xmlStyle(tuplet, actual, normal);
+                        var format = xmlStyle(tuplet, actual, normal, note);
                         Group replaced = numbered.put(key, new Group(event.onset(), event.voice(), actual, normal, format));
                         if (replaced != null) orphaned.add(replaced.id);
                     }

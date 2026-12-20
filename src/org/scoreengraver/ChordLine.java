@@ -6,7 +6,7 @@ import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
 
 /** Jazz inflections touch one chord; a glissando instead connects two attacks. */
-record ChordLine(boolean incoming, boolean upper, double length, SlideStyle style, int argb) {
+record ChordLine(boolean incoming, boolean upper, double length, SlideStyle style, int argb, LabelPlacement position) {
     private static String mark(String name, String length, String line, boolean straight) {
         return "jazz/" + name + "/" + length + "/" + line + "/" + (straight ? "straight" : "curved");
     }
@@ -62,19 +62,26 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
             var stroke = new StrokePattern(Double.parseDouble(fields[5]), Double.parseDouble(fields[6]), style.stroke().cap());
             style = new SlideStyle(line, "", shape, stroke);
         }
-        return new ChordLine(incoming, upper, length, style, appearance.argb());
+        return new ChordLine(incoming, upper, length, style, appearance.argb(), appearance.position());
     }
 
     double reserve(Chord chord) {
         double flank = incoming ? chord.before() : chord.after() - chord.shift();
-        return flank + (length + .6) * chord.size();
+        double natural = flank + .99 * chord.size();
+        double near = position.measureX() == null ? natural
+                : (incoming ? -1 : 1) * (chord.left() - Chord.STANDARD_RADIUS * chord.size() + position.measureX());
+        near += (incoming ? -1 : 1) * position.x();
+        return flank + (length + .6) * chord.size() + Math.max(0, near - natural);
     }
 
-    void place(List<Ink> ink, Chord chord, double x, double high, double low) {
+    void place(List<Ink> ink, Chord chord, double x, double high, double low, double top) {
         double size = chord.size();
         double nearX = incoming ? x - chord.before() - .99 * size : x + chord.after() - chord.shift() + .99 * size;
+        nearX = (position.measureX() == null ? nearX : x + chord.left() - Chord.STANDARD_RADIUS * size
+                + position.measureX()) + position.x();
         double farX = nearX + (incoming ? -1 : 1) * length * size;
         double nearY = (upper ? high : low) + (upper ? -.23 : .23) * size;
+        nearY = (position.staffY() == null ? nearY : top + position.staffY()) + position.y();
         double farY = nearY + (upper ? -1 : 1) * Math.min(length, 1.65) * size;
         ink.add(incoming ? new Slide(farX, farY, nearX, nearY, style, argb) : new Slide(nearX, nearY, farX, farY, style, argb));
     }

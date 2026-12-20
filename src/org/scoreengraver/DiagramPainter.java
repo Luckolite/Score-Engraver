@@ -20,11 +20,12 @@ final class DiagramPainter {
                 case RIGHT -> left + frame.gridWidth();
             };
             var style = frame.legend().chordStyle();
-            double baseline = box.top() + (style.enclosure().visible()
-                    ? HarmonyLayout.frame(box.name(), box.stacks(), style).ascent() + style.enclosure().stroke() / 2
-                    : HarmonyLayout.ASCENT * HarmonyFonts.scale(style) + frame.degreePadding(box.stacks()));
+            double baseline = box.top() + frame.chordBaseline(box.name(), box.stacks());
             HarmonyLayout.draw(pen, box.name(), anchor, baseline, align, box.stacks(), style);
         }
+        // The board and its own labels share their foreground, independently of the chord legend.
+        boolean colored = frame.argb() != NoteColors.BLACK;
+        if (colored) pen.color(frame.argb());
         // Only the board, its number and fingering follow diagram magnification.
         if (frame.scale() != 1) {
             pen.scale(left, top, frame.scale());
@@ -40,12 +41,18 @@ final class DiagramPainter {
         } else grid(pen, frame, left, top);
         String number = frame.legend().position();
         if (!number.isBlank()) {
-            Type type = new Type(1.17, false, false);
-            if (frame.horizontal()) pen.text(number, left + frame.fretCenter(1),
-                    frame.legend().right() ? top - .45 - frame.extraRim() : bottom + 1.32 + frame.extraRim(),
-                    Align.CENTER, type, false);
-            else if (frame.legend().right()) pen.text(number, right + .4, top + frame.fretCenter(1) + .36, Align.LEFT, type, false);
-            else pen.text(number, left - .4, top + frame.fretCenter(1) + .36, Align.RIGHT, type, false);
+            var style = frame.legend().numberStyle();
+            if (frame.horizontal()) {
+                double above = frame.position().gridBottom() ? .2 * frame.numberScale() : .45;
+                double below = frame.position().gridBottom() ? .98 * frame.numberScale()
+                        : 1.32 + (style.size() - NUMBER_STYLE.size());
+                number(pen, frame, left + frame.fretCenter(1),
+                        frame.legend().right() ? top - above - frame.extraRim()
+                                : bottom + below + frame.extraRim(), Align.CENTER);
+            }
+            else if (frame.legend().right()) number(pen, frame, right + .4,
+                    top + frame.fretCenter(1) + .36 * frame.numberScale(), Align.LEFT);
+            else number(pen, frame, left - .4, top + frame.fretCenter(1) + .36 * frame.numberScale(), Align.RIGHT);
         }
         int[] rows = null;
         for (Dot d : frame.dots()) {
@@ -59,6 +66,18 @@ final class DiagramPainter {
             pen.text(d.finger(), x, y, Align.CENTER, new Type(size, false, false), false);
         }
         if (frame.scale() != 1) pen.restore();
+        if (colored) pen.restore();
+    }
+
+    private static void number(Drawing pen, FretDiagram frame, double x, double y, Align align) {
+        var style = frame.legend().numberStyle();
+        String number = frame.legend().position();
+        if (style.families().isEmpty() && !style.decoration().visible())
+            pen.text(number, x, y, align, new Type(style.size(), style.bold(), style.italic()), false);
+        else {
+            var run = new StyledText.Run(number, style.withColor(frame.argb()));
+            pen.styled(new StyledText(number, java.util.List.of(run)), x, y, align);
+        }
     }
 
     private static void grid(Drawing pen, FretDiagram frame, double left, double top) {

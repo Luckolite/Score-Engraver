@@ -21,12 +21,17 @@ public record HorizontalStyle(double density, double noteDistance, double barNot
     }
 
     static HorizontalStyle nativeScore(Element styles) {
+        var document = styles.getOwnerDocument().getDocumentElement();
+        boolean saved = !text(document, "programVersion").isEmpty()
+                || children(styles, "Style").stream().anyMatch(style -> has(style, "pageWidth") || has(style, "page-layout"));
+        double defaultWidth = Paper.modernNativeDefaults(styles) && saved ? 8 : DEFAULT.minimumMeasureWidth;
         for (Element style : children(styles, "Style"))
             return new HorizontalStyle(setting(style, "spacingDensity", .1, 1, DEFAULT.density),
                     setting(style, "minNoteDistance", 0, 8, DEFAULT.noteDistance),
                     setting(style, "barNoteDistance", 0, 16, DEFAULT.barNoteDistance),
-                    setting(style, "minMeasureWidth", 0, 120, DEFAULT.minimumMeasureWidth));
-        return DEFAULT;
+                    setting(style, "minMeasureWidth", 0, 120, defaultWidth));
+        return defaultWidth == DEFAULT.minimumMeasureWidth ? DEFAULT
+                : new HorizontalStyle(DEFAULT.density, DEFAULT.noteDistance, DEFAULT.barNoteDistance, defaultWidth);
     }
 
     private static double setting(Element style, String key, double min, double max, double fallback) {

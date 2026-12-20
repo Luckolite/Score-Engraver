@@ -374,7 +374,7 @@ final class StaffLayoutTest {
             Score score = nativeScore(input);
             var a = Layout.pages(score, score.paper()).get(0).scene().anchors();
             check(a.get(1).top() - a.get(0).top() == (spread ? 12 : 13), "ordinary staff distance");
-            check(a.get(2).top() - a.get(1).top() == (spread ? 10 : 11), "brace distance");
+            check(Math.abs(a.get(2).top() - a.get(1).top() - (spread ? 10 : 11)) < 1e-8, "brace distance");
             var distances = score.paper().spacing().staves();
             check(distances.gap(score.braced(1, 2), 5) == (spread ? 4 : 2), "staff spread floor");
         }

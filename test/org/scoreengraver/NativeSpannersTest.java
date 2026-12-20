@@ -33,6 +33,7 @@ final class NativeSpannersTest {
         crossVoice(file);
         manualPlacement(file);
         crossStaff(file);
+        afterGraces(file);
         String next = "<location><fractions>1/2</fractions></location>";
         String prev = "<location><fractions>-1/2</fractions></location>";
         var score = read(file, chord(start("up", next)) + chord(start("down", next))
@@ -66,6 +67,37 @@ final class NativeSpannersTest {
         var chain = read(file, chord(start("up", "")) + chord(start("down", "") + stop("")) + chord(stop("")));
         require(marks(chain, 0, 0).get(0).number() == marks(chain, 0, 1).get(0).number());
         require(marks(chain, 0, 1).get(1).number() == marks(chain, 0, 2).get(0).number());
+    }
+
+    private static void afterGraces(Path file) throws Exception {
+        String after = "<Chord><durationType>eighth</durationType><grace8after/>%s<Note><pitch>%d</pitch></Note></Chord>";
+        String before = after.replace("grace8after", "appoggiatura");
+        var score = read(file, after.formatted(stop("<location/>"), 76) + after.formatted("", 74)
+                + chord(start("up", "<location><grace>0</grace></location>")).replace(">60<", ">72<")
+                        .replace("quarter", "half")
+                + before.formatted("", 77) + before.formatted("", 79)
+                + chord("").replace(">60<", ">72<").replace("quarter", "half"));
+        var events = score.staves().get(0).get(0).events();
+        require(events.stream().map(Event::step).toList().equals(List.of(35, 36, 37, 38, 39, 35)));
+        require(events.stream().map(Event::graceIndex).toList().equals(List.of(0, 1, 2, 3, 4, 0)));
+        require(events.get(1).style().afterGrace() && events.get(2).style().afterGrace()
+                && !events.get(3).style().afterGrace() && !events.get(4).style().afterGrace());
+        require(events.get(1).onset().equals(new Time(2, 1)) && events.get(4).onset().equals(new Time(2, 1)));
+        require(marks(score, 0, 0).get(0).number() == marks(score, 0, 2).get(0).number());
+        var scene = Layout.engrave(score, 100);
+        require(scene.anchors().get(0).headX() < scene.anchors().get(1).headX()
+                && scene.anchors().get(1).headX() < scene.anchors().get(2).headX());
+        require(scene.ink().stream().filter(Scene.Beam.class::isInstance).count() == 2);
+        require(scene.ink().stream().filter(Scene.Curve.class::isInstance).count() == 1);
+
+        String grace = "<note><grace steal-time-previous='25'/><pitch><step>D</step><octave>5</octave></pitch>"
+                + "<type>eighth</type></note>";
+        String note = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>half</type></note>";
+        var xml = TestScores.parse("<measure>" + note + grace.repeat(2)
+                + grace.replace(" steal-time-previous='25'", "").repeat(2) + note + "</measure>");
+        var xmlEvents = xml.staves().get(0).get(0).events();
+        require(xmlEvents.get(1).style().afterGrace() && !xmlEvents.get(3).style().afterGrace());
+        require(Layout.engrave(xml, 100).ink().stream().filter(Scene.Beam.class::isInstance).count() == 2);
     }
 
     private static void crossVoice(Path file) throws Exception {

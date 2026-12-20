@@ -57,8 +57,8 @@ final class Harmony {
             return placement(item, "placement", fallback);
         }
 
-        static Defaults read(Element root) {
-            var diagrams = DiagramReader.Defaults.read(root);
+        static Defaults read(Element root, String version) {
+            var diagrams = DiagramReader.Defaults.read(root, version);
             for (Element style : children(root, "Style"))
                 return new Defaults(diagrams, number(style, "automaticCapitalization", 1) != 0,
                         number(style, "lowerCaseMinorChords", 0) != 0, number(style, "lowerCaseBassNotes", 0) != 0,
@@ -159,6 +159,7 @@ final class Harmony {
                            List<Nashville> numbers) {
         if ("0".equals(text(item, "visible"))) return;
         FretDiagram diagram = null;
+        LabelPlacement nestedPosition = null;
         boolean below;
         if (item.getTagName().equals("FretDiagram")) {
             below = Defaults.placement(item, "placement", defaults.diagrams().below());
@@ -172,6 +173,9 @@ final class Harmony {
             boolean chordBelow = defaults.below(item);
             if (below != chordBelow) {
                 add(result, time, "", below, diagram, List.of());
+                // A separated legend still follows the board's horizontal offset.
+                nestedPosition = new LabelPlacement(null, null, diagram.position().coordinates().x(), 0,
+                        null, LabelPlacement.Vertical.BASELINE);
                 below = chordBelow;
                 diagram = null;
             }
@@ -193,9 +197,10 @@ final class Harmony {
         String bass = nativePitch(bassTpc, bassCase, defaults.spelling());
         String value = pitch + name + (bass.isEmpty() ? "" : "/" + bass);
         TextStyle style = defaults.fonts().forItem(item);
-        if (diagram != null) diagram = diagram.withChordStyle(style);
-        add(result, time, value, below, diagram, List.of(), style, defaults.align(),
-                diagram == null ? defaults.positions().forItem(item, below) : LabelPlacement.AUTO);
+        if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
+        LabelPlacement position = diagram != null ? LabelPlacement.AUTO
+                : nestedPosition != null ? nestedPosition : defaults.positions().forItem(item, below);
+        add(result, time, value, below, diagram, List.of(), style, defaults.align(), position);
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
@@ -232,9 +237,10 @@ final class Harmony {
         FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
                 ? null : DiagramReader.musicXml(frames.get(0));
         TextStyle style = HarmonyFonts.musicXml(item);
-        if (diagram != null) diagram = diagram.withChordStyle(style);
+        boolean below = "below".equals(item.getAttribute("placement"));
+        if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
         // A polychord remains a single label. Do not apply one group's alignment to the rest.
-        add(result, time, groups.toString(), "below".equals(item.getAttribute("placement")), diagram, columns,
+        add(result, time, groups.toString(), below, diagram, columns,
                 style, roots.size() == 1 ? align : HarmonyAlign.LEFT,
                 diagram == null ? LabelPlacement.musicXml(item) : LabelPlacement.AUTO);
     }

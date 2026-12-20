@@ -267,6 +267,12 @@ final class SlurFit {
             }
             return;
         }
+        var tremolo = Tremolo.Unmeasured.glyph(code);
+        if (tremolo != null) {
+            double left = g.x() + tremolo.left * g.scale(), right = g.x() + tremolo.right * g.scale();
+            for (int i = 0; i <= 4; i++) clear(left + (right - left) * i / 4, y + g.reach(sign) + .2);
+            return;
+        }
         if (g.x() > endX || g.x() + 4 < x) return;
         if (Notehead.radius(code) > 0) {
             double radius = Notehead.radius(code) * g.scale();

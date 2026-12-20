@@ -38,13 +38,19 @@ enum Breath {
         Breath shape = cut ? NORMAL : COMMA;
         String text = item.getTextContent().strip();
         for (Breath b : values()) if (b.caesura() == cut && b.xml.equals(text)) shape = b;
-        return new Direction(release, Mark.BREATH, shape.symbol, item.getAttribute("placement").equals("below"));
+        return MarkAppearance.symbolDirection(release, Mark.BREATH, shape.symbol, item.getAttribute("placement").equals("below"),
+                item, 1, false);
     }
 
     private boolean caesura() { return code >= 0xe4d1 && code <= 0xe4d4; }
 
-    void draw(List<Ink> ink, List<Expressions.Range> ranges, double center, boolean below, double top, double staffHeight) {
-        double x = center - width / 2;
+    void draw(List<Ink> ink, List<Expressions.Range> ranges, Direction direction, double center, double measureStart,
+              double top, double staffHeight) {
+        boolean below = direction.below();
+        double scale = MarkAppearance.symbolScale(direction);
+        double width = this.width * scale, height = this.height * scale;
+        var position = direction.placement();
+        double x = position.left(center - width / 2, center, measureStart, width, Align.CENTER);
         // Caesuras straddle the outside rule. Breaths sit just outside it.
         double rule = below ? top + staffHeight : top;
         double y = rule + (below ? 1 : -1) * (caesura() ? 0 : .5 + height / 2);
@@ -53,7 +59,10 @@ enum Breath {
             if (below) y = Math.max(y, range.bottom() + .35 + height / 2);
             else y = Math.min(y, range.top() - .35 - height / 2);
         }
-        ink.add(new Glyph(code, x, y + height / 2, 1));
+        double natural = y + height / 2;
+        double baseline = position.baseline(natural, top, below, height, 0);
+        y += baseline - natural;
+        ink.add(new Glyph(code, x, y + height / 2, scale, false, scale, direction.style().argb()));
         ranges.add(new Expressions.Range(x, x + width, y - height / 2, y + height / 2));
     }
 }

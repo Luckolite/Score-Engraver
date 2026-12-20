@@ -41,6 +41,23 @@ final class BreathTest {
                 }
             }
         }
+        String styled = "<breath-mark font-size='xx-large' color='#804080C0' relative-x='8' relative-y='12'>comma</breath-mark>";
+        Files.writeString(file, XML.formatted(NOTE.formatted(styled) + NOTE.formatted("")));
+        var styledScene = Layout.engrave(ScoreFiles.read(file), 90);
+        var styledMark = pauses(styledScene).get(0);
+        if (styledMark.scale() != 2 || styledMark.argb() != 0x804080c0
+                || styledMark.x() <= styledScene.anchors().get(0).x() || styledMark.x() >= styledScene.anchors().get(1).x())
+            throw new AssertionError("Scaled breath mark keeps its release gap");
+        Files.writeString(file, XML.formatted(NOTE.formatted(styled.replace("relative-y='12'", "default-y='100'")) + NOTE.formatted("")));
+        var placed = Layout.engrave(ScoreFiles.read(file), 90);
+        if (Math.abs(pauses(placed).get(0).y() - placed.anchors().get(0).top() + 10) > 1e-9)
+            throw new AssertionError("Authored breath staff baseline");
+        Files.writeString(file, nativeScore.formatted(chord + "<Breath><symbol>caesura</symbol><color r='16' g='64' b='128'/>"
+                + "<offset x='.8' y='-1.2'/></Breath>" + chord));
+        var nativeStyled = Layout.engrave(ScoreFiles.read(file), 90);
+        if (pauses(nativeStyled).get(0).argb() != 0xff104080)
+            throw new AssertionError("Native breath color");
+
         String grace = NOTE.replace("<duration>1</duration>", "").replace("<note>", "<note><grace/>")
                 .replace("quarter", "eighth").formatted("<breath-mark placement='below'/>");
         Files.writeString(file, XML.formatted(grace + NOTE.formatted("<caesura print-object='no'/>")));

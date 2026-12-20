@@ -8,7 +8,31 @@ import static org.scoreengraver.TestScores.check;
 final class NoteColorTest {
     private NoteColorTest() {}
 
+    private static void graceSlashColor() throws Exception {
+        String grace = "<note color='#704010'><grace slash='yes'/><pitch><step>G</step><octave>4</octave></pitch>"
+                + "<type>eighth</type></note>";
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+        var scene = Layout.engrave(TestScores.parse("<measure>" + grace + note + "</measure>"), 90);
+        check(scene.ink().stream().anyMatch(e -> e instanceof Line l && l.x() != l.endX()
+                && l.y() != l.endY() && l.argb() == 0xff704010), "MusicXML grace slash inherits the note color");
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice>
+                <Chord><acciaccatura/><durationType>eighth</durationType>
+                <StemSlash><color r="48" g="64" b="80"/>%s</StemSlash><Note><pitch>67</pitch></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>69</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = TestScores.nativeScore(nativeXml.formatted(""));
+        check(Layout.engrave(nativeScore, 90).ink().stream().anyMatch(e -> e instanceof Line l
+                && l.x() != l.endX() && l.y() != l.endY() && l.argb() == 0xff304050), "Native grace slash color");
+        var hidden = TestScores.nativeScore(nativeXml.formatted("<visible>0</visible>"));
+        check(Layout.engrave(hidden, 90).ink().stream().noneMatch(e -> e instanceof Line l
+                && l.x() != l.endX() && l.y() != l.endY()), "Native hidden grace slash");
+        check(hidden.staves().get(0).get(0).events().get(0).grace(), "Hiding the slash preserves grace note timing");
+    }
+
     static void run() throws Exception {
+        graceSlashColor();
         String bar = """
                 <measure>
                   <note color="#80FF0000"><pitch><step>G</step><alter>1</alter><octave>4</octave></pitch>

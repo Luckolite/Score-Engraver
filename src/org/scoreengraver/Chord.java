@@ -166,7 +166,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
 
     static boolean splitUnison(Event a, Event b) {
         return b.visible() && a.step() != null && a.step().equals(b.step())
-                && !a.style().unpitched() && !b.style().unpitched() && a.alteration() != b.alteration();
+                && !a.style().unpitched() && !b.style().unpitched()
+                && (a.alteration() != b.alteration()
+                || !java.util.Objects.equals(a.style().headLabel(), b.style().headLabel()));
     }
 
     private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices,
@@ -174,11 +176,14 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         List<Event> notes = bar.events();
         Event first = notes.get(indices.get(0));
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY, size = 0;
+        boolean contourChord = false;
         for (int i : indices) {
             Event e = notes.get(i);
             if (!e.visible()) continue;
             // The largest visible member determines the shared shaft and beam size.
             size = Math.max(size, e.chordScale());
+            if (indices.size() > 1 && !contourChord)
+                contourChord = HeadContour.glyph(e.style().head().glyph(e.headValue())) != null;
             if (!Double.isFinite(high)) first = e;
             // The stroke belongs to the chord even if only an inner MusicXML note carries it.
             else if (first.style().tremolo() == null && e.style().tremolo() != null)
@@ -236,16 +241,17 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 case RIGHT -> direction > 0;
             };
             previous = y;
-            // Whole notes have no shared stem and need the full head width.
-            // Align mixed head widths to the same shaft, even on the normal side.
-            double offset = !note.stemmedValue()
-                    ? (opposite ? 1.24 + 2 * extraRadius(note) : 0)
-                    : stemOffset(base) + (opposite ? 1 : -1) * stemOffset(note);
-            offset *= direction * size;
-            if (note.stemmedValue() && note.headScale() != size) {
-                // Keep the outer edge of an individually reduced head on the common stem.
-                offset += direction * (opposite ? -1 : 1) * (size - note.headScale())
-                        * note.style().head().printedRadius(note.headValue());
+            double offset = headOffset(note, base, opposite, direction, size);
+            if (contourChord && placement.headSide() == HeadSide.AUTO && !heads.isEmpty()) {
+                double shaft = base.style().placement().chord().x() + direction * stemOffset(base) * size;
+                double cost = exceptionalCost(note, offset, y, heads, notes, direction, shaft);
+                if (cost > 0) {
+                    double alternative = headOffset(note, base, !opposite, direction, size);
+                    if (exceptionalCost(note, alternative, y, heads, notes, direction, shaft) + .02 < cost) {
+                        offset = alternative;
+                        shifted = !opposite;
+                    }
+                }
             }
             left = Math.min(left, offset);
             right = Math.max(right, offset);
@@ -275,4 +281,36 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         after += closing;
         return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after, 0);
     }
+    private static double headOffset(Event note, Event base, boolean opposite, int direction, double size) {
+        // Whole notes have no shared stem and need the full head width.
+        // Align mixed head widths to the same shaft, even on the normal side.
+        double offset = !note.stemmedValue()
+                ? (opposite ? 1.24 + 2 * extraRadius(note) : 0)
+                : stemOffset(base) + (opposite ? 1 : -1) * stemOffset(note);
+        offset *= direction * size;
+        if (note.stemmedValue() && note.headScale() != size) {
+            // Keep the outer edge of an individually reduced head on the common stem.
+            offset += direction * (opposite ? -1 : 1) * (size - note.headScale())
+                    * note.style().head().printedRadius(note.headValue());
+        }
+        return offset;
+    }
+
+    private static double exceptionalCost(Event note, double offset, double y, List<Head> heads,
+                                          List<Event> notes, int direction, double shaft) {
+        int code = note.style().head().glyph(note.headValue(), direction);
+        double scale = note.headScale() * Notehead.opticalScaleForGlyph(code);
+        double cost = 0;
+        for (Head head : heads) {
+            Event other = notes.get(head.index);
+            if (!other.visible()) continue;
+            int otherCode = other.style().head().glyph(other.headValue(), direction);
+            double otherScale = other.headScale() * Notehead.opticalScaleForGlyph(otherCode);
+            cost += HeadContour.chordOverlap(code, scale, offset + note.style().placement().headX(),
+                    y + note.style().placement().headY(), otherCode, otherScale,
+                    head.offset + other.style().placement().headX(), head.y + other.style().placement().headY(), shaft);
+        }
+        return cost;
+    }
+
 }

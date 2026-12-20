@@ -54,7 +54,7 @@ final class Expressions {
         boolean intersects(double start, double end) { return start < right && end > left; }
     }
 
-    private record Shift(double x, String label, boolean below, OctaveStyle style, boolean first,
+    private record Shift(double x, String label, String openingLabel, boolean below, OctaveStyle style, boolean first,
                          boolean printed, LabelPlacement position) {}
     private final Map<OctaveSpan.Key, Shift> octaves = new java.util.LinkedHashMap<>();
     private ExtensionLines extensions;
@@ -135,6 +135,12 @@ final class Expressions {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
+                var tremolo = Tremolo.Unmeasured.glyph(g.code());
+                if (tremolo != null) {
+                    ranges.add(new Range(g.x() + tremolo.left * g.scale(), g.x() + tremolo.right * g.scale(),
+                            g.y() - g.reach(-1), g.y() + g.reach(1)));
+                    continue;
+                }
                 double radius = Notehead.radius(g.code());
                 if (radius > 0) skyline.note(g.x(), g.x() + 2 * radius * g.scale(), g.y(), top, top + height);
                 if (Notehead.opticalScaleForGlyph(g.code()) != 1) {
@@ -175,7 +181,7 @@ final class Expressions {
                         b.top(), b.bottom()));
             }
         }
-        octaves.replaceAll((key, span) -> new Shift(left, span.style.continuation(), span.below,
+        octaves.replaceAll((key, span) -> new Shift(left, span.style.continuation(), span.openingLabel, span.below,
                 span.style, false, span.printed, span.position));
         items.sort(Comparator.comparingDouble(Located::x)
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
@@ -186,7 +192,7 @@ final class Expressions {
                 if (instruments == null) instruments = new MarkRows(ranges, top, height, .55);
                 InstrumentDirection.draw(item, ink, instruments, left, right);
             } else if (mark == BREATH)
-                Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
+                Breath.from(item.direction).draw(ink, ranges, item.direction, item.x, item.measureStart, top, height);
             else if (mark == OPEN_STRING || mark == FINGERING || mark == BOW || mark == STRING_TECHNIQUE) {
                 if (techniques == null) techniques = new MarkRows(ranges, top, height, .42);
                 if (mark == FINGERING) Fingering.place(ink, techniques, item.direction, item.x, item.measureStart, right);
@@ -202,8 +208,25 @@ final class Expressions {
                 String label = appearance.start() == null ? d.value() : appearance.start();
                 double width = OctaveGlyph.width(label) * appearance.glyphScale();
                 double anchor = d.placement().left(item.x - .5, item.x, item.measureStart, width, Align.LEFT);
-                octaves.put(span.key(), new Shift(anchor, label, d.below(), appearance, true,
+                octaves.put(span.key(), new Shift(anchor, label, label, d.below(), appearance, true,
                         span.printed(), d.placement()));
+            } else if (d.mark() == OCTAVE_CONTINUE) {
+                var key = OctaveSpan.matching(octaves, d.octaveSpan().key());
+                if (key == null) continue;
+                var previous = octaves.get(key);
+                // An authored continuation belongs to the new fragment when the
+                // line break survives pagination, never to the pitch timeline.
+                if (previous.first || Double.isFinite(item.measureStart) && item.measureStart > left + .01) continue;
+                var update = d.octaveSpan().continuation();
+                var appearance = previous.style.continued(update);
+                boolean printed = update == null || update.printed() == null ? previous.printed : update.printed();
+                var requested = d.placement();
+                String label = previous.label.isEmpty() ? previous.openingLabel : previous.label;
+                double width = OctaveGlyph.width(label) * appearance.glyphScale();
+                double anchor = requested.left(previous.x, item.x, item.measureStart, width, Align.LEFT);
+                var position = requested.equals(LabelPlacement.AUTO) ? previous.position : requested;
+                octaves.put(key, new Shift(anchor, label, previous.openingLabel, previous.below, appearance, false,
+                        printed, position));
             } else if (d.mark() == OCTAVE_END) {
                 var key = OctaveSpan.matching(octaves, d.octaveSpan().key());
                 if (key == null) continue;
@@ -238,7 +261,7 @@ final class Expressions {
                     else above = sign;
                 }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case INSTRUMENT_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
+                case INSTRUMENT_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge()));
                 }
@@ -270,14 +293,30 @@ final class Expressions {
                     }
                     if (d.diagram() != null) {
                         var extent = d.diagram().reach(d.value(), d.stacks());
-                        double center = Math.max(left + extent.left(), Math.min(item.x, right - extent.right()));
+                        var position = d.diagram().position();
+                        var coordinates = position.coordinates();
+                        double half = d.diagram().gridWidth() / 2;
+                        double requested = coordinates.equals(LabelPlacement.AUTO) ? item.x
+                                : coordinates.left(item.x - half, item.x, item.measureStart, 2 * half, Align.LEFT) + half;
+                        double center = Math.max(left + extent.left(), Math.min(requested, right - extent.right()));
                         double x1 = center - extent.left(), x2 = center + extent.right();
                         double limit = edge(ranges, x1, x2, d.below(), top, height);
                         double size = d.diagram().height(d.value(), d.stacks());
                         var gap = d.diagram().spacing();
+                        double clearance = Math.max(0, gap.clearance() - d.diagram().clearancePadding(d.below()));
+                        double staff = position.gridBottom() ? 0 : gap.staff();
                         double y = d.below()
-                                ? Math.max(top + height + gap.staff(), Math.max(limit, harmonyBottom) + gap.clearance())
-                                : Math.min(top - gap.staff(), Math.min(limit, harmonyTop) - gap.clearance()) - size;
+                                ? Math.max(top + height + staff, Math.max(limit, harmonyBottom) + clearance)
+                                : Math.min(top - staff, Math.min(limit, harmonyTop) - clearance) - size;
+                        if (!coordinates.equals(LabelPlacement.AUTO)) {
+                            double grid = d.diagram().gridTop(d.value(), d.stacks())
+                                    + (position.gridBottom() ? d.diagram().gridHeight() + d.diagram().nativeAnchorPadding() : 0);
+                            if (position.automatic()) {
+                                double origin = y + grid;
+                                double adjusted = coordinates.baseline(origin, top, height, d.below(), 0, 0);
+                                if (adjusted != origin) y = adjusted - grid;
+                            } else y = top + coordinates.staffY() + coordinates.y() - grid;
+                        }
                         ink.add(new Diagram(center, y, d.value(), d.diagram(), d.stacks()));
                         ranges.add(new Range(x1, x2, y, y + size));
                         continue;
@@ -413,13 +452,21 @@ final class Expressions {
         Direction d = item.direction;
         boolean legato = d.mark() == LEGATO;
         Fermata hold = legato ? null : Fermata.shape(d.value());
-        double width = legato ? d.value().length() * .92 : hold.width;
+        double scale = legato ? 1 : MarkAppearance.symbolScale(d);
+        double width = legato ? d.value().length() * .92 : hold.width * scale;
         double x = item.x - width / 2;
-        double size = legato ? 1.48 : hold.height;
+        var position = legato ? LabelPlacement.AUTO : d.placement();
+        x = position.left(x, item.x, item.measureStart, width, Align.CENTER);
+        double size = legato ? 1.48 : hold.height * scale;
         double limit = edge(ranges, x, x + width, d.below(), top, height);
         double y = d.below() ? limit + .42 : limit - .42 - size;
         if (legato) ink.add(new Label(d.mark(), d.value(), x, y + 1.25));
-        else ink.add(hold.glyph(x, y, d.below()));
+        else {
+            double natural = hold.baseline(y, d.below(), scale);
+            double baseline = position.baseline(natural, top, d.below(), natural - y, y + size - natural);
+            y += baseline - natural;
+            ink.add(hold.glyph(x, y, d.below(), scale, d.style().argb()));
+        }
         ranges.add(new Range(x, x + width, y, y + size));
     }
 

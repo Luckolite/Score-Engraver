@@ -3,7 +3,25 @@ package org.scoreengraver;
 import java.util.Map;
 
 /** Identity and pitch scope of a source octave shift, independent of its printed style. */
-public record OctaveSpan(String number, String voice, int octaves, boolean printed) {
+public record OctaveSpan(String number, String voice, int octaves, boolean printed, Continuation continuation) {
+    public OctaveSpan(String number, String voice, int octaves, boolean printed) {
+        this(number, voice, octaves, printed, null);
+    }
+
+    /** Partial print-style overrides inherit any omitted attributes from the opening bracket. */
+    public record Continuation(Integer color, Double dash, Double gap, Double glyphScale, Boolean printed) {
+        static Continuation read(org.w3c.dom.Element direction, org.w3c.dom.Element item, boolean printed) {
+            Boolean visibility = direction.hasAttribute("print-object") || item.hasAttribute("print-object") ? printed : null;
+            return new Continuation(item.hasAttribute("color") ? NoteColors.color(item, NoteColors.BLACK) : null,
+                    length(item, "dash-length"), length(item, "space-length"),
+                    item.hasAttribute("font-size") ? MarkAppearance.fontScale(item, .8) : null, visibility);
+        }
+
+        private static Double length(org.w3c.dom.Element item, String attribute) {
+            Double value = Xml.tenths(item, attribute);
+            return value != null && value > 0 && Double.isFinite(value) ? value : null;
+        }
+    }
     public OctaveSpan {
         number = number.isBlank() ? "1" : number.strip();
         voice = voice.strip();
@@ -17,7 +35,7 @@ public record OctaveSpan(String number, String voice, int octaves, boolean print
     boolean appliesTo(String candidate) { return voice.isEmpty() || voice.equals(candidate); }
 
     static OctaveSpan standard(Score.Mark mark, String value, boolean below) {
-        int amount = mark == Score.Mark.OCTAVE_END ? 0 : value.startsWith("15") ? 2 : value.startsWith("22") ? 3 : 1;
+        int amount = mark != Score.Mark.OCTAVE ? 0 : value.startsWith("15") ? 2 : value.startsWith("22") ? 3 : 1;
         return new OctaveSpan("1", "", below ? amount : -amount, true);
     }
 

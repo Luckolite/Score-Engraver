@@ -19,17 +19,17 @@ public record Paper(double width, double height, double left, double right,
                 throw new IllegalArgumentException("Invalid staff spacing");
         }
 
-        static StaffSpacing read(Element style, boolean spread) {
-            if (text(style, spread ? "minSystemSpread" : "minSystemDistance").isEmpty()
+        static StaffSpacing read(Element style, boolean spread, boolean modern) {
+            if (!modern && text(style, spread ? "minSystemSpread" : "minSystemDistance").isEmpty()
                     && text(style, "staffDistance").isEmpty() && text(style, "akkoladeDistance").isEmpty()
                     && text(style, "minStaffSpread").isEmpty() && text(style, "maxStaffSpread").isEmpty()
                     && text(style, "maxAkkoladeDistance").isEmpty() && text(style, "minVerticalDistance").isEmpty()) return null;
             double minimum = spread ? decimal(style, "minStaffSpread", 3.5) : 0;
             double maximum = spread ? decimal(style, "maxStaffSpread", 20) : Double.MAX_VALUE;
             double pair = spread ? Math.min(maximum, decimal(style, "maxAkkoladeDistance", 6.5)) : maximum;
-            return new StaffSpacing(Math.max(minimum, Math.min(maximum, decimal(style, "staffDistance", 6))),
-                    Math.max(minimum, Math.min(pair, decimal(style, "akkoladeDistance", 6))), minimum,
-                    decimal(style, "minVerticalDistance", 2), Math.max(minimum, maximum));
+            return new StaffSpacing(Math.max(minimum, Math.min(maximum, decimal(style, "staffDistance", modern ? 6.5 : 6))),
+                    Math.max(minimum, Math.min(pair, decimal(style, "akkoladeDistance", modern ? 6.5 : 6))), minimum,
+                    decimal(style, "minVerticalDistance", modern ? .5 : 2), Math.max(minimum, maximum));
         }
 
         double gap(boolean braced, double tighten) {
@@ -53,14 +53,14 @@ public record Paper(double width, double height, double left, double right,
                 throw new IllegalArgumentException("Invalid vertical spacing");
         }
 
-        static VerticalSpacing nativeStyle(Element style) {
+        static VerticalSpacing nativeStyle(Element style, boolean modern) {
             boolean spread = number(style, "enableVerticalSpread", 1) != 0;
             double gap = decimal(style, spread ? "minSystemSpread" : "minSystemDistance", DEFAULT.systemGap);
             double max = decimal(style, spread ? "maxSystemSpread" : "maxSystemDistance", spread ? DEFAULT.maxGap : 15);
             return new VerticalSpacing(decimal(style, "staffUpperBorder", DEFAULT.upper),
                     decimal(style, "staffLowerBorder", DEFAULT.lower), gap, Math.max(max, gap),
                     spread ? decimal(style, "maxPageFillSpread", DEFAULT.fill) : 0,
-                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread));
+                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread, modern));
         }
     }
 
@@ -155,10 +155,15 @@ public record Paper(double width, double height, double left, double right,
         return new Paper(w, h, odd.left, odd.right, odd.top, odd.bottom, mm, even);
     }
 
+    static boolean modernNativeDefaults(Element root) {
+        return root.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("4.");
+    }
+
     static Paper nativeStyle(Element root) {
+        boolean modern = modernNativeDefaults(root);
         for (Element style : children(root, "Style")) {
             double mm = decimal(style, "spatium", decimal(style, "Spatium", 1.75));
-            var spacing = VerticalSpacing.nativeStyle(style);
+            var spacing = VerticalSpacing.nativeStyle(style, modern);
             for (Element page : children(style, "page-layout")) {
                 Paper p = layout(page, mm);
                 return new Paper(p.width, p.height, p.left, p.right, p.top, p.bottom, mm, p.even, spacing);
@@ -166,19 +171,23 @@ public record Paper(double width, double height, double left, double right,
             double unit = 25.4 / mm;
             double w = decimal(style, "pageWidth", LETTER_WIDTH_MM / 25.4);
             double h = decimal(style, "pageHeight", LETTER_HEIGHT_MM / 25.4);
-            double left = decimal(style, "pageOddLeftMargin", 4 / unit);
+            double nativeMargin = 15 / 25.4;
+            double left = decimal(style, "pageOddLeftMargin", nativeMargin);
             double right = w - left - decimal(style, "pagePrintableWidth", w - 2 * left);
             Margins even = null;
-            if (decimal(style, "pageTwosided", 0) != 0) {
-                double inner = decimal(style, "pageEvenLeftMargin", right);
+            if (decimal(style, "pageTwosided", 1) != 0) {
+                double inner = decimal(style, "pageEvenLeftMargin", nativeMargin);
                 even = new Margins(inner * unit, Math.max(0, left + right - inner) * unit,
-                        decimal(style, "pageEvenTopMargin", decimal(style, "pageOddTopMargin", 6 / unit)) * unit,
-                        decimal(style, "pageEvenBottomMargin", decimal(style, "pageOddBottomMargin", 6 / unit)) * unit);
+                        decimal(style, "pageEvenTopMargin", decimal(style, "pageOddTopMargin", nativeMargin)) * unit,
+                        decimal(style, "pageEvenBottomMargin", decimal(style, "pageOddBottomMargin", nativeMargin)) * unit);
             }
             return new Paper(w * unit, h * unit, left * unit, Math.max(0, right * unit),
-                    decimal(style, "pageOddTopMargin", 6 / unit) * unit,
-                    decimal(style, "pageOddBottomMargin", 6 / unit) * unit, mm, even, spacing);
+                    decimal(style, "pageOddTopMargin", nativeMargin) * unit,
+                    decimal(style, "pageOddBottomMargin", nativeMargin) * unit, mm, even, spacing);
         }
-        return LETTER;
+        double space = 1.75, margin = 15 / space;
+        var spacing = modern ? new VerticalSpacing(7, 7, 8.5, 32, 6, 2.5,
+                new StaffSpacing(6.5, 6.5, 3.5, .5, 20)) : VerticalSpacing.DEFAULT;
+        return new Paper(LETTER_WIDTH_MM / space, LETTER_HEIGHT_MM / space, margin, margin, margin, margin, space, null, spacing);
     }
 }

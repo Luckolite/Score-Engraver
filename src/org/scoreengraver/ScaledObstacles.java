@@ -29,7 +29,7 @@ final class ScaledObstacles {
         if (op instanceof Glyph g)
             return g.placed(x + f * g.x(), y + f * g.y(), f);
         if (op instanceof Beam b)
-            return new Beam(x + f * b.x(), y + f * b.y(), x + f * b.endX(), y + f * b.endY(), f * b.thickness(), b.stroke());
+            return new Beam(x + f * b.x(), y + f * b.y(), x + f * b.endX(), y + f * b.endY(), f * b.thickness(), b.stroke(), b.argb());
         if (op instanceof Curve c)
             return new Curve(c.kind(), x + f * c.x(), y + f * c.y(), x + f * c.endX(), y + f * c.endY(),
                     f * c.leftLift(), f * c.rightLift(), f * c.thickness(), c.stroke(), f * c.arm(), f * c.rightArm(), f * c.strokeWidth(), c.argb());
@@ -37,7 +37,7 @@ final class ScaledObstacles {
             return tab.placed(x + f * tab.x(), y + f * tab.y(), f);
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), x + f * t.left(), x + f * t.right(), y + f * t.y(),
-                    t.above(), t.bracket(), t.label(), t.leftHook(), t.rightHook(), f * t.rise());
+                    t.above(), t.bracket(), t.label(), t.leftHook(), t.rightHook(), f * t.rise(), t.appearance());
         return null;
     }
 }

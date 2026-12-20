@@ -1,5 +1,7 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -8,10 +10,8 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Xml.*;
 
-/** Cadence and physical presentation of the printed measure number. */
-public record MeasureNumbers(NavigableMap<Integer, Mode> changes, int interval,
-                             boolean below, Align align, double x, double y,
-                             Score.TextStyle font, boolean points) {
+/** Measure-number rules retain their source cadence, part association and presentation. */
+public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts) {
     enum Mode {
         NONE, SYSTEM, EVERY, INTERVAL;
 
@@ -25,36 +25,241 @@ public record MeasureNumbers(NavigableMap<Integer, Mode> changes, int interval,
         }
     }
 
-    static final MeasureNumbers DEFAULT = new MeasureNumbers(new TreeMap<>(), 1,
-            false, Align.LEFT, 0, -1.6, null, false);
+    enum Relation {
+        TOP, BOTTOM, PART, PART_AND_TOP, PART_AND_BOTTOM;
+
+        static Relation xml(String value) {
+            return switch (value) {
+                case "only-top" -> TOP;
+                case "only-bottom" -> BOTTOM;
+                case "also-top" -> PART_AND_TOP;
+                case "also-bottom" -> PART_AND_BOTTOM;
+                default -> PART;
+            };
+        }
+    }
+
+    enum Visibility { AUTO, SHOW, HIDE }
+
+    record PartSpan(int first, int count) {
+        boolean includes(int staff) { return first <= staff && staff < first + count; }
+
+        int target(int number) { return first + Math.min(count - 1, Math.max(0, number - 1)); }
+    }
+
+    record Appearance(boolean below, Align align, double x, double y, Score.TextStyle font,
+                      boolean points, boolean xmlCoordinates, LabelPlacement.Vertical vertical) {
+        static final Appearance DEFAULT = new Appearance(false, Align.LEFT, 0, -1.6,
+                null, false, false, LabelPlacement.Vertical.BASELINE);
+
+        private double ascent(double size) { return size * (font == null ? 14.0 / 15 : .72); }
+
+        Placed place(String label, double left, double top, double height, double factor, Paper paper) {
+            double size = font == null ? 1.5 : font.size() * (points ? 25.4 / 72 / paper.spaceMm() : factor);
+            var content = font == null ? new StyledText(label)
+                    : new StyledText(label, List.of(new StyledText.Run(label, font.withSize(size))));
+            double rise = ascent(size), drop = size * .25;
+            double inset = switch (vertical) {
+                case TOP -> rise;
+                case MIDDLE -> (rise - drop) / 2;
+                case BOTTOM -> -drop;
+                case BASELINE -> 0;
+            };
+            double rule = top + (below ? height : 0);
+            var caption = new Caption(Credits.Role.MEASURE, content, left + x * (xmlCoordinates ? 1 : factor),
+                    rule + y + inset, size, align);
+            double width = caption.halfWidth() * 2;
+            double start = caption.x() - switch (align) {
+                case LEFT -> 0;
+                case CENTER -> width / 2;
+                case RIGHT -> width;
+            };
+            var bounds = new Expressions.Range(start, start + width,
+                    Math.min(rule, caption.y() - rise), Math.max(rule, caption.y() + drop));
+            double systemTop = bounds.top();
+            // Ordinary native left-edge numbers may extend slightly into the system gap.
+            // Their full outline is retained in the skyline for clearance.
+            if (!xmlCoordinates && !below && font != null && align == Align.LEFT && x == 0 && y == -2
+                    && systemTop >= top - 3.5)
+                systemTop = Math.max(systemTop, top - 3);
+            return new Placed(caption, bounds, systemTop);
+        }
+
+        static Appearance xml(Element element) {
+            var placement = LabelPlacement.musicXml(element);
+            boolean styled = element.hasAttribute("font-size") || element.hasAttribute("font-family")
+                    || element.hasAttribute("font-style") || element.hasAttribute("font-weight")
+                    || element.hasAttribute("color");
+            boolean points = element.hasAttribute("font-size");
+            Score.TextStyle font = null;
+            if (styled) {
+                font = TextMetrics.musicXmlStyle(element, 1.5);
+                if (points) font = font.withSize(xmlPointSize(element.getAttribute("font-size")));
+            }
+            double x = (placement.measureX() == null ? 0 : placement.measureX()) + placement.x();
+            double y = (placement.staffY() == null ? -1.6 : placement.staffY()) + placement.y();
+            return new Appearance(false, placement.align() == null ? Align.LEFT : placement.align(),
+                    x, y, font, points, true, placement.vertical());
+        }
+
+        private static double xmlPointSize(String size) {
+            return switch (size) {
+                case "xx-small" -> 4.6;
+                case "x-small" -> 5.6;
+                case "small" -> 6.7;
+                case "medium" -> 8;
+                case "large" -> 9.6;
+                case "x-large" -> 11.5;
+                case "xx-large" -> 13.8;
+                default -> TextMetrics.points(size, 8);
+            };
+        }
+        static Appearance nativeStyle(Element style) {
+            if (style == null) return DEFAULT;
+            boolean below = text(style, "measureNumberPlacementMode").equals("below-system");
+            Align align = switch (text(style, "measureNumberHPlacement")) {
+                case "center" -> Align.CENTER;
+                case "right" -> Align.RIGHT;
+                default -> Align.LEFT;
+            };
+            var positions = children(style, below ? "measureNumberPosBelow" : "measureNumberPosAbove");
+            Element position = positions.isEmpty() ? null : positions.get(0);
+            double x = position == null ? 0 : value(position.getAttribute("x"), 0);
+            double y = position == null ? (below ? 2 : -1.6) : value(position.getAttribute("y"), below ? 2 : -1.6);
+            boolean explicit = has(style, "measureNumberFontSize") || has(style, "measureNumberFontFace")
+                    || has(style, "measureNumberFontStyle");
+            boolean points = number(style, "measureNumberFontSpatiumDependent", 0) == 0;
+            Score.TextStyle font = explicit ? NativeText.font(style, "measureNumberFont",
+                    new Score.TextStyle(false, false, points ? 8 : 1.5), points) : null;
+            var vertical = LabelPlacement.nativeItem(style, text(style, "measureNumberAlign")).vertical();
+            return new Appearance(below, align, x, y, font, points, false, vertical);
+        }
+
+        Appearance local(Element item) {
+            var placement = LabelPlacement.nativeItem(item);
+            boolean offset = has(item, "offset");
+            boolean alignment = has(item, "align");
+            boolean styled = has(item, "size") || has(item, "fontStyle") || has(item, "family") || has(item, "color");
+            Score.TextStyle base = font == null ? new Score.TextStyle(false, false, points ? 8 : 1.5) : font;
+            return new Appearance(below, alignment && placement.align() != null ? placement.align() : align,
+                    offset ? placement.x() : x, offset ? placement.y() : y,
+                    styled ? NativeText.font(item, "", base, points) : font, points, xmlCoordinates,
+                    alignment ? placement.vertical() : vertical);
+        }
+    }
+
+    record Placed(Caption caption, Expressions.Range bounds, double systemTop) {}
+    record Selection(String label, Appearance appearance) {}
+    record Manual(Visibility visibility, Appearance appearance) {}
+
+    record Rule(Mode mode, int interval, Appearance appearance, Relation relation, int staff,
+                boolean restAlways, boolean restRange) {
+        static final Rule DEFAULT = new Rule(Mode.SYSTEM, 1, Appearance.DEFAULT, Relation.TOP, 1, false, false);
+
+        static Rule xml(Element item, Mode mode) {
+            return new Rule(mode, 1, Appearance.xml(item), Relation.xml(item.getAttribute("system")),
+                    Math.max(1, (int) value(item.getAttribute("staff"), 1)),
+                    "yes".equals(item.getAttribute("multiple-rest-always")),
+                    "yes".equals(item.getAttribute("multiple-rest-range")));
+        }
+
+        boolean shows(int index, boolean systemStart, int restCount, boolean firstMeasure, String label) {
+            if (label.isEmpty() || mode == Mode.NONE) return false;
+            if (mode == Mode.EVERY || restAlways && restCount > 1) return true;
+            if (index == 0 && !firstMeasure && label.equals("1")) return false;
+            if (mode == Mode.SYSTEM) return systemStart;
+            int count = index + 1;
+            try { count = Integer.parseInt(label); } catch (NumberFormatException ignored) {}
+            return Math.floorMod(count - (firstMeasure ? 1 : 0), interval) == 0;
+        }
+    }
+
+    record Track(PartSpan part, List<String> labels, NavigableMap<Integer, Rule> changes,
+                 Map<Integer, Manual> manual) {
+        Track {
+            labels = List.copyOf(labels);
+            changes = java.util.Collections.unmodifiableNavigableMap(new TreeMap<>(changes));
+            manual = Map.copyOf(manual);
+        }
+
+        static Track global(Rule rule, Map<Integer, Manual> manual) {
+            return new Track(null, List.of(), new TreeMap<>(Map.of(0, rule)), manual);
+        }
+
+        Rule at(int measure) {
+            var entry = changes.floorEntry(measure);
+            return entry == null ? null : entry.getValue();
+        }
+    }
+
+    static final MeasureNumbers DEFAULT = new MeasureNumbers(List.of(Track.global(Rule.DEFAULT, Map.of())), List.of());
 
     public MeasureNumbers {
-        changes = java.util.Collections.unmodifiableNavigableMap(new TreeMap<>(changes));
+        tracks = List.copyOf(tracks);
+        parts = List.copyOf(parts);
     }
 
-    static MeasureNumbers xml(NavigableMap<Integer, Mode> changes) {
-        return new MeasureNumbers(changes, 1, false, Align.LEFT, 0, -1.6, null, false);
+    record XmlResult(List<String> labels, MeasureNumbers numbers) {}
+
+    static XmlResult musicXml(Element root, List<Integer> partCounts) {
+        List<String> primary = List.of();
+        List<Track> tracks = new ArrayList<>();
+        List<PartSpan> parts = new ArrayList<>();
+        int earliest = Integer.MAX_VALUE, offset = 0, partIndex = 0;
+        for (Element part : children(root, "part")) {
+            int count = partIndex < partCounts.size() ? partCounts.get(partIndex) : 1;
+            var span = new PartSpan(offset, count);
+            parts.add(span);
+            offset += count;
+            List<String> labels = new ArrayList<>();
+            var changes = new TreeMap<Integer, Rule>();
+            for (Element measure : children(part, "measure")) {
+                String label = measure.hasAttribute("text") ? measure.getAttribute("text") : measure.getAttribute("number");
+                if ("yes".equals(measure.getAttribute("implicit"))) label = "";
+                labels.add(label);
+                for (Element print : children(measure, "print"))
+                    for (Element item : children(print, "measure-numbering")) {
+                        var mode = Mode.xml(item.getTextContent().trim());
+                        if (mode != null) changes.put(labels.size() - 1, Rule.xml(item, mode));
+                    }
+            }
+            if (partIndex++ == 0) primary = List.copyOf(labels);
+            if (!changes.isEmpty()) {
+                earliest = Math.min(earliest, changes.firstKey());
+                tracks.add(new Track(span, labels, changes, Map.of()));
+            }
+        }
+        if (tracks.isEmpty()) return new XmlResult(primary, DEFAULT);
+        if (earliest > 0) {
+            var changes = new TreeMap<Integer, Rule>();
+            changes.put(0, Rule.DEFAULT);
+            changes.put(earliest, new Rule(Mode.NONE, 1, Appearance.DEFAULT, Relation.TOP, 1, false, false));
+            tracks.add(0, new Track(null, List.of(), changes, Map.of()));
+        }
+        return new XmlResult(primary, new MeasureNumbers(tracks, parts));
     }
 
-    static MeasureNumbers nativeStyle(Element style) {
-        Mode mode = number(style, "measureNumberSystem", 1) == 0 ? Mode.INTERVAL : Mode.SYSTEM;
-        boolean below = text(style, "measureNumberPlacementMode").equals("below-system");
-        Align align = switch (text(style, "measureNumberHPlacement")) {
-            case "center" -> Align.CENTER;
-            case "right" -> Align.RIGHT;
-            default -> Align.LEFT;
-        };
-        var positions = children(style, below ? "measureNumberPosBelow" : "measureNumberPosAbove");
-        Element position = positions.isEmpty() ? null : positions.get(0);
-        double x = position == null ? 0 : value(position.getAttribute("x"), 0);
-        double y = position == null ? (below ? 2 : -1.6) : value(position.getAttribute("y"), below ? 2 : -1.6);
-        boolean explicit = has(style, "measureNumberFontSize") || has(style, "measureNumberFontFace")
-                || has(style, "measureNumberFontStyle");
-        boolean points = number(style, "measureNumberFontSpatiumDependent", 0) == 0;
-        Score.TextStyle font = explicit ? NativeText.font(style, "measureNumberFont",
-                new Score.TextStyle(false, false, points ? 8 : 1.5), points) : null;
-        return new MeasureNumbers(new TreeMap<>(Map.of(0, mode)),
-                Math.max(1, number(style, "measureNumberInterval", 5)), below, align, x, y, font, points);
+    static MeasureNumbers nativeScore(Element style, List<Element> measures) {
+        var appearance = Appearance.nativeStyle(style);
+        Mode mode = style != null && number(style, "measureNumberSystem", 1) == 0 ? Mode.INTERVAL : Mode.SYSTEM;
+        int interval = style == null ? 5 : Math.max(1, number(style, "measureNumberInterval", 5));
+        var rule = new Rule(mode, interval, appearance, appearance.below ? Relation.BOTTOM : Relation.TOP, 1, false, false);
+        var manual = new TreeMap<Integer, Manual>();
+        for (int i = 0; i < measures.size(); i++) {
+            Element measure = measures.get(i);
+            Visibility visibility = nativeVisibility(measure);
+            var items = children(measure, "MeasureNumber");
+            Element item = items.isEmpty() ? null : items.get(0);
+            if (item != null && number(item, "visible", 1) == 0) visibility = Visibility.HIDE;
+            if (visibility != Visibility.AUTO || item != null)
+                manual.put(i, new Manual(visibility, item == null ? null : appearance.local(item)));
+        }
+        return new MeasureNumbers(List.of(Track.global(rule, manual)), List.of());
+    }
+
+    static Visibility nativeVisibility(Element measure) {
+        int mode = (int) value(text(measure, "measureNumberMode"), 0);
+        return mode == 0 ? Visibility.AUTO : mode == 1 ? Visibility.SHOW : Visibility.HIDE;
     }
 
     private static double value(String text, double fallback) {
@@ -66,45 +271,52 @@ public record MeasureNumbers(NavigableMap<Integer, Mode> changes, int interval,
         }
     }
 
-    boolean shows(int index, boolean systemStart, boolean firstMeasure, String label) {
-        var change = changes.floorEntry(index);
-        Mode mode = change == null ? Mode.SYSTEM : change.getValue();
-        if (label.isEmpty() || mode == Mode.NONE) return false;
-        if (mode == Mode.EVERY) return true;
-        if (index == 0 && !firstMeasure && label.equals("1")) return false;
-        if (mode == Mode.SYSTEM) return systemStart;
-        int count = index + 1;
-        try { count = Integer.parseInt(label); } catch (NumberFormatException ignored) {}
-        return Math.floorMod(count - (firstMeasure ? 1 : 0), interval) == 0;
+    List<Selection> select(List<String> global, int measure, boolean systemStart, int restCount,
+                           boolean enabled, boolean first, Integer staff, BitSet visible) {
+        List<Selection> selected = null;
+        for (Track track : tracks) {
+            var rule = track.at(measure);
+            if (rule == null || staff != null && !matches(track, rule, staff, visible)) continue;
+            List<String> labels = track.part == null ? global : track.labels;
+            String label = label(labels, measure);
+            var manual = track.manual.get(measure);
+            Visibility override = manual == null ? Visibility.AUTO : manual.visibility;
+            if (label.isEmpty() || override == Visibility.HIDE || (override != Visibility.SHOW
+                    && (!enabled || !rule.shows(measure, systemStart, restCount, first, label)))) continue;
+            if (restCount > 1 && rule.restRange) {
+                String end = label(labels, measure + restCount - 1);
+                if (!end.isEmpty() && !end.equals(label)) label += "\u2013" + end;
+            }
+            var appearance = manual != null && manual.appearance != null ? manual.appearance : rule.appearance;
+            var selection = new Selection(label, appearance);
+            if (selected == null) selected = new ArrayList<>();
+            if (!selected.contains(selection)) selected.add(selection);
+        }
+        return selected == null ? List.of() : List.copyOf(selected);
     }
 
-    Caption caption(String label, double left, double top, double height, double factor, Paper paper) {
-        double size = font == null ? 1.5 : font.size() * (points ? 25.4 / 72 / paper.spaceMm() : factor);
-        StyledText content = font == null ? new StyledText(label)
-                : new StyledText(label, List.of(new StyledText.Run(label, font.withSize(size))));
-        return new Caption(Credits.Role.MEASURE, content, left + x * factor,
-                top + (below ? height : 0) + y, size, align);
+    private static String label(List<String> labels, int measure) {
+        return measure < labels.size() ? labels.get(measure) : Integer.toString(measure + 1);
     }
 
-    double systemTop(Expressions.Range bounds, double top) {
-        // Standard left-edge numbers can project slightly into the system gap.
-        // The full outlines remain in the horizontal skyline for clearance.
-        if (!below && font != null && align == Align.LEFT && x == 0 && y == -2
-                && bounds.top() >= top - 3.5)
-            return Math.max(bounds.top(), top - 3);
-        return bounds.top();
-    }
-
-    Expressions.Range bounds(Caption number, double top, double height) {
-        double width = number.halfWidth() * 2;
-        double left = number.x() - switch (align) {
-            case LEFT -> 0;
-            case CENTER -> width / 2;
-            case RIGHT -> width;
+    private boolean matches(Track track, Rule rule, int staff, BitSet visible) {
+        int leading = visible.nextSetBit(0), last = visible.length() - 1;
+        int part = track.part == null ? -1 : track.part.target(rule.staff);
+        return switch (rule.relation) {
+            case PART -> staff == part;
+            case TOP -> staff == systemTarget(leading, rule.staff, visible);
+            case BOTTOM -> staff == systemTarget(last, rule.staff, visible);
+            case PART_AND_TOP -> staff == part || staff == systemTarget(leading, rule.staff, visible);
+            case PART_AND_BOTTOM -> staff == part || staff == systemTarget(last, rule.staff, visible);
         };
-        double ascent = number.y() - number.size() * (font == null ? 14.0 / 15 : .72);
-        double descent = number.y() + number.size() * .25;
-        double rule = top + (below ? height : 0);
-        return new Expressions.Range(left, left + width, Math.min(rule, ascent), Math.max(rule, descent));
+    }
+
+    private int systemTarget(int edge, int staff, BitSet visible) {
+        for (PartSpan span : parts)
+            if (span.includes(edge)) {
+                int target = span.target(staff);
+                return visible.get(target) ? target : edge;
+            }
+        return edge;
     }
 }

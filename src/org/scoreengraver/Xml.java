@@ -16,10 +16,14 @@ final class Xml {
 
     static Element parse(InputStream input) throws IOException, SAXException, ParserConfigurationException {
         var factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        // Android's built-in DOM parser uses a non-expanding XML pull parser
+        // and does not expose the desktop JAXP feature switches.
+        if (!factory.getClass().getName().equals("org.apache.harmony.xml.parsers.DocumentBuilderFactoryImpl")) {
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        }
         factory.setExpandEntityReferences(false);
         var builder = factory.newDocumentBuilder();
         builder.setEntityResolver((id, system) -> { throw new SAXException("External XML disabled"); });
@@ -52,7 +56,9 @@ final class Xml {
 
     static String text(Element e, String tag, String absent) {
         Element child = first(e, tag);
-        return child == null ? absent : child.getTextContent().trim();
+        if (child == null) return absent;
+        String value = child.getTextContent();
+        return value == null ? "" : value.trim();
     }
 
     static int number(Element e, String tag, int fallback) {

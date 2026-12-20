@@ -53,17 +53,17 @@ public final class Layout {
     static Prepared prepare(Score score, Paper paper) {
         Prepared full = prepare(score, paper, null);
         if (score.visibility() != StaffVisibility.FIT || score.staves().size() == 1) return full;
-        BitSet compact = Pagination.overfull(full.boxes(), paper);
+        BitSet compact = Pagination.overfull(full.boxes(), paper, score.numbering().pageNumbers());
         return compact.isEmpty() ? full : prepare(score, paper, compact);
     }
 
     private static Prepared prepare(Score score, Paper paper, BitSet compact) {
         Layout layout = new Layout(score, 10, paper.systemArea());
         Scene scene = layout.systems(paper.width(), true, null, null, compact);
-        var adjustments = Pagination.staffAdjustments(layout.boxes, paper, score.systemLayout(), layout.staffDistance - 4);
+        var adjustments = Pagination.staffAdjustments(layout.boxes, paper, score.systemLayout(), layout.staffDistance - 4, score.numbering().pageNumbers());
         double[] compression = null;
         for (int pass = 0; pass < 2; pass++) {
-            compression = Pagination.compression(layout.boxes, paper, compression);
+            compression = Pagination.compression(layout.boxes, paper, score.systemLayout(), compression, score.numbering().pageNumbers());
             if (compression == null && (pass > 0 || adjustments == null)) break;
             layout = new Layout(score, 10, paper.systemArea());
             scene = layout.systems(paper.width(), true, compression, adjustments, compact);
@@ -161,6 +161,16 @@ public final class Layout {
         }
     }
 
+    private int ordinaryStaves(int first, int end, BitSet occupied, boolean sourcePaper) {
+        int count = score.staves().size();
+        if (!sourcePaper || count != occupied.cardinality()) return 0;
+        var hints = score.systemLayout();
+        if (count > 1 && (!hints.gaps().isEmpty() || !hints.staffSizes().isEmpty() || !hints.spacers().isEmpty())) return 0;
+        for (var staff : score.staves())
+            if (staff.subList(first, end).stream().anyMatch(bar -> bar.lines() != 5 || bar.tab())) return 0;
+        return count;
+    }
+
     private static double maxHeight(List<Bar> bars, int first, int end) {
         double height = 0;
         for (int i = first; i < end; i++) height = Math.max(height, bars.get(i).height());
@@ -197,6 +207,47 @@ public final class Layout {
         return bottom;
     }
 
+    private double horizontalBox(int measure, SystemLayout.HorizontalGroup group, double top,
+                                 double left, double width) {
+        int firstInk = ink.size(), firstAnchor = anchors.size();
+        double rowTop = top;
+        if (!group.leadingFrames().isEmpty()) {
+            rowTop = Heading.standalone(ink, group.leadingFrames(), top, paper, width);
+            var last = group.leadingFrames().get(group.leadingFrames().size() - 1);
+            rowTop += Math.max(0, last.interFrameGap() - last.bottomGap());
+        }
+        int bar = Math.min(measure, score.staves().get(0).size() - 1);
+        int count = score.staves().size();
+        var shown = new BitSet(count);
+        for (int staff = 0; staff < count; staff++)
+            if (score.systemLayout().display(staff, bar, bar + 1) == SystemLayout.StaffDisplay.SHOW) shown.set(staff);
+        if (shown.isEmpty()) shown.set(0);
+        double[] tops = new double[count], bottoms = new double[count];
+        double bottom = rowTop;
+        int previous = -1;
+        for (int staff = shown.nextSetBit(0); staff >= 0; staff = shown.nextSetBit(staff + 1)) {
+            if (previous >= 0) {
+                var spacing = paper.spacing().staves();
+                double gap = spacing == null ? Math.max(2, staffDistance - (bottoms[previous] - tops[previous]))
+                        : spacing.gap(score.braced(previous, staff), 0);
+                bottom += gap;
+            }
+            tops[staff] = bottom;
+            bottom += score.staves().get(staff).get(bar).height() * score.systemLayout().staffSize(staff, bar);
+            bottoms[staff] = bottom;
+            previous = staff;
+        }
+        for (var frame : group.frames()) bottom = Math.max(bottom, rowTop + frame.naturalHeight(paper));
+        double labelEdge = left - labelShift;
+        score.names().draw(ink, measure, labelEdge, labelEdge - paper.left(), tops, bottoms, shown);
+        new HorizontalFrame.Placement(group.frames(), left).draw(ink, rowTop, bottom, paper, paper.left(), width - paper.right());
+        // A horizontal-only row has normal system spacing and no playback anchors.
+        boxes.add(new Pagination.SystemBox(measure, measure, group.pageBefore(), top, bottom, 2,
+                firstInk, ink.size(), firstAnchor, firstAnchor, 1, rowTop - top, 0, 0, false, 0,
+                group.leadingFrames()));
+        return bottom;
+    }
+
     private Scene systems(double width, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments,
                           BitSet compact) {
         if (!Double.isFinite(width) || width < 30) throw new StaffFit.NoRoom("Page too narrow");
@@ -222,12 +273,20 @@ public final class Layout {
         for (int i = 0; i < count; i++) expressions.add(new Expressions());
         for (int first = 0; first < grids.size();) {
             var frameGroups = score.systemLayout().frameGroups(first, false);
-            var attachedFrames = paged ? frameGroups.attached() : score.systemLayout().framesAt(first);
-            if (paged) {
-                for (var group : frameGroups.independent()) {
+            boolean horizontalRows = !score.systemLayout().horizontalIndependent(first, grids.size()).isEmpty();
+            var attachedFrames = paged || horizontalRows ? frameGroups.attached() : score.systemLayout().framesAt(first);
+            for (var row : score.systemLayout().independentFrames(first, false)) {
+                if (row instanceof SystemLayout.FrameGroup group) {
+                    if (!paged && !horizontalRows) continue;
                     previousBottom = frameBox(first, group, Math.max(y, previousBottom + 2), width);
-                    y = previousBottom + 4;
+                } else if (row instanceof SystemLayout.HorizontalGroup group) {
+                    previousBottom = horizontalBox(first, group, Math.max(y, previousBottom + 2), plans[first].left(), width);
                 }
+                if (horizontalRows) {
+                    previousRule = previousBottom;
+                    previous = null;
+                }
+                y = previousBottom + 4;
             }
             int firstInk = ink.size(), firstAnchor = anchors.size();
             double inkTop = y, minimumGap = 0;
@@ -242,9 +301,9 @@ public final class Layout {
                 for (int i = first; i < end; i++)
                     if (!rests.interior(i)) grids.set(i, grids.get(i).compact());
             }
-            double left = plan.left() + horizontal.frameWidth(first), header = plan.header();
+            double left = plan.left() + horizontal.openingFrameWidth(first), header = plan.header();
             var horizontalPlacements = new ArrayList<HorizontalFrame.Placement>();
-            var openingFrames = score.systemLayout().horizontalBefore(first);
+            var openingFrames = score.systemLayout().openingFrames(first);
             if (!openingFrames.isEmpty()) horizontalPlacements.add(new HorizontalFrame.Placement(openingFrames, plan.left()));
             double scale = horizontal.justify(grids, first, end, plan, header, lyrics, shared);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
@@ -286,7 +345,8 @@ public final class Layout {
                 if (staff > leading && occupied.get(staff)) {
                     Double gap = score.systemLayout().staffGap(first, staff);
                     int above = occupied.previousSetBit(staff - 1);
-                    var spacing = paper.spacing().staves();
+                    var spacing = adjustment != null && adjustment.spacingOverride() != null
+                            ? adjustment.spacingOverride() : paper.spacing().staves();
                     boolean braced = score.braced(above, staff);
                     boolean flexible = gap == null && !braced;
                     if (flexible) flexibleGaps++;
@@ -319,9 +379,7 @@ public final class Layout {
                 int anchorStart = anchors.size();
                 double right = plan.right() + (plan.trailer().warnsClef(bars, end) ? 0 : plan.trailer().clefSpace());
                 Expressions marks = expressions.get(staff);
-                var numberStyle = score.numbering().appearance();
-                boolean numberStaff = staff == (numberStyle.below() ? occupied.length() - 1 : leading);
-                var measureNumbers = new ArrayList<Caption>();
+                var measureNumbers = new ArrayList<MeasureNumbers.Placed>();
                 double x = left + header;
                 var extent = new Expressions.Extent(top - headerPadding,
                         top + start.height() + headerPadding, new Skyline(width / factor, top, top + start.height()));
@@ -349,7 +407,7 @@ public final class Layout {
                         StaffRules currentPattern = score.systemLayout().rulesAt(staff, i);
                         boolean framed = i != first && horizontal.hasFrameBefore(i);
                         double frameGap = framed ? horizontal.frameWidth(i) : 0;
-                        if (frameGap > 0) {
+                        if (framed) {
                             if (staff == leading)
                                 horizontalPlacements.add(new HorizontalFrame.Placement(score.systemLayout().horizontalBefore(i), x));
                             if (i > section) {
@@ -372,15 +430,6 @@ public final class Layout {
                         }
                         Grid grid = grids.get(i);
                         double measureStart = i == first ? left : x;
-                        if (numberStaff && printed) {
-                            String number = score.numbering().measure(i, i == first);
-                            if (!number.isEmpty()) {
-                                var caption = numberStyle.caption(number, measureStart, top * factor,
-                                        start.height() * factor, factor, paper);
-                                measureNumbers.add(caption);
-                                marks.reserveNumber(numberStyle.bounds(caption, top * factor, start.height() * factor), factor);
-                            }
-                        }
                         if (i != first && horizontal.frameHeader(i)) {
                             var renewed = new Signatures.Header(score, i, visible);
                             double renewedWidth = horizontal.frameHeaderWidth(i);
@@ -413,6 +462,12 @@ public final class Layout {
                         if (i + 1 == end)
                             span = right - x - Barlines.closing(score.form(), end);
                         int restCount = rests.count(i);
+                        if (printed) for (var number : score.numbering().marks(i, i == first, restCount, staff, occupied)) {
+                            var placed = number.appearance().place(number.label(), measureStart, top * factor,
+                                    bars.get(i).height() * factor, factor, paper);
+                            measureNumbers.add(placed);
+                            marks.reserveNumber(placed.bounds(), factor);
+                        }
                         int next = i + Math.max(1, restCount);
                         x += span + Barlines.closing(score.form(), next);
                         if (next < end && shared[i] > 0) {
@@ -487,9 +542,9 @@ public final class Layout {
                 double edge = extent.top();
                 double bottomEdge = extent.bottom();
                 for (var number : measureNumbers) {
-                    ink.add(number);
-                    var bounds = numberStyle.bounds(number, top, start.height() * factor);
-                    edge = Math.min(edge, numberStyle.systemTop(bounds, top));
+                    ink.add(number.caption());
+                    var bounds = number.bounds();
+                    edge = Math.min(edge, number.systemTop());
                     bottomEdge = Math.max(bottomEdge, bounds.bottom());
                     skyline.include(bounds.left(), bounds.right(), bounds.top(), bounds.bottom());
                 }
@@ -502,7 +557,7 @@ public final class Layout {
                     if (!attachedFrames.isEmpty()) {
                         var openingCredits = first == 0 && (!paged || frameGroups.independent().isEmpty())
                                 ? score.credits() : List.<Credits.Entry>of();
-                        edge = Heading.frames(ink, attachedFrames, edge, paper, width, openingCredits);
+                        edge = Heading.frames(ink, attachedFrames, edge, paper, width, openingCredits, top - edge);
                         skyline.include(0, width, edge, top);
                     } else if (first == 0 && (!paged || frameGroups.independent().isEmpty()))
                         edge = heading.above(ink, edge);
@@ -568,7 +623,7 @@ public final class Layout {
             var closingFrames = score.systemLayout().horizontalAfter(end, grids.size());
             if (!closingFrames.isEmpty()) horizontalPlacements.add(new HorizontalFrame.Placement(closingFrames, staffEnd));
             for (var placement : horizontalPlacements)
-                placement.draw(ink, tops[leading], bottoms[occupied.length() - 1], paper);
+                placement.draw(ink, tops[leading], bottoms[occupied.length() - 1], paper, paper.left(), width - paper.right());
             double labelEdge = left - labelShift;
             score.names().draw(ink, first, labelEdge, labelEdge - paper.left(), tops, bottoms, opening);
             groups.draw(ink, left, tops, bottoms, opening);
@@ -593,22 +648,29 @@ public final class Layout {
             }
             if (run >= 0) ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], score.form().strokes().light()));
             if (end == grids.size()) {
-                var trailing = paged ? score.systemLayout().frameGroups(end, true).attached()
+                boolean horizontalTail = !score.systemLayout().horizontalIndependent(end, grids.size()).isEmpty();
+                var trailing = paged || horizontalTail ? score.systemLayout().frameGroups(end, true).attached()
                         : score.systemLayout().framesAt(end);
                 previousBottom = Heading.trailing(ink, trailing, previousBottom, paper, width);
-                if (!(paged && score.numbering().running().suppliesRights()))
+                if (!(paged && score.numbering().running().suppliesRights(score.numbering().pageNumbers().side(0))))
                     previousBottom = heading.below(ink, previousBottom);
             }
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before() == Break.PAGE,
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), occupied.cardinality(),
                     tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1], flexibleGaps,
-                    first > 0 && grids.get(first).before() == Break.AUTO, count == 1 && sourcePaper
-                            && score.staves().get(0).subList(first, end).stream().allMatch(b -> b.lines() == 5 && !b.tab())));
+                    first > 0 && grids.get(first).before() == Break.AUTO,
+                    ordinaryStaves(first, end, occupied, sourcePaper)));
             previousRule = bottomLine;
             y = bottomLine + 16;
-            if (paged && end == grids.size()) {
-                for (var group : score.systemLayout().frameGroups(end, true).independent()) {
-                    previousBottom = frameBox(end, group, Math.max(y, previousBottom + 2), width);
+            if (end == grids.size()) {
+                boolean horizontalTail = !score.systemLayout().horizontalIndependent(end, grids.size()).isEmpty();
+                for (var row : score.systemLayout().independentFrames(end, true)) {
+                    if (row instanceof SystemLayout.FrameGroup group) {
+                        if (!paged && !horizontalTail) continue;
+                        previousBottom = frameBox(end, group, Math.max(y, previousBottom + 2), width);
+                    } else if (row instanceof SystemLayout.HorizontalGroup group) {
+                        previousBottom = horizontalBox(end, group, Math.max(y, previousBottom + 2), plan.left(), width);
+                    }
                     y = previousBottom + 6;
                 }
             }

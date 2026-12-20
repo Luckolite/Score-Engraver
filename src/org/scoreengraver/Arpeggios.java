@@ -40,13 +40,34 @@ final class Arpeggios {
         final int origin, count;
         RollStyle style = RollStyle.NORMAL;
         double dx, dy, extendTop, extendBottom;
+        int color = NoteColors.BLACK;
+        Double authoredX;
+        double relativeX;
+        LabelPlacement upperPosition = LabelPlacement.AUTO, lowerPosition = LabelPlacement.AUTO;
+        Anchor upperHead, lowerHead;
         double right = Double.NEGATIVE_INFINITY;
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
         Span(int origin, int count) { this.origin = origin; this.count = count; }
-        void include(Anchor a) {
+        void include(Anchor a, LabelPlacement position, double headRadius) {
             right = Math.max(right, a.headX());
-            high = Math.min(high, a.y());
-            low = Math.max(low, a.y());
+            if (a.y() < high || a.y() == high && !position.equals(LabelPlacement.AUTO)) {
+                high = a.y();
+                upperHead = a;
+                upperPosition = position;
+            }
+            if (a.y() > low || a.y() == low && !position.equals(LabelPlacement.AUTO)) {
+                low = a.y();
+                lowerHead = a;
+                lowerPosition = position;
+            }
+            if (authoredX == null && position.measureX() != null)
+                authoredX = a.headX() - headRadius + (position.measureX() + position.x()) * a.staffScale();
+            if (relativeX == 0 && position.x() != 0) relativeX = position.x() * a.staffScale();
+        }
+
+        double edge(Anchor head, LabelPlacement position, double natural) {
+            double baseline = position.staffY() == null ? natural : head.top() + position.staffY() * head.staffScale();
+            return baseline + position.y() * head.staffScale();
         }
     }
 
@@ -97,12 +118,14 @@ final class Arpeggios {
                     : new Key(roll.part(), roll.number(), "");
             Span span = column.spans.computeIfAbsent(key, k -> new Span(a.staff(), roll.staffSpan()));
             if (roll.style() != RollStyle.NORMAL) span.style = roll.style();
+            if (roll.argb() != NoteColors.BLACK) span.color = roll.argb();
             var placement = event.style().placement();
             span.dx = placement.chord().x() + placement.roll().x();
             span.dy = placement.roll().y();
             span.extendTop = roll.extendTop();
             span.extendBottom = roll.extendBottom();
-            span.include(a);
+            span.include(a, roll.position(), event.style().head().printedRadius(event.headValue())
+                    * event.headScale() * a.staffScale());
         }
         for (int bar = first; bar < end; bar++) {
             var attacks = bars.remove(bar);
@@ -111,14 +134,19 @@ final class Arpeggios {
                 for (Span span : column.spans.values()) {
                     // MSCX annotates only the initiating chord, not the lower staves.
                     for (Anchor a : column.notes)
-                        if (a.staff() > span.origin && a.staff() - span.origin < span.count) span.include(a);
-                    double x = column.notes.get(0).x() - column.bearing - (1.15 + reach(span.style)) + span.dx;
+                        if (a.staff() > span.origin && a.staff() - span.origin < span.count)
+                            span.include(a, LabelPlacement.AUTO, 0);
+                    double naturalX = column.notes.get(0).x() - column.bearing - (1.15 + reach(span.style)) + span.dx;
+                    double x = span.authoredX == null ? naturalX + span.relativeX : span.authoredX;
                     // A displaced roll on the far side must clear the printed head.
                     if (x > span.right) x = Math.max(x, span.right + 1.15);
                     double pad = span.style == RollStyle.STRAIGHT_UP || span.style == RollStyle.STRAIGHT_DOWN ? .78 : .62;
-                    double top = span.high - pad + span.dy - span.extendTop;
-                    double bottom = span.low + pad + span.dy + span.extendBottom;
-                    if (bottom > top) ink.add(new Arpeggio(x, top, bottom, span.style));
+                    double naturalTop = span.high - pad + span.dy - span.extendTop;
+                    double naturalBottom = span.low + pad + span.dy + span.extendBottom;
+                    double top = span.edge(span.upperHead, span.upperPosition, naturalTop);
+                    double bottom = span.edge(span.lowerHead, span.lowerPosition, naturalBottom);
+                    if (bottom <= top) { top = naturalTop; bottom = naturalBottom; }
+                    if (bottom > top) ink.add(new Arpeggio(x, top, bottom, span.style, span.color));
                 }
             }
         }

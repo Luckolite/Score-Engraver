@@ -10,6 +10,41 @@ tests. To include the print backend, supply `--font path/to/Bravura.otf`.
 The engine itself needs only Java. See the [guide](README.md#run-locally)
 for direct Java commands and the [API](README.md#java-api) for embedding.
 
+## Android rendering
+
+The native Android backend lives in [android/src](../android/src/). Compile it
+with the regular engine sources, excluding the desktop-only `Main.java`,
+`Pdf.java`, `PdfDrawing.java` and `PdfText.java`. Provide the same SMuFL font
+as an Android `Typeface`.
+
+```java
+var renderer = new AndroidRenderer(Typeface.createFromAsset(assets, "Bravura.otf"));
+var pages = Layout.pages(score, score.paper());
+renderer.draw(canvas, pages.get(0).scene(), 8); // Eight canvas units per staff space.
+renderer.pdf(pages, score.paper().spaceMm(), output);
+```
+
+`AndroidRenderer` reuses `Drawing` for native Canvas paths, music outlines,
+styled text and images. Its PDF pages use the physical paper size rounded to
+points, as required by Android's PDF API. The layout and event coordinates
+are shared with SVG and the desktop PDF backend.
+
+The current Android test target is API 35. Older Android API compatibility
+still requires verification and Java library API adaptation. Run the smoke
+suite against an isolated API 35+ emulator with the Android SDK 35 platform,
+recent build tools, a JDK 17+, and a SMuFL font:
+
+```sh
+python tools/check_android.py --sdk /path/to/Android/Sdk --font Bravura.otf --port 5064 --serial emulator-5564
+```
+
+The test app compares native and JDK SVG scene fingerprints, verifies the
+page count and dimensions through Android's PDF reader, and renders every
+bundled score to a Canvas bitmap. It also checks that the Android XML parser
+does not expand internal or external entities. The test app has no external
+service or network permission. Artifacts and fingerprints go to
+`build/android-check` by default.
+
 ## Follow a score through the engine
 
 All classes below live in [org.scoreengraver](../src/org/scoreengraver/).

@@ -36,6 +36,7 @@ public final class MusicXml {
         StaffGroups groups = new StaffGroups();
         FormReader form = new FormReader(EndingStyle.Defaults.musicXml(root));
         List<List<Bar>> result = new ArrayList<>();
+        List<Integer> partCounts = new ArrayList<>();
         for (Element part : children(root, "part")) {
             Set<String> written = beamSupport.isPresent() ? Set.of() : writtenBeams(part);
             List<Staff> group = new ArrayList<>();
@@ -150,6 +151,7 @@ public final class MusicXml {
             if (group.size() > 1) octaves.apply(group.stream().map(s -> s.bars).toList());
             form.musicXml(part, result.size(), group.size());
             groups.part(part, result.size(), group.size());
+            partCounts.add(group.size());
             for (int index = 0; index < group.size(); index++) {
                 Staff staff = group.get(index);
                 staff.tuplets.finishPart(staff.bars);
@@ -159,8 +161,9 @@ public final class MusicXml {
         }
         var grouping = groups.finish(root);
         var paper = Paper.musicXml(root);
+        var numbering = Numbering.musicXml(root, images, partCounts);
         return new Score(result, grouping.symbols(), grouping.joins(), paper,
-                form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper), Numbering.musicXml(root, images),
+                form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper, numbering.pageNumbers().blankBefore(0) > 0), numbering,
                 groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
                 layout.finish(), grouping.mensurstriche(), HorizontalStyle.musicXml(root));
     }
@@ -403,7 +406,8 @@ public final class MusicXml {
                                 case "down" -> RollStyle.DOWN;
                                 default -> RollStyle.NORMAL;
                             };
-                    roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0, shape);
+                    roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0, shape, 0, 0,
+                            NoteColors.color(group, NoteColors.BLACK), LabelPlacement.musicXml(group));
                     continue;
                 }
                 boolean release = finalBar && group.getTagName().equals("tied")
@@ -447,7 +451,7 @@ public final class MusicXml {
                         side = "";
                     } else name = Articulations.musicXml(mark);
                     if (!name.startsWith("jazz/")) name = MarkAppearance.musicXml(name, mark);
-                    else name = MarkAppearance.write(name, NoteColors.color(mark, NoteColors.BLACK));
+                    else name = MarkAppearance.write(name, NoteColors.color(mark, NoteColors.BLACK), 1, LabelPlacement.musicXml(mark));
                     if (group.getTagName().equals("ornaments")) name = OrnamentSigns.following(mark).attach(name);
                     marks.add(Articulations.placed(name, side));
                 }
@@ -455,11 +459,15 @@ public final class MusicXml {
         var beamTags = children(e, "beam");
         List<String> beams = beamTags.stream().map(Node::getTextContent).toList();
         BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
+        Notehead head = Notehead.fromNote(e);
+        HeadType headType = HeadType.musicXml(e, value, writtenType);
+        NoteColors colors = NoteColors.musicXml(e);
+        HeadLabel headLabel = HeadLabel.musicXml(e, head, headType.value(value), colors.head());
         return new Event(onset, duration, voice, step, alter, Accidental.musicXml(e, appearance),
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
-                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, appearance.size(e), HeadParentheses.musicXml(e),
-                        BeamShape.musicXml(beamTags), NoteColors.musicXml(e), HeadType.musicXml(e, value, writtenType), writtenType));
+                        head, unpitched, placement, tremolo, bend, appearance.size(e), HeadParentheses.musicXml(e),
+                        BeamShape.musicXml(beamTags), colors, headType, writtenType, headLabel, GraceOrder.musicXmlAfter(e)));
     }
 }

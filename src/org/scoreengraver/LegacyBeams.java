@@ -11,7 +11,7 @@ import static org.scoreengraver.Xml.*;
 final class LegacyBeams {
     private LegacyBeams() {}
 
-    static Map<Element, List<String>> read(Element layer) {
+    static Map<Element, List<String>> read(Element layer, GraceOrder.NativeVoice order) {
         var tags = layer.getElementsByTagName("Beam");
         if (tags.getLength() == 0) return Map.of();
         Map<String, List<Element>> groups = new HashMap<>();
@@ -22,6 +22,11 @@ final class LegacyBeams {
             String id = beam.getTextContent().trim();
             if (id.isEmpty()) continue;
             groups.computeIfAbsent(id, k -> new ArrayList<>()).add(chord);
+        }
+        if (!order.originalIndices().isEmpty()) {
+            Map<Element, Integer> positions = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < order.items().size(); i++) positions.put(order.items().get(i), i);
+            for (var chords : groups.values()) chords.sort(java.util.Comparator.comparingInt(chord -> positions.getOrDefault(chord, Integer.MAX_VALUE)));
         }
         Map<Element, List<String>> markers = new HashMap<>();
         for (var chords : groups.values()) {

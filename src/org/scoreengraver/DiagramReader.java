@@ -52,7 +52,9 @@ final class DiagramReader {
                 else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
             }
         }
-        return reader.finish(false, new Legend(label, right, unplayed), 1, true, reader.dimensions(frame), Spacing.DEFAULT);
+        return reader.finish(false, new Legend(label, right, unplayed), 1, true, reader.dimensions(frame), Spacing.DEFAULT)
+                .withPosition(new Position(LabelPlacement.musicXml(frame), false, true))
+                .withBoardColor(NoteColors.color(frame, NoteColors.BLACK));
     }
 
     // Frame dimensions describe the grid. Markers, position labels and
@@ -81,12 +83,18 @@ final class DiagramReader {
     }
 
     record Defaults(int strings, int rows, boolean horizontal, boolean right, String suffix, double scale,
-                    boolean nut, boolean below, Geometry geometry, Scene.Align chordAlign, Spacing spacing) {
+                    boolean nut, boolean below, Geometry geometry, Scene.Align chordAlign, Spacing spacing, Score.TextStyle numberStyle) {
         Defaults(int strings, int rows, boolean horizontal) {
-            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT, Scene.Align.CENTER, Spacing.DEFAULT);
+            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT, Scene.Align.CENTER, Spacing.NATIVE, NUMBER_STYLE);
         }
 
         static Defaults read(Element root) {
+            return read(root, root.getAttribute("version"));
+        }
+
+        static Defaults read(Element root, String version) {
+            Geometry base = version.startsWith("2.") || version.startsWith("3.")
+                    ? Geometry.NATIVE_LEGACY : Geometry.DEFAULT;
             for (Element style : children(root, "Style"))
                 return new Defaults(number(style, "fretStrings", 6), number(style, "fretFrets", 4),
                         DiagramReader.horizontal(text(style, "fretOrientation"), false),
@@ -94,11 +102,11 @@ final class DiagramReader {
                         number(style, "fretUseCustomSuffix", 0) == 1 ? text(style, "fretCustomSuffix", "fr") : "",
                         decimal(style, "fretMag", 1), number(style, "fretNut", 1) != 0,
                         Set.of("1", "below").contains(text(style, "fretPlacement")),
-                        new Geometry(decimal(style, "fretStringSpacing", Geometry.DEFAULT.stringGap()),
-                                decimal(style, "fretFretSpacing", Geometry.DEFAULT.fretGap()),
-                                decimal(style, "fretDotSpatiumSize", Geometry.DEFAULT.dotDiameter()),
-                                decimal(style, "fretNutThickness", Geometry.DEFAULT.nutWidth()),
-                                decimal(style, "barreLineWidth", Geometry.DEFAULT.barreLineWidth()),
+                        new Geometry(decimal(style, "fretStringSpacing", base.stringGap()),
+                                decimal(style, "fretFretSpacing", base.fretGap()),
+                                decimal(style, "fretDotSpatiumSize", base.dotDiameter()),
+                                decimal(style, "fretNutThickness", base.nutWidth()),
+                                decimal(style, "barreLineWidth", base.barreLineWidth()),
                                 number(style, "barreAppearanceSlur", 0) != 0,
                                 number(style, "fretStyleExtended", 0) != 0),
                         switch (text(style, "chordAlignmentToFretboard")) {
@@ -106,10 +114,19 @@ final class DiagramReader {
                             case "right" -> Scene.Align.RIGHT;
                             default -> Scene.Align.CENTER;
                         },
-                        new Spacing(decimal(style, "harmonyFretDist", 0), decimal(style, "fretY", 0),
-                                decimal(style, "fretMinDistance", Spacing.DEFAULT.clearance())));
-            return new Defaults(6, 4, false);
+                        new Spacing(decimal(style, "harmonyFretDist", Spacing.NATIVE.chord()), decimal(style, "fretY", Spacing.NATIVE.staff()),
+                                decimal(style, "fretMinDistance", Spacing.NATIVE.clearance())), DiagramReader.numberStyle(style));
+            return new Defaults(6, 4, false, false, "", 1, true, false, base, Scene.Align.CENTER, Spacing.NATIVE, NUMBER_STYLE);
         }
+    }
+
+    private static Score.TextStyle numberStyle(Element style) {
+        double points = TextMetrics.points(text(style, "fretDiagramFretNumberFontSize"), 6);
+        int flags = number(style, "fretDiagramFretNumberFontStyle", 0);
+        var family = TextFonts.parse(text(style, "fretDiagramFretNumberFontFace"));
+        if (points == 6 && flags == 0 && family.isEmpty()) return NUMBER_STYLE;
+        return new Score.TextStyle((flags & 1) != 0, (flags & 2) != 0, NUMBER_STYLE.size() * points / 6,
+                Enclosure.NONE, family, TextDecoration.nativeFlags(flags));
     }
 
     static FretDiagram nativeItem(Element item, Defaults defaults) {
@@ -164,8 +181,18 @@ final class DiagramReader {
         }
         String label = reader.first == 1 ? "" : reader.first + defaults.suffix;
         return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal),
-                new Legend(label, defaults.right, "x", defaults.chordAlign), decimal(item, "mag", defaults.scale),
-                number(item, "showNut", defaults.nut ? 1 : 0) != 0, defaults.geometry, defaults.spacing);
+                new Legend(label, defaults.right, "x", defaults.chordAlign, HarmonyFonts.BASE, false, defaults.numberStyle),
+                decimal(item, "mag", defaults.scale),
+                number(item, "showNut", defaults.nut ? 1 : 0) != 0, defaults.geometry, defaults.spacing)
+                .withPosition(nativePosition(item, defaults.spacing))
+                .withBoardColor(NoteColors.nativeColor(item, NoteColors.BLACK));
+    }
+
+    private static Position nativePosition(Element item, Spacing spacing) {
+        boolean automatic = number(item, "autoplace", 1) != 0;
+        var offset = LabelPlacement.nativeItem(item);
+        var origin = new LabelPlacement(null, offset.y() - spacing.staff(), offset.x(), 0, null, LabelPlacement.Vertical.BASELINE);
+        return new Position(origin, true, automatic);
     }
 
     private void marker(int index, Marker value) {

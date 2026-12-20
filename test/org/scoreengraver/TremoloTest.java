@@ -105,8 +105,48 @@ final class TremoloTest {
                 "retain the unmarked native whole note across a barline");
     }
 
+    private static void styledTremolos(Path file, String xml) throws Exception {
+        String[] names = {"buzzRoll", "pendereckiTremolo", "unmeasuredTremolo", "unmeasuredTremoloSimple",
+                "stockhausenTremolo", "oneHandedRollStevens", "doubleLateralRollStevens"};
+        int[] codes = {0xe22a, 0xe22b, 0xe22c, 0xe22d, 0xe232, 0xe233, 0xe234};
+        for (int i = 0; i < names.length; i++) {
+            String mark = "<tremolo type='unmeasured' smufl='" + names[i] + "' color='#104080' font-size='large'>0</tremolo>";
+            Files.writeString(file, xml.formatted(note("quarter", mark)));
+            var score = ScoreFiles.read(file);
+            var scene = Layout.engrave(score, 90);
+            int code = codes[i];
+            var symbol = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && g.code() == code)
+                    .map(Glyph.class::cast).findFirst().orElseThrow();
+            require(symbol.argb() == 0xff104080 && Math.abs(symbol.scale() - 1.2) < 1e-9,
+                    "Exact unmeasured tremolo glyph and appearance " + names[i]);
+            require(score.staves().get(0).get(0).events().get(0).duration().quarters() == 1, "Unmeasured symbol preserves time");
+        }
+        String marked = note("quarter", "<tremolo color='#804080C0' font-size='large' relative-x='8' relative-y='12'>2</tremolo>");
+        Files.writeString(file, xml.formatted(marked));
+        var scene = Layout.engrave(ScoreFiles.read(file), 90);
+        var beams = strokes(scene, Stroke.TREMOLO);
+        var shaft = Scene.leaves(scene.ink()).filter(op -> op instanceof Line l && l.stem()).map(Line.class::cast)
+                .findFirst().orElseThrow();
+        require(beams.size() == 2 && beams.stream().allMatch(b -> b.argb() == 0x804080c0
+                && Math.abs(b.thickness() - .6) < 1e-9 && Math.abs((b.x() + b.endX()) / 2 - shaft.x() - .8) < 1e-9),
+                "Authored measured tremolo appearance");
+        Files.writeString(file, xml.formatted(note("half", "<tremolo type='start' color='#123456'>3</tremolo>")
+                + note("half", "<tremolo type='stop'>3</tremolo>")));
+        var pair = strokes(Layout.engrave(ScoreFiles.read(file), 90), Stroke.ALTERNATING);
+        require(pair.size() == 3 && pair.stream().allMatch(b -> b.argb() == 0xff123456), "Paired tremolo color");
+        Files.writeString(file, """
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <TremoloSingleChord><subtype>r16</subtype><color r="16" g="64" b="128"/></TremoloSingleChord>
+                <Note><pitch>62</pitch></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeScene = Layout.engrave(ScoreFiles.read(file), 90);
+        require(strokes(nativeScene, Stroke.TREMOLO).stream().allMatch(b -> b.argb() == 0xff104080)
+                && Svg.render(nativeScene, new byte[0]).contains("color='#104080'"), "Native rendered tremolo color");
+    }
+
     static void run(Path file) throws Exception {
         String xml = "<score-partwise><part><measure>%s</measure></part></score-partwise>";
+        styledTremolos(file, xml);
         String start = note("half", "<tremolo type='start'>3</tremolo>");
         String end = note("half", "<tremolo type='stop'>3</tremolo>");
         crossStaff(file, xml, start, end);

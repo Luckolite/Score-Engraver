@@ -10,6 +10,7 @@ final class RhythmLayoutTest {
         nativeCrossBeams();
         beamGroups();
         tupletBreaks();
+        tupletAppearance();
         octavesAndTuplets();
         octaveScopes();
     }
@@ -138,6 +139,53 @@ final class RhythmLayoutTest {
                 .map(Scene.TupletMark.class::cast).findFirst().orElseThrow();
     }
 
+    private static void tupletAppearance() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type>";
+        String tuplet = "<tuplet type='start' bracket='yes' placement='above' %s>%s</tuplet>";
+        String xml = "<measure>" + note + "<notations>" + tuplet + "</notations></note>"
+                + note + "</note>" + note + "<notations><tuplet type='stop'/></notations></note></measure>";
+        var plain = firstTuplet(Layout.engrave(parse(xml.formatted("", "")), 110));
+        var styled = Layout.engrave(parse(xml.formatted("color='#804080C0' relative-x='5' relative-y='20' line-shape='curved'",
+                "<tuplet-actual><tuplet-number color='#008000' font-size='large' font-style='normal'>3</tuplet-number></tuplet-actual>")), 110);
+        var mark = firstTuplet(styled);
+        check(mark.appearance().color() == 0x804080c0 && mark.appearance().numberColor() == 0xff008000
+                && mark.appearance().curved() && mark.appearance().bold() && !mark.appearance().italic(),
+                "Independent tuplet bracket and number styling");
+        check(Math.abs(mark.left() - plain.left() - .5) < 1e-6 && mark.size() > plain.size(),
+                "Authored tuplet x position and number size");
+        check(mark.y() < plain.y() - 1, "Authored tuplet vertical offset");
+        String svg = Svg.render(styled, new byte[0]);
+        check(svg.contains("color='#4080c0'") && svg.contains("color='#008000'") && svg.matches("(?s).*d=\u0027M[^\u0027]*C[^\u0027]*\u0027.*"),
+                "Curved colored tuplet engraving");
+        var typed = Layout.engrave(parse(xml.formatted("show-number='both' show-type='both'",
+                "<tuplet-actual><tuplet-number>3</tuplet-number><tuplet-type>eighth</tuplet-type><tuplet-dot/></tuplet-actual>"
+                + "<tuplet-normal><tuplet-number>2</tuplet-number><tuplet-type>quarter</tuplet-type></tuplet-normal>")), 110);
+        var typedMark = firstTuplet(typed);
+        check(typedMark.label().equals("3 \ueca7 \uecb7:2 \ueca5"), "Independent written tuplet beat glyphs and numbers");
+        String typedSvg = Svg.render(typed, new byte[0]);
+        check(typedSvg.contains("&#60581;") && typedSvg.contains("&#60599;") && typedSvg.contains("&#60583;"),
+                "Music-font tuplet label and augmentation dot in SVG");
+        var typesOnly = firstTuplet(Layout.engrave(parse(xml.formatted("show-number='none' show-type='actual'", "")), 110));
+        check(typesOnly.label().equals("\ueca7"), "Tuplet note symbols can be displayed without numbers");
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice>
+                <Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes><bracketType>1</bracketType>
+                  <direction>up</direction><color r="64" g="128" b="192"/>
+                  <Number><color r="32" g="80" b="16"/><fontStyle>0</fontStyle></Number>%s</Tuplet>
+                %s<endTuplet/></voice></Measure></Staff></Score></museScore>
+                """;
+        String chord = "<Chord><durationType>eighth</durationType><Note><pitch>67</pitch></Note></Chord>";
+        var nativeScore = nativeScore(nativeXml.formatted("", chord.repeat(3)));
+        var nativeMark = firstTuplet(Layout.engrave(nativeScore, 90));
+        check(nativeMark.label().equals("3") && nativeMark.appearance().numberColor() == 0xff205010
+                && nativeMark.appearance().color() == 0xff4080c0 && !nativeMark.appearance().bold(),
+                "Native tuplet number appearance retains automatic number");
+        var hidden = nativeScore(nativeXml.formatted("<visible>0</visible>", chord.repeat(3)));
+        check(Layout.engrave(hidden, 90).ink().stream().noneMatch(Scene.TupletMark.class::isInstance)
+                && hidden.staves().get(0).get(0).events().equals(nativeScore.staves().get(0).get(0).events()),
+                "Hidden native tuplet preserves scaled duration");
+    }
+
     private static void tupletBreaks() throws Exception {
         String opening = "<measure><attributes><divisions>3</divisions></attributes>";
         String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
@@ -257,6 +305,34 @@ final class RhythmLayoutTest {
         check(Math.abs(printed.style().glyphScale() - 15 / glyphSize) < 1e-8 && printed.style().line().stroke().ink() == .9
                 && printed.style().line().stroke().gap() == .7, "authored MusicXML octave line style");
 
+        String continuation = start.replace("type='down'", "type='continue' color='#0033CC' dash-length='9' relative-x='5'");
+        String split = "<measure>" + start + first.repeat(2) + "</measure><measure><print new-system='yes'/>"
+                + continuation + first.repeat(2) + stop + first + "</measure>";
+        var continued = parse(split);
+        var splitNotes = continued.staves().get(0).stream().flatMap(bar -> bar.events().stream())
+                .map(Event::step).toList();
+        check(splitNotes.equals(java.util.List.of(35, 35, 35, 35, 42)), "continuation leaves octave pitch scope intact");
+        var splitFragments = Scene.leaves(Layout.engrave(continued, 100).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(splitFragments.size() == 2 && !splitFragments.get(0).end()
+                && splitFragments.get(1).end() && splitFragments.get(1).label().equals("8va")
+                && splitFragments.get(1).argb() == 0xff0033cc
+                && splitFragments.get(1).style().line().stroke().ink() == .9
+                && splitFragments.get(1).style().line().stroke().gap() == StrokePattern.OCTAVE.gap(),
+                "written continuation updates the next fragment's appearance");
+        var hiddenOpening = parse(split.replace(start, start.replace("<direction>", "<direction print-object='no'>")));
+        check(Scene.leaves(Layout.engrave(hiddenOpening, 100).ink()).noneMatch(Scene.Ottava.class::isInstance),
+                "a continuation inherits an invisible opening range");
+        var hiddenContinuation = parse(split.replace(continuation,
+                continuation.replace("<direction>", "<direction print-object='no'>")));
+        var firstOnly = Scene.leaves(Layout.engrave(hiddenContinuation, 100).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(firstOnly.size() == 1 && !firstOnly.get(0).end(), "authored hidden continuation suppresses only its fragment");
+        var reflowed = Scene.leaves(Layout.engrave(Reflow.ALL.apply(continued, false), 180).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(reflowed.size() == 1 && reflowed.get(0).argb() == NoteColors.BLACK,
+                "reflow does not add a redundant octave fragment");
+
         String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note></Chord>";
         String nativeOpen = "<museScore><Score><Staff><Measure><voice>";
         String nativeClose = "</voice></Measure></Staff></Score></museScore>";
@@ -320,6 +396,11 @@ final class RhythmLayoutTest {
             check(Svg.render(shifted, new byte[0]).contains("&#" + (abbreviated ? 0xe514 : 0xe51d) + ";"),
                     "octave sign uses its music glyph");
         }
+        var savedModern = nativeShift.formatted("").replace("<museScore>",
+                "<museScore version='4.70'><programVersion>4.7.5</programVersion>")
+                .replace("<Style><ottavaNumbersOnly>1</ottavaNumbersOnly></Style>", "");
+        check(Layout.engrave(nativeScore(savedModern), 80).ink().stream().anyMatch(op -> op instanceof Scene.Ottava o
+                && o.label().equals("15")), "saved modern native files inherit numeric octave labels");
         String styledShift = nativeShift.formatted("""
                 <lineStyle>solid</lineStyle><lineWidth>0.28</lineWidth>
                 <endHookType>1</endHookType><endHookHeight>-2.1</endHookHeight>
@@ -359,6 +440,19 @@ final class RhythmLayoutTest {
         check(fragments.size() == 2 && fragments.get(0).label().equals("15") && !fragments.get(0).end()
                 && fragments.get(1).label().equals("15mb") && fragments.get(1).end()
                 && fragments.get(0).style().line().end().equals(DirectionLine.End.NONE), "authored octave continuation");
+        String nativeDefault = continuation.replace("<beginText><text><sym>quindicesima</sym></text></beginText>", "")
+                .replace("<continueText><text><sym>quindicesimaBassa</sym></text></continueText>", "");
+        var repeated = Scene.leaves(Layout.engrave(nativeScore(nativeDefault), 80).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(repeated.size() == 2 && repeated.stream().allMatch(o -> o.label().equals("15")),
+                "native octave labels repeat their default across systems");
+        String nativeStyle = nativeDefault.replace("</Style>",
+                "<ottava15MBnoText>&lt;sym&gt;quindicesimaBassa&lt;/sym&gt;</ottava15MBnoText>"
+                        + "<ottava15MBnoContinueText></ottava15MBnoContinueText></Style>");
+        var styled = Scene.leaves(Layout.engrave(nativeScore(nativeStyle), 80).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(styled.size() == 2 && styled.get(0).label().equals("15mb") && styled.get(1).label().isEmpty(),
+                "native global octave style preserves independent opening and continuation text");
         for (double length : new double[] {.4, 1.2, 4.69, 17.84, 101.2}) {
             var pattern = StrokePattern.octave(length);
             if (length < 1.3) check(pattern.solid(), "short octave stroke stays visible");

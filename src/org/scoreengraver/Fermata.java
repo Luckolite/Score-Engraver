@@ -37,8 +37,8 @@ enum Fermata {
     }
 
     static Score.Direction musicXml(Element item, Score.Time time, Mark mark) {
-        return new Score.Direction(time, mark, shape(item.getTextContent().strip()).xml,
-                "inverted".equals(item.getAttribute("type")));
+        return MarkAppearance.symbolDirection(time, mark, shape(item.getTextContent().strip()).xml,
+                "inverted".equals(item.getAttribute("type")), item, 1, false);
     }
 
     static Score.Direction nativeMark(Element item, String subtype, String placement, Score.Time time) {
@@ -55,12 +55,16 @@ enum Fermata {
             if (next != null && next.getNodeName().equals("BarLine"))
                 mark = time.equals(Score.Time.ZERO) ? LEFT_FERMATA : RIGHT_FERMATA;
         }
-        return new Score.Direction(time, mark, shape.xml, below);
+        return MarkAppearance.symbolDirection(time, mark, shape.xml, below, item, 1, true);
     }
 
-    Scene.Glyph glyph(double x, double top, boolean below) {
+    double baseline(double top, boolean below, double scale) {
+        return below && this != CURLEW ? top : top + height * scale;
+    }
+
+    Scene.Glyph glyph(double x, double top, boolean below, double scale, int color) {
         // The curlew has a single upright sign on either side of the staff.
         boolean inverted = below && this != CURLEW;
-        return new Scene.Glyph(code + (inverted ? 1 : 0), x, inverted ? top : top + height, 1);
+        return new Scene.Glyph(code + (inverted ? 1 : 0), x, baseline(top, below, scale), scale, false, scale, color);
     }
 }

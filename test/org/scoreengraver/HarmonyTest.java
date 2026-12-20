@@ -66,6 +66,25 @@ public final class HarmonyTest {
                 - anchor.x() - 1) > .001)
             throw new AssertionError("Native chord style supplies the default written position");
 
+        String old = "<chordSymbolPosAbove x='2' y='-5'/>";
+        String modern = "<chordSymbolAPosAbove x='1' y='-4'/>";
+        for (String entries : List.of(old, old + modern, modern + old)) {
+            var migrated = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(
+                    nativeScore.formatted("<Style>" + entries + "</Style>", "").getBytes(StandardCharsets.UTF_8))), null), 100);
+            boolean lastModern = entries.endsWith(modern);
+            var named = chordLabel(migrated);
+            var note = migrated.anchors().get(0);
+            if (Math.abs(named.y() - note.top() + (lastModern ? 4 : 5)) > .001
+                    || Math.abs(named.x() + HarmonyLayout.width(named.value(), named.stacks(), named.style()) / 2
+                    - note.x() - (lastModern ? 1 : 2)) > .001)
+                throw new AssertionError("Legacy and modern native chord position fields take effect in document order");
+        }
+        var oldBelow = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeScore.formatted(
+                "<Style><chordSymbolPosBelow x='2' y='5'/></Style>", "<placement>below</placement>")
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        if (Math.abs(chordLabel(oldBelow).y() - oldBelow.anchors().get(0).top() - 9) > .001)
+            throw new AssertionError("Legacy native below position is measured from the staff bottom");
+
         String xml = """
                 <score-partwise><part><measure><harmony default-x="%d" default-y="50" relative-x="5" relative-y="5">
                 <root><root-step>C</root-step></root><kind halign="center">dominant</kind></harmony>
@@ -79,6 +98,41 @@ public final class HarmonyTest {
             throw new AssertionError("MusicXML chord placement combines default and relative coordinates");
     }
 
+    private static void alternateHarmonyStyles() throws Exception {
+        String score = """
+                <museScore version="4.70"><Score><Style>
+                <chordSymbolBFontSize>18</chordSymbolBFontSize><chordSymbolBFontStyle>1</chordSymbolBFontStyle>
+                <chordSymbolBPosAbove x="2" y="-6"/><chordSymbolBColor r="24" g="105" b="150" a="255"/>
+                </Style><Staff id="1"><Measure><voice>
+                <Harmony><style>Chord Symbol (Alternate)</style>%s
+                <harmonyInfo><root>14</root><name>7</name></harmonyInfo></Harmony>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var scene = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(score.formatted("")
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        var label = chordLabel(scene);
+        if (Math.abs(HarmonyFonts.scale(label.style()) - 1.8) > .001 || !label.style().bold()
+                || label.style().argb() != 0xff186996 || Math.abs(label.y() - scene.anchors().get(0).top() + 6) > .001
+                || !Svg.render(scene, new byte[0]).contains("#186996"))
+            throw new AssertionError("Alternate native chord symbol style supplies font, color and position");
+        var overridden = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(score.formatted(
+                "<color r='170' g='25' b='85' a='255'/><size>16</size>").getBytes(StandardCharsets.UTF_8))), null), 100);
+        if (chordLabel(overridden).style().argb() != 0xffaa1955
+                || Math.abs(HarmonyFonts.scale(chordLabel(overridden).style()) - 1.6) > .001
+                || !Svg.render(overridden, new byte[0]).contains("#aa1955"))
+            throw new AssertionError("Individual harmony color and size override the alternate style");
+        String xml = """
+                <score-partwise><part><measure><harmony color="#123456">
+                <root><root-step>C</root-step></root><kind>dominant</kind></harmony>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure></part></score-partwise>
+                """;
+        var colored = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), 100);
+        if (chordLabel(colored).style().argb() != 0xff123456 || !Svg.render(colored, new byte[0]).contains("#123456"))
+            throw new AssertionError("MusicXML harmony color applies to the root and raised extension");
+    }
+
     private static Scene.Label chordLabel(Scene scene) {
         return scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
                 .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
@@ -86,6 +140,7 @@ public final class HarmonyTest {
 
     public static void main(String[] args) throws Exception {
         authoredHarmonyPositions();
+        alternateHarmonyStyles();
         String c = "<root><root-step>C</root-step></root>";
         String sharp = "<root><root-step>C</root-step><root-alter>1</root-alter></root>";
         var split = check("C♯m7/G♭", sharp + """

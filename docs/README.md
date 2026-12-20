@@ -25,6 +25,9 @@ The optional `--pages` flag writes numbered SVGs such as `page-1.svg`. Use a fre
 output prefix for each edition. SVG defaults to a continuous layout. Page mode reads
 MusicXML page layout and scaling, MuseScore inline style or score_style.mss.
 Page mode respects odd and even margins, with US Letter defaults for unspecified geometry.
+Native scores without authored margins retain the native 15 mm margins and 1.75 mm
+staff spaces. Modern native staff spacing defaults and saved-score measure widths
+are used when their style fields are omitted.
 The narrower printable width sets line breaks for both sides. Each side uses its
 own top and bottom margins when choosing page turns. MuseScore `nobreak`
 keeps adjacent measures on the same system. Explicit line and page breaks
@@ -127,6 +130,10 @@ flute with a 70% violin. Rules, heads, stems, accidentals, slurs and
 dynamics share the smaller staff scale. Note timing and horizontal anchor
 columns stay on the ensemble's shared grid. A written staff-size change
 at a measure boundary starts a new system.
+Native measure-level StaffTypeChange records retain their string and line
+geometry, notehead scheme, signature visibility and closing barline
+visibility. A change in line count or spacing can remain inside one system.
+The next segment begins at the measure boundary.
 
 SVG uses a uniform transformed staff group, and PDF applies the same scale
 to its local vector drawing. The score's anchor coordinates are in page
@@ -483,6 +490,8 @@ and `Svg.render(scene, font)`.
   start at the frets or stay hidden. Modern, French and Italian duration symbols
   retain repeated-value rules, dots, long values and their separate staffless rhythm rows.
   Native four- and six-string serif TAB clefs retain their distinct glyph shapes.
+  Fret articulations, single and alternating tremolos, numeric ties and let-ring
+  ends follow their own printed geometry.
 * InstrumentDirection builds harp and accordion diagrams and places
   performance signs. Native text can mix music symbols with words.
   Written harp pedal changes keep the named pedals on their original rows.
@@ -636,6 +645,13 @@ and `Svg.render(scene, font)`.
   label uses space only on the side where it appears.
   Native diagrams preserve straight or arched barres, their width and the
   alignment of the chord name against the left, center or right of the grid.
+  The default string and fret intervals are .7 staff spaces, with .5-space
+  stops and a .3-space nut. Native version 2 and 3 diagrams retain .8-space
+  fret intervals. Authored frame dimensions and native magnification remain
+  independent. Native grid offsets, manual placement and orientation-specific
+  anchors survive reflow. A combined below-staff chord name appears under
+  the board, and the board retains its own foreground color and fret-number
+  typography.
   See [the four-chord example](../examples/frames.musicxml).
 * Tuplets keeps MusicXML sounding durations separate from printed ratios and
   scales native notes by each enclosing group's ratio. TupletLayout joins
@@ -667,13 +683,14 @@ and `Svg.render(scene, font)`.
   numeral group. Native chord labels center on the attack. MusicXML can
   request left, center or right alignment. Centered and right-aligned
   names may extend over a barline when there is room in the preceding
-  measure. HarmonyFonts reads separate native family, size, bold and italic
-  settings for letter names, Roman numerals, number charts and diagram labels.
-  Underlines, strike-throughs and circular or rectangular frames also
-  apply to raised chord extensions. Native chord alterations such as
-  7b9 use the flat or sharp sign.
-  MusicXML harmony elements can set the font family, size, weight and
-  italics for an entire chord while retaining raised extensions.
+  measure. HarmonyFonts reads separate native family, size, weight,
+  italics and color for standard and alternate chord symbols, Roman
+  numerals and number charts. HarmonyPositions follows native above- and
+  below-staff offsets. Underlines, strike-throughs and circular or rectangular
+  frames also apply to raised chord extensions. Native chord alterations such
+  as 7b9 use the flat or sharp sign.
+  MusicXML harmony elements retain font attributes, color, alignment and
+  default and relative position coordinates across raised extensions.
 * [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as
   searchable PDF text. Music symbols show plucking fingers, substitutions
   and alternate choices. These groups retain their label in the scene but
@@ -781,8 +798,9 @@ and `Svg.render(scene, font)`.
   their order. Frame margins use millimetres and gaps use staff spaces.
   Native horizontal frames interrupt the staff without adding a measure. Their fixed widths and
   gaps participate in system breaking, optional headers restart the clef and key, and
-  text or images stay inside the frame. Leading, trailing, and break-ending horizontal frames
-  remain in source order.
+  text or images occupy the frame. Zero and negative widths retain authored overlays.
+  Horizontal frames nested inside a vertical frame share its bounds and preserve the frame-to-system clearance; leading, trailing,
+  break-ending and mixed frame sequences retain source order and page breaks.
   Fixed vertical frames reserve at least their requested height. Auto-sized frames
   fit the text and use the saved height as a spacing preference. Inline
   raster images in native frames and timed image directions accept PNG or JPEG
@@ -955,7 +973,7 @@ and `Svg.render(scene, font)`.
   voice independently, including written-time offsets and nested scopes. A hidden scope still
   determines written pitch without printing its bracket. MusicXML dash lengths, gap lengths,
   symbol size and authored coordinates are retained. MuseScore's ottavaNumbersOnly
-  style and each sign's numbersOnly override control suffixes. Continuations omit the label by default and can retain authored native continuation text. Each dashed line fits whole dashes between its ends, so the
+  style and each sign's numbersOnly override control suffixes. Native continuations repeat their style label and retain authored overrides. Explicit MusicXML continuation directions also repeat the opening label. Each dashed line fits whole dashes between its ends, so the
   final dash meets the closing hook. Octave lines ending on
   a downbeat close before the barline and any courtesy clef. System
   numbers reserve space above the staff for overlapping rehearsal marks.
@@ -1220,19 +1238,17 @@ the change with a staff move or a link to a different staff. Both are covered
 by synthetic tests. Dense crossings and legacy markings still need visual review.
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
-Three duet editions need additional page turns with silent staves visible.
-They span five, five and six pages here and six pages each in MuseScore.
-With either `--staves=fit` or `--staves=keep-first`, they span three, three and five pages. This
-matches all written page starts without extra turns in 167 of 168 scores.
-All 497 requested page breaks remain in place. One edition needs two extra turns.
-Adding `--fit-staff-mm=6.5` brings that edition from 7.15 to 6.7 mm and
-matches the written turns on all 168 scores. The same two options work
-with `BreakAudit`. These counts compare against the source instructions.
+All 497 written page breaks remain in place across the current 168 comparable
+scores. The default layout matches the written turns on 151 scores with 30
+additional turns. With `--staves=fit`, 151 scores match and the additional
+turns decrease to 24. Combining `--staves=fit` with `--fit-staff-mm=6.5`
+matches 161 scores and leaves 13 additional turns. These counts compare
+against the source instructions and can be reproduced with `BreakAudit`.
 Automatic system breaks can change page counts. One legacy piano score
 without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, additional
-spanners, specialty percussion heads, advanced tablature and Android
-rendering. Parity requires both structural checks and visual comparison with
+spanners, specialty percussion heads, advanced tablature and compatibility
+with older Android API levels. Parity requires both structural checks and visual comparison with
 MuseScore on representative scores.

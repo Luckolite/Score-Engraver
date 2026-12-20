@@ -46,9 +46,9 @@ public final class PageText {
     }
 
     private record Band(boolean first, List<Field> odd, List<Field> even) {
-        List<Field> at(int page) {
+        List<Field> at(int page, int parity) {
             if (page == 1 && !first) return List.of();
-            return page % 2 == 0 ? even : odd;
+            return parity == 1 ? even : odd;
         }
     }
     private static final Pattern TOKEN = Pattern.compile("\\$(?::([^:]+):|[pPNncCfFdDmMvriI$])");
@@ -121,7 +121,7 @@ public final class PageText {
         return List.copyOf(fields);
     }
 
-    static PageText musicXml(Element root, RasterSources.Resolver resolver) {
+    static PageText musicXml(Element root, RasterSources.Resolver resolver, boolean initialBlank) {
         Map<Integer, List<Field>> pages = new HashMap<>();
         Map<Integer, List<PageRaster>> images = new HashMap<>();
         for (Element c : children(root, "credit")) {
@@ -133,7 +133,7 @@ public final class PageText {
                         .add(new PageRaster(image, LabelPlacement.musicXml(element)));
             }
             boolean running = type.equals("page number") || type.equals("header") || type.equals("footer");
-            if (!running && page == 1 && Credits.role(type) != null) continue;
+            if (!initialBlank && !running && page == 1 && Credits.role(type) != null) continue;
             var runs = children(c, "credit-words");
             if (runs.isEmpty()) continue;
             Element first = runs.get(0);
@@ -151,23 +151,24 @@ public final class PageText {
         return pages.isEmpty() && images.isEmpty() ? EMPTY : new PageText(null, null, Map.of(), pages, Map.of(), images);
     }
 
-    boolean suppliesRights() {
+    boolean suppliesRights() { return suppliesRights(0); }
+
+    boolean suppliesRights(int parity) {
         if (footer == null || metadata.getOrDefault("copyright", "").isBlank()) return false;
         // Only replace first-page rights when that page actually prints the credit.
-        return footer.at(1).stream().flatMap(f -> TOKEN.matcher(f.content.value()).results())
+        return footer.at(1, parity).stream().flatMap(f -> TOKEN.matcher(f.content.value()).results())
                 .anyMatch(m -> switch (m.group()) {
                     case "$C", "$c", "$:copyright:" -> true;
                     default -> false;
                 });
     }
 
-    private String replacement(java.util.regex.MatchResult match, int page, int total) {
-        String current = Integer.toString(page);
+    private String replacement(java.util.regex.MatchResult match, int page, int total, String current, long displayTotal) {
         return switch (match.group()) {
             case "$p" -> page == 1 ? "" : current;
             case "$P" -> current;
             case "$N" -> total == 1 ? "" : current;
-            case "$n" -> Integer.toString(total);
+            case "$n" -> Long.toString(displayTotal);
             case "$c", "$C" -> page > 1 && match.group().equals("$C") ? "" : metadata.getOrDefault("copyright", "");
             case "$$" -> "$";
             case "$D" -> metadata.getOrDefault("creationDate", "");
@@ -179,11 +180,11 @@ public final class PageText {
         };
     }
 
-    private StyledText expand(StyledText content, int page, int total) {
+    private StyledText expand(StyledText content, int page, int total, String label, long displayTotal) {
         if (content.value().indexOf('$') < 0) return content;
         var matcher = TOKEN.matcher(content.value());
         if (content.runs().isEmpty())
-            return new StyledText(matcher.replaceAll(m -> java.util.regex.Matcher.quoteReplacement(replacement(m, page, total))));
+            return new StyledText(matcher.replaceAll(m -> java.util.regex.Matcher.quoteReplacement(replacement(m, page, total, label, displayTotal))));
         // Match against the entire field. A placeholder split across font changes
         // inherits the style of its dollar sign, even when the replacement is empty.
         var result = new StyledText.Builder();
@@ -193,7 +194,7 @@ public final class PageText {
             int end = offset + run.text().length();
             while (found && matcher.start() < end) {
                 result.append(content.value().substring(Math.max(offset, consumed), matcher.start()), run.style());
-                result.append(replacement(matcher, page, total), run.style());
+                result.append(replacement(matcher, page, total, label, displayTotal), run.style());
                 consumed = matcher.end();
                 found = matcher.find();
             }
@@ -203,14 +204,14 @@ public final class PageText {
         return result.buildLine();
     }
 
-    void draw(List<Ink> ink, Paper paper, int page, int total, Align automatic) {
+    void draw(List<Ink> ink, Paper paper, int page, int total, String label, long displayTotal, int parity, Align automatic) {
         var fields = new ArrayList<Field>();
-        if (header != null) fields.addAll(header.at(page));
-        if (footer != null) fields.addAll(footer.at(page));
+        if (header != null) fields.addAll(header.at(page, parity));
+        if (footer != null) fields.addAll(footer.at(page, parity));
         fields.addAll(credits.getOrDefault(page, List.of()));
         if (automatic != null && header == null && paper.top() >= 3
                 && fields.stream().noneMatch(f -> f.number || (!f.footer && f.align == automatic)))
-            fields.add(new Field(false, automatic, Integer.toString(page), 11));
+            fields.add(new Field(false, automatic, label, 11));
         for (var image : images.getOrDefault(page, List.of())) ink.add(image.placed(paper));
         if (fields.isEmpty()) return;
         for (Field f : fields) {
@@ -218,8 +219,8 @@ public final class PageText {
                 drawPositioned(ink, paper, f);
         }
         fields.removeIf(f -> f.position.staffY() != null);
-        drawBand(ink, paper, page, total, fields, false);
-        drawBand(ink, paper, page, total, fields, true);
+        drawBand(ink, paper, page, total, label, displayTotal, fields, false);
+        drawBand(ink, paper, page, total, label, displayTotal, fields, true);
     }
 
     private static void drawPositioned(List<Ink> ink, Paper paper, Field field) {
@@ -264,12 +265,12 @@ public final class PageText {
         };
     }
 
-    private void drawBand(List<Ink> ink, Paper paper, int page, int total, List<Field> fields, boolean below) {
+    private void drawBand(List<Ink> ink, Paper paper, int page, int total, String label, long displayTotal, List<Field> fields, boolean below) {
         var columns = new java.util.EnumMap<Align, List<Field>>(Align.class);
         for (Field f : fields) {
             if (below != f.footer) continue;
             StyledText content = header == null && footer == null ? f.content
-                    : expand(f.content, page, total);
+                    : expand(f.content, page, total, label, displayTotal);
             for (var line : content.lines())
                 if (!line.value().isBlank()) columns.computeIfAbsent(f.align, k -> new ArrayList<>())
                         .add(new Field(below, f.align, line.strip(), f.points, f.number, f.position));

@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.scoreengraver.probe">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35"/>
+    <application android:debuggable="true" android:label="Score engraving test">
+        <activity android:name="org.scoreengraver.AndroidSmoke" android:exported="true"/>
+    </application>
+</manifest>

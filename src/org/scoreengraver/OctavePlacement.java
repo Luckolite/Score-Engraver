@@ -22,6 +22,8 @@ final class OctavePlacement {
         }
     }
 
+    private record Open(Endpoint start, List<Endpoint> continuations) {}
+
     void apply(List<List<Bar>> staves) {
         if (origins.isEmpty()) return;
         for (int staff = 0; staff < staves.size(); staff++) {
@@ -29,23 +31,28 @@ final class OctavePlacement {
             var ends = new ArrayList<Endpoint>();
             for (int bar = 0; bar < bars.size(); bar++) {
                 for (Direction d : bars.get(bar).directions())
-                    if (d.mark() == Mark.OCTAVE || d.mark() == Mark.OCTAVE_END)
+                    if (d.octaveSpan() != null)
                         ends.add(new Endpoint(bar, d));
             }
             ends.sort(Comparator.comparingInt(Endpoint::bar).thenComparing(e -> e.direction.time()));
-            var open = new HashMap<OctaveSpan.Key, Endpoint>();
+            var open = new HashMap<OctaveSpan.Key, Open>();
             for (Endpoint end : ends) {
                 var key = end.direction.octaveSpan().key();
                 if (end.direction.mark() == Mark.OCTAVE) {
-                    open.put(key, end);
+                    open.put(key, new Open(end, new ArrayList<>()));
                     continue;
                 }
                 var matched = OctaveSpan.matching(open, key);
                 if (matched == null) continue;
-                Endpoint start = open.remove(matched);
-                int target = destination(staves, staff, start, end);
+                if (end.direction.mark() == Mark.OCTAVE_CONTINUE) {
+                    open.get(matched).continuations.add(end);
+                    continue;
+                }
+                Open span = open.remove(matched);
+                int target = destination(staves, staff, span.start, end);
                 if (target < 0) continue;
-                transfer(bars, staves.get(target), start);
+                transfer(bars, staves.get(target), span.start);
+                for (var continuation : span.continuations) transfer(bars, staves.get(target), continuation);
                 transfer(bars, staves.get(target), end);
             }
         }
@@ -74,6 +81,7 @@ final class OctavePlacement {
                         .sorted(Comparator.comparing(Direction::time)).toList();
                 for (Direction d : directions) {
                     OctaveSpan span = d.octaveSpan();
+                    if (d.mark() == Mark.OCTAVE_CONTINUE) continue;
                     if (!start.after(i, d.time())) {
                         if (stop.after(i, d.time()) || i == stop.bar && d.time().equals(stop.direction.time())) {
                             if (d.mark() == Mark.OCTAVE && overlaps(start.direction.octaveSpan(), span)) return -1;

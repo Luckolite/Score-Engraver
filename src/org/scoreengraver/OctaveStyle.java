@@ -30,15 +30,28 @@ public record OctaveStyle(DirectionLine line, boolean visible, String start, Str
         return new OctaveStyle(line, true, null, "", 0, scale);
     }
 
-    static OctaveStyle nativeItem(Element element, boolean below, DirectionLine.Defaults defaults, double scale) {
+    OctaveStyle continued(OctaveSpan.Continuation update) {
+        if (update == null) return this;
+        var stroke = line.stroke();
+        if (update.dash() != null || update.gap() != null)
+            stroke = new StrokePattern(update.dash() == null ? stroke.ink() : update.dash(),
+                    update.gap() == null ? stroke.gap() : update.gap(), stroke.cap());
+        int color = update.color() == null ? line.argb() : update.color();
+        var appearance = new DirectionLine(stroke, line.wavy(), line.start(), line.end(), line.width(), color);
+        return new OctaveStyle(appearance, visible, start, continuation, endOffsetX,
+                update.glyphScale() == null ? glyphScale : update.glyphScale());
+    }
+
+    static OctaveStyle nativeItem(Element element, boolean below, DirectionLine.Defaults defaults, double scale, String start, String repeated) {
         DirectionLine base = defaults.line(element, below);
         double hook = decimal(element, "endHookHeight", below ? -Math.abs(defaults.height()) : Math.abs(defaults.height()));
         var end = has(element, "endHookType") ? base.end()
                 : new DirectionLine.End(Math.max(0, -hook), Math.max(0, hook), false);
         var line = new DirectionLine(base.stroke(), base.wavy(), base.start(), end, base.width(), base.argb());
+        String opening = label(element, "beginText");
         String continuation = label(element, "continueText");
-        return new OctaveStyle(line, number(element, "lineVisible", 1) != 0, label(element, "beginText"),
-                continuation == null ? "" : continuation, endOffset(element), scale);
+        return new OctaveStyle(line, number(element, "lineVisible", 1) != 0, opening == null ? start : opening,
+                continuation == null ? repeated : continuation, endOffset(element), scale);
     }
 
     // The final native segment carries a manual adjustment to the end anchor.
@@ -56,21 +69,37 @@ public record OctaveStyle(DirectionLine line, boolean visible, String start, Str
         Element row = labels.get(0);
         var signs = row.getElementsByTagName("sym");
         if (signs.getLength() == 1) {
-            String name = signs.item(0).getTextContent();
-            return switch (name) {
-                case "ottava" -> "8";
-                case "ottavaAlta" -> "8va";
-                case "ottavaBassa" -> "8vb";
-                case "quindicesima" -> "15";
-                case "quindicesimaAlta" -> "15ma";
-                case "quindicesimaBassa" -> "15mb";
-                case "ventiduesima" -> "22";
-                case "ventiduesimaAlta" -> "22ma";
-                case "ventiduesimaBassa" -> "22mb";
-                default -> NativeText.read(element, field, Score.TextStyle.standard(Score.Mark.OCTAVE)).value();
-            };
+            String symbol = symbolLabel(signs.item(0).getTextContent());
+            if (symbol != null) return symbol;
+        }
+        String raw = java.util.Objects.toString(row.getTextContent(), "").strip();
+        if (raw.startsWith("<sym>") && raw.endsWith("</sym>")) {
+            String symbol = symbolLabel(raw.substring(5, raw.length() - 6));
+            if (symbol != null) return symbol;
         }
         var words = NativeText.read(element, field, Score.TextStyle.standard(Score.Mark.OCTAVE)).value();
         return words.isBlank() ? "" : words.strip();
+    }
+    static String nativeLabel(Element style, String subtype, boolean numbers, boolean repeated, String fallback) {
+        if (style == null) return fallback;
+        String field = "ottava" + subtype.toUpperCase(java.util.Locale.ROOT)
+                + (numbers ? "no" : "") + (repeated ? "ContinueText" : "Text");
+        String value = label(style, field);
+        return value == null ? fallback : value;
+    }
+
+    private static String symbolLabel(String name) {
+        return switch (name) {
+            case "ottava" -> "8";
+            case "ottavaAlta" -> "8va";
+            case "ottavaBassa" -> "8vb";
+            case "quindicesima" -> "15";
+            case "quindicesimaAlta" -> "15ma";
+            case "quindicesimaBassa" -> "15mb";
+            case "ventiduesima" -> "22";
+            case "ventiduesimaAlta" -> "22ma";
+            case "ventiduesimaBassa" -> "22mb";
+            default -> null;
+        };
     }
 }

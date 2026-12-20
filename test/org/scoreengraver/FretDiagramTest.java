@@ -24,6 +24,182 @@ final class FretDiagramTest {
         extendedBoard();
         outerStrings();
         nativeDiagramStyle();
+        authoredDiagramPositions();
+        nativeGridDefaults();
+        diagramColorsAndNumbers();
+        nativeHorizontalControls();
+    }
+
+    private static void authoredDiagramPositions() throws Exception {
+        String nativeScore = """
+                <museScore version="4.70"><Score><Staff><Measure><voice>
+                <FretDiagram>%s<Harmony>%s<root>14</root><name>7</name></Harmony>
+                <string no="2"><dot>2</dot></string></FretDiagram>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var base = Layout.engrave(MuseScore.read(parse(nativeScore.formatted("", "")), null), 100);
+        var moved = Layout.engrave(MuseScore.read(parse(nativeScore.formatted("<offset x='2' y='-4'/>",
+                "<offset x='8' y='-8'/>")), null), 100);
+        var a = firstDiagram(base);
+        var b = firstDiagram(moved);
+        if (Math.abs((b.x() - moved.anchors().get(0).x()) - (a.x() - base.anchors().get(0).x()) - 2) > .001
+                || Math.abs(gridBottom(b) - moved.anchors().get(0).top() + 5) > .001)
+            throw new AssertionError("Native board offset moves its grid and attached legend together");
+        String below = "<placement>below</placement>";
+        var bottomBase = Layout.engrave(MuseScore.read(parse(nativeScore.formatted(below, "")), null), 100);
+        var bottomMove = Layout.engrave(MuseScore.read(parse(nativeScore.formatted(
+                below + "<offset x='2' y='4'/>", "<offset x='8' y='-8'/>")), null), 100);
+        var diagram = firstDiagram(bottomMove);
+        var legend = bottomMove.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == Score.Mark.HARMONY).findFirst().orElseThrow();
+        if (Math.abs((diagram.top() - bottomMove.anchors().get(0).top())
+                - (firstDiagram(bottomBase).top() - bottomBase.anchors().get(0).top())) > .001
+                || Math.abs(legend.x() + HarmonyLayout.width(legend.value(), legend.stacks(), legend.style()) / 2
+                - diagram.x()) > .001)
+            throw new AssertionError("Automatic below-board placement clears the staff while its separate chord follows x");
+        var manual = Layout.engrave(MuseScore.read(parse(nativeScore.formatted(
+                below + "<autoplace>0</autoplace><offset x='2' y='8'/>", "")), null), 100);
+        if (Math.abs(gridBottom(firstDiagram(manual)) - manual.anchors().get(0).top() - 7) > .001)
+            throw new AssertionError("Manual native board position is kept when automatic placement is disabled");
+
+        String xml = """
+                <score-partwise><part><measure><harmony><root><root-step>C</root-step></root><kind>major</kind>
+                <frame default-x="%d" default-y="70" relative-x="5" relative-y="5">
+                  <frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                  <frame-note><string>3</string><fret>2</fret></frame-note>
+                </frame></harmony><note><pitch><step>G</step><octave>4</octave></pitch>
+                <duration>4</duration><type>whole</type></note></measure>
+                <measure><note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note></measure>
+                </part></score-partwise>
+                """;
+        var left = Layout.engrave(MusicXml.read(parse(xml.formatted(100))), 100);
+        var right = Layout.engrave(MusicXml.read(parse(xml.formatted(120))), 100);
+        var leftDiagram = firstDiagram(left);
+        if (Math.abs(leftDiagram.top() + leftDiagram.frame().gridTop(leftDiagram.name(), leftDiagram.stacks())
+                - left.anchors().get(0).top() + 7.5) > .001
+                || Math.abs(firstDiagram(right).x() - leftDiagram.x() - 2) > .001)
+            throw new AssertionError("MusicXML frame default and relative coordinates refer to its grid");
+    }
+
+    private static void nativeGridDefaults() throws Exception {
+        String source = """
+                <museScore version="%s"><Score>%s<Staff id="1"><Measure>
+                <FretDiagram><Harmony><root>14</root></Harmony><string no="2"><dot>2</dot></string></FretDiagram>
+                <Rest><durationType>whole</durationType></Rest></Measure></Staff></Score></museScore>
+                """;
+        for (String version : List.of("2.06", "3.6", "4.00", "4.70")) {
+            var scene = Layout.engrave(MuseScore.read(parse(source.formatted(version, "")), null), 100);
+            var frame = firstDiagram(scene).frame();
+            var geometry = frame.geometry();
+            double fret = version.startsWith("4.") ? .7 : .8;
+            if (Math.abs(geometry.stringGap() - .7) > .001 || Math.abs(geometry.fretGap() - fret) > .001
+                    || Math.abs(geometry.dotDiameter() - .5) > .001 || Math.abs(geometry.nutWidth() - .3) > .001
+                    || Math.abs(frame.gridWidth() - 3.5) > .001 || Math.abs(frame.gridHeight() - (.11 + 4 * fret)) > .001)
+                throw new AssertionError("Native default board geometry follows the file generation");
+        }
+        String style = """
+                <Style><fretStringSpacing>.9</fretStringSpacing><fretFretSpacing>1.1</fretFretSpacing>
+                <fretDotSpatiumSize>.4</fretDotSpatiumSize><fretNutThickness>.55</fretNutThickness></Style>
+                """;
+        var styled = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted("4.70", style)), null), 100)).frame();
+        if (Math.abs(styled.gridWidth() - 4.5) > .001 || Math.abs(styled.gridHeight() - 4.635) > .001
+                || styled.geometry().dotDiameter() != .4)
+            throw new AssertionError("An authored fretboard geometry supersedes native defaults");
+    }
+
+    private static void diagramColorsAndNumbers() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff><Measure><voice>
+                <FretDiagram><fretOffset>4</fretOffset><color r="180" g="30" b="60" a="255"/>
+                  <Harmony><root>14</root><color r="30" g="60" b="180" a="255"/></Harmony>
+                  <string no="2"><dot>2</dot></string>
+                </FretDiagram><Rest><durationType>whole</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        String style = """
+                <fretDiagramFretNumberFontSize>18</fretDiagramFretNumberFontSize>
+                <fretDiagramFretNumberFontStyle>1</fretDiagramFretNumberFontStyle>
+                <fretDiagramFretNumberColor r="20" g="140" b="60" a="255"/>
+                """;
+        var base = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted("")), null), 100));
+        var scene = Layout.engrave(MuseScore.read(parse(source.formatted(style)), null), 100);
+        var diagram = firstDiagram(scene);
+        var number = diagram.frame().legend().numberStyle();
+        if (diagram.frame().argb() != 0xffb41e3c || diagram.frame().legend().chordStyle().argb() != 0xff1e3cb4
+                || Math.abs(number.size() - 3.51) > .001 || !number.bold()
+                || diagram.frame().reach(diagram.name(), diagram.stacks()).left()
+                <= base.frame().reach(base.name(), base.stacks()).left())
+            throw new AssertionError("Native board foreground and authored fret number style preserve separate chord color");
+        String svg = Svg.render(scene, new byte[0]);
+        if (!svg.contains("#b41e3c") || !svg.contains("#1e3cb4") || svg.contains("#148c3c")
+                || !svg.contains(">5</text>"))
+            throw new AssertionError("Board number and grid inherit native board color");
+        String xml = """
+                <score-partwise><part><measure><harmony color="#112233"><root><root-step>C</root-step></root><kind>major</kind>
+                <frame color="#aabbcc"><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                <frame-note><string>2</string><fret>1</fret></frame-note></frame></harmony>
+                <note><rest/><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+                """;
+        var colored = Layout.engrave(MusicXml.read(parse(xml)), 100);
+        var frame = firstDiagram(colored).frame();
+        String xmlSvg = Svg.render(colored, new byte[0]);
+        if (frame.argb() != 0xffaabbcc || frame.legend().chordStyle().argb() != 0xff112233
+                || !xmlSvg.contains("#aabbcc") || !xmlSvg.contains("#112233"))
+            throw new AssertionError("MusicXML frame and chord colors remain independent");
+    }
+
+    private static void nativeHorizontalControls() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff><Measure><voice>
+                <FretDiagram>%s<Harmony><root>14</root></Harmony></FretDiagram>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String horizontal = "<orientation>horizontal</orientation>";
+        var base = Layout.engrave(MuseScore.read(parse(source.formatted("", horizontal)), null), 100);
+        var board = firstDiagram(base);
+        if (!board.frame().horizontal() || Math.abs(gridBottom(board) - base.anchors().get(0).top() + 1.28) > .001
+                || Math.abs(board.frame().gridTop(board.name()) - board.frame().chordBaseline(board.name(), board.stacks()) - 1.26) > .001)
+            throw new AssertionError("Native rotated board aligns its outer marker rim and chord gap");
+        var moved = Layout.engrave(MuseScore.read(parse(source.formatted("", horizontal + "<offset x='2' y='-4'/>")), null), 100);
+        if (Math.abs(gridBottom(firstDiagram(moved)) - moved.anchors().get(0).top() + 5.28) > .001
+                || Math.abs(firstDiagram(moved).x() - moved.anchors().get(0).x() - 2) > .001)
+            throw new AssertionError("Rotated authored offsets follow the board's native horizontal origin");
+        var lower = Layout.engrave(MuseScore.read(parse(source.formatted("", horizontal + "<placement>below</placement>")), null), 100);
+        var lowerBoard = firstDiagram(lower);
+        if (Math.abs(lowerBoard.top() + lowerBoard.frame().gridTop(lowerBoard.name()) - lower.anchors().get(0).top() - 4.83) > .001)
+            throw new AssertionError("Rotated below board clears the printed outer string marks");
+        var combined = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted("", horizontal
+                + "<placement>below</placement>").replace("<Harmony>", "<Harmony><placement>below</placement>")), null), 100));
+        if (!combined.frame().legend().below()
+                || Math.abs(combined.frame().chordBaseline(combined.name(), combined.stacks())
+                - combined.frame().gridTop(combined.name(), combined.stacks()) - combined.frame().gridHeight() - 2.3) > .001)
+            throw new AssertionError("A rotated board's below legend stays under its outer string marks");
+        var distant = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted("<harmonyFretDist>2</harmonyFretDist>", horizontal)), null), 100));
+        if (Math.abs(distant.frame().gridTop(distant.name()) - distant.frame().chordBaseline(distant.name(), distant.stacks()) - 2.26) > .001)
+            throw new AssertionError("Rotated native chord gap follows the authored style");
+        String numbered = horizontal + "<fretOffset>4</fretOffset>";
+        var left = Layout.engrave(MuseScore.read(parse(source.formatted("", numbered)), null), 100);
+        if (Math.abs(gridBottom(firstDiagram(left)) - left.anchors().get(0).top() + 2.4492) > .001)
+            throw new AssertionError("An upright number beneath a horizontal board participates in its native anchor");
+        String top = "<fretNumPos>1</fretNumPos>";
+        var right = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted(top, numbered)), null), 100));
+        var manual = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted(top, numbered + "<autoplace>0</autoplace>")), null), 100));
+        if (Math.abs(right.frame().gridTop(right.name()) - right.frame().chordBaseline(right.name(), right.stacks()) - 1.9292) > .001
+                || Math.abs(manual.frame().gridTop(manual.name()) - manual.frame().chordBaseline(manual.name(), manual.stacks()) - 1.04) > .001)
+            throw new AssertionError("An upright top number clears the chord only with automatic native placement");
+    }
+
+    private static Scene.Diagram firstDiagram(Scene scene) {
+        return scene.ink().stream().filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast)
+                .findFirst().orElseThrow();
+    }
+
+    private static double gridBottom(Scene.Diagram diagram) {
+        return diagram.top() + diagram.frame().gridTop(diagram.name(), diagram.stacks()) + diagram.frame().gridHeight();
     }
 
     private static Element parse(String source) throws Exception {
@@ -144,8 +320,8 @@ final class FretDiagramTest {
         for (String attributes : List.of("width='52.5'", "height='43'", "width='22' height='20'", "")) {
             var root = parse(xml.formatted(attributes));
             var frame = DiagramReader.musicXml(root);
-            double width = attributes.contains("52.5") ? 5.25 : attributes.contains("22") ? 2.2 : 3.9;
-            double height = attributes.contains("43") ? 4.3 : attributes.contains("20") ? 2 : 3.735;
+            double width = attributes.contains("52.5") ? 5.25 : attributes.contains("22") ? 2.2 : 3.5;
+            double height = attributes.contains("43") ? 4.3 : attributes.contains("20") ? 2 : 2.91;
             if (Math.abs(frame.gridWidth() - width) > 1e-6 || Math.abs(frame.gridHeight() - height) > 1e-6
                     || frame.geometry().dotDiameter() >= Math.min(frame.geometry().stringGap(), frame.geometry().fretGap()))
                 throw new AssertionError("Independent frame dimensions: " + attributes);
@@ -169,14 +345,19 @@ final class FretDiagramTest {
         double staff = scene.anchors().get(0).top();
         var above = boxes.get(0);
         var below = boxes.get(1);
-        if (above.top() + above.frame().height(above.name()) > staff - 5 + 1e-6 || below.top() < staff + 9 - 1e-6)
-            throw new AssertionError("Staff spacing on both sides");
-        for (var box : boxes) {
-            var frame = box.frame();
-            double gap = frame.gridTop(box.name()) - HarmonyLayout.ASCENT - frame.scale() * frame.topRule() / 2;
-            if (Math.abs(gap - 3) > 1e-6 || frame.spacing().clearance() != 2)
-                throw new AssertionError("Fretboard distances in staff spaces");
-        }
+        double belowGrid = below.top() + below.frame().gridTop(below.name(), below.stacks());
+        if (Math.abs(gridBottom(above) - staff + 5) > .001 || Math.abs(belowGrid - staff - 6.99) > .001)
+            throw new AssertionError("Native fretY controls the above grid; below clears the staff by fretMinDistance");
+        var upper = above.frame();
+        double gap = upper.gridTop(above.name()) - upper.chordBaseline(above.name(), above.stacks())
+                - upper.scale() * upper.topRule() / 2;
+        if (Math.abs(gap - 3) > .001 || upper.spacing().clearance() != 2)
+            throw new AssertionError("Above legend honors the native harmony gap in staff spaces");
+        var lower = below.frame();
+        double lowerLegend = lower.chordBaseline(below.name(), below.stacks()) - lower.gridTop(below.name()) - lower.gridHeight();
+        if (!lower.legend().below() || Math.abs(lowerLegend - 2) > .001 || lower.spacing().clearance() != 2)
+            throw new AssertionError("Below legend follows the grid with the native optical gap");
+
     }
 
     private static void oneSidedLegends() throws Exception {

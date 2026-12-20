@@ -24,10 +24,12 @@ final class NoteheadTest {
         protrudingTieHeads();
         specialHeadStemAnchors();
         exceptionalVoiceSeparation();
+        exceptionalChordSides();
         explicitSmuflVariants();
         headTypes();
         longValues();
         relativePositions();
+        absoluteStemTips();
         NoteColorTest.run();
         String[] names = {"do", "re", "mi", "fa", "fa up", "so", "la", "ti", "circle dot", "circled",
                 "arrow up", "arrow down", "left triangle"};
@@ -101,6 +103,28 @@ final class NoteheadTest {
         var svg = Svg.render(scene, new byte[0]);
         if (svg.split("aria-hidden='true'").length != 2 || svg.split("data-head-radius=").length != 4)
             throw new AssertionError("The backing must not duplicate a note");
+        var unknown = scene.ink().stream().filter(e -> e instanceof Glyph g && g.headLabel() != null)
+                .map(Glyph.class::cast).findFirst().orElseThrow();
+        if (!unknown.headLabel().content().value().equals("unknown") || !svg.contains(">unknown</tspan>"))
+            throw new AssertionError("Arbitrary MusicXML notehead label was lost");
+        String custom = note.formatted("", "XYZ", "<accidental-text color='#008000'>double-sharp</accidental-text>");
+        var customScore = TestScores.parse("<measure>" + custom + "</measure>");
+        var customLabel = customScore.staves().get(0).get(0).events().get(0).style().headLabel();
+        if (!customLabel.content().value().equals("XYZ\u266f\u266f")
+                || customLabel.content().runs().get(1).style().argb() != 0xff008000)
+            throw new AssertionError("Custom label mixed text and accidental style");
+        var unisons = Layout.engrave(TestScores.parse("<measure>" + note.formatted("", "XYZ", "")
+                + note.formatted("", "123", "").replace("<note>", "<note><chord/>") + "</measure>"), 90);
+        if (Math.abs(unisons.anchors().get(0).headX() - unisons.anchors().get(1).headX()) < 1)
+            throw new AssertionError("Distinct custom labels on a shared pitch overlap");
+        var polyphonic = Layout.engrave(TestScores.parse("<measure>"
+                + note.formatted("", "XYZ", "").replace("<type>quarter</type>", "<voice>1</voice><type>quarter</type><stem>up</stem>")
+                + "<backup><duration>1</duration></backup>"
+                + note.formatted("", "123", "").replace("<type>quarter</type>", "<voice>2</voice><type>quarter</type><stem>down</stem>")
+                + "</measure>"), 90);
+        if (Math.abs(polyphonic.anchors().get(0).headX() - polyphonic.anchors().get(1).headX()) < 1)
+            throw new AssertionError("Distinct custom labels across voices overlap");
+
 
         String lower = note.formatted("", "B", "");
         String upper = lower.replace("<note>", "<note><chord/>").replace(">B<", ">D<").replace(">4<", ">5<");
@@ -316,6 +340,38 @@ final class NoteheadTest {
         }
     }
 
+    private static void exceptionalChordSides() throws Exception {
+        for (String shape : List.of("noteheadRoundBlackSlashed", "noteheadRoundWhiteSlashedLarge",
+                "noteheadCircledHalfLarge", "noteheadSquareBlackWhite")) {
+            for (String direction : List.of("up", "down")) {
+                String first = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                        + "<type>quarter</type><stem>" + direction + "</stem><notehead smufl='" + shape + "'>other</notehead></note>";
+                String second = "<note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                        + "<type>quarter</type><stem>" + direction + "</stem></note>";
+                var scene = Layout.engrave(TestScores.parse("<measure>" + first + second + "</measure>"), 90);
+                var heads = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && Notehead.radius(g.code()) > 0)
+                        .map(Glyph.class::cast).toList();
+                var shaft = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                        .map(Scene.Line.class::cast).findFirst().orElseThrow();
+                double a = heads.get(0).x() + Notehead.radius(heads.get(0).code()) * heads.get(0).scale();
+                double b = heads.get(1).x() + Notehead.radius(heads.get(1).code()) * heads.get(1).scale();
+                if ((a - shaft.x()) * (b - shaft.x()) >= 0)
+                    throw new AssertionError("Exceptional heads should share opposite sides of a shaft " + shape);
+            }
+        }
+        var authored = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType><StemDirection>up</StemDirection>
+                <Note><pitch>67</pitch><head>noteheadRoundBlackSlashed</head><mirror>left</mirror></Note>
+                <Note><pitch>67</pitch><mirror>left</mirror></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var fixed = Layout.engrave(authored, 90);
+        var shaft = Scene.leaves(fixed.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).findFirst().orElseThrow();
+        if (Scene.leaves(fixed.ink()).filter(op -> op instanceof Glyph g && Notehead.radius(g.code()) > 0)
+                .map(Glyph.class::cast).anyMatch(g -> g.x() + Notehead.radius(g.code()) * g.scale() >= shaft.x()))
+            throw new AssertionError("Authored head side should prevail");
+    }
+
     private static void explicitSmuflVariants() throws Exception {
         String[] heads = {"<notehead smufl='noteheadDiamondHalf'>normal</notehead>",
                 "<notehead smufl='noteheadBlack'>diamond</notehead>",
@@ -374,6 +430,70 @@ final class NoteheadTest {
                     throw new AssertionError(names[i] + " degree " + (j + 1));
             }
         }
+    }
+
+    private static void absoluteStemTips() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>%s</type><stem %s>%s</stem>%s</note>";
+        var score = TestScores.parse("<measure>" + note.formatted("quarter", "default-y='-70' relative-y='5'", "down", "")
+                + note.formatted("eighth", "default-y='10' relative-y='-5'", "up", "") + "</measure>");
+        var scene = Layout.engrave(score, 90);
+        var stems = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).toList();
+        var top = scene.anchors().get(0).top();
+        if (Math.abs(stems.get(0).endY() - top - 6.5) > 1e-6
+                || Math.abs(stems.get(1).endY() - top + .5) > 1e-6)
+            throw new AssertionError("Authored free stem ends " + stems);
+        var flag = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && g.flag()).map(Glyph.class::cast)
+                .findFirst().orElseThrow();
+        if (Math.abs(flag.y() - stems.get(1).endY()) > 1e-6)
+            throw new AssertionError("The flag must follow the authored stem end");
+
+        String begin = note.formatted("16th", "default-y='15'", "up", "<beam>begin</beam>");
+        String middle = note.formatted("16th", "", "up", "<beam>continue</beam>");
+        String end = note.formatted("16th", "default-y='5'", "up", "<beam>end</beam>");
+        scene = Layout.engrave(TestScores.parse("<measure>" + begin + middle + end + "</measure>"), 90);
+        stems = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).toList();
+        top = scene.anchors().get(0).top();
+        if (Math.abs(stems.get(0).endY() - top + 1.5) > 1e-6
+                || Math.abs(stems.get(2).endY() - top + .5) > 1e-6)
+            throw new AssertionError("Beam follows authored stem tips " + stems);
+        var beam = Scene.leaves(scene.ink()).filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast)
+                .findFirst().orElseThrow();
+        for (var stem : stems)
+            if (Math.abs(beam.yAt(stem.x()) + beam.thickness() / 2 - stem.endY()) > 1e-6)
+                throw new AssertionError("Authored beam junction is disconnected");
+
+        String root = note.formatted("quarter", "", "up", "");
+        String inner = note.formatted("quarter", "default-y='10'", "up", "").replace("<note>", "<note><chord/>")
+                .replace("<step>G</step>", "<step>E</step>");
+        String bass = root.replace("<note>", "<note><chord/>").replace("<step>G</step>", "<step>C</step>");
+        scene = Layout.engrave(TestScores.parse("<measure>" + root + inner + bass + "</measure>"), 90);
+        top = scene.anchors().get(0).top();
+        var chordStem = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).findFirst().orElseThrow();
+        if (Math.abs(chordStem.endY() - top + 1) > 1e-6)
+            throw new AssertionError("Authored chord-member stem tip must apply to its shared shaft");
+
+        String cross = """
+                <measure><attributes><divisions>2</divisions><staves>2</staves>
+                  <clef number="1"><sign>G</sign><line>2</line></clef>
+                  <clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+                  <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice>
+                    <type>eighth</type><stem default-y="40">up</stem><staff>2</staff><beam>begin</beam></note>
+                  <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice>
+                    <type>eighth</type><stem default-y="-125">down</stem><staff>1</staff><beam>end</beam></note>
+                </measure>
+                """;
+        scene = Layout.engrave(TestScores.parse(cross), 100);
+        stems = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).toList();
+        double upper = scene.anchors().stream().filter(a -> a.staff() == 0).findFirst().orElseThrow().top();
+        double lower = scene.anchors().stream().filter(a -> a.staff() == 1).findFirst().orElseThrow().top();
+        if (Math.abs(stems.get(0).endY() - lower + 4) > 1e-6
+                || Math.abs(stems.get(1).endY() - upper - 12.5) > 1e-6)
+            throw new AssertionError("Cross-staff beam must resolve each authored tip in its own staff coordinate system");
     }
 
     private static void relativePositions() throws Exception {

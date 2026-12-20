@@ -187,7 +187,7 @@ public enum Notehead {
 
     private static Glyph stacked(Glyph g) {
         double height = backing(g.code()) == 0 ? .98 : .84;
-        return g.verticalScale() <= height ? g : new Glyph(g.code(), g.x(), g.y(), g.scale(), false, height, g.argb());
+        return g.verticalScale() <= height ? g : new Glyph(g.code(), g.x(), g.y(), g.scale(), false, height, g.argb(), g.headLabel());
     }
 
     double opticalScale(int value) { return opticalScaleForGlyph(glyph(value)); }

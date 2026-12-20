@@ -51,6 +51,7 @@ abstract class Drawing {
 
     private void drawItems(java.util.List<Ink> items) {
         java.util.List<TabRules.Gap> gaps = null;
+        java.util.List<Glyph> headLabels = null;
         for (Ink op : items) {
             if (op instanceof Scaled scaled) {
                 scale(scaled.x(), scaled.y(), scaled.factor());
@@ -64,6 +65,10 @@ abstract class Drawing {
                 if (g.argb() != NoteColors.BLACK) color(g.argb());
                 music(g.code(), g.x(), g.y(), 4 * g.scale(), 4 * g.verticalScale());
                 if (g.argb() != NoteColors.BLACK) restore();
+                if (g.headLabel() != null) {
+                    if (headLabels == null) headLabels = new java.util.ArrayList<>();
+                    headLabels.add(g);
+                }
             } else if (op instanceof Caption c) {
                 if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
@@ -98,7 +103,11 @@ abstract class Drawing {
                         new Type(Face.SANS, t.size(), font.bold(), font.italic()), !t.style().linesThrough());
                 if (t.argb() != NoteColors.BLACK) restore();
             } else if (op instanceof MultiRest r) multiRest(r);
-            else if (op instanceof Arpeggio a) arpeggio(a);
+            else if (op instanceof Arpeggio a) {
+                if (a.argb() != NoteColors.BLACK) color(a.argb());
+                arpeggio(a);
+                if (a.argb() != NoteColors.BLACK) restore();
+            }
             else if (op instanceof Slide s) {
                 if (s.argb() != NoteColors.BLACK) color(s.argb());
                 slide(s);
@@ -142,6 +151,7 @@ abstract class Drawing {
                 end();
                 if (colored) restore();
             } else if (op instanceof Beam b) {
+                if (b.argb() != NoteColors.BLACK) color(b.argb());
                 begin(switch (b.stroke()) {
                     case BEAM -> "";
                     case TREMOLO -> "TremoloSingleChord";
@@ -154,29 +164,51 @@ abstract class Drawing {
                 line(b.x(), b.y() + b.thickness());
                 close();
                 end();
+                if (b.argb() != NoteColors.BLACK) restore();
             } else throw new IllegalStateException("Unexpected primitive " + op.getClass());
         }
+        if (headLabels != null) for (Glyph glyph : headLabels) glyph.headLabel().draw(this, glyph);
     }
 
     private void tuplet(TupletMark t) {
         double center = (t.left() + t.right()) / 2;
         String value = t.label();
+        var appearance = t.appearance();
         if (t.bracket()) {
+            if (appearance.color() != NoteColors.BLACK) color(appearance.color());
             double gap = value.isEmpty() ? 0 : Math.min((t.right() - t.left()) * .47, t.halfLabel() + .35);
             begin("", .12, false, false);
             for (int side : new int[]{-1, 1}) {
                 double start = side < 0 ? t.left() : t.right();
-                if (side < 0 ? t.leftHook() : t.rightHook()) {
+                double inner = center + side * gap;
+                boolean hook = side < 0 ? t.leftHook() : t.rightHook();
+                if (hook && appearance.curved()) {
+                    double span = inner - start;
+                    move(start, t.yAt(start) + t.hook());
+                    cubic(start + span * .18, t.yAt(start), start + span * .64,
+                            t.yAt(start + span * .64), inner, t.yAt(inner));
+                    continue;
+                }
+                if (hook) {
                     move(start, t.yAt(start) + t.hook());
                     line(start, t.yAt(start));
                 } else move(start, t.yAt(start));
-                double inner = center + side * gap;
                 line(inner, t.yAt(inner));
             }
             end();
+            if (appearance.color() != NoteColors.BLACK) restore();
         }
-        if (!value.isEmpty())
-            text(value, center, t.y() + .32 * t.size(), Align.CENTER, new Type(t.size(), true, true), false);
+        if (!value.isEmpty()) {
+            if (appearance.numberColor() != NoteColors.BLACK) color(appearance.numberColor());
+            double baseline = t.y() + .32 * t.size();
+            if (Metronome.contains(value)) {
+                scale(center, baseline, t.size() / Metronome.SIZE);
+                text(value, 0, 0, Align.CENTER, new Type(Metronome.SIZE, appearance.bold(), appearance.italic()), false);
+                restore();
+            } else text(value, center, baseline, Align.CENTER,
+                    new Type(t.size(), appearance.bold(), appearance.italic()), false);
+            if (appearance.numberColor() != NoteColors.BLACK) restore();
+        }
     }
 
     private void hairpin(Hairpin h) {

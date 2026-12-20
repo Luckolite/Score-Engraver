@@ -5,16 +5,20 @@ import java.util.List;
 import org.w3c.dom.Element;
 
 /** Straight ARGB. Stems inherit a MusicXML note color, not its notehead override. */
-public record NoteColors(int head, int stem, int flag, int accidental, List<Integer> dots) {
+public record NoteColors(int head, int stem, int flag, int accidental, List<Integer> dots, int slash) {
     static final int BLACK = 0xff000000;
     static final NoteColors DEFAULT = new NoteColors(BLACK, BLACK, BLACK, BLACK, List.of());
+
+    public NoteColors(int head, int stem, int flag, int accidental, List<Integer> dots) {
+        this(head, stem, flag, accidental, dots, BLACK);
+    }
 
     public NoteColors { dots = List.copyOf(dots); }
     int dot(int index) { return index < dots.size() ? dots.get(index) : BLACK; }
 
-    private static NoteColors of(int head, int stem, int flag, int accidental, List<Integer> dots) {
-        return head == BLACK && stem == BLACK && flag == BLACK && accidental == BLACK && dots == null
-                ? DEFAULT : new NoteColors(head, stem, flag, accidental, dots == null ? List.of() : dots);
+    private static NoteColors of(int head, int stem, int flag, int accidental, List<Integer> dots, int slash) {
+        return head == BLACK && stem == BLACK && flag == BLACK && accidental == BLACK && dots == null && slash == BLACK
+                ? DEFAULT : new NoteColors(head, stem, flag, accidental, dots == null ? List.of() : dots, slash);
     }
 
     private static List<Integer> add(List<Integer> dots, int index, int value) {
@@ -49,7 +53,7 @@ public record NoteColors(int head, int stem, int flag, int accidental, List<Inte
                 case "dot" -> dots = add(dots, index++, color(child, BLACK));
             }
         }
-        return of(head, stem, BLACK, accidental, dots);
+        return of(head, stem, BLACK, accidental, dots, base);
     }
 
     private static int channel(Element color, String name, int fallback) {
@@ -77,13 +81,14 @@ public record NoteColors(int head, int stem, int flag, int accidental, List<Inte
     }
 
     static NoteColors nativeScore(Element chord, Element note) {
-        int stem = BLACK, flag = BLACK, accidental = BLACK, index = 0;
+        int stem = BLACK, flag = BLACK, accidental = BLACK, slash = BLACK, index = 0;
         List<Integer> dots = null;
         for (var node = chord.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (!(node instanceof Element child)) continue;
             switch (child.getTagName()) {
                 case "Stem" -> stem = nativeColor(child);
                 case "Hook" -> flag = nativeColor(child);
+                case "StemSlash" -> slash = nativeColor(child);
             }
         }
         for (var node = note.getFirstChild(); node != null; node = node.getNextSibling()) {
@@ -93,6 +98,6 @@ public record NoteColors(int head, int stem, int flag, int accidental, List<Inte
                 case "NoteDot" -> dots = add(dots, index++, nativeColor(child));
             }
         }
-        return of(nativeColor(note), stem, flag, accidental, dots);
+        return of(nativeColor(note), stem, flag, accidental, dots, slash);
     }
 }

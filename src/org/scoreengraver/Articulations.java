@@ -314,7 +314,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         for (String mark : ordered()) {
             var inflection = ChordLine.read(mark);
             if (inflection != null) {
-                inflection.place(ink, chord, x, high, low);
+                inflection.place(ink, chord, x, high, low, top);
                 continue;
             }
             int split = mark.indexOf(':');

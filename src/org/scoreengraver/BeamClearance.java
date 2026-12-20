@@ -46,7 +46,7 @@ record BeamClearance(double x, double endX, double top, double bottom) {
         double dy = -sign * lift;
         for (int j = strips; j < ink.size(); j++) {
             Beam b = (Beam) ink.get(j);
-            ink.set(j, new Beam(b.x(), b.y() + dy, b.endX(), b.endY() + dy, b.thickness(), b.stroke()));
+            ink.set(j, new Beam(b.x(), b.y() + dy, b.endX(), b.endY() + dy, b.thickness(), b.stroke(), b.argb()));
         }
         return dy;
     }

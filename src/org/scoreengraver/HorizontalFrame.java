@@ -6,13 +6,42 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 import static org.scoreengraver.Scene.*;
 
-/** A native frame interrupts the staff horizontally without consuming a musical measure. */
+/** A horizontal frame or authored gap interrupts the staff without consuming a measure. */
 public record HorizontalFrame(double width, double gapBefore, double gapAfter, boolean header,
-                       Score.Break breakAfter, List<Label> labels, List<SystemLayout.FrameImage> images) {
+                       Score.Break breakAfter, List<Label> labels, List<SystemLayout.FrameImage> images, Score.Break breakBefore, int sourceOrder, boolean interiorOnly) {
+    public HorizontalFrame(double width, double gapBefore, double gapAfter, boolean header,
+                           Score.Break breakAfter, List<Label> labels, List<SystemLayout.FrameImage> images,
+                           Score.Break breakBefore, int sourceOrder) {
+        this(width, gapBefore, gapAfter, header, breakAfter, labels, images, breakBefore, sourceOrder, false);
+    }
+
+    public HorizontalFrame(double width, double gapBefore, double gapAfter, boolean header,
+                           Score.Break breakAfter, List<Label> labels, List<SystemLayout.FrameImage> images,
+                           Score.Break breakBefore) {
+        this(width, gapBefore, gapAfter, header, breakAfter, labels, images, breakBefore, -1);
+    }
+    public HorizontalFrame(double width, double gapBefore, double gapAfter, boolean header,
+                           Score.Break breakAfter, List<Label> labels, List<SystemLayout.FrameImage> images) {
+        this(width, gapBefore, gapAfter, header, breakAfter, labels, images, Score.Break.AUTO);
+    }
+
+    HorizontalFrame withSourcePosition(Score.Break boundary, int order) {
+        return new HorizontalFrame(width, gapBefore, gapAfter, header, breakAfter, labels, images, boundary, order, interiorOnly);
+    }
+
+    HorizontalFrame withBreakAfter(Score.Break boundary) {
+        return new HorizontalFrame(width, gapBefore, gapAfter, header, boundary, labels, images, breakBefore, sourceOrder, interiorOnly);
+    }
+
+    static HorizontalFrame measureDistance(double width) {
+        return new HorizontalFrame(width, 0, 0, true, Score.Break.AUTO, List.of(), List.of(),
+                Score.Break.AUTO, -1, true);
+    }
+
     public record Label(StyledText content, double points, LabelPlacement position) {}
 
     public HorizontalFrame {
-        if (!(width >= 0 && gapBefore >= 0 && gapAfter >= 0 && Double.isFinite(width + gapBefore + gapAfter)))
+        if (!(gapBefore >= 0 && gapAfter >= 0 && Double.isFinite(width + gapBefore + gapAfter)))
             throw new IllegalArgumentException("Invalid horizontal frame dimensions");
         labels = List.copyOf(labels);
         images = List.copyOf(images);
@@ -21,7 +50,7 @@ public record HorizontalFrame(double width, double gapBefore, double gapAfter, b
     double span() { return width + gapBefore + gapAfter; }
 
     static HorizontalFrame read(Element item, Element styles, RasterSources.Resolver resolver, Paper paper) {
-        double width = Math.max(0, decimal(item, "width", 5));
+        double width = decimal(item, "width", 5);
         double before = Math.max(0, decimal(item, "topGap", 0));
         double after = Math.max(0, decimal(item, "bottomGap", 0));
         var labels = new ArrayList<Label>();
@@ -65,10 +94,35 @@ public record HorizontalFrame(double width, double gapBefore, double gapAfter, b
         return result;
     }
 
-    // Native frames begin at a staff interruption; their content is constrained
-    // to the frame's own width, and scales with the printed size of the page.
-    void draw(List<Ink> ink, double left, double top, double bottom, Paper paper) {
-        if (width <= 0 || bottom <= top) return;
+    /** Natural content height for horizontal children of an auto-sized vertical frame. */
+    double naturalHeight(Paper paper) {
+        double units = 25.4 / (72 * paper.spaceMm());
+        double height = 0;
+        for (Label label : labels) {
+            var rows = label.content.lines().stream().filter(row -> !row.value().isBlank()).toList();
+            double widest = rows.stream().mapToDouble(row -> row.width(label.points)).max().orElse(0);
+            double scale = width > 0 && widest > 0 ? Math.min(units, width / widest) : units;
+            double block = rows.stream().mapToDouble(row -> row.height(label.points) * 1.15 * scale).sum();
+            height += block + Math.max(0, label.position.y());
+        }
+        for (var placed : images) {
+            var image = placed.image();
+            double scale = width > 0 ? Math.min(1, width / image.width()) : 1;
+            height = Math.max(height, image.height() * scale + Math.max(0, placed.y()));
+        }
+        return height;
+    }
+
+    // Zero and negative widths intentionally place overlays without reserving music space.
+    // Other frames use their authored interval, constrained by the enclosing page or box.
+    void draw(List<Ink> ink, double left, double top, double bottom, Paper paper,
+              double availableLeft, double availableRight) {
+        if (bottom <= top || availableRight <= availableLeft) return;
+        boolean overlay = width <= 0;
+        double contentLeft = overlay ? availableLeft : Math.max(left, availableLeft);
+        double contentRight = overlay ? availableRight : Math.min(left + width, availableRight);
+        double room = contentRight - contentLeft;
+        if (room <= 0) return;
         double units = 25.4 / (72 * paper.spaceMm());
         double cursor = top;
         for (Label label : labels) {
@@ -79,7 +133,7 @@ public record HorizontalFrame(double width, double gapBefore, double gapAfter, b
             if (rows.isEmpty()) continue;
             double widest = rows.stream().mapToDouble(row -> row.width(points)).max().orElse(0);
             double height = rows.stream().mapToDouble(row -> row.height(points) * 1.15).sum();
-            double scale = Math.min(units, Math.min(width / widest, (bottom - top) / height));
+            double scale = Math.min(units, Math.min(room / widest, (bottom - top) / height));
             double block = height * scale;
             double y = switch (position.vertical()) {
                 case MIDDLE -> (top + bottom - block) / 2;
@@ -97,9 +151,9 @@ public record HorizontalFrame(double width, double gapBefore, double gapAfter, b
                     case RIGHT -> left + width;
                 };
                 anchor = switch (align) {
-                    case LEFT -> Math.max(left, Math.min(anchor + position.x(), left + width - wide));
-                    case CENTER -> Math.max(left + wide / 2, Math.min(anchor + position.x(), left + width - wide / 2));
-                    case RIGHT -> Math.max(left + wide, Math.min(anchor + position.x(), left + width));
+                    case LEFT -> Math.max(contentLeft, Math.min(anchor + position.x(), contentRight - wide));
+                    case CENTER -> Math.max(contentLeft + wide / 2, Math.min(anchor + position.x(), contentRight - wide / 2));
+                    case RIGHT -> Math.max(contentLeft + wide, Math.min(anchor + position.x(), contentRight));
                 };
                 ink.add(new Caption(Credits.Role.SUBTITLE, row.scaled(scale), anchor, y + .91 * size, size, align));
                 y += size * 1.15;
@@ -108,20 +162,20 @@ public record HorizontalFrame(double width, double gapBefore, double gapAfter, b
         }
         for (var item : images) {
             var image = item.image();
-            double scale = Math.min(1, Math.min(width / image.width(), (bottom - top) / image.height()));
+            double scale = Math.min(1, Math.min(room / image.width(), (bottom - top) / image.height()));
             double wide = image.width() * scale, tall = image.height() * scale;
             double x = left + (item.x() == null ? 0 : item.x());
             double y = top + item.y();
-            ink.add(new Raster(Math.max(left, Math.min(x, left + width - wide)),
+            ink.add(new Raster(Math.max(contentLeft, Math.min(x, contentRight - wide)),
                     Math.max(top, Math.min(y, bottom - tall)), wide, tall, image.asset()));
         }
     }
 
     record Placement(List<HorizontalFrame> frames, double x) {
-        void draw(List<Ink> ink, double top, double bottom, Paper paper) {
+        void draw(List<Ink> ink, double top, double bottom, Paper paper, double availableLeft, double availableRight) {
             double left = x;
             for (HorizontalFrame frame : frames) {
-                frame.draw(ink, left, top, bottom, paper);
+                frame.draw(ink, left, top, bottom, paper, availableLeft, availableRight);
                 left += frame.span();
             }
         }

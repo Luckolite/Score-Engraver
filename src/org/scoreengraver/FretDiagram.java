@@ -5,10 +5,32 @@ import java.util.List;
 /** String zero is leftmost on vertical grids and bottommost on horizontal grids. */
 public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
                           boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry,
-                          Spacing spacing) {
+                          Spacing spacing, Position position, int argb) {
+    static final Score.TextStyle NUMBER_STYLE = new Score.TextStyle(false, false, 1.17);
+
+    public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
+                       boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry,
+                       Spacing spacing, Position position) {
+        this(firstFret, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry, spacing, position, NoteColors.BLACK);
+    }
+    /** The authored origin is the grid, independent of the chord legend and marker rows. */
+    public record Position(LabelPlacement coordinates, boolean gridBottom, boolean automatic) {
+        static final Position AUTO = new Position(LabelPlacement.AUTO, false, true);
+        public Position {
+            java.util.Objects.requireNonNull(coordinates);
+            if (!automatic && coordinates.staffY() == null)
+                throw new IllegalArgumentException("Manual diagram needs a vertical origin");
+        }
+    }
+
+    public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
+                       boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry, Spacing spacing) {
+        this(firstFret, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry, spacing, Position.AUTO);
+    }
     /** Minimum distances in staff spaces, independent of the board magnification. */
     public record Spacing(double chord, double staff, double clearance) {
         static final Spacing DEFAULT = new Spacing(0, 0, .8);
+        static final Spacing NATIVE = new Spacing(1, 1, .5);
 
         public Spacing {
             if (!Double.isFinite(chord + staff + clearance)) throw new IllegalArgumentException("Invalid board spacing");
@@ -26,7 +48,8 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     /** Board measurements in staff spaces, before applying local magnification. */
     public record Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth,
                            double barreLineWidth, boolean barreSlur, boolean extended) {
-        static final Geometry DEFAULT = new Geometry(.78, .91, .58, .27);
+        static final Geometry DEFAULT = new Geometry(.7, .7, .5, .3);
+        static final Geometry NATIVE_LEGACY = new Geometry(.7, .8, .5, .3);
 
         public Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth) {
             this(stringGap, fretGap, dotDiameter, nutWidth, .85, false);
@@ -55,7 +78,15 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
 
     /** Display-only text is separate from the fret used to locate dots and barres. */
-    public record Legend(String position, boolean right, String unplayed, Scene.Align chordAlign, Score.TextStyle chordStyle) {
+    public record Legend(String position, boolean right, String unplayed, Scene.Align chordAlign,
+                         Score.TextStyle chordStyle, boolean below, Score.TextStyle numberStyle) {
+        public Legend(String position, boolean right, String unplayed, Scene.Align chordAlign,
+                      Score.TextStyle chordStyle, boolean below) {
+            this(position, right, unplayed, chordAlign, chordStyle, below, NUMBER_STYLE);
+        }
+        public Legend(String position, boolean right, String unplayed, Scene.Align chordAlign, Score.TextStyle chordStyle) {
+            this(position, right, unplayed, chordAlign, chordStyle, false);
+        }
         public Legend(String position, boolean right, String unplayed, Scene.Align chordAlign) {
             this(position, right, unplayed, chordAlign, HarmonyFonts.BASE);
         }
@@ -69,6 +100,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
             java.util.Objects.requireNonNull(unplayed);
             java.util.Objects.requireNonNull(chordAlign);
             java.util.Objects.requireNonNull(chordStyle);
+            java.util.Objects.requireNonNull(numberStyle);
         }
 
         static Legend standard(int firstFret) {
@@ -97,6 +129,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         java.util.Objects.requireNonNull(legend);
         java.util.Objects.requireNonNull(geometry);
         java.util.Objects.requireNonNull(spacing);
+        java.util.Objects.requireNonNull(position);
         if (!(scale > 0 && Double.isFinite(scale))) throw new IllegalArgumentException("Invalid diagram magnification");
         markers = List.copyOf(markers);
         dots = List.copyOf(dots);
@@ -114,9 +147,27 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     FretDiagram withChordStyle(Score.TextStyle style) {
         if (style.equals(legend.chordStyle)) return this;
-        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, style);
-        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, label, scale, nut, geometry, spacing);
+        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, style, legend.below, legend.numberStyle);
+        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, label, scale, nut, geometry, spacing, position, argb);
     }
+
+    FretDiagram withChordSide(boolean below) {
+        if (legend.below == below) return this;
+        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, legend.chordStyle, below, legend.numberStyle);
+        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, label, scale, nut, geometry, spacing, position, argb);
+    }
+
+    FretDiagram withPosition(Position value) {
+        if (value.equals(position)) return this;
+        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry, spacing, value, argb);
+    }
+
+    FretDiagram withBoardColor(int color) {
+        if (color == argb) return this;
+        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry, spacing, position, color);
+    }
+
+    double numberScale() { return legend.numberStyle.size() / NUMBER_STYLE.size(); }
 
     double topRule() { return nut && firstFret == 1 ? Math.max(.08, geometry.nutWidth) : .08; }
     double nutInset() { return (topRule() - .08) / 2; }
@@ -163,7 +214,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
             left = half + scale * Math.max(1, markerOffset() + markerRadius() + .12);
             right = half + scale * Math.max(.45, fingerSpace());
             if (!position.isBlank()) {
-                double number = scale * TextMetrics.ems(position) * .65;
+                double number = scale * TextMetrics.ems(position) * .65 * numberWidthScale();
                 double center = scale * fretCenter(1) - half;
                 left = Math.max(left, number - center);
                 right = Math.max(right, number + center);
@@ -173,7 +224,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
             if (!position.isBlank()) {
                 double width = position.equals(Integer.toString(firstFret))
                         ? position.length() * .83 : TextMetrics.ems(position) * 1.4;
-                double labeled = half + scale * (.65 + width);
+                double labeled = half + scale * (.65 + width * numberWidthScale());
                 if (legend.right) right = Math.max(right, labeled);
                 else left = Math.max(left, labeled);
             }
@@ -187,6 +238,20 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         return new Reach(Math.max(left, -start), Math.max(right, start + width));
     }
 
+    private double numberWidthScale() {
+        return numberScale() * (legend.numberStyle.bold() ? 1.1 : 1);
+    }
+
+    private double numberAbove() {
+        return legend.position.isBlank() ? 0 : Math.max(0, .5 * numberScale() - fretCenter(1));
+    }
+
+    private double numberBelow() {
+        return legend.position.isBlank() ? 0 : Math.max(0, fretCenter(1) + .4 * numberScale() - fretSpan());
+    }
+
+    private double numberRim() { return 1.65 + Math.max(0, legend.numberStyle.size() - NUMBER_STYLE.size()); }
+
     double halfWidth(String name) {
         var reach = reach(name, List.of());
         return Math.max(reach.left, reach.right);
@@ -194,20 +259,46 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     // On rotated boards, outer-string markers and stops project above
     // and below the grid. Move any position label with the outer margin.
-    double extraRim() {
+    private double horizontalInkRim() {
         double stop = geometry.dotDiameter / 2;
         if (!geometry.barreSlur && !barres.isEmpty()) stop *= Math.max(1, geometry.barreLineWidth);
-        return Math.max(0, Math.max(markerRadius() + .05, stop + .08) - .5);
+        return Math.max(markerRadius() + .05, stop + .08);
+    }
+
+    double extraRim() { return Math.max(0, horizontalInkRim() - .5); }
+
+    private double numberInkHeight() { return .76 * legend.numberStyle.size(); }
+
+    // Native rotated boards anchor the lower outer string or the upright number beneath it.
+    double nativeAnchorPadding() {
+        if (!position.gridBottom || !horizontal) return 0;
+        double padding = markerRadius();
+        if (!legend.right && !legend.position.isBlank()) padding += markerRadius() + numberInkHeight();
+        return scale * padding;
     }
 
     double gridTop(String name) { return gridTop(name, List.of()); }
 
     double gridTop(String name, List<DegreeStack> stacks) {
-        double above = horizontal ? extraRim() + (legend.right && !legend.position.isBlank() ? 1.65 : .5)
-                : markerOffset() + markerRadius() + .32;
-        if (name.isBlank()) return above * scale;
+        double above = horizontal ? extraRim() + (legend.right && !legend.position.isBlank() ? numberRim() : .5)
+                : Math.max(markerOffset() + markerRadius(), numberAbove()) + .32;
+        if (name.isBlank() || legend.below) return above * scale;
         double edge = horizontal ? .04 : topRule() / 2;
         double label = HarmonyFonts.scale(legend.chordStyle);
+        if (position.gridBottom) {
+            double gap;
+            if (horizontal) {
+                // Native horizontal legends use the nut allowance and clear a number above the board.
+                gap = Math.max(.5, spacing.chord) + (topRule() - .04) * scale;
+                if (legend.right && !legend.position.isBlank() && position.automatic)
+                    gap += numberInkHeight() * scale;
+            } else {
+                double markerGap = Math.max(markerOffset() + markerRadius(), numberAbove()) * scale + .55;
+                gap = Math.max(markerGap, spacing.chord + edge * scale);
+            }
+            return chordHeight(name, stacks) - (legend.chordStyle.enclosure().visible() ? 0 : .65 * label)
+                    + gap;
+        }
         if (legend.chordStyle.enclosure().visible()) {
             var box = HarmonyLayout.frame(name, stacks, legend.chordStyle);
             return box.height() + legend.chordStyle.enclosure().stroke()
@@ -222,9 +313,59 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     double height(String name) { return height(name, List.of()); }
 
+    private double boardBelow() {
+        return horizontal ? extraRim() + (legend.right || legend.position.isBlank() ? .5 : numberRim())
+                : Math.max(.15, Math.max(fingerSpace(), numberBelow() + .15));
+    }
+
+    private double chordBelowGap() {
+        double gap = position.gridBottom ? .5 : Math.max(.5, spacing.chord);
+        if (fingerSpace() > 0 || horizontal) gap = Math.max(gap, boardBelow() * scale + .3);
+        return gap;
+    }
+
+    private double chordAscent(String name, List<DegreeStack> stacks) {
+        var style = legend.chordStyle;
+        return style.enclosure().visible()
+                ? HarmonyLayout.frame(name, stacks, style).ascent() + style.enclosure().stroke() / 2
+                : HarmonyLayout.ASCENT * HarmonyFonts.scale(style) + degreePadding(stacks);
+    }
+
+    private double chordHeight(String name, List<DegreeStack> stacks) {
+        var style = legend.chordStyle;
+        return style.enclosure().visible()
+                ? HarmonyLayout.frame(name, stacks, style).height() + style.enclosure().stroke()
+                : (HarmonyLayout.ASCENT + .65) * HarmonyFonts.scale(style) + 2 * degreePadding(stacks);
+    }
+
+    double chordBaseline(String name, List<DegreeStack> stacks) {
+        double ascent = chordAscent(name, stacks);
+        if (!legend.below) return ascent;
+        // Native below legends clear the printed capital height, not the nominal collision box.
+        if (position.gridBottom && !legend.chordStyle.enclosure().visible())
+            ascent = 1.5 * HarmonyFonts.scale(legend.chordStyle) + degreePadding(stacks);
+        return gridTop(name, stacks) + gridHeight() + chordBelowGap() + ascent;
+    }
+
+    // The positioning box includes marker and bottom padding beyond actual board ink.
+    double clearancePadding(boolean below) {
+        if (!position.gridBottom) return 0;
+        if (horizontal) {
+            boolean numberOnSide = !legend.position.isBlank() && below == legend.right;
+            double rim = extraRim() + (numberOnSide ? numberRim() : .5);
+            double ink = horizontalInkRim();
+            if (numberOnSide) {
+                double extent = below ? .2 * numberScale() + numberInkHeight() : .98 * numberScale();
+                ink = Math.max(ink, extent + extraRim());
+            }
+            return scale * Math.max(0, rim - ink);
+        }
+        return scale * (below ? .32 - .08 : fingerSpace() == 0 ? .15 - .06 : 0);
+    }
+
     double height(String name, List<DegreeStack> stacks) {
-        double below = horizontal ? extraRim() + (legend.right || legend.position.isBlank() ? .5 : 1.65)
-                : Math.max(.15, fingerSpace());
-        return gridTop(name, stacks) + gridHeight() + below * scale;
+        double grid = gridTop(name, stacks) + gridHeight();
+        if (legend.below && !name.isBlank()) return grid + chordBelowGap() + chordHeight(name, stacks);
+        return grid + boardBelow() * scale;
     }
 }

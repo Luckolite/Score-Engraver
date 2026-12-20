@@ -14,6 +14,8 @@ final class NotationMarksTest {
         rollWaves();
         musicWaves();
         nativeRolls();
+        authoredRolls();
+        authoredFermatas();
         rollsAndSlides();
         chordMarks();
         shortMarks();
@@ -74,6 +76,68 @@ final class NotationMarksTest {
                 """);
         check(Layout.engrave(nativeMark, 90).ink().stream().anyMatch(op -> op instanceof Scene.Curve c
                 && c.kind() == CurveKind.LET_RING && c.leftLift() < 0), "native let-ring respects written direction");
+    }
+
+    private static void authoredFermatas() throws Exception {
+        String note = "<measure><note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><notations><fermata font-size='x-large' %s>normal</fermata></notations></note></measure>";
+        var base = Layout.engrave(parse(note.formatted("")), 90);
+        var moved = Layout.engrave(parse(note.formatted("relative-x='8' relative-y='12' color='#804080C0'")), 90);
+        var a = Scene.leaves(base.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe4c0)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var b = Scene.leaves(moved.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe4c0)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(b.scale() == 1.5 && b.argb() == 0x804080c0 && Math.abs(b.x() - a.x() - .8) < 1e-9
+                && Math.abs(b.y() - a.y() + 1.2) < 1e-9, "Styled fermata position and scale");
+        var absolute = Layout.engrave(parse(note.formatted("default-y='100'")), 90);
+        var hold = Scene.leaves(absolute.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe4c0)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(Math.abs(hold.y() - absolute.anchors().get(0).top() + 10) < 1e-9,
+                "Fermata authored staff baseline");
+        var nativeScore = nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Articulation><subtype>fermataShortAbove</subtype><offset x=".8" y="-1.2"/><color r="16" g="64" b="128"/></Articulation>
+                <Note><pitch>69</pitch></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeScene = Layout.engrave(nativeScore, 90);
+        var nativeHold = Scene.leaves(nativeScene.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe4c4)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(nativeHold.argb() == 0xff104080, "Native fermata color");
+    }
+
+    private static void authoredRolls() throws Exception {
+        String note = "<note>%s<pitch><step>%s</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><notations><arpeggiate %s/></notations></note>";
+        String bar = "<measure>" + note.formatted("", "C", "%s") + note.formatted("<chord/>", "G", "%s") + "</measure>";
+        var baseline = Layout.engrave(parse(bar.formatted("", "")), 90);
+        var moved = Layout.engrave(parse(bar.formatted("relative-x='-8' relative-y='-10' color='#804080C0'",
+                "relative-y='20'")), 90);
+        var a = Scene.leaves(baseline.ink()).filter(Scene.Arpeggio.class::isInstance)
+                .map(Scene.Arpeggio.class::cast).findFirst().orElseThrow();
+        var b = Scene.leaves(moved.ink()).filter(Scene.Arpeggio.class::isInstance)
+                .map(Scene.Arpeggio.class::cast).findFirst().orElseThrow();
+        double baselineX = a.x() - baseline.anchors().get(0).headX();
+        double movedX = b.x() - moved.anchors().get(0).headX();
+        check(Math.abs(movedX - baselineX + .8) < 1e-9 && b.argb() == 0x804080c0, "Authored roll shift and color");
+        check(Math.abs((b.top() - moved.anchors().get(1).y()) - (a.top() - baseline.anchors().get(1).y()) + 2) < 1e-9
+                && Math.abs((b.bottom() - moved.anchors().get(0).y()) - (a.bottom() - baseline.anchors().get(0).y()) - 1) < 1e-9,
+                "Authored roll end offsets");
+        var absolute = Layout.engrave(parse(bar.formatted("default-y='-60'", "default-y='15'")), 90);
+        var c = Scene.leaves(absolute.ink()).filter(Scene.Arpeggio.class::isInstance)
+                .map(Scene.Arpeggio.class::cast).findFirst().orElseThrow();
+        double top = absolute.anchors().get(0).top();
+        check(Math.abs(c.top() - top + 1.5) < 1e-9 && Math.abs(c.bottom() - top - 6) < 1e-9,
+                "Authored roll absolute endpoints");
+        var nativeScore = nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Arpeggio><subtype>1</subtype><color r="16" g="80" b="32"/></Arpeggio>
+                <Note><pitch>60</pitch></Note><Note><pitch>67</pitch></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeScene = Layout.engrave(nativeScore, 90);
+        var d = Scene.leaves(nativeScene.ink()).filter(Scene.Arpeggio.class::isInstance)
+                .map(Scene.Arpeggio.class::cast).findFirst().orElseThrow();
+        check(d.argb() == 0xff105020 && Svg.render(nativeScene, new byte[0]).contains("color='#105020'"),
+                "Native arpeggio glyph color");
     }
 
     private static void nativeRolls() throws Exception {
