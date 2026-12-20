@@ -8,7 +8,7 @@ command-line tool, available as **`org.scoreengraver`** (Java package) and
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-orange)](#install--use)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/Luckolite/Score-Engraver/blob/main/LICENSE)
 
-[Quick start](#install--use) · [Example score](examples/clarinet.musicxml) · [Benchmarks](#benchmarks) · [Score Engraver guide](docs/README.md) · [Java API](docs/README.md#java-api) · [Source](https://github.com/Luckolite/Score-Engraver/tree/main/src)
+[Quick start](#install--use) · [Example score](examples/clarinet.musicxml) · [Benchmarks](#benchmarks) · [Score Engraver guide](docs/README.md) · [Java API](docs/README.md#java-api) · [Architecture and tests](docs/architecture.md) · [Source](https://github.com/Luckolite/Score-Engraver/tree/main/src)
 
 **Score Engraver is licensed under Apache-2.0.**
 See the [license and notice requirements](LICENSE). The font you supply has its own license.
