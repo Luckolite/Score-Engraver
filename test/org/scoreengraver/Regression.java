@@ -1825,24 +1825,31 @@ public final class Regression {
                 + "<time><beats>3</beats><beat-type>4</beat-type></time>"
                 + "<clef number='1'><sign>F</sign><line>4</line></clef></attributes>"
                 + "<note><rest/><duration>12</duration></note></measure>";
-        for (boolean busy : new boolean[]{false, true}) {
-            String upper = busy ? note.repeat(16) : note.replace(">1</duration>", ">16</duration>")
-                    .replace("16th", "whole");
-            Scene scene = Layout.engrave(parse(first + upper + "<backup><duration>16</duration></backup>"
-                    + bass.repeat(16) + next), 56);
-            var warning = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
-                    .filter(g -> g.code() == 0xe062 && g.scale() < 1).findFirst().orElseThrow();
-            double lastBass = scene.anchors().stream().filter(a -> a.bar() == 0 && a.staff() == 1)
-                    .mapToDouble(Scene.Anchor::headX).max().orElseThrow();
-            check(busy ? lastBass < warning.x() - 1 : lastBass > warning.x(),
-                    "share warning space only when the changing staff has room");
-            var meters = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
-                    .filter(g -> g.code() == 0xe083 && g.x() > warning.x()).toList();
-            check(meters.size() == 2 && meters.get(0).x() == meters.get(1).x(), "aligned warning meter");
-            double edge = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
-                    .filter(l -> l.thickness() == .11).mapToDouble(Scene.Line::endX).max().orElseThrow();
-            double tail = edge - meters.get(0).x();
-            check(tail > 2 && tail < 2.7, "warning meter keeps its outer bearing");
+        String whole = note.replace(">1</duration>", ">16</duration>").replace("16th", "whole");
+        String sung = whole.replace("</note>", "<lyric><text>oh</text></lyric></note>");
+        String busy = note.repeat(16);
+        String ending = note.repeat(15) + note.replace("</note>", "<lyric><text>rainmaker</text></lyric></note>");
+        for (int width : new int[]{48, 56}) {
+            for (String upper : List.of(whole, sung, busy, ending)) {
+                Scene scene = Layout.engrave(parse(first + upper + "<backup><duration>16</duration></backup>"
+                        + bass.repeat(16) + next), width);
+                var warning = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                        .filter(g -> g.code() == 0xe062 && g.scale() < 1).findFirst().orElseThrow();
+                double lastBass = scene.anchors().stream().filter(a -> a.bar() == 0 && a.staff() == 1)
+                        .mapToDouble(Scene.Anchor::headX).max().orElseThrow();
+                boolean room = upper.equals(whole) || upper.equals(sung);
+                check(room ? lastBass > warning.x() : lastBass < warning.x() - 1,
+                        "share warning space only when the changing staff has room");
+                if (upper.equals(ending))
+                    check(lastBass < warning.x() - 5, "last syllable clears warning clef");
+                var meters = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                        .filter(g -> g.code() == 0xe083 && g.x() > warning.x()).toList();
+                check(meters.size() == 2 && meters.get(0).x() == meters.get(1).x(), "aligned warning meter");
+                double edge = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(l -> l.thickness() == .11).mapToDouble(Scene.Line::endX).max().orElseThrow();
+                double tail = edge - meters.get(0).x();
+                check(tail > 2 && tail < 2.7, "warning meter keeps its outer bearing");
+            }
         }
     }
 

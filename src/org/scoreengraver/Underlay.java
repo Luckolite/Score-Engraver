@@ -75,7 +75,7 @@ final class Underlay {
         this.width = width;
     }
 
-    double fit(double scale, Cursor cursor, Map<Column, Space> result, Map<Time, Space> changes) {
+    double fit(double scale, Cursor cursor, Map<Column, Space> result, Map<Time, Space> changes, double inset) {
         double extra = 0, lastEdge = 0, extension = Double.NEGATIVE_INFINITY;
         Time previous = null;
         for (var entry : raw.entrySet()) {
@@ -104,7 +104,8 @@ final class Underlay {
             if (result != null) result.put(column, pos.shift(extra));
             previous = column.onset();
         }
-        extra = Math.max(extra, Math.max(lastEdge + 1, extension + 2) - width.at(scale));
+        // Text must still clear the warning even if another staff uses its space.
+        extra = Math.max(extra, Math.max(lastEdge + 1, extension + 2) + inset - width.at(scale));
         cursor.advance(width.at(scale) + extra);
         // A final extender needs the barline clear for its continuation.
         if (extension > 0) {

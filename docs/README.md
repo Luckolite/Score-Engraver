@@ -346,7 +346,8 @@ and `Svg.render(scene, font)`.
   the end of a line. When the clef changes on just one staff, [notes on a
   different staff](../examples/changes.musicxml) can use the same horizontal
   space. Layout checks the space after each affected chord before widening
-  the rhythmic gaps. Cancellation naturals appear once. MuseScore style
+  the rhythmic gaps, including on compressed lines. Lyrics and chord
+  diagrams retain their end clearance. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Underlay tracks each staff, voice, verse and side of the staff

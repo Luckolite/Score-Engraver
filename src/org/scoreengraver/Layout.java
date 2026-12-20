@@ -101,7 +101,8 @@ public final class Layout {
         Space(double fixed, double rhythmic, double reserve) { this(fixed, rhythmic, reserve, 0, 0); }
         Space shift(double extra) { return new Space(fixed + extra, rhythmic, reserve, graceReserve, ledgerWeight); }
         Space(double fixed, double rhythmic) { this(fixed, rhythmic, 0); }
-        Space compact() { return new Space(fixed + reserve, rhythmic - reserve, 0, 0, ledgerWeight / LEDGER_BIAS); }
+        // Retain the original clearance for the final courtesy-clef check.
+        Space compact() { return new Space(fixed + reserve, rhythmic - reserve, reserve, 0, ledgerWeight / LEDGER_BIAS); }
         // Keep the grace floor. Give shared ledger lines more of the spare
         // width under compression, with no change at either endpoint.
         double at(double scale) {
@@ -411,7 +412,7 @@ public final class Layout {
     }
 
     private static double fitUnderlay(List<Grid> grids, int first, int end, double scale,
-                                      double header, List<LyricLayout> lanes, boolean apply) {
+                                      double header, List<LyricLayout> lanes, boolean apply, double share) {
         var cursor = new Underlay.Cursor(header, lanes);
         double padding = 0;
         for (int i = first; i < end; i++) {
@@ -421,7 +422,7 @@ public final class Layout {
                 continue;
             }
             var offsets = apply ? new TreeMap<Column, Space>() : null;
-            double extra = grid.words.fit(scale, cursor, offsets, apply ? grid.changes : null);
+            double extra = grid.words.fit(scale, cursor, offsets, apply ? grid.changes : null, i + 1 == end ? share : 0);
             padding += extra;
             if (apply) {
                 Space width = grid.width.shift(extra);
@@ -432,8 +433,8 @@ public final class Layout {
         return padding;
     }
 
-    private static double justify(List<Grid> grids, int first, int end, SystemPlan plan,
-                                  double header, List<LyricLayout> lanes) {
+    private double justify(List<Grid> grids, int first, int end, SystemPlan plan,
+                           double header, List<LyricLayout> lanes) {
         double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0, ledgerWeight = 0;
         boolean lyrics = false;
         for (int i = first; i < end; i++) {
@@ -445,24 +446,28 @@ public final class Layout {
             fixed += grid.width.fixed;
             rhythmic += grid.width.rhythmic;
         }
-        if (!lyrics && plan.scale >= 1) return plan.scale;
-        if (!lyrics && ledgerWeight == 0) {
+        Warning warning = warning(grids.get(end - 1), end, plan.trailer);
+        if (warning == null && !lyrics && plan.scale >= 1) return plan.scale;
+        if (warning == null && !lyrics && ledgerWeight == 0) {
             if (graceReserve == 0) return plan.scale;
             if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
             return (target - fixed - graceReserve) / (rhythmic - graceReserve);
         }
         Space line = new Space(fixed, rhythmic, 0, graceReserve, ledgerWeight);
-        double low = 0, high = (target - fixed) / rhythmic;
+        double low = 0, high = (target - fixed + (warning == null ? 0 : warning.width)) / rhythmic;
         for (int step = 0; step < 30; step++) {
             double scale = (low + high) / 2;
-            double used = line.at(scale);
-            if (lyrics) used += fitUnderlay(grids, first, end, scale, header, lanes, false);
+            double share = warning == null ? 0 : warning.shared(scale);
+            double used = line.at(scale) - share;
+            // Underlay padding never decreases between a chord and the end
+            // of its measure. The unpadded clearance is a safe lower bound.
+            if (lyrics) used += fitUnderlay(grids, first, end, scale, header, lanes, false, share);
             if (used > target) high = scale;
             else low = scale;
         }
         if (low == 0) throw new StaffFit.NoRoom(lyrics ? "Lyrics or chord diagrams exceed system width"
                 : "Grace notes exceed system width");
-        if (lyrics) fitUnderlay(grids, first, end, low, header, lanes, true);
+        if (lyrics) fitUnderlay(grids, first, end, low, header, lanes, true, warning == null ? 0 : warning.shared(low));
         return low;
     }
 
@@ -502,26 +507,31 @@ public final class Layout {
     private record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
                               double padding, Signatures.Boundary trailer) {}
 
-    // The final attack on another staff may sit under a warning clef. Protect
-    // each changed staff's last column and keep the common barline fixed.
-    private double warningScale(Grid grid, int end, Signatures.Boundary trailer, double scale, double rhythmic) {
-        double limit = scale + trailer.clefSpace() / rhythmic;
-        Space last = grid.offsets.lastEntry().getValue();
-        double minimum = grid.width.reserve - last.reserve;
+    // A courtesy clef occupies only the staff that changes. Check its
+    // clearance at the actual scale, including compressed ledger gaps.
+    private record Warning(double width, Space end, List<Space> edges) {
+        double shared(double scale) {
+            double right = end.at(scale);
+            double spare = width;
+            for (Space edge : edges) spare = Math.min(spare, right - edge.at(scale));
+            return Math.max(0, spare);
+        }
+    }
+
+    private Warning warning(Grid grid, int end, Signatures.Boundary trailer) {
+        double width = trailer.clefSpace();
+        if (width <= 0 || grid.offsets.isEmpty() || rests.count(end - 1) != 0 || rests.interior(end - 1))
+            return null;
+        double minimum = grid.width.reserve - grid.offsets.lastEntry().getValue().reserve;
+        var edges = new ArrayList<Space>();
         for (int staff = 0; staff < grid.chords.size(); staff++) {
             if (!trailer.warnsClef(score.staves().get(staff), end)) continue;
             for (Chord chord : grid.chords.get(staff)) {
-                var pos = grid.offsets.get(new Column(chord.event()));
-                double tail = grid.width.rhythmic - pos.rhythmic;
-                if (tail >= rhythmic) continue;
-                // Fixed bearings after this chord and intervening attacks already
-                // contribute to the gap between its ink and the warning.
-                double bearing = Math.max(0, last.fixed - pos.fixed - chord.after());
-                double available = scale * rhythmic + bearing - minimum;
-                limit = Math.min(limit, available / (rhythmic - tail));
+                Space pos = grid.offsets.get(new Column(chord.event()));
+                edges.add(pos.shift(chord.after() + BAR_PADDING + minimum));
             }
         }
-        return Math.max(scale, limit);
+        return new Warning(width, grid.width, edges);
     }
 
     /** Minimize uneven density across a passage, respecting all written breaks. */
@@ -576,7 +586,7 @@ public final class Layout {
                         underlay = new Underlay.Cursor(0, List.of());
                         underlay.advance(leading);
                     }
-                    double extra = next.words.fit(MIN_WRITTEN_SCALE, underlay, null, null);
+                    double extra = next.words.fit(MIN_WRITTEN_SCALE, underlay, null, null, 0);
                     padding += extra;
                     fixed += extra;
                 } else if (underlay == null) leading += next.width.at(MIN_WRITTEN_SCALE);
@@ -661,9 +671,6 @@ public final class Layout {
                     double extra = trim == 0 ? Math.min(keySpace, surplus) : 0;
                     if (compact) scale = (room - extra) / flexible;
                     else scale -= extra / rhythmic;
-                    if (!compact && trailer.clefSpace() > 0 && underlay == null && !next.offsets.isEmpty()
-                            && rests.count(i) == 0 && !rests.interior(i))
-                        scale = warningScale(next, end, trailer, scale, rhythmic);
                     plans[first] = new SystemPlan(end, left, header + extra, scale, right, compact, padding, trailer);
                 }
             }
