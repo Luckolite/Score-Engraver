@@ -26,7 +26,7 @@ public enum Reflow {
                 double stretch = resetStretch ? 1 : bar.stretch();
                 copy.add(before == bar.before() && stretch == bar.stretch() ? bar
                         : new Bar(bar.signatures(), before, bar.tabLines(), bar.events(), bar.directions(),
-                                bar.tuplets(), bar.lines(), stretch, bar.courtesy(), bar.repeat()));
+                                bar.tuplets(), bar.lines(), stretch, bar.courtesy(), bar.repeat(), bar.tabStyle()));
             }
             staves.add(copy);
         }

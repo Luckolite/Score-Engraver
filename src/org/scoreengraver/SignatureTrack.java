@@ -22,6 +22,7 @@ final class SignatureTrack {
     private final TreeMap<Time, Change> pending = new TreeMap<>();
     private Signature current = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
 
+    TabStyle tabStyle = TabStyle.STANDARD;
     boolean firstTabOnly;
     double clefScale = Clef.DEFAULT_CHANGE_SCALE;
     Courtesy defaults = Courtesy.ALL;
@@ -83,6 +84,6 @@ final class SignatureTrack {
         int count = tab ? (lines == 0 ? 6 : lines) : percussion && lines != 0 ? lines : 5;
         return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch,
                 new Courtesy(defaults.clef() && opening.clef(), defaults.key() && opening.key(),
-                        defaults.meter() && opening.meter()));
+                        defaults.meter() && opening.meter()), null, tab ? tabStyle : TabStyle.STANDARD);
     }
 }

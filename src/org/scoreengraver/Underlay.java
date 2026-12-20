@@ -13,23 +13,32 @@ import static org.scoreengraver.Score.*;
 /** Fits shared attack positions to rhythmic gaps, inline clefs and independent rows of text or diagrams. */
 final class Underlay {
     private record Row(int staff, LyricLayout.Lane lyric, boolean below) {}
-    private record Mark(double half, boolean extend) {
-        Mark merge(Mark other) { return new Mark(Math.max(half, other.half), extend || other.extend); }
+    private record Mark(double left, double right, boolean extend) {
+        Mark merge(Mark other) {
+            return new Mark(Math.max(left, other.left), Math.max(right, other.right), extend || other.extend);
+        }
     }
 
     // The planning grid includes minimum head clearance. On an expanded
     // line only the rhythmic part of a short interval should stretch.
-    private record ShortGap(double planned, double pulse) {
-        double reduction(double scale) {
-            return scale <= 1 ? 0 : planned * scale - Math.max(planned, pulse * scale);
+    // Under compression, protect a free flag only when scaled spacing
+    // would put it inside the next attack. Preserve longer duration ratios.
+    private record Gap(double planned, double pulse, double floor) {
+        double adjustment(double scale) {
+            return scale <= 1 ? Math.max(0, floor - planned * scale)
+                    : Math.max(planned, pulse * scale) - planned * scale;
         }
     }
 
     static final class Builder {
-        private final Map<Column, ShortGap> gaps = new HashMap<>();
+        private final Map<Column, Gap> gaps = new HashMap<>();
 
         void shortGap(Column column, double planned, double pulse) {
-            if (pulse < planned) gaps.put(column, new ShortGap(planned, pulse));
+            if (pulse < planned) gaps.put(column, new Gap(planned, pulse, 0));
+        }
+
+        void flagGap(Column column, double planned, double minimum) {
+            gaps.put(column, new Gap(planned, planned, minimum));
         }
 
         private final Map<Column, Map<Row, Mark>> marks = new HashMap<>();
@@ -44,13 +53,23 @@ final class Underlay {
         }
 
         void harmony(Column column, int staff, Direction direction, double factor) {
+            if (direction.mark() == Score.Mark.HARMONY && direction.diagram() == null) {
+                double width = HarmonyLayout.width(direction.value(), direction.stacks());
+                if (width > 0) add(column, new Row(staff, null, direction.below()),
+                        new Mark(.5 * factor, Math.max(0, width - .5) * factor, false));
+                return;
+            }
             double half = direction.diagram() == null ? FiguredBass.halfWidth(direction.value())
                     : direction.diagram().halfWidth(direction.value(), direction.stacks());
             add(column, new Row(staff, null, direction.below()), half * factor, false);
         }
 
         private void add(Column column, Row row, double half, boolean extend) {
-            marks.computeIfAbsent(column, ignored -> new HashMap<>()).merge(row, new Mark(half, extend), Mark::merge);
+            add(column, row, new Mark(half, half, extend));
+        }
+
+        private void add(Column column, Row row, Mark mark) {
+            marks.computeIfAbsent(column, ignored -> new HashMap<>()).merge(row, mark, Mark::merge);
         }
 
         Underlay build(NavigableMap<Column, Space> offsets, Space width) {
@@ -86,13 +105,13 @@ final class Underlay {
     private final NavigableMap<Column, Space> raw;
     private final Space width;
     private final Map<Time, ClefSpace> clefs;
-    private final Map<Column, ShortGap> gaps;
+    private final Map<Column, Gap> gaps;
 
     boolean hasMarks() { return !marks.isEmpty(); }
 
     double expansionCredit() {
         double credit = 0;
-        for (ShortGap gap : gaps.values()) credit += gap.planned - gap.pulse;
+        for (Gap gap : gaps.values()) credit += gap.planned - gap.pulse;
         return credit;
     }
 
@@ -103,7 +122,7 @@ final class Underlay {
     }
 
     private Underlay(Map<Column, Map<Row, Mark>> marks, NavigableMap<Column, Space> raw, Space width,
-                     Map<Time, ClefSpace> clefs, Map<Column, ShortGap> gaps) {
+                     Map<Time, ClefSpace> clefs, Map<Column, Gap> gaps) {
         this.gaps = gaps;
         this.clefs = clefs;
         this.marks = marks;
@@ -117,8 +136,8 @@ final class Underlay {
         for (var entry : raw.entrySet()) {
             Column column = entry.getKey();
             Space pos = entry.getValue();
-            ShortGap gap = gaps.get(column);
-            if (gap != null) extra -= gap.reduction(scale);
+            Gap gap = gaps.get(column);
+            if (gap != null) extra += gap.adjustment(scale);
             if (!column.onset().equals(previous)) {
                 // Move the sign and its following attacks together, once per
                 // onset even when grace notes precede the main chord.
@@ -136,10 +155,10 @@ final class Underlay {
             if (rows != null) {
                 // Solve every constraint before publishing the shared note position.
                 for (var row : rows.entrySet())
-                    extra = Math.max(extra, cursor.edge(row.getKey()) + row.getValue().half + .85 - x);
+                    extra = Math.max(extra, cursor.edge(row.getKey()) + row.getValue().left + .85 - x);
                 for (var row : rows.entrySet()) {
                     Mark mark = row.getValue();
-                    double end = x + extra + mark.half;
+                    double end = x + extra + mark.right;
                     lastEdge = Math.max(lastEdge, end);
                     if (mark.extend) extension = Math.max(extension, end);
                     cursor.ends.put(row.getKey(), cursor.origin + end);

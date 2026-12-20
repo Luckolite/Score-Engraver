@@ -440,6 +440,17 @@ and `Svg.render(scene, font)`.
   the fret for the arrow, hold or release and prints the amount in whole
   tones. Consecutive equal points share one level. This covers the printed
   shape only. Vibrato and exact point timing remain outside this reader.
+* TabStyle keeps MuseScore string order, line distance, fret alphabet,
+  line masking and rest visibility with each bar through reflow. The printed
+  label leaves the numeric fret and playback pitch intact. Rhythm stems
+  still sit below the staff.
+* InstrumentDirection builds harp and accordion diagrams and places
+  performance signs. Percussion uses named music glyphs for instruments,
+  beaters and playing positions, with text for unsupported combinations.
+* SystemLayout applies the opening rule settings to the visible staves on
+  each system. A single staff defaults to an open left edge.
+* HorizontalLayout reserves space for chord names before breaking systems.
+  A measure that cannot fit at the preferred width can stack labels.
 * GuitarBend pairs native MuseScore spanners by voice and string. Each
   chain uses the original pitch to label partial releases. Tablature keeps
   the rhythm stems, hides intermediate frets and shows the returning fret

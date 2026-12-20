@@ -13,6 +13,22 @@ final class SystemSpacingTest {
         automaticSystems();
         finalSystemSpacing();
         writtenSpacing();
+        flagClearance();
+    }
+
+    private static void flagClearance() throws Exception {
+        String pair = """
+                <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration>
+                  <type>16th</type><stem>up</stem></note>
+                <note><rest/><duration>1</duration><type>16th</type></note>
+                """;
+        String chord = "<harmony><root><root-step>C</root-step></root><kind>major-seventh</kind></harmony>";
+        var score = parse("<measure><attributes><divisions>4</divisions></attributes>"
+                + (chord + pair.repeat(2)).repeat(2) + "</measure>").withLastSystemFillLimit(0);
+        var anchors = Layout.engrave(score, 35).anchors();
+        for (int i = 0; i < 8; i += 2)
+            check(anchors.get(i + 1).headX() - anchors.get(i).headX() >= Chord.FLAG_GAP - 1e-8,
+                    "chord names must leave room for each flag before a rest");
     }
 
     private static void phraseBreaks() throws Exception {

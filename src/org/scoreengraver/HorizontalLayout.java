@@ -20,6 +20,7 @@ final class HorizontalLayout {
     private final Arpeggios arpeggios;
     private final double labelShift;
     private final double spacingExponent;
+    private final BitSet chordBars = new BitSet();
 
     HorizontalLayout(Score score, Paper paper, RestGroups rests, Arpeggios arpeggios, double labelShift) {
         this.score = score;
@@ -33,7 +34,7 @@ final class HorizontalLayout {
     List<Grid> measure() {
         int count = score.staves().get(0).size();
         List<Grid> grids = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) grids.add(grid(i));
+        for (int i = 0; i < count; i++) grids.add(grid(i, true));
         return grids;
     }
 
@@ -182,7 +183,7 @@ final class HorizontalLayout {
         void reserveAfter(double width) { after = Math.max(after, width); }
     }
 
-    private Grid grid(int bar) {
+    private Grid grid(int bar, boolean spaceChords) {
         if (rests.interior(bar))
             return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), Signatures.Boundary.EMPTY, new Space(0, 0), Time.ZERO, Break.AUTO, null, 0, 0);
         var columns = new TreeMap<Column, ColumnMetrics>();
@@ -207,7 +208,7 @@ final class HorizontalLayout {
                 widths.merge(time, inline(measure, time).width() * size, Math::max);
                 columns.computeIfAbsent(new Column(time, 0), key -> new ColumnMetrics());
             }
-            // Chord boxes share the same centered spacing constraints as syllables.
+            // Reserve attack spacing for left-aligned chord names and centered diagrams or figures.
             for (Direction d : measure.directions()) {
                 if (d.mark() == Mark.JUMP) minimumWidth = Math.max(minimumWidth, (Navigation.width(d) + .6) * size);
                 if (d.mark() == Mark.BREATH) {
@@ -215,7 +216,9 @@ final class HorizontalLayout {
                     // The widest simultaneous mark reserves space once across the ensemble.
                     pauses.merge(Column.afterPause(measure, d), Breath.from(d).width * size, Math::max);
                 }
-                if (d.diagram() == null && d.mark() != Mark.FIGURED_BASS) continue;
+                if (d.diagram() == null && d.mark() != Mark.FIGURED_BASS
+                        && (!spaceChords || d.mark() != Mark.HARMONY)) continue;
+                if (d.mark() == Mark.HARMONY && d.diagram() == null) chordBars.set(bar);
                 Column column = new Column(d.time(), 0);
                 columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 underlay.harmony(column, staff, d, size);
@@ -317,6 +320,8 @@ final class HorizontalLayout {
                         minimum += shared;
                         graceReserve += minimum;
                         spacingCredit += shared;
+                    } else if (upFlags.contains(last.onset)) {
+                        underlay.flagGap(current, natural, minimum);
                     } else if (natural < 2.4 && previous.sharesLedger(metrics)) {
                         // Keep the weight within the scalable width in either mode.
                         ledgerWeight += Math.min(natural, LEDGER_BIAS * (natural - minimum));
@@ -648,8 +653,24 @@ final class HorizontalLayout {
             double header = opening.width();
             var insets = score.systemLayout().at(first);
             double printable = width - paper.left() - paper.right() - insets.right();
-            double left = paper.left() + Math.max(insets.left(), labelShift + score.names().indent(first, printable - labelShift));
+            // A part name can scale down. Give the first indivisible measure
+            // its minimum clearance before allocating the label margin.
+            Grid single = grids.get(first);
+            double rules = Barlines.opening(score.form(), first) + Barlines.closing(score.form(), first + 1)
+                    + trailers[first + 1].before() + trailers[first + 1].after();
+            double margin = printable - labelShift - header - rules - single.width.fixed - single.width.reserve;
+            double indent = Math.min(score.names().indent(first, printable - labelShift), Math.max(0, margin));
+            if (score.names().above(first, Math.max(insets.left() - labelShift, indent))) indent = 0;
+            double left = paper.left() + Math.max(insets.left(), labelShift + indent);
             double capacity = width - left - paper.right() - insets.right() - header;
+            // A measure cannot split across lines. On a very narrow staff let chord names
+            // use more than one row, while keeping lyric, diagram and figure clearance.
+            if (chordBars.get(first) && single.words != null) {
+                double room = capacity - rules;
+                double required = single.width.at(MIN_WRITTEN_SCALE) + single.words.fit(MIN_WRITTEN_SCALE,
+                        new Underlay.Cursor(0, List.of()), null, null, 0);
+                if (required > room) grids.set(first, grid(first, false));
+            }
             double fixed = 0, rhythmic = 0, reserve = 0, spacingCredit = 0;
             Underlay.Cursor underlay = null;
             double padding = 0, leading = 0, minimumScale = 0;

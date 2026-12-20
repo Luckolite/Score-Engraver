@@ -38,6 +38,8 @@ public final class Regression {
         StringTechniqueTest.run();
         OrnamentTest.run();
         ChordLineTest.run();
+        InstrumentDirectionTest.run();
+        PercussionTest.run();
         basicEngraving();
         for (String file : files) {
             verify(ScoreFiles.read(Path.of(file)));

@@ -16,7 +16,31 @@ final class GuitarTest {
         return scene.ink().stream().filter(type::isInstance).map(type::cast).toList();
     }
 
+    private static void nativeTabStyle(Path file) throws Exception {
+        String tab = Files.readString(Path.of("examples/lettered-tab.mscx"));
+        Scene scene = render(file, tab);
+        var letters = find(scene, TabNumber.class);
+        if (!letters.stream().map(TabNumber::text).toList().equals(List.of("a", "b", "k"))
+                || letters.get(2).fret() != 10 || !letters.get(0).style().linesThrough())
+            throw new AssertionError("Lettered frets must preserve fret numbers");
+        checkStrings(scene, -1, 1, 9);
+        Scene reverse = render(file, tab.replace("<onLines>0</onLines>", "<upsideDown>1</upsideDown>")
+                .replace("<useNumbers>0</useNumbers>", "").replace("<showRests>0", "<showRests>1"));
+        checkStrings(reverse, 10, 8, 0);
+        if (!find(reverse, TabNumber.class).get(2).text().equals("10")
+                || find(reverse, Glyph.class).size() != find(scene, Glyph.class).size() + 1)
+            throw new AssertionError("Numeric frets and explicit rest visibility");
+    }
+
+    private static void checkStrings(Scene scene, double... expected) {
+        var frets = find(scene, TabNumber.class);
+        for (int i = 0; i < expected.length; i++)
+            if (Math.abs(frets.get(i).y() - scene.anchors().get(i).top() - expected[i]) > 1e-6)
+                throw new AssertionError("Wrong string position at fret " + i);
+    }
+
     static void run(Path file) throws Exception {
+        nativeTabStyle(file);
         String xml = "<score-partwise><part><measure><attributes><clef><sign>TAB</sign></clef>"
                 + "<staff-details><staff-lines>6</staff-lines></staff-details></attributes>%s</measure></part></score-partwise>";
         String note = """

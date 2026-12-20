@@ -189,26 +189,48 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return meter() ? MeterLayout.width(current.meter()) : 0;
     }
 
+    /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
+    void drawOpening(List<Ink> ink, double left, double top, boolean rule, boolean multiple) {
+        if (!clef()) {
+            draw(ink, left, top);
+            return;
+        }
+        double origin = left + .75 + (rule ? .18 : 0);
+        placeClef(ink, origin, top);
+        boolean soloTreble = !multiple && current.clef().glyph() == 0xe050;
+        double keyLeft = origin + (soloTreble ? 3.31 : 3.41);
+        drawKey(ink, keyLeft, top);
+        if (!meter()) return;
+        double meterLeft;
+        if (keyWidth() == 0) {
+            meterLeft = origin + (tab && !multiple ? 2.7 : soloTreble ? 3.58 : 3.6);
+        } else if (current.fifths() != 0 && cancellations() == 0) {
+            boolean sharp = current.fifths() > 0;
+            meterLeft = keyLeft + (Math.abs(current.fifths()) - 1) * (sharp ? 1.1 : 1.11)
+                    + (sharp ? 1.92 : 1.76);
+        } else meterLeft = keyLeft + keyWidth() + .75;
+        MeterLayout.draw(ink, current.meter(), meterLeft - .6, top + height / 2);
+    }
+
     void draw(List<Ink> ink, double left, double top) {
         drawClef(ink, left, top);
         double x = left + clefWidth();
-        drawKey(ink, x, top);
+        drawKey(ink, system && clef() ? x - .16 : x, top);
         drawMeter(ink, x + keyWidth(), top);
     }
 
     private void drawClef(List<Ink> ink, double left, double top) {
+        if (clef()) placeClef(ink, left + (system ? .8 : .35), top);
+    }
+
+    private void placeClef(List<Ink> ink, double x, double top) {
         Clef c = current.clef();
-        if (clef()) {
-            double y = tab ? top + height / 2 : top + 5 - c.line();
-            ink.add(new Glyph(c.glyph(), left + (system ? .8 : .35), y, system ? 1 : c.changeScale()));
-        }
+        double y = tab ? top + height / 2 : top + 5 - c.line();
+        ink.add(new Glyph(c.glyph(), x, y, system ? 1 : c.changeScale()));
     }
 
     private void drawKey(List<Ink> ink, double x, double top) {
         if (!key()) return;
-        // Use the spare bearing after a full clef, leaving inline changes
-        // and warnings aligned with their barline columns.
-        if (system) x -= .16;
         if (previous != null && current.key().trailing(previous.fifths())) {
             drawNaturals(ink, drawFifths(ink, x, top), top);
         } else {

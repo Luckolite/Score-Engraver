@@ -147,10 +147,11 @@ final class Curves {
 
     // A bend target still carries rhythm and a playback anchor. Only a full release reprints the fret.
     void tabNumber(List<Ink> ink, int bar, int event, double x, double y, int fret, boolean parentheses) {
+        var style = bars.get(bar).tabStyle();
         var link = bends.isEmpty() ? null : bends.get(new Point(bar, event));
-        if (link == null) ink.add(new TabNumber(x, y, fret, parentheses));
-        else if (link.targetPreBend()) ink.add(new TabNumber(x, y, link.fret(), parentheses));
-        else if (link.end() == 0) ink.add(new TabNumber(x, y, link.fret(), true));
+        if (link == null) ink.add(new TabNumber(x, y, fret, parentheses, style));
+        else if (link.targetPreBend()) ink.add(new TabNumber(x, y, link.fret(), parentheses, style));
+        else if (link.end() == 0) ink.add(new TabNumber(x, y, link.fret(), true, style));
     }
 
     boolean continues() { return !active.isEmpty(); }

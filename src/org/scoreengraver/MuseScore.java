@@ -85,6 +85,7 @@ final class MuseScore {
                         sizes.computeIfAbsent(staves.size(), key -> new java.util.TreeMap<>()).put(0, mag);
                     if ("tablature".equals(type.getAttribute("group"))) {
                         state.staffLines = number(type, "lines", 6);
+                        state.track.tabStyle = TabStyle.nativeScore(type);
                         state.track.clef(Time.ZERO, clef("TAB"));
                     } else if ("percussion".equals(type.getAttribute("group"))) {
                         percussion = true;
@@ -123,7 +124,8 @@ final class MuseScore {
             staves.add(bars);
         }
         moves.apply(staves);
-        var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build());
+        var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build(),
+                SystemLayout.OpeningRules.nativeScore(styles));
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles), Credits.nativeScore(score, layout.framesAt(0)),
@@ -286,7 +288,8 @@ final class MuseScore {
                                     : new Style(mode, false, List.of(), null, List.of(), null, null, Notehead.NORMAL,
                                             false, placed, null, null, size, HeadParentheses.NONE, shape);
                             events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,
-                                    direction, false, 0, visible(item), beams.getOrDefault(item, List.of()), List.of(), rest));
+                                    direction, false, 0, visible(item) && track.tabStyle.showRests(),
+                                    beams.getOrDefault(item, List.of()), List.of(), rest));
                         } else {
                             boolean first = true;
                             var marks = marks(item);
@@ -338,7 +341,7 @@ final class MuseScore {
             switch (item.getTagName()) {
                 case "FiguredBass" -> NativeFigures.read(item, cursor, division, directions);
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
-                case "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions, directionStyle);
                 case "Ottava" -> {
                     ottavas.add(item.getAttribute("id"));

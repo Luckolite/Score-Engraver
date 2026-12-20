@@ -156,7 +156,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
+    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
@@ -467,7 +467,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public record Bar(NavigableMap<Time, Signature> signatures, Break before,
                       int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
-                      double stretch, Courtesy courtesy, MeasureRepeat repeat) {
+                      double stretch, Courtesy courtesy, MeasureRepeat repeat, TabStyle tabStyle) {
+        public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
+                   List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
+                   double stretch, Courtesy courtesy, MeasureRepeat repeat) {
+            this(signatures, before, tabLines, events, directions, tuplets, lines, stretch, courtesy, repeat, TabStyle.STANDARD);
+        }
         public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
                    List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
                    double stretch, Courtesy courtesy) {
@@ -486,6 +491,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             this(signatures, before, tabLines, events, directions, tuplets, tabLines > 0 ? tabLines : 5);
         }
         public Bar {
+            java.util.Objects.requireNonNull(tabStyle);
             if (!Double.isFinite(stretch) || stretch <= 0) throw new IllegalArgumentException("Invalid measure stretch");
             if (lines < 1 || lines > 12) throw new IllegalArgumentException("Invalid staff line count");
             if (tabLines != 0 && (tabLines < 2 || tabLines > 12))
@@ -497,14 +503,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, signatures);
         }
         Bar withDirections(List<Direction> marks) {
-            return new Bar(signatures, before, tabLines, events, marks, tuplets, lines, stretch, courtesy, repeat);
+            return new Bar(signatures, before, tabLines, events, marks, tuplets, lines, stretch, courtesy, repeat, tabStyle);
         }
         public Signature at(Time time) { return signatures.floorEntry(time).getValue(); }
         public Signature opening() { return signatures.firstEntry().getValue(); }
         public Signature closing() { return signatures.lastEntry().getValue(); }
         double ruleInset() { return tab() ? 0 : (5 - lines) * .5; }
         public boolean tab() { return tabLines > 0; }
-        double ruleSpacing() { return tab() ? 1.5 : 1; }
+        double ruleSpacing() { return tab() ? tabStyle.distance() : 1; }
         public double height() { return tab() ? (tabLines - 1) * ruleSpacing() : 4; }
     }
 

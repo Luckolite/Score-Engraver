@@ -149,7 +149,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             Fret fret = note.style().fret();
             if (fret == null || fret.string() > bar.tabLines())
                 throw new IllegalArgumentException("Missing or out-of-range TAB string");
-            return (fret.string() - 1) * bar.ruleSpacing();
+            return bar.tabStyle().position(fret.string(), bar.tabLines());
         }
         Integer fixed = note.style().placement().fixedLine();
         if (fixed != null) return bar.ruleInset() + fixed * .5;

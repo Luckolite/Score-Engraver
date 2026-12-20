@@ -191,6 +191,8 @@ public final class Layout {
             visible.or(required);
             var sections = new StaffSections(score, first, end, visible, required);
             var opening = sections.opening();
+            int openingCount = opening.cardinality();
+            boolean openingRule = score.systemLayout().openingRules().show(openingCount);
             var occupied = (java.util.BitSet) visible.clone();
             boolean authored = score.visibility() == StaffVisibility.AUTHORED;
             if (authored) {
@@ -264,7 +266,8 @@ public final class Layout {
                         double line = top + start.ruleInset() + i * start.ruleSpacing();
                         ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, .11));
                     }
-                    if (section == first) Signatures.start(score, staff, first).draw(ink, left / factor, top);
+                    if (section == first) Signatures.start(score, staff, first)
+                            .drawOpening(ink, left / factor, top, openingRule, openingCount > 1);
                     int inkStart = ink.size();
                     if (stop == end) plan.trailer().warning(ink, bars, end, plan.right(),
                             Barlines.closing(score.form(), end), top, factor);
@@ -350,6 +353,10 @@ public final class Layout {
                     double beforeEnding = edge;
                     edge = barlines.endings(ink, edge);
                     if (edge < beforeEnding) skyline.include(0, width, edge, top);
+                    if (score.names().above(first, left - labelShift - paper.left())) {
+                        edge = score.names().drawAbove(ink, first, left, width - paper.right(), edge);
+                        skyline.include(0, width, edge, top);
+                    }
                     var frames = score.systemLayout().framesAt(first);
                     if (!frames.isEmpty()) {
                         edge = Heading.frames(ink, frames, edge, paper, width, first == 0 ? score.credits() : List.of());
@@ -414,7 +421,7 @@ public final class Layout {
             // A cutaway gap interrupts the opening rule. Collapsed staves
             // occupy no slot, so the rule continues across their neighbors.
             int run = -1, lastPrinted = -1;
-            for (int staff = occupied.nextSetBit(0); staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
+            for (int staff = openingRule ? leading : -1; staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
                 if (opening.get(staff)) {
                     if (run < 0) run = staff;
                     lastPrinted = staff;

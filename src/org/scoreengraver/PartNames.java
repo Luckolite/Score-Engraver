@@ -92,9 +92,23 @@ public record PartNames(List<Part> parts) {
         return Math.min(width, available * .27);
     }
 
+    // A lone part can use a caption above the music on pocket-size pages.
+    boolean above(int first, double indent) {
+        if (parts.size() != 1) return false;
+        String text = parts.get(0).label(first);
+        return !text.isEmpty() && indent < CLEARANCE + 1.2 * TextMetrics.ems(text);
+    }
+
+    double drawAbove(List<Scene.Ink> ink, int first, double left, double right, double edge) {
+        String text = parts.get(0).label(first);
+        double size = Math.min(SIZE, (right - left) / TextMetrics.ems(text));
+        ink.add(new Scene.Caption(Credits.Role.INSTRUMENT, text, left, edge - 1, size, Scene.Align.LEFT));
+        return edge - 1 - size;
+    }
+
     void draw(List<Scene.Ink> ink, int first, double x, double indent, double[] tops, double[] bottoms,
               java.util.BitSet visible) {
-        if (indent <= CLEARANCE) return;
+        if (indent <= CLEARANCE || above(first, indent)) return;
         for (Part part : parts) {
             String text = part.label(first);
             if (text.isEmpty()) continue;

@@ -33,7 +33,7 @@ final class ScaledObstacles {
             return new Curve(c.kind(), x + f * c.x(), y + f * c.y(), x + f * c.endX(), y + f * c.endY(),
                     f * c.leftLift(), f * c.rightLift(), f * c.thickness(), c.stroke(), f * c.arm(), f * c.rightArm());
         if (op instanceof TabNumber tab)
-            return new TabNumber(x + f * tab.x(), y + f * tab.y(), tab.fret(), tab.parentheses());
+            return new TabNumber(x + f * tab.x(), y + f * tab.y(), tab.fret(), tab.parentheses(), tab.style());
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), x + f * t.left(), x + f * t.right(), y + f * t.y(),
                     t.above(), t.bracket(), t.label(), t.leftHook(), t.rightHook(), f * t.rise());

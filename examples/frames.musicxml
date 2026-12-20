@@ -152,7 +152,7 @@
         <frame>
           <frame-strings>6</frame-strings>
           <frame-frets>4</frame-frets>
-          <first-fret>5</first-fret>
+          <first-fret text="V fr." location="right">5</first-fret>
           <frame-note>
             <string>6</string>
             <fret>5</fret>

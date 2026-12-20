@@ -98,8 +98,103 @@ public final class HarmonyTest {
                 || Math.abs(Double.parseDouble(label.getAttribute("x")) + frame.halfWidth(name) - diagram.x()) > 1e-6)
             throw new AssertionError("Fret diagram chord centering");
         roman();
+        denseChart();
+        diagramLegend();
+        diagramShapes();
         DegreeStackTest.main(args);
         System.out.println("Harmony checks passed");
+    }
+
+    private static void diagramShapes() throws Exception {
+        String input = """
+                <FretDiagram><fretDiagram>
+                  <string no="0"><dot fret="2">cross</dot></string>
+                  <string no="1"><marker>cross</marker></string>
+                  <string no="2"><dot fret="2">square</dot></string>
+                  <string no="3"><dot fret="3">triangle</dot></string>
+                  <string no="4"><dot>2</dot></string>
+                  <barre start="0" end="-1">1</barre>
+                </fretDiagram></FretDiagram>
+                """;
+        var frame = DiagramReader.nativeItem(Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8))),
+                new DiagramReader.Defaults(6, 4, true));
+        var shapes = frame.dots().stream().map(FretDiagram.Dot::shape).toList();
+        if (!shapes.equals(List.of(FretDiagram.DotShape.CROSS, FretDiagram.DotShape.SQUARE,
+                FretDiagram.DotShape.TRIANGLE, FretDiagram.DotShape.ROUND))
+                || frame.markers().get(1) != FretDiagram.Marker.MUTED)
+            throw new AssertionError("Preserve explicit mute and native dot shapes");
+        var scene = new Scene(20, 20, List.of(new Scene.Diagram(10, 1, "", frame)), List.of());
+        var svg = Svg.render(scene, new byte[0]);
+        if (!svg.contains("FretCross") || !svg.contains("FretSquare") || !svg.contains("FretTriangle"))
+            throw new AssertionError("Missing fret shapes");
+    }
+
+    private static void diagramLegend() throws Exception {
+        String input = """
+                <frame unplayed="–"><frame-strings>4</frame-strings><frame-frets>4</frame-frets>
+                  <first-fret text="V fr." location="right">5</first-fret>
+                  <frame-note><string>2</string><fret>6</fret></frame-note>
+                </frame>
+                """;
+        var frame = DiagramReader.musicXml(Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8))));
+        var hidden = input.replace("V fr.", "").replace("–", "");
+        var quiet = DiagramReader.musicXml(Xml.parse(new ByteArrayInputStream(hidden.getBytes(StandardCharsets.UTF_8))));
+        if (frame.firstFret() != 5 || frame.dots().get(0).fret() != 2 || frame.halfWidth("") <= quiet.halfWidth("")
+                || !quiet.legend().position().isEmpty() || quiet.markers().contains(FretDiagram.Marker.MUTED))
+            throw new AssertionError("Display spelling must not change absolute fret positions");
+        var scene = new Scene(60, 20, List.of(new Scene.Diagram(10, 1, "", frame),
+                new Scene.Diagram(30, 1, "", quiet)), List.of());
+        var xml = Svg.render(scene, new byte[0]);
+        var labels = Xml.children(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), "text");
+        if (labels.size() != 4 || labels.stream().filter(l -> l.getTextContent().equals("–")).count() != 3)
+            throw new AssertionError("Unplayed strings or hidden fret number");
+        var position = labels.stream().filter(l -> l.getTextContent().equals("V fr.")).findFirst().orElseThrow();
+        if (Double.parseDouble(position.getAttribute("x")) <= 10 + frame.gridWidth() / 2)
+            throw new AssertionError("Expected a right-side fret label");
+    }
+
+    private static void denseChart() throws Exception {
+        var bars = new StringBuilder();
+        for (int i = 1; i <= 6; i++) {
+            bars.append("<measure number='").append(i).append("'>");
+            if (i == 1) bars.append("<attributes><divisions>1</divisions></attributes>");
+            for (String step : List.of("D", "G", "C", "A")) {
+                bars.append("""
+                        <harmony><root><root-step>%s</root-step></root><kind>major-seventh</kind>
+                          <bass><bass-step>E</bass-step></bass></harmony>
+                        <note><pitch><step>%s</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+                        """.formatted(step, step));
+            }
+            bars.append("</measure>");
+        }
+        String xml = "<score-partwise><part-list><score-part id='P'><part-name>Piano</part-name></score-part></part-list>"
+                + "<part id='P'>" + bars + "</part></score-partwise>";
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        int count = 0;
+        for (var page : Layout.pages(score, score.paper())) {
+            Scene.Label previous = null;
+            for (var ink : page.scene().ink()) {
+                if (!(ink instanceof Scene.Label label) || label.mark() != HARMONY) continue;
+                if (previous != null && label.x() > previous.x() && (Math.abs(label.y() - previous.y()) > .01
+                        || label.x() < previous.x() + HarmonyLayout.width(previous.value(), previous.stacks()) + .45))
+                    throw new AssertionError("Adjacent chord names need horizontal space on the same baseline");
+                previous = label;
+                count++;
+            }
+        }
+        if (count != 24) throw new AssertionError("Missing chord names");
+        String fast = xml.replace("quarter", "eighth").replace("<divisions>1</divisions>",
+                "<divisions>2</divisions><time><beats>4</beats><beat-type>8</beat-type></time>");
+        var pocket = MusicXml.read(new ByteArrayInputStream(fast.getBytes(StandardCharsets.UTF_8)));
+        for (int width : List.of(30, 31)) {
+            var scene = Layout.engrave(pocket, width);
+            if (scene.ink().stream().noneMatch(op -> op instanceof Scene.Caption caption
+                    && caption.role() == Credits.Role.INSTRUMENT && caption.size() >= 1.2))
+                throw new AssertionError("Keep the instrument name readable on narrow pages");
+        }
+        long narrow = Layout.engrave(score, 35).ink().stream()
+                .filter(i -> i instanceof Scene.Label l && l.mark() == HARMONY).count();
+        if (narrow != count) throw new AssertionError("Keep all chord names on a narrow staff");
     }
 
     private static void roman() throws Exception {

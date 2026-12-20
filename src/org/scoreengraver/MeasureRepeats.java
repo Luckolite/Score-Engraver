@@ -57,7 +57,7 @@ final class MeasureRepeats {
         for (int offset = 0; offset < length; offset++) {
             Bar b = bars.get(first + offset);
             bars.set(first + offset, new Bar(b.signatures(), b.before(), b.tabLines(), b.events(), b.directions(),
-                    b.tuplets(), b.lines(), b.stretch(), b.courtesy(), new MeasureRepeat(length, offset)));
+                    b.tuplets(), b.lines(), b.stretch(), b.courtesy(), new MeasureRepeat(length, offset), b.tabStyle()));
         }
     }
 

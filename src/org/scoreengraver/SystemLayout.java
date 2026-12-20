@@ -11,7 +11,29 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            Map<Integer, List<Frame>> frames,
                            Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
                            Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
-                           StaffSpacers spacers) {
+                           StaffSpacers spacers, OpeningRules openingRules) {
+    /** Start rules depend on the printed staves at each system opening. */
+    public record OpeningRules(boolean single, boolean multiple) {
+        static final OpeningRules DEFAULT = new OpeningRules(false, true);
+
+        static OpeningRules nativeScore(Element styles) {
+            for (Element style : children(styles, "Style"))
+                return new OpeningRules(number(style, "startBarlineSingle", 0) != 0,
+                        number(style, "startBarlineMultiple", 1) != 0);
+            return DEFAULT;
+        }
+
+        boolean show(int printed) { return printed > 1 ? multiple : printed == 1 && single; }
+    }
+
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, OpeningRules.DEFAULT);
+    }
+
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
@@ -70,6 +92,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     public SystemLayout {
         java.util.Objects.requireNonNull(spacers);
+        java.util.Objects.requireNonNull(openingRules);
         systems = Map.copyOf(systems);
         gaps = Map.copyOf(gaps);
         if (frames.isEmpty()) frames = Map.of();

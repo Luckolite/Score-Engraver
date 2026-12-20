@@ -13,6 +13,7 @@ import static org.scoreengraver.Xml.*;
 final class DiagramReader {
     private final int first, rows;
     private final List<Marker> markers;
+    private final Marker unused;
     private final List<Dot> dots = new ArrayList<>();
     private final List<Barre> barres = new ArrayList<>();
 
@@ -20,13 +21,22 @@ final class DiagramReader {
         if (strings < 2 || strings > 24) throw new IllegalArgumentException("Invalid string count");
         this.first = first;
         this.rows = rows;
+        this.unused = unused;
         markers = new ArrayList<>(Collections.nCopies(strings, unused));
     }
 
     static FretDiagram musicXml(Element frame) {
         int strings = number(frame, "frame-strings", 6);
-        var reader = new DiagramReader(strings, number(frame, "frame-frets", 4), number(frame, "first-fret", 1),
-                frame.hasAttribute("unplayed") && frame.getAttribute("unplayed").isBlank() ? Marker.NONE : Marker.MUTED);
+        int first = number(frame, "first-fret", 1);
+        String unplayed = frame.hasAttribute("unplayed") ? frame.getAttribute("unplayed").strip() : "x";
+        String label = Legend.standard(first).position();
+        boolean right = false;
+        for (var fret : children(frame, "first-fret")) {
+            if (fret.hasAttribute("text")) label = fret.getAttribute("text").strip();
+            right = "right".equals(fret.getAttribute("location"));
+        }
+        var reader = new DiagramReader(strings, number(frame, "frame-frets", 4), first,
+                unplayed.isEmpty() ? Marker.NONE : Marker.MUTED);
         Map<Integer, Integer> ends = new HashMap<>();
         for (Element note : children(frame, "frame-note")) {
             int index = strings - number(note, "string", 0);
@@ -41,7 +51,7 @@ final class DiagramReader {
                 else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
             }
         }
-        return reader.finish(false);
+        return reader.finish(false, new Legend(label, right, unplayed));
     }
 
     private static boolean horizontal(String value, boolean fallback) {
@@ -75,7 +85,13 @@ final class DiagramReader {
             });
             for (Element dot : children(string, "dot")) {
                 String value = dot.hasAttribute("fret") ? dot.getAttribute("fret") : dot.getTextContent().strip();
-                reader.dots.add(new Dot(index, Integer.parseInt(value), text(string, "fingering")));
+                DotShape shape = switch (dot.getTextContent().strip()) {
+                    case "cross" -> DotShape.CROSS;
+                    case "square" -> DotShape.SQUARE;
+                    case "triangle" -> DotShape.TRIANGLE;
+                    default -> DotShape.ROUND;
+                };
+                reader.dots.add(new Dot(index, Integer.parseInt(value), text(string, "fingering"), shape));
             }
         }
         for (Element barre : children(grid, "barre")) {
@@ -85,7 +101,7 @@ final class DiagramReader {
             reader.barres.add(new Barre(left, right == -1 ? strings - 1 : right,
                     Integer.parseInt(barre.getTextContent().strip())));
         }
-        return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal));
+        return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal), Legend.standard(reader.first));
     }
 
     private void marker(int index, Marker value) {
@@ -93,12 +109,15 @@ final class DiagramReader {
         markers.set(index, value);
     }
 
-    private FretDiagram finish(boolean horizontal) {
+    private FretDiagram finish(boolean horizontal, Legend legend) {
         for (Barre b : barres) {
             dots.removeIf(d -> d.fret() == b.fret() && d.string() >= b.left() && d.string() <= b.right()
-                    && d.finger().isBlank());
-            for (int i = b.left(); i <= b.right() && i < markers.size(); i++) marker(i, Marker.NONE);
+                    && d.shape() == DotShape.ROUND && d.finger().isBlank());
+            // Only inferred unplayed strings are covered by a barre. Preserve explicit native mutes.
+            if (unused == Marker.MUTED)
+                for (int i = Math.max(0, b.left()); i <= b.right() && i < markers.size(); i++)
+                    if (markers.get(i) == Marker.MUTED) marker(i, Marker.NONE);
         }
-        return new FretDiagram(first, rows, markers, dots, barres, horizontal);
+        return new FretDiagram(first, rows, markers, dots, barres, horizontal, legend);
     }
 }

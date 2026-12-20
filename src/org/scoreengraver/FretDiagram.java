@@ -4,16 +4,38 @@ import java.util.List;
 
 /** String zero is leftmost on vertical grids and bottommost on horizontal grids. */
 public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
-                          boolean horizontal) {
+                          boolean horizontal, Legend legend) {
+    /** Display-only text is separate from the fret used to locate dots and barres. */
+    public record Legend(String position, boolean right, String unplayed) {
+        public Legend {
+            java.util.Objects.requireNonNull(position);
+            java.util.Objects.requireNonNull(unplayed);
+        }
+
+        static Legend standard(int firstFret) {
+            return new Legend(firstFret > 1 ? Integer.toString(firstFret) : "", false, "x");
+        }
+    }
+
+    public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
+                       boolean horizontal) {
+        this(firstFret, rows, markers, dots, barres, horizontal, Legend.standard(firstFret));
+    }
+
     public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres) {
         this(firstFret, rows, markers, dots, barres, false);
     }
 
     public enum Marker { NONE, OPEN, MUTED }
-    public record Dot(int string, int fret, String finger) {}
+    public enum DotShape { ROUND, CROSS, SQUARE, TRIANGLE }
+    public record Dot(int string, int fret, String finger, DotShape shape) {
+        public Dot(int string, int fret, String finger) { this(string, fret, finger, DotShape.ROUND); }
+        public Dot { java.util.Objects.requireNonNull(shape); }
+    }
     public record Barre(int left, int right, int fret) {}
 
     public FretDiagram {
+        java.util.Objects.requireNonNull(legend);
         markers = List.copyOf(markers);
         dots = List.copyOf(dots);
         barres = List.copyOf(barres);
@@ -36,9 +58,14 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     private boolean fingered() { return dots.stream().anyMatch(d -> !d.finger.isBlank()); }
 
     private double sideBearing() {
-        if (!horizontal) return firstFret == 1 ? .45 : .65 + Integer.toString(firstFret).length() * .83;
+        if (!horizontal) {
+            if (legend.position.isBlank()) return .45;
+            double width = legend.position.equals(Integer.toString(firstFret))
+                    ? legend.position.length() * .83 : TextMetrics.ems(legend.position) * 1.4;
+            return .65 + width;
+        }
         double markers = fingered() ? 1.2 : 1;
-        double number = firstFret == 1 ? 0 : TextMetrics.ems(Integer.toString(firstFret)) * .6;
+        double number = TextMetrics.ems(legend.position) * .6;
         return Math.max(markers, number);
     }
 
@@ -48,7 +75,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
     double gridTop(String name) { return (name.isBlank() ? 0 : 2.5) + (horizontal ? .5 : 1.2); }
     double height(String name) {
-        double below = horizontal ? (firstFret > 1 ? 1.65 : .5) : (fingered() ? 1.2 : .15);
+        double below = horizontal ? (legend.position.isBlank() ? .5 : 1.65) : (fingered() ? 1.2 : .15);
         return gridTop(name) + gridHeight() + below;
     }
 }

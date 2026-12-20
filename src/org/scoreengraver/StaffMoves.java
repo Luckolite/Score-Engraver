@@ -66,7 +66,7 @@ final class StaffMoves {
                 var bars = staves.get(staff);
                 Bar old = bars.get(bar);
                 bars.set(bar, new Bar(old.signatures(), old.before(), old.tabLines(),
-                        events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy(), old.repeat()));
+                        events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy(), old.repeat(), old.tabStyle()));
             }
         }
         octaves.apply(staves);

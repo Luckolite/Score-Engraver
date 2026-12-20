@@ -128,7 +128,9 @@ final class Expressions {
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
         for (Located item : items) {
             Mark mark = item.direction.mark();
-            if (mark == BREATH)
+            if (mark == INSTRUMENT_SYMBOL)
+                InstrumentDirection.draw(item, ink, ranges, left, right, top, height);
+            else if (mark == BREATH)
                 Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
             else if (mark == LEGATO || mark == OPEN_STRING || mark == FINGERING || mark == BOW
                     || mark == STRING_TECHNIQUE || Fermata.isHold(mark))
@@ -165,7 +167,7 @@ final class Expressions {
                     else above = sign;
                 }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
+                case INSTRUMENT_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));
                 }

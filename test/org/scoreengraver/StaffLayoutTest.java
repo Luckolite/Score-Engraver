@@ -9,12 +9,37 @@ import static org.scoreengraver.TestScores.*;
 
 final class StaffLayoutTest {
     static void run() throws Exception {
+        openingRules();
         staffSpacing();
         staffGroups();
         staffSpacers();
         verticalSpacing();
         authoredStaffVisibility();
         staffSizes();
+    }
+
+    private static long openingRules(List<Scene.Ink> ink) {
+        double left = ink.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .11)
+                .mapToDouble(op -> ((Scene.Line) op).x()).min().orElseThrow();
+        return ink.stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()
+                && l.x() == left && l.thickness() == .16 && !l.stem()).count();
+    }
+
+    private static void openingRules() throws Exception {
+        String rest = "<Rest><durationType>measure</durationType></Rest>";
+        String staff = "<Staff id='%d'><Measure><voice>" + rest + "</voice></Measure></Staff>";
+        for (int single : List.of(0, 1)) {
+            String style = "<Style><startBarlineSingle>" + single + "</startBarlineSingle>"
+                    + "<startBarlineMultiple>" + (1 - single) + "</startBarlineMultiple></Style>";
+            String xml = "<museScore><Score>" + style + staff.formatted(1) + "%s</Score></museScore>";
+            check(openingRules(Layout.engrave(nativeScore(xml.formatted("")), 100).ink()) == single, "solo start rule");
+            check(openingRules(Layout.engrave(nativeScore(xml.formatted(staff.formatted(2))), 100).ink())
+                    == 1 - single, "ensemble start rule");
+        }
+        var repeat = Layout.engrave(parse("<measure><barline location='left'><repeat direction='forward'/>"
+                + "</barline><note><rest/><duration>4</duration><type>whole</type></note></measure>"), 100);
+        check(openingRules(repeat.ink()) == 0 && repeat.ink().stream().filter(op -> op instanceof Scene.Glyph g
+                && g.code() == 0xe044).count() == 2, "opening repeat independent of solo rule");
     }
 
     private static void staffSpacing() throws Exception {
@@ -109,6 +134,7 @@ final class StaffLayoutTest {
         check(choral.withLastSystemFillLimit(0).mensurstriche().equals(java.util.Set.of(0)),
                 "preserve inter-staff rules on reflow");
         var layout = Layout.engrave(choral, 100);
+        check(openingRules(layout.ink()) == 1, "inter-staff barlines preserve the ensemble start rule");
         double upper = layout.anchors().get(0).top();
         double lower = layout.anchors().stream().filter(a -> a.staff() == 1).findFirst().orElseThrow().top();
         check(layout.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.x() == l.endX()
@@ -183,6 +209,7 @@ final class StaffLayoutTest {
                 "changing the layout policy preserves the source score");
         for (var row : layout.boxes()) {
             var ops = layout.scene().ink().subList(row.firstInk(), row.endInk());
+            check(openingRules(ops) == (row.visibleStaves() > 1 ? 1 : 0), "use the visible system size");
             check(ops.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .11).count()
                     == row.visibleStaves() * 5L, "only visible staff rules");
         }
@@ -232,6 +259,8 @@ final class StaffLayoutTest {
             long lines = layout.scene().ink().subList(system.firstInk(), system.endInk()).stream()
                     .filter(op -> op instanceof Scene.Line l && l.thickness() == .11).count();
             check(lines == rules[i], "hidden staff rules omitted for each system");
+            check(openingRules(layout.scene().ink().subList(system.firstInk(), system.endInk())) == (i == 2 ? 2 : 1),
+                    "cutaway splits the rule, collapsed staves do not");
         }
         var full = score.withStaffVisibility(StaffVisibility.ALL);
         check(Layout.prepare(full, full.paper()).boxes().stream().allMatch(row -> row.visibleStaves() == 3),

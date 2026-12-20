@@ -23,10 +23,11 @@ final class DiagramPainter {
             grid(pen, frame, 0, 0);
             pen.restore();
         } else grid(pen, frame, left, top);
-        if (frame.firstFret() > 1) {
-            String number = Integer.toString(frame.firstFret());
+        String number = frame.legend().position();
+        if (!number.isBlank()) {
             Type type = new Type(1.17, false, false);
             if (frame.horizontal()) pen.text(number, left + FRET / 2, bottom + 1.32, Align.CENTER, type, false);
+            else if (frame.legend().right()) pen.text(number, right + .4, top + .82, Align.LEFT, type, false);
             else pen.text(number, left - .4, top + .82, Align.RIGHT, type, false);
         }
         for (Dot d : frame.dots()) {
@@ -50,8 +51,14 @@ final class DiagramPainter {
             switch (frame.markers().get(i)) {
                 case OPEN -> capsule(pen, x, x, y, .23, false);
                 case MUTED -> {
-                    pen.segment(x - .22, y - .22, x + .22, y + .22, .1);
-                    pen.segment(x - .22, y + .22, x + .22, y - .22, .1);
+                    String mark = frame.legend().unplayed();
+                    if (mark.equalsIgnoreCase("x")) {
+                        pen.segment(x - .22, y - .22, x + .22, y + .22, .1);
+                        pen.segment(x - .22, y + .22, x + .22, y - .22, .1);
+                    } else if (!mark.isBlank()) {
+                        double size = Math.min(1.05, .69 / TextMetrics.ems(mark));
+                        pen.text(mark, x, y + .3 * size, Align.CENTER, new Type(Face.SANS, size, false, false), false);
+                    }
                 }
                 case NONE -> { }
             }
@@ -60,7 +67,35 @@ final class DiagramPainter {
             capsule(pen, left + b.left() * STRING, left + b.right() * STRING, top + (b.fret() - .5) * FRET, .25, true);
         for (Dot d : frame.dots()) {
             double x = left + d.string() * STRING;
-            capsule(pen, x, x, top + (d.fret() - .5) * FRET, .29, true);
+            double y = top + (d.fret() - .5) * FRET;
+            switch (d.shape()) {
+                case ROUND -> capsule(pen, x, x, y, .29, true);
+                case CROSS -> {
+                    pen.begin("FretCross", .14, false, false);
+                    pen.move(x - .23, y - .23);
+                    pen.line(x + .23, y + .23);
+                    pen.move(x - .23, y + .23);
+                    pen.line(x + .23, y - .23);
+                    pen.end();
+                }
+                case SQUARE -> {
+                    pen.begin("FretSquare", .11, false, false);
+                    pen.move(x - .24, y - .24);
+                    pen.line(x + .24, y - .24);
+                    pen.line(x + .24, y + .24);
+                    pen.line(x - .24, y + .24);
+                    pen.close();
+                    pen.end();
+                }
+                case TRIANGLE -> {
+                    pen.begin("FretTriangle", .11, false, false);
+                    pen.move(x, y - .29);
+                    pen.line(x + .28, y + .23);
+                    pen.line(x - .28, y + .23);
+                    pen.close();
+                    pen.end();
+                }
+            }
         }
     }
 

@@ -21,6 +21,10 @@ final class Directions {
                 Element item = items.get(i);
                 if ("no".equals(item.getAttribute("print-object"))) continue;
                 switch (item.getTagName()) {
+                    case "percussion" -> Percussion.musicXml(item, time, result, placement);
+                    case "eyeglasses", "damp", "damp-all", "harp-pedals", "accordion-registration",
+                            "principal-voice", "string-mute", "other-direction" ->
+                            InstrumentDirection.musicXml(item, time, result, placement);
                     case "dynamics" -> {
                         for (Element symbol : children(item, null)) {
                             String value = symbol.getTagName().equals("other-dynamics")
@@ -166,7 +170,9 @@ final class Directions {
                 TextStyle base = TextStyle.standard(INSTRUMENT_CHANGE);
                 addWords(result, time, INSTRUMENT_CHANGE, NativeText.read(item, base), placement, base);
             }
+            case "Symbol", "HarpPedalDiagram" -> InstrumentDirection.nativeItem(item, time, result, placement);
             case "Expression", "StaffText", "SystemText" -> {
+                if (InstrumentDirection.nativeItem(item, time, result, placement)) return;
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
