@@ -17,6 +17,7 @@ final class StaffMoves {
     }
 
     void apply(List<List<Bar>> staves) throws SAXException {
+        var octaves = new OctavePlacement();
         for (var entry : changes.entrySet()) {
             int bar = entry.getKey();
             Map<Integer, int[]> targets = new HashMap<>();
@@ -49,7 +50,11 @@ final class StaffMoves {
                     Event event = linked.get(i);
                     List<Event> notes = events.get(target[i]);
                     indices[i] = notes.size();
-                    notes.add(target[i] == staff ? event : moved(event, staff, target[i]));
+                    if (target[i] != staff) {
+                        event = moved(event, staff, target[i]);
+                        octaves.moved(bar, event.voice(), staff);
+                    }
+                    notes.add(event);
                 }
                 for (Direction d : source.directions()) {
                     int i = d.eventIndex();
@@ -64,6 +69,7 @@ final class StaffMoves {
                         events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy()));
             }
         }
+        octaves.apply(staves);
     }
 
     private static Event moved(Event note, int from, int to) {

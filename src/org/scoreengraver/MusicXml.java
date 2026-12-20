@@ -35,6 +35,7 @@ public final class MusicXml {
             List<Staff> group = new ArrayList<>();
             group.add(new Staff());
             var placement = new PartPlacement();
+            var octaves = new OctavePlacement();
             var slurs = new MusicXmlSlurs();
             int divisions = 1;
             for (Element measure : children(part, "measure")) {
@@ -114,10 +115,11 @@ public final class MusicXml {
                 boolean shifted = false;
                 for (Staff staff : group) shifted |= staff.prepareOctaves();
                 for (Staff staff : group) {
-                    if (shifted) staff.applyOctaves(group, placement);
+                    if (shifted) staff.applyOctaves(group, placement, octaves);
                     staff.finish(before);
                 }
             }
+            if (group.size() > 1) octaves.apply(group.stream().map(s -> s.bars).toList());
             form.musicXml(part);
             groups.part(part, result.size(), group.size());
             for (Staff staff : group) {
@@ -179,14 +181,16 @@ public final class MusicXml {
             return shifts.size() > 1 || octaveShift != 0;
         }
 
-        void applyOctaves(List<Staff> group, PartPlacement placement) {
+        void applyOctaves(List<Staff> group, PartPlacement placement, OctavePlacement octaves) {
             // Use an explicit local shift first, then the voice's source staff.
             events.replaceAll(e -> {
                 if (e.step() == null || e.style().unpitched()) return e;
                 int shift = shifts.floorEntry(e.onset()).getValue();
                 int origin = placement.origin(e.voice());
-                if (shift == 0 && origin >= 0)
+                if (shift == 0 && origin >= 0) {
                     shift = group.get(origin).shifts.floorEntry(e.onset()).getValue();
+                    if (shift != 0) octaves.moved(bars.size(), e.voice(), origin);
+                }
                 return shift == 0 ? e : e.spelled(e.step() + 7 * shift, e.accidental());
             });
         }

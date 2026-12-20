@@ -401,9 +401,13 @@ final class Formats {
         require(bottom.events().stream().anyMatch(e -> e.step() == null && e.onset().equals(Time.ZERO)));
         require(top.events().size() == 2 && top.events().get(0).onset().equals(new Time(1, 1)));
         require(top.directions().get(0).eventIndex() == 0);
+        require(top.directions().stream().anyMatch(d -> d.mark() == Mark.OCTAVE));
+        require(top.directions().stream().anyMatch(d -> d.mark() == Mark.OCTAVE_END));
+        require(bottom.directions().isEmpty());
         var scene = Layout.engrave(score, 100);
         require(scene.ink().stream().anyMatch(op -> op instanceof Scene.Curve c && c.kind() == CurveKind.TIE));
-        require(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()));
+        require(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()
+                && o.y() < scene.anchors().get(0).top()));
         Files.writeString(file, """
                 <museScore version="2.06"><Score>
                 <Part><Staff/><Staff><defaultClef>F</defaultClef></Staff></Part>
@@ -428,6 +432,22 @@ final class Formats {
         Score xml = ScoreFiles.read(file);
         require(xml.staves().get(0).get(0).events().get(0).step().equals(top.events().get(0).step()));
         require(xml.staves().get(1).get(0).events().get(0).step() == null);
+        String start = Files.readString(file).replace("</measure></part>", """
+                </measure><measure>
+                <direction><direction-type><octave-shift type="stop" size="8"/></direction-type><staff>2</staff></direction>
+                <note><rest/><duration>4</duration><voice>5</voice><staff>2</staff></note>
+                </measure></part>""");
+        Files.writeString(file, start);
+        var shifted = ScoreFiles.read(file).staves();
+        require(shifted.get(0).get(0).directions().get(0).mark() == Mark.OCTAVE);
+        require(shifted.get(0).get(1).directions().get(0).mark() == Mark.OCTAVE_END);
+        require(shifted.get(1).get(0).directions().isEmpty() && shifted.get(1).get(1).directions().isEmpty());
+        Files.writeString(file, start.replace("</measure><measure>", """
+                <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>5</voice><staff>2</staff></note>
+                </measure><measure>"""));
+        var mixed = ScoreFiles.read(file).staves();
+        require(mixed.get(1).get(0).directions().get(0).mark() == Mark.OCTAVE);
+        require(mixed.get(1).get(1).directions().get(0).mark() == Mark.OCTAVE_END);
     }
 
     private static void systemLayout(Path file) throws Exception {

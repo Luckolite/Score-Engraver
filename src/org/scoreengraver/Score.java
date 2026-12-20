@@ -375,6 +375,9 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             tuplets = List.copyOf(tuplets);
             events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, signatures);
         }
+        Bar withDirections(List<Direction> marks) {
+            return new Bar(signatures, before, tabLines, events, marks, tuplets, lines, stretch, courtesy);
+        }
         public Signature at(Time time) { return signatures.floorEntry(time).getValue(); }
         public Signature opening() { return signatures.firstEntry().getValue(); }
         public Signature closing() { return signatures.lastEntry().getValue(); }

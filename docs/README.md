@@ -367,6 +367,9 @@ and `Svg.render(scene, font)`.
 * StaffMoves transfers native chords, rests and their attached marks between
   staves after reading both voices. PartPlacement uses numbered voice tracks
   and explicit staff distances to resolve MusicXML octave and rest placement.
+  OctavePlacement follows the shifted voice when every pitched attack in
+  a closed octave span moves to one unambiguous staff. Mixed passages
+  keep their original bracket. Playback positions stay unchanged.
   LegacyBeams translates numbered groups into beam markers. BeamLinks keeps
   attacks together across piano staves. CrossBeams reserves space between
   the staves using the beam slope and minimum stem lengths. Each hand's
