@@ -1,17 +1,80 @@
-# Score Engraver — Music Notation Engraving
+# Score Engraver
 
-Turn MusicXML and MuseScore files into **SVG or multipage vector PDF**
-with offline music engraving. Score Engraver includes a Java layout engine and
-command-line tool, available as **`org.scoreengraver`** (Java package) and
-**`org.scoreengraver.Main`** (command-line entry point).
+**Turn MusicXML and MuseScore files into sheet music for the screen or the printed page.**
+Render SVG and multipage vector PDF offline, or use the Java API to follow notes during playback.
+Built with Java 17 and released under [Apache-2.0](LICENSE).
 
-[![Java 17+](https://img.shields.io/badge/Java-17%2B-orange)](#install--use)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/Luckolite/Score-Engraver/blob/main/LICENSE)
+[Quick start](#install--use) · [Score gallery](docs/gallery/README.md) · [Java API](#integration-and-score-model) · [Benchmarks](#benchmarks) · [Contribute](CONTRIBUTING.md)
 
-[Quick start](#install--use) · [Example score](examples/clarinet.musicxml) · [Benchmarks](#benchmarks) · [Score Engraver guide](docs/README.md) · [Java API](docs/README.md#java-api) · [Architecture and tests](docs/architecture.md) · [Source](https://github.com/Luckolite/Score-Engraver/tree/main/src)
+[![Lines in D minor, a violin study with varied slurs on two systems](docs/gallery/phrases.png)](docs/gallery/README.md)
 
-**Score Engraver is licensed under Apache-2.0.**
-See the [license and notice requirements](LICENSE). The font you supply has its own license.
+*Lines in D minor* · [View the MusicXML](examples/phrases.musicxml) · [Explore piano, voice, drums and harmony](docs/gallery/README.md)
+
+## Install & Use
+
+You'll need **JDK 17+** and a music font. The engine builds from source with the JDK alone.
+These commands work in PowerShell, macOS Terminal and Linux shells.
+
+```sh
+git clone https://github.com/Luckolite/Score-Engraver.git
+cd Score-Engraver
+javac --release 17 -encoding UTF-8 -sourcepath src -d build src/org/scoreengraver/Main.java
+```
+
+[Download Bravura.otf](https://raw.githubusercontent.com/steinbergmedia/bravura/master/redist/otf/Bravura.otf)
+and put it in the repository root, or substitute the path to your copy.
+Render the violin study above in both formats.
+
+```sh
+java -cp build org.scoreengraver.Main examples/phrases.musicxml Bravura.otf build/score.svg
+java -cp build org.scoreengraver.Main examples/phrases.musicxml Bravura.otf build/score.pdf
+```
+
+Open `build/score.svg` in your browser or `build/score.pdf` in a PDF reader.
+Then try [a transposing clarinet](examples/clarinet.musicxml), [a guitar bend](examples/bends.mscx)
+or your own trusted score. This project is in early development. Check for missing markings before printing.
+
+<details>
+<summary>Command-line options for staff size, spacing, staves and turns</summary>
+
+| Argument | What it sets |
+| --- | --- |
+| `examples/phrases.musicxml` | Input score, plain or compressed |
+| `Bravura.otf` | Music font for SVG embedding or PDF outlines |
+| `build/score.svg` | Output file or base name for numbered pages |
+| `--pages` | Export one SVG per page |
+| `--reflow=pages` or `--reflow=all` | Recalculate [page turns or the entire layout](docs/README.md#reflow) |
+| `--reset-stretch` | Ignore manual measure stretch values for this rendering |
+| `--last-system=mode` | Choose [final system width](docs/README.md#final-system-width) for SVG or PDF |
+| `--staff-mm=7` or `--fit-staff-mm=6.5` | Set [staff height](docs/README.md#staff-height) or fit written turns down to a minimum for PDF and paged SVG |
+| `--staves=mode` | Choose [which staves to show](docs/README.md#empty-staves) on each system |
+| `--turns=rests` | Prefer [page turns during rests](docs/README.md#page-turns) for PDF or paged SVG |
+| `--fill=mode` | Choose [vertical spacing](docs/README.md#page-fill) for PDF or paged SVG |
+| `build/score.pdf` | Use a PDF filename for a single print document |
+
+[API and output details](docs/README.md#java-api) · [Build and test instructions](docs/README.md#run-locally)
+
+</details>
+
+## Integration and score model
+
+Building a score reader? Each event has an anchor that connects a staff, measure and event index
+to a position on the page. Use it to place a cursor or highlight a note. Anchors follow written
+order, so your player decides when to revisit a repeat.
+
+```java
+import java.nio.file.Path;
+import org.scoreengraver.Layout;
+import org.scoreengraver.ScoreFiles;
+
+var score = ScoreFiles.read(Path.of("examples/phrases.musicxml"));
+var scene = Layout.engrave(score, Layout.DEFAULT_WIDTH);
+var first = scene.anchors().get(0);
+System.out.printf("First note at (%.2f, %.2f) staff spaces%n", first.headX(), first.y());
+```
+
+Try the snippet in `jshell --class-path build` after compiling above.
+See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader](https://github.com/Luckolite/Score-Reader) for a related project.
 
 ## What it supports
 
@@ -42,6 +105,8 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, triplet brackets, ties and arrows without adding playback events.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
 - **[Instrument techniques](examples/techniques.musicxml)** — Read tonguing, brass mutes, wind fingerings, handbell signs and organ pedal marks.
+- **[Instrument directions](examples/instrument-directions.musicxml)** — Draw harp pedal diagrams, accordion registers, damping signs and string mutes.
+- **[Percussion](examples/percussion.musicxml)** — Show instrument, mallet and playing position symbols. Spell out combinations without a matching glyph.
 - **[Jazz inflections](examples/inflections.musicxml)** — Shape scoops, plops, doits and falloffs with straight, curved or wavy lines.
 - **Playing technique** — Show fingerings, [ornament accidentals](examples/ornament-accidentals.musicxml), bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
 - **Multi-measure rests** — Draw a counted rest while retaining playback positions for each silent bar.
@@ -52,7 +117,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 <details>
 <summary>🎸 &nbsp; Guitar tabs, chord symbols &amp; lyrics</summary>
 
-- **Tablature** — Show fret numbers on the strings specified in the score.
+- **[Tablature](examples/lettered-tab.mscx)** — Show numbers or letters on or between the strings. Keep MuseScore string order, line spacing and rest visibility.
 - **[Fingerings](examples/fingering.musicxml)** — Read substitutions, alternate fingers, plucking directions and circled string numbers.
 - **[Performance signs](examples/string-techniques.musicxml)** — Place harmonics, bow marks, snap pizzicato and thumb position above or below notes.
 - **[String techniques](examples/strings.musicxml)** — Draw MusicXML hammer-ons and pull-offs, open strings, bends, pre-bends and releases. Read native MuseScore bend points.
@@ -60,7 +125,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Figured bass](examples/continuo.musicxml)** — Stack figures above or below the bass, including changes during held notes.
 - **[Functional harmony](examples/functional-harmony.musicxml)** — Read secondary dominants and stacked inversion figures alongside Roman numerals. Follow [number charts and local keys](examples/number-chart.musicxml).
 - **[Chord symbols](examples/chord-symbols.musicxml)** — Place chord names, extensions, [stacked degrees](examples/stacked-degrees.musicxml) and inversions above the music.
-- **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, fret numbers, fingerings and barres.
+- **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, custom position labels on either side, fingerings and barres.
 - **[Lyrics](examples/verses.musicxml)** — Space each verse independently, center styled syllables on notes and carry hyphens and sustained syllables across page turns.
 
 [Notation coverage and limitations](docs/README.md#coverage-and-limitations)
@@ -82,46 +147,13 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 
 </details>
 
-## Install & Use
-
-### 🎼 Example score
-
-Try the [four-note clarinet example](examples/clarinet.musicxml). It includes a written key signature, a chord symbol and a B-flat instrument transposition.
-
-### Install the command-line tool
-
-Use **JDK 17+** on your PATH. Save a local copy of [Bravura.otf](https://github.com/steinbergmedia/bravura/blob/master/redist/otf/Bravura.otf) and substitute its path below. Run these commands in PowerShell.
-
-```powershell
-git clone https://github.com/Luckolite/Score-Engraver.git
-Set-Location Score-Engraver
-javac --release 17 -d build (Get-ChildItem src,test -Recurse -Filter *.java)
-java -cp build org.scoreengraver.Main examples/clarinet.musicxml Bravura.otf build/score.svg
-java -cp build org.scoreengraver.Main examples/clarinet.musicxml Bravura.otf build/score.pdf
-```
-
-Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Processing runs locally. Use trusted scores and check the result against the original before printing. Some markings can be omitted.
-
-| Argument | What it sets |
-| --- | --- |
-| `examples/clarinet.musicxml` | Input score, plain or compressed |
-| `Bravura.otf` | Music font for SVG embedding or PDF outlines |
-| `build/score.svg` | Output file or base name for numbered pages |
-| `--pages` | Export one SVG per page |
-| `--reflow=pages` or `--reflow=all` | Recalculate [page turns or the entire layout](docs/README.md#reflow) |
-| `--reset-stretch` | Ignore manual measure stretch values for this rendering |
-| `--last-system=mode` | Choose [final system width](docs/README.md#final-system-width) for SVG or PDF |
-| `--staff-mm=7` or `--fit-staff-mm=6.5` | Set [staff height](docs/README.md#staff-height) or fit written turns down to a minimum for PDF and paged SVG |
-| `--staves=mode` | Choose [which staves to show](docs/README.md#empty-staves) on each system |
-| `--turns=rests` | Prefer [page turns during rests](docs/README.md#page-turns) for PDF or paged SVG |
-| `--fill=mode` | Choose [vertical spacing](docs/README.md#page-fill) for PDF or paged SVG |
-| `build/score.pdf` | Use a PDF filename for a single print document |
-
-[API and output details](docs/README.md#java-api) · [Build and test instructions](docs/README.md#run-locally)
-
 ## Benchmarks
 
-**Local score replay** · 184 scores · 155,587 event anchors
+A local replay checked **184 scores** and **155,587 event anchors**. All 4,399 written system breaks matched.
+At default settings, three scores needed extra page turns. Combining [staff fitting](docs/README.md#staff-height) with `--staves=keep-first` preserved all 497 written turns without adding any.
+
+<details>
+<summary>See all results, differences and comparison limits</summary>
 
 | Check | Result | What it measures |
 | --- | --- | --- |
@@ -171,18 +203,12 @@ by written height and size class in a separate [sequence check](docs/README.md#v
 These checks use private scores. They do not establish visual parity with MuseScore.
 [Run the checks on your own scores](docs/README.md#verification)
 
-## Integration and score model
-
-Use `ScoreFiles.read()` to import a score, `Layout.pages()` to lay out the music and
-`Svg.render()` or `Pdf.render()` to export the result. The Java scene exposes note coordinates for
-applications that follow the score during playback. Anchors follow written order.
-
-[Java API example](docs/README.md#java-api) · [Repository design](docs/README.md#design) · [Score Reader](https://github.com/Luckolite/Score-Reader)
+</details>
 
 ## Optional paged SVG Preview
 
 ```powershell
-java -cp build org.scoreengraver.Main examples/clarinet.musicxml Bravura.otf build/page.svg --pages
+java -cp build org.scoreengraver.Main examples/phrases.musicxml Bravura.otf build/page.svg --pages
 ```
 
 | Layout | What it does |
@@ -191,3 +217,14 @@ java -cp build org.scoreengraver.Main examples/clarinet.musicxml Bravura.otf bui
 | `--pages` | Writes `page-1.svg`, `page-2.svg` and so on, preserving explicit page breaks. |
 
 The page planner uses A4 defaults for missing paper dimensions. Use a fresh output prefix for each edition. Keep the font license and copyright notice with distributed copies.
+
+## Contributing
+
+Found a collision or a missing symbol? A single measure that reproduces it is a useful contribution.
+[Report an engraving problem](https://github.com/Luckolite/Score-Engraver/issues/new/choose), [add a test](CONTRIBUTING.md)
+or [explore the layout engine](docs/architecture.md).
+
+## License
+
+Score Engraver is licensed under [Apache-2.0](LICENSE). Music fonts have their own licenses.
+Keep the appropriate notices with any fonts you redistribute, including fonts embedded in SVG.

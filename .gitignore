@@ -3,3 +3,4 @@ build/
 .idea/
 *.iml
 __pycache__/
+/Bravura.otf

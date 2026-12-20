@@ -1,0 +1,61 @@
+# Score gallery
+
+These previews come from Score Engraver's continuous SVG output with Bravura.
+Select a score to inspect its MusicXML. Each example is small enough to edit by hand.
+
+[Violin](#violin) · [Piano](#piano) · [Voice](#voice) · [Drums](#drums) · [Harmony](#harmony) · [Tempo](#tempo)
+
+## Violin
+
+[![Lines in D minor, two systems of beamed eighth notes and slurs](phrases.png)](../../examples/phrases.musicxml)
+
+[Lines in D minor](../../examples/phrases.musicxml) opens with short slurs below the staff.
+Compare them with the long arch above the first three measures of the second line.
+
+## Piano
+
+[![Between the staves, a piano passage with beams crossing the grand staff](cross-staff.png)](../../examples/cross-staff.musicxml)
+
+[Between the staves](../../examples/cross-staff.musicxml) splits a single rhythmic figure
+between two hands. The beam stays between the staves as the stem directions change.
+
+## Voice
+
+[![Evening Song with two verses, chord symbols and fret diagrams](verses.png)](../../examples/verses.musicxml)
+
+[Evening Song](../../examples/verses.musicxml) fits two lines of lyrics below the same
+melody, with guitar diagrams above. Try changing a syllable and rendering again.
+
+## Drums
+
+[![Backbeat, drum kit with crossed cymbal heads and lower drum notes](backbeat.png)](../../examples/backbeat.musicxml)
+
+[Backbeat](../../examples/backbeat.musicxml) puts the hi-hat above the kick and snare.
+Look for the different noteheads sharing the same beat.
+
+## Harmony
+
+[![Open Voicings with accidentals, extensions and slash chords](chord-symbols.png)](../../examples/chord-symbols.musicxml)
+
+[Open Voicings](../../examples/chord-symbols.musicxml) pairs sustained notes with
+chord symbols. Compare the superscript extensions with the bass notes after the slash.
+
+## Tempo
+
+[![Flute line with a swing indication, beamed tempo marks and a metronome value](swing.png)](../../examples/swing.musicxml)
+
+[Flute example](../../examples/swing.musicxml) shows a swing indication and changes of pulse.
+The small notes above the staff are part of the tempo instructions.
+
+## Render an example
+
+After the [quick start](../../README.md#install--use), run this from the repository root.
+
+```sh
+java -cp build org.scoreengraver.Main examples/cross-staff.musicxml Bravura.otf build/piano.svg
+```
+
+The PNG previews show the SVGs rendered in Chrome at 912 CSS pixels wide and double pixel density.
+Open the generated SVG to zoom in on the notation.
+
+[Browse all example scores](../../examples) · [Read the engraving guide](../README.md)
