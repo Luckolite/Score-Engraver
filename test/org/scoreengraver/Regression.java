@@ -634,6 +634,18 @@ public final class Regression {
             double wide = notes.get(5).x() - notes.get(4).x();
             check(Math.abs(wide / plain - 1.5) < 1e-8, "native relative measure spacing");
         }
+        String plainNote = "<note><pitch><step>G</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note>";
+        String sharp = plainNote.replace("<step>G</step>", "<step>A</step><alter>1</alter>");
+        var marked = parse("<measure>" + plainNote + sharp + plainNote.repeat(2) + "</measure>")
+                .withLastSystemFillLimit(0);
+        var attacks = Layout.engrave(marked, 40).anchors();
+        double signedGap = attacks.get(1).x() - attacks.get(0).x();
+        double clearGap = attacks.get(2).x() - attacks.get(1).x();
+        check(signedGap > clearGap && signedGap < clearGap + 1.4,
+                "sharp shares space with rhythm without losing clearance");
+        check(Math.abs(attacks.get(3).x() - attacks.get(2).x() - clearGap) < 1e-6,
+                "ordinary beats remain even after accidental");
         String eighth = chord.replace("quarter", "eighth");
         String mixed = "<Measure><voice>" + eighth + chord + eighth + chord.repeat(2) + "</voice></Measure>";
         String source = "<museScore><Score>%s<Staff id='1'>%s</Staff></Score></museScore>";

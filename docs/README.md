@@ -647,6 +647,9 @@ and `Svg.render(scene, font)`.
   the difference in glyph width when the key ends in a sharp.
   Leading symbols count toward the gap. The adjustment uses flexible space
   after line breaks are chosen.
+  Inside a measure, accidentals and dots share part of the rhythmic gap.
+  The minimum space for symbols stays reserved. A single barline also
+  receives room for the half of its stroke inside the measure.
   Where a warning time signature is visible, automatic breaks favor starting
   a line in the new meter. The planner discourages a single changed measure
   followed immediately by another warning at the end of the line.

@@ -93,7 +93,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (!placement.stemless() && e.value() > 1) {
                     double base = top + measure.height() + .75;
                     for (int i = 0; i < e.dots(); i++)
-                        ink.add(new Glyph(0xe1e7, x + .65 + .55 * i, base + 1.4, 1));
+                        ink.add(new Glyph(0xe1e7, x + .65 + Chord.DOT_ADVANCE * i, base + 1.4, 1));
                     if (e.value() == 2) {
                         ink.add(new Line(x, base, x, base + 1.75, Chord.STEM_WIDTH, true));
                         continue;

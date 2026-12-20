@@ -105,9 +105,9 @@ final class VoiceMarks {
                             y += p.dotSide().step(chord.direction());
                     }
                     for (int dot = 0; dot < note.dots(); dot++)
-                        dots.add(new Dot(x + dx + .55 * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
+                        dots.add(new Dot(x + dx + Chord.DOT_ADVANCE * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
                     after = Math.max(after, chord.right() + chord.shift() + p.headX() + h.dotShift() + dx
-                            + Chord.dotReserve(note) + .55 * note.dots());
+                            + Chord.dotReserve(note) + Chord.DOT_ADVANCE * note.dots());
                 }
                 heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
                         h.dotShift() + dx, y, h.shared()));
@@ -118,7 +118,7 @@ final class VoiceMarks {
 
     private static boolean occupied(List<Dot> dots, double x, double y, int count) {
         for (var dot : dots)
-            if (Math.abs(dot.y - y) < .5 && dot.x > x - .5 && dot.x < x + .55 * count) return true;
+            if (Math.abs(dot.y - y) < .5 && dot.x > x - .5 && dot.x < x + Chord.DOT_ADVANCE * count) return true;
         return false;
     }
 }

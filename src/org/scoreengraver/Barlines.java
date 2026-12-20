@@ -6,7 +6,8 @@ import static org.scoreengraver.Form.Rule;
 
 /** Barline positions are shared by all staves, including the gaps in piano systems. */
 final class Barlines {
-    private static final double LIGHT = .16, HEAVY = .5, SEPARATION = .37, REPEAT_DISTANCE = .7;
+    static final double LIGHT = .16;
+    private static final double HEAVY = .5, SEPARATION = .37, REPEAT_DISTANCE = .7;
     static final double DOUBLE_SPACE = .55;
     private final Form form;
     private final boolean doubleEnd;

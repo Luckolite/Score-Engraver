@@ -17,6 +17,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     static final double STEM_OFFSET = Notehead.NORMAL.printedRadius(4) - STEM_WIDTH / 2;
     // Stem left edge to outer flag contour, in staff spaces.
     static final double FLAG_WIDTH = 1.116;
+    static final double DOT_ADVANCE = .55;
     static final double FLAG_GAP = 2.4;
     static final double SECOND_GAP = 2 * STEM_OFFSET;
 
@@ -55,7 +56,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     private record Attack(String voice, Time onset, int grace) {}
     record Head(int index, double offset, double y, double accidental, double dotShift, double dotY, boolean shared) {
         double dotX(Chord chord, int number) {
-            return chord.right + dotShift + (.95 + extraRadius(chord.event) + number * .55) * chord.size;
+            return chord.right + dotShift + (.95 + extraRadius(chord.event) + number * DOT_ADVANCE) * chord.size;
         }
     }
 
@@ -242,7 +243,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 int step = placement.dotSide().step(direction);
                 while (!dots.add(dotY)) dotY += step;
                 for (int dot = 0; dot < note.dots(); dot++)
-                    after = Math.max(after, size * (dotReserve(note) + .55 * (dot + 1)) + placement.dot(dot).x());
+                    after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * (dot + 1)) + placement.dot(dot).x());
             }
             heads.add(new Head(i, offset, y, sign, 0, dotY, false));
         }
