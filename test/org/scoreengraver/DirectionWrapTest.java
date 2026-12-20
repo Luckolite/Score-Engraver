@@ -6,6 +6,20 @@ import static org.scoreengraver.Score.*;
 
 final class DirectionWrapTest {
     static void run() {
+        var marks = new Expressions();
+        var ink = new ArrayList<Scene.Ink>();
+        marks.reserveNumber(5, 3, 20, 1);
+        marks.add(new Direction(Time.ZERO, Mark.REHEARSAL, "A", false), 8);
+        marks.add(new Direction(Time.ZERO, Mark.DYNAMIC, "mp", true), 21.6, 20.43);
+        marks.add(new Direction(Time.ZERO, Mark.CRESCENDO, "1", true), 21.6);
+        marks.add(new Direction(Time.ZERO, Mark.STOP, "1", true), 34);
+        marks.finish(ink, 0, 8, 40, 20, 4, 60);
+        require(ink.stream().anyMatch(op -> op instanceof Scene.Label l && l.mark() == Mark.REHEARSAL
+                && l.y() < 17));
+        require(ink.stream().anyMatch(op -> op instanceof Scene.Label l && l.mark() == Mark.DYNAMIC
+                && Math.abs(l.x() + DynamicGlyph.MP.left - 20.43) < .001));
+        require(ink.stream().anyMatch(op -> op instanceof Scene.Hairpin h
+                && h.x() > 20.43 + DynamicGlyph.MP.width()));
         var plain = new TextStyle(false, false, 2);
         var italic = new TextStyle(false, true, 2);
         var content = new StyledText("Play softly until the echo fades", List.of(

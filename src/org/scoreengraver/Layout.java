@@ -531,7 +531,12 @@ public final class Layout {
         lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
             double at = (origin + grid.position(d.time(), scale, span)) / factor;
-            if (d.mark() == Mark.JUMP && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration) >= 0)) {
+            if (d.mark() == Mark.OCTAVE_END && d.time().equals(Time.ZERO)) {
+                // Stop inside the previous bar, before any courtesy clef or repeat sign.
+                double previous = origin - Barlines.opening(score.form(), i) - grid.prefix.width()
+                        - Barlines.closing(score.form(), i);
+                at = previous / factor - .45;
+            } else if (d.mark() == Mark.JUMP && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration) >= 0)) {
                 at = barlines.center(i + 1, false) / factor;
             } else if (d.mark() == Mark.SIGN && d.time().equals(Time.ZERO)) {
                 at = barlines.center(i, true) / factor;
@@ -561,7 +566,7 @@ public final class Layout {
                     break;
                 }
             }
-            marks.add(d, at);
+            barlines.direction(marks, d, at, i, staff, score, factor);
         }
     }
 
@@ -673,6 +678,9 @@ public final class Layout {
                 int anchorStart = anchors.size();
                 double right = plan.right + (plan.trailer.warnsClef(bars, end) ? 0 : plan.trailer.clefSpace());
                 Expressions marks = expressions.get(staff);
+                String number = staff == leading ? score.numbering().system(first) : "";
+                double numberWidth = 1.5 * TextMetrics.ems(number);
+                if (!number.isEmpty()) marks.reserveNumber(left, numberWidth, top, factor);
                 double x = left + header;
                 var extent = new Expressions.Extent(top - Expressions.HEADER_PADDING,
                         top + start.height() + Expressions.HEADER_PADDING, new Skyline(width / factor, top, top + start.height()));
@@ -713,7 +721,8 @@ public final class Layout {
                                 next == end ? Signatures.Boundary.EMPTY : grids.get(next).prefix);
                         if (restCount > 0) {
                             rests.draw(ink, anchors, bars, staff, i, origin / factor, top, span / factor);
-                            for (Direction d : bars.get(i).directions()) marks.add(d, origin / factor + 1.4);
+                            for (Direction d : bars.get(i).directions())
+                                barlines.direction(marks, d, origin / factor + 1.4, i, staff, score, factor);
                             i += restCount - 1;
                         } else {
                             measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks,
@@ -756,11 +765,10 @@ public final class Layout {
                 Skyline skyline = extent.skyline();
                 double edge = extent.top();
                 if (staff == leading) {
-                    String label = score.numbering().system(first);
-                    if (!label.isEmpty()) {
-                        ink.add(new Caption(Credits.Role.MEASURE, label, left, top - 1.6, 1.5, Align.LEFT));
+                    if (!number.isEmpty()) {
+                        ink.add(new Caption(Credits.Role.MEASURE, number, left, top - 1.6, 1.5, Align.LEFT));
                         edge = Math.min(edge, top - 3);
-                        skyline.include(left, left + 1.5 * label.length(), top - 3, top);
+                        skyline.include(left, left + numberWidth, top - 3, top);
                     }
                     double beforeEnding = edge;
                     edge = barlines.endings(ink, edge);

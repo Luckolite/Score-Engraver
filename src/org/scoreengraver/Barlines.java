@@ -66,6 +66,29 @@ final class Barlines {
         return form.at(first + index);
     }
 
+    void direction(Expressions marks, Score.Direction d, double at, int bar, int staff, Score score, double factor) {
+        if (d.mark() == Score.Mark.DYNAMIC)
+            marks.add(d, at, dynamicStart(bar, staff, d.below(), score) / factor + .35);
+        else marks.add(d, at);
+    }
+
+    private double dynamicStart(int bar, int staff, boolean below, Score score) {
+        int join = below ? staff : staff - 1;
+        if (bar == first || (!score.joinedBarlines().contains(join) && !score.mensurstriche().contains(join)))
+            return Double.NEGATIVE_INFINITY;
+        int index = bar - first;
+        if (forward(index)) {
+            double start = openingX(index);
+            boolean combined = shared(rule(index)) && start == positions[index];
+            return start + (combined ? -HEAVY : HEAVY) / 2 + REPEAT_DISTANCE + LIGHT / 2;
+        }
+        return switch (rule(index)) {
+            case NONE -> Double.NEGATIVE_INFINITY;
+            case SINGLE -> positions[index] + LIGHT / 2;
+            default -> positions[index];
+        };
+    }
+
     /** Centre over the rule itself, excluding repeat dots. */
     double center(int boundary, boolean opening) {
         int index = boundary - first;

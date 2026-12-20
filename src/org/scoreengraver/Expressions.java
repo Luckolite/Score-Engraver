@@ -18,7 +18,8 @@ final class Expressions {
             Direction d = item.direction;
             var glyph = DynamicGlyph.find(d.value());
             double width = glyph == null ? TextMetrics.ems(d.value()) * 2.2 : glyph.width();
-            double x = Math.max(left - 1, Math.min(item.x - width / 2, right - width));
+            // Keep the onset for matching wedges, but inset the printed sign from a joined rule.
+            double x = Math.max(left - 1, Math.min(right - width, Math.max(item.minimumX, item.x - width / 2)));
             double edge = edge(ranges, x, x + width, d.below(), top, height);
             double ascent = glyph == null ? 1.65 : glyph.ascent;
             double descent = glyph == null ? .65 : glyph.descent;
@@ -29,7 +30,7 @@ final class Expressions {
         }
     }
     private record Pin(boolean below, boolean growing, double x, boolean continuation, Dynamic start) {}
-    record Located(Direction direction, double x) {}
+    record Located(Direction direction, double x, double minimumX) {}
     record Range(double left, double right, double top, double bottom) {
         boolean intersects(double start, double end) { return start < right && end > left; }
     }
@@ -42,7 +43,17 @@ final class Expressions {
 
     boolean continues() { return octave != null || !open.isEmpty() || (extensions != null && extensions.continues()); }
 
+    private Range measureNumber;
+
+    void reserveNumber(double x, double width, double top, double factor) {
+        measureNumber = new Range(x / factor, (x + width) / factor, top - 3 / factor, top);
+    }
+
     void add(Direction direction, double x) {
+        add(direction, x, Double.NEGATIVE_INFINITY);
+    }
+
+    void add(Direction direction, double x, double minimumX) {
         if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
         if (Fermata.isHold(direction.mark()) || direction.mark() == BREATH
                 || direction.mark() == SIGN || direction.mark() == JUMP) {
@@ -50,7 +61,7 @@ final class Expressions {
                 if (old.x == x && old.direction.mark() == direction.mark() && old.direction.below() == direction.below()
                         && old.direction.value().equals(direction.value())) return;
         }
-        items.add(new Located(direction, x));
+        items.add(new Located(direction, x, minimumX));
     }
 
     record Extent(double top, double bottom, Skyline skyline) {}
@@ -198,6 +209,8 @@ final class Expressions {
                     if (d.mark() == REHEARSAL && x < left)
                         edge = d.below() ? Math.max(edge, top + height + HEADER_PADDING)
                                 : Math.min(edge, top - HEADER_PADDING);
+                    if (measureNumber != null && !d.below() && measureNumber.intersects(x, x + width))
+                        edge = Math.min(edge, measureNumber.top);
                     if (framed) {
                         double margin = d.style().enclosure().visible() ? d.style().enclosure().stroke() / 2 : 0;
                         double gap = margin + .35;
@@ -232,6 +245,7 @@ final class Expressions {
         for (Pin pin : open.values()) wedge(ink, ranges, pin, right, null, true, top, height);
         if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
+        measureNumber = null;
         double min = top - HEADER_PADDING, max = top + height + HEADER_PADDING;
         skyline.include(0, left, min, max);
         for (Range r : ranges) {

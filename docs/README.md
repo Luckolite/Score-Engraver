@@ -626,7 +626,9 @@ and `Svg.render(scene, font)`.
   original content and stores the display rows and line spacing separately.
   Expressions reserves space for the entire block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
-  and leaves the narrow end open at a break.
+  and leaves the narrow end open at a break. Octave lines ending on
+  a downbeat close before the barline and any courtesy clef. System
+  numbers reserve space above the staff for overlapping rehearsal marks.
 * Enclosure reads the MusicXML shape on rehearsal marks and ordinary words.
   MuseScore rehearsal marks inherit the score's font and frame settings.
   Individual marks and staff text can override the frame type, padding,
@@ -635,7 +637,9 @@ and `Svg.render(scene, font)`.
   [Rehearsal marks](../examples/rehearsals.musicxml) shows each enclosure
   and an italic instruction below the staff.
 * DynamicGlyph shares 30 SMuFL symbols between layout and drawing. Rounded
-  Bravura ink bounds include left overhangs and descenders. Hairpins leave
+  Bravura ink bounds include left overhangs and descenders. Between joined
+  staves, a dynamic clears the opening rule while retaining its original
+  onset for alignment with hairpins and expression text. Hairpins leave
   0.9 staff spaces beside a dynamic at the same onset and align with its
   lowercase letters when the notes allow. A short wedge can move to a
   separate row to keep both signs legible. Other fonts may need different

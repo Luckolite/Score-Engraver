@@ -1528,6 +1528,14 @@ public final class Regression {
         check(scene.ink().stream().filter(Scene.TupletMark.class::isInstance).count() == 3, "tuplet labels");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()
                 && o.label().equals("8va") && !o.below()), "octave line");
+        var boundary = Layout.engrave(parse("<measure><attributes><divisions>3</divisions></attributes>"
+                + shift + triplet + "</measure><measure>" + shift.replace("down", "stop")
+                + triplet + "</measure>"), 100);
+        double last = boundary.anchors().get(2).x(), next = boundary.anchors().get(3).x();
+        check(boundary.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()
+                && o.endX() > last && o.endX() < next && boundary.ink().stream().anyMatch(
+                part -> part instanceof Scene.Line l && l.x() == l.endX() && !l.stem()
+                        && l.x() > o.endX() && l.x() < next)), "octave hook precedes the barline");
     }
 
     private static void courtesySignatures() throws Exception {
