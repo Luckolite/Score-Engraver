@@ -630,7 +630,10 @@ and `Svg.render(scene, font)`.
   ordinary and braced pairs. Vertical spread bounds these preferences with
   `minStaffSpread`, `maxStaffSpread` and `maxAkkoladeDistance`. On pages with written turns,
   `spreadSystem` can tighten ordinary and braced gaps together to leave
-  more room between systems, up to `maxSystemSpread`. Ink clearance
+  more room between systems, up to `maxSystemSpread`. On roomier written
+  pages in either format, unbraced staves without a written distance share
+  spare height with the system gaps. A piano brace keeps its preferred
+  distance even when the soloist above it gains more room. Ink clearance
   can widen a pair beyond its preferred gap. Native `distOffset` shifts the
   default gap above a staff. The largest `vspacerDown` or `vspacerUp` within a
   system sets a minimum. A `vspacerFixed` replaces the preferred gap, subject

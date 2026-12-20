@@ -63,6 +63,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum Join { BRACE, BRACKET, LINE, SQUARE }
     public record Group(int first, int last, Join join) {}
 
+    boolean braced(int above, int below) {
+        for (var group : groups)
+            if (group.join == Join.BRACE && group.first <= above && group.last >= below) return true;
+        return false;
+    }
+
     public Score(List<List<Bar>> staves) {
         this(staves, List.of(), Set.of(), Paper.A4, Form.plain(staves.isEmpty() ? 0 : staves.get(0).size()),
                 List.of(), Numbering.defaults(List.of()), new PartNames(List.of()));

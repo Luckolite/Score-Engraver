@@ -135,6 +135,19 @@ public final class Regression {
             check(last.get(1).top() - last.get(0).top() == 11, "single system retains preferred distance");
         }
 
+        String trio = pair.replace("</Style>", "<maxStaffSpread>9</maxStaffSpread></Style>"
+                + "<Part><Staff id='1'/></Part><Part><Staff id='2'><bracket type='1' span='2'/></Staff>"
+                + "<Staff id='3'/></Part>").replace("</Score>", "<Staff id='3'>" + music + "</Staff></Score>");
+        for (boolean enabled : new boolean[] {true, false}) {
+            var source = nativeScore(enabled ? trio : trio.replace("<Style>", "<Style><enableVerticalSpread>0</enableVerticalSpread>"));
+            var sheet = new Paper(100, 130, 4, 4, 4, 4, 1.75, null, source.paper().spacing());
+            var pages = Layout.pages(source, sheet);
+            var a = pages.get(0).scene().anchors();
+            check(pages.size() == 2 && a.size() == 6, "spread preserves written turns");
+            check(a.get(1).top() - a.get(0).top() == (enabled ? 13 : 11), "respect maximum staff spread");
+            check(a.get(2).top() - a.get(1).top() == 11, "brace retains preferred gap");
+        }
+
         var upper = new Skyline(100, 0, 4);
         var lower = new Skyline(100, 10, 14);
         upper.note(6.5, 0, 4);
@@ -162,7 +175,7 @@ public final class Regression {
             check(a.get(1).top() - a.get(0).top() == (spread ? 12 : 13), "ordinary staff distance");
             check(a.get(2).top() - a.get(1).top() == (spread ? 10 : 11), "brace distance");
             var distances = score.paper().spacing().staves();
-            check(distances.gap(score.groups(), 1, 2, 5) == (spread ? 4 : 2), "staff spread floor");
+            check(distances.gap(score.braced(1, 2), 5) == (spread ? 4 : 2), "staff spread floor");
         }
     }
 

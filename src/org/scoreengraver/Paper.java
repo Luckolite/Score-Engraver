@@ -7,9 +7,15 @@ import static org.scoreengraver.Xml.*;
 public record Paper(double width, double height, double left, double right,
                     double top, double bottom, double spaceMm, Margins even, VerticalSpacing spacing) {
     /** Distances between the nearest rules of two staves in a system. */
-    public record StaffSpacing(double ordinary, double brace, double minimum, double clearance) {
+    public record StaffSpacing(double ordinary, double brace, double minimum, double clearance, double maximum) {
+        public StaffSpacing(double ordinary, double brace, double minimum, double clearance) {
+            this(ordinary, brace, minimum, clearance, Double.MAX_VALUE);
+        }
+
         public StaffSpacing {
-            if (!Double.isFinite(ordinary + brace + minimum + clearance) || ordinary < minimum || brace < minimum || minimum < 0 || clearance < 0)
+            if (!Double.isFinite(maximum) || maximum < ordinary || maximum < brace
+                    || !Double.isFinite(ordinary + brace + minimum + clearance)
+                    || ordinary < minimum || brace < minimum || minimum < 0 || clearance < 0)
                 throw new IllegalArgumentException("Invalid staff spacing");
         }
 
@@ -23,14 +29,11 @@ public record Paper(double width, double height, double left, double right,
             double pair = spread ? Math.min(maximum, decimal(style, "maxAkkoladeDistance", 6.5)) : maximum;
             return new StaffSpacing(Math.max(minimum, Math.min(maximum, decimal(style, "staffDistance", 6))),
                     Math.max(minimum, Math.min(pair, decimal(style, "akkoladeDistance", 6))), minimum,
-                    decimal(style, "minVerticalDistance", 2));
+                    decimal(style, "minVerticalDistance", 2), Math.max(minimum, maximum));
         }
 
-        double gap(java.util.List<Score.Group> groups, int above, int below, double tighten) {
-            for (var group : groups)
-                if (group.join() == Score.Join.BRACE && group.first() <= above && group.last() >= below)
-                    return Math.max(minimum, brace - tighten);
-            return Math.max(minimum, ordinary - tighten);
+        double gap(boolean braced, double tighten) {
+            return Math.max(minimum, (braced ? brace : ordinary) - tighten);
         }
     }
 

@@ -31,7 +31,13 @@ public final class Pagination {
 
     record SystemBox(int first, int end, boolean pageBreak, double top, double bottom, double minimumGap,
                      int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves,
-                     double above, double below) {
+                     double above, double below, int flexibleGaps) {
+        SystemBox(int first, int end, boolean pageBreak, double top, double bottom, double minimumGap,
+                  int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves,
+                  double above, double below) {
+            this(first, end, pageBreak, top, bottom, minimumGap, firstInk, endInk, firstAnchor, endAnchor,
+                    visibleStaves, above, below, 0);
+        }
         double height() { return bottom - top; }
         double upperInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
             Double top = hints.at(first).top();
@@ -70,21 +76,28 @@ public final class Pagination {
         }
     }
 
+    record StaffAdjustment(double reduction, double ordinaryFloor) {}
+
     // Divide the space between the outer rules by the relative weights of staff
     // and system gaps. Use the measured title and footer, including odd/even margins.
-    static double[] staffReductions(List<SystemBox> systems, Paper paper, SystemLayout hints) {
+    static StaffAdjustment[] staffAdjustments(List<SystemBox> systems, Paper paper, SystemLayout hints, double defaultGap) {
         var spacing = paper.spacing();
-        var staff = spacing.staves();
-        if (staff == null || spacing.fill() == 0 || spacing.systemWeight() <= 1
+        if (spacing.fill() == 0 || spacing.systemWeight() <= 1
                 || systems.stream().skip(1).noneMatch(SystemBox::pageBreak)) return null;
-        double[] reductions = null;
+        StaffAdjustment[] adjustments = null;
         for (int i = 0, page = 0; i < systems.size(); page++) {
             int first = i;
-            int gaps = 0;
+            int gaps = 0, flexible = 0;
+            double reserved = 0;
             double available = paper.side(page % 2).capacity();
             do {
                 SystemBox row = systems.get(i++);
                 gaps += row.visibleStaves - 1;
+                flexible += row.flexibleGaps;
+                if (i > first + 1) {
+                    var prior = systems.get(i - 2);
+                    reserved += prior.below + row.above + row.requestedGap(prior, spacing, hints);
+                }
                 available -= row.height() - row.above - row.below;
             } while (i < systems.size() && !systems.get(i).pageBreak);
             int boundaries = i - first - 1;
@@ -92,18 +105,37 @@ public final class Pagination {
             var start = systems.get(first);
             var end = systems.get(i - 1);
             available -= start.above + start.preferredInset(spacing, hints) + end.below + end.lowerInset(spacing);
-            // Restore the nominal staff gaps before distributing them. Any extra space
-            // needed for notation stays reserved. The next layout rechecks each skyline.
-            double nominal = Math.min(staff.ordinary(), staff.brace());
-            double budget = available + nominal * gaps;
-            double target = Math.max(staff.minimum(), budget / (gaps + spacing.systemWeight() * boundaries));
-            if (target >= nominal || available < 0) continue;
-            double freed = Math.min((nominal - target) * gaps, spacing.maxGap() * boundaries - available);
-            if (freed <= 0) continue;
-            if (reductions == null) reductions = new double[systems.size()];
-            java.util.Arrays.fill(reductions, first, i, freed / gaps);
+            var adjustment = staffAdjustment(spacing, defaultGap, available, reserved, boundaries, gaps, flexible);
+            if (adjustment == null) continue;
+            if (adjustments == null) adjustments = new StaffAdjustment[systems.size()];
+            java.util.Arrays.fill(adjustments, first, i, adjustment);
         }
-        return reductions;
+        return adjustments;
+    }
+
+    private static StaffAdjustment staffAdjustment(Paper.VerticalSpacing spacing, double defaultGap,
+                                                   double available, double reserved, int boundaries,
+                                                   int gaps, int flexible) {
+        var staff = spacing.staves();
+        double ordinary = staff == null ? defaultGap : staff.ordinary();
+        double weight = spacing.systemWeight() * boundaries;
+        if (flexible > 0 && available > reserved && available > ordinary * weight) {
+            // Braces and written distances retain their measured heights.
+            // Give unbraced pairs one share and each system its source weight.
+            double extra = Math.min((available - reserved) / flexible,
+                    (available - ordinary * weight) / (flexible + weight));
+            extra = Math.min(extra, spacing.fill());
+            if (staff != null) extra = Math.min(extra, staff.maximum() - ordinary);
+            return extra > 0 ? new StaffAdjustment(0, ordinary + extra) : null;
+        }
+        if (staff == null || available < 0) return null;
+        // Restore nominal gaps before distributing them. The next layout
+        // rechecks each skyline and reserves extra space for notation.
+        double nominal = Math.min(staff.ordinary(), staff.brace());
+        double budget = available + nominal * gaps;
+        double target = Math.max(staff.minimum(), budget / (gaps + weight));
+        double freed = Math.min((nominal - target) * gaps, spacing.maxGap() * boundaries - available);
+        return freed > 0 ? new StaffAdjustment(freed / gaps, 0) : null;
     }
 
     // A written page can be just too tall even at the tightest system gaps.

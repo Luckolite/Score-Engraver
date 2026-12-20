@@ -55,13 +55,13 @@ public final class Layout {
     static Prepared prepare(Score score, Paper paper) {
         Layout layout = new Layout(score, 10, paper.systemArea());
         Scene scene = layout.systems(paper.width(), true, null, null);
-        double[] reductions = Pagination.staffReductions(layout.boxes, paper, score.systemLayout());
+        var adjustments = Pagination.staffAdjustments(layout.boxes, paper, score.systemLayout(), layout.staffDistance - 4);
         double[] compression = null;
         for (int pass = 0; pass < 2; pass++) {
             compression = Pagination.compression(layout.boxes, paper, compression);
-            if (compression == null && (pass > 0 || reductions == null)) break;
+            if (compression == null && (pass > 0 || adjustments == null)) break;
             layout = new Layout(score, 10, paper.systemArea());
-            scene = layout.systems(paper.width(), true, compression, reductions);
+            scene = layout.systems(paper.width(), true, compression, adjustments);
         }
         return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering(), score.systemLayout());
     }
@@ -621,7 +621,7 @@ public final class Layout {
         return lyrics.draw(ink, extent, left, right);
     }
 
-    private Scene systems(double width, boolean paged, double[] compression, double[] reductions) {
+    private Scene systems(double width, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments) {
         if (!Double.isFinite(width) || width < 30) throw new StaffFit.NoRoom("Page too narrow");
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
@@ -642,6 +642,8 @@ public final class Layout {
         for (int first = 0; first < grids.size();) {
             int firstInk = ink.size(), firstAnchor = anchors.size();
             double inkTop = y, minimumGap = 0;
+            int flexibleGaps = 0;
+            var adjustment = adjustments == null ? null : adjustments[boxes.size()];
             double tighten = compression == null ? 0 : compression[boxes.size()];
             SystemPlan plan = plans[first];
             int end = plan.end;
@@ -684,14 +686,19 @@ public final class Layout {
                     Double gap = score.systemLayout().staffGap(first, staff);
                     int above = occupied.previousSetBit(staff - 1);
                     var spacing = paper.spacing().staves();
+                    boolean braced = score.braced(above, staff);
+                    boolean flexible = gap == null && !braced;
+                    if (flexible) flexibleGaps++;
                     if (gap != null) gap -= tighten;
                     else if (spacing != null) {
-                        double reduction = reductions == null ? 0 : reductions[boxes.size()];
-                        gap = spacing.gap(score.groups(), above, staff, Math.max(tighten, reduction));
+                        double reduction = adjustment == null ? 0 : adjustment.reduction();
+                        gap = spacing.gap(braced, Math.max(tighten, reduction));
                         // The header reserves two spaces above and below each staff.
                         // Narrow pairs can use this padding up to the ink clearance floor.
                         clearance = Math.max(spacing.clearance(), Math.min(clearance, gap - 2 * Expressions.HEADER_PADDING));
                     }
+                    if (flexible && adjustment != null && adjustment.ordinaryFloor() > 0)
+                        gap = Math.max(gap == null ? 0 : gap, adjustment.ordinaryFloor());
                     var prior = score.staves().get(above).get(first);
                     double inset = start.ruleInset() * factor + prior.ruleInset() * score.systemLayout().staffSize(above, first);
                     var spacers = score.systemLayout().spacers();
@@ -884,7 +891,7 @@ public final class Layout {
             }
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before == Break.PAGE,
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), occupied.cardinality(),
-                    tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1]));
+                    tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1], flexibleGaps));
             previousRule = bottomLine;
             y = bottomLine + 16;
             first = end;
