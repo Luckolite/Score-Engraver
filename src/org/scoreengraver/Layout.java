@@ -150,12 +150,29 @@ public final class Layout {
         }
     }
 
+    /** Shared bearings and earliest release of the voices in one rhythmic column. */
+    private static final class ColumnMetrics {
+        double before, after;
+        Time release;
+        boolean dotted;
+
+        int firstStaff = Integer.MAX_VALUE, lastStaff = -1;
+
+        void include(int staff, Time end) {
+            firstStaff = Math.min(firstStaff, staff);
+            lastStaff = Math.max(lastStaff, staff);
+            if (release == null || end.compareTo(release) < 0) release = end;
+        }
+
+        void reserveBefore(double width) { before = Math.max(before, width); }
+        void reserveAfter(double width) { after = Math.max(after, width); }
+    }
+
     private Grid grid(int bar) {
         if (rests.interior(bar))
             return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), Signatures.Boundary.EMPTY, new Space(0, 0), Time.ZERO, Break.AUTO, null, 0, 0);
-        var columns = new TreeMap<Column, Double>();
+        var columns = new TreeMap<Column, ColumnMetrics>();
         var rolled = new java.util.HashSet<Column>();
-        var trailing = new TreeMap<Column, Double>();
         var upFlags = new java.util.HashSet<Time>();
         var slides = new java.util.HashSet<Column>();
         var underlay = new Underlay.Builder();
@@ -174,7 +191,7 @@ public final class Layout {
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
                 widths.merge(time, inline(measure, time).width() * size, Math::max);
-                columns.putIfAbsent(new Column(time, 0), 0.0);
+                columns.computeIfAbsent(new Column(time, 0), key -> new ColumnMetrics());
             }
             // Chord boxes share the same centered spacing constraints as syllables.
             for (Direction d : measure.directions()) {
@@ -186,7 +203,7 @@ public final class Layout {
                 }
                 if (d.diagram() == null) continue;
                 Column column = new Column(d.time(), 0);
-                columns.putIfAbsent(column, 0.0);
+                columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 underlay.diagram(column, staff, d, size);
             }
             if (measure.repeat() != null) {
@@ -195,7 +212,7 @@ public final class Layout {
                 plans.add(List.of());
                 Time length = measure.opening().meter().duration();
                 if (length.compareTo(duration) > 0) duration = length;
-                columns.putIfAbsent(new Column(Time.ZERO, 0), 0.0);
+                columns.computeIfAbsent(new Column(Time.ZERO, 0), key -> new ColumnMetrics());
                 continue;
             }
             var chords = Chord.plan(measure, upFlags);
@@ -203,28 +220,31 @@ public final class Layout {
             for (Chord chord : chords) {
                 Column column = new Column(chord.event());
                 Time end = chord.event().onset().plus(chord.event().duration());
+                ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
+                metrics.include(staff, end);
                 if (end.compareTo(duration) > 0) duration = end;
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
                     if (!note.visible()) continue;
+                    if (note.dots() > 0) metrics.dotted = true;
                     if (note.style().roll() != null) rolled.add(column);
                     if (note.style().bend() != null)
-                        trailing.merge(column, (chord.after() + BendLayout.reserve(note, measure.tab())) * size, Math::max);
+                        metrics.reserveAfter((chord.after() + BendLayout.reserve(note, measure.tab())) * size);
                     for (Endpoint endpoint : note.style().endpoints()) {
                         if (endpoint.kind() == CurveKind.LET_RING) {
                             double extension = TieFit.RING_LENGTH + (chord.heads().size() > 1 ? .65 : 0);
-                            trailing.merge(column, (chord.after() + extension) * size, Math::max);
+                            metrics.reserveAfter((chord.after() + extension) * size);
                             continue;
                         }
                         if (endpoint.kind() == CurveKind.BEND) {
-                            if (endpoint.start()) trailing.merge(column, (chord.after() + 1.65) * size, Math::max);
-                            else if (note.onset().equals(Time.ZERO)) columns.merge(column, 1.5 * size, Math::max);
+                            if (endpoint.start()) metrics.reserveAfter((chord.after() + 1.65) * size);
+                            else if (note.onset().equals(Time.ZERO)) metrics.reserveBefore(1.5 * size);
                             continue;
                         }
                         if (!endpoint.kind().connectsHeads()) continue;
                         if (!endpoint.start()) {
                             if (note.onset().equals(Time.ZERO) && !note.grace())
-                                columns.merge(column, (chord.before() + 1.5) * size, Math::max);
+                                metrics.reserveBefore((chord.before() + 1.5) * size);
                             continue;
                         }
                         slides.add(column);
@@ -232,14 +252,14 @@ public final class Layout {
                         if (endpoint.slide().wavy()) extra = Math.max(extra, 1);
                         String label = endpoint.slide().label();
                         if (!label.isBlank()) extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
-                        if (extra > 0) trailing.merge(column, (chord.after() + extra) * size, Math::max);
+                        if (extra > 0) metrics.reserveAfter((chord.after() + extra) * size);
                     }
                     for (Lyric lyric : note.style().lyrics())
                         underlay.lyric(column, staff, note.voice(), lyric, size);
                 }
                 double extraBearing = (size - 1) * 1.1;
-                columns.merge(column, chord.before() * size + extraBearing, Math::max);
-                trailing.merge(column, chord.after() * size + extraBearing, Math::max);
+                metrics.reserveBefore(chord.before() * size + extraBearing);
+                metrics.reserveAfter(chord.after() * size + extraBearing);
             }
         }
         if (score.systemLayout().sizeChange(bar)) before = before.combine(Break.SYSTEM);
@@ -251,7 +271,7 @@ public final class Layout {
             Column next = columns.ceilingKey(pause.getKey());
             if (next == null || !next.onset.equals(time)) {
                 next = new Column(time, 0);
-                if (time.compareTo(duration) < 0) columns.putIfAbsent(next, 0.0);
+                if (time.compareTo(duration) < 0) columns.computeIfAbsent(next, key -> new ColumnMetrics());
             }
             pauseWidths.merge(next, pause.getValue(), Math::max);
         }
@@ -259,8 +279,10 @@ public final class Layout {
         Map<Time, Space> changes = new TreeMap<>();
         double fixed = FIRST_ATTACK, rhythmic = 0, reserve = 0, graceReserve = 0, spacingCredit = 0;
         Column last = null;
+        ColumnMetrics previous = null;
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
+            ColumnMetrics metrics = entry.getValue();
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
                 if (last.grace > 0) fixed += GRACE_GAP;
@@ -269,10 +291,20 @@ public final class Layout {
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
                     double minimum = minimumGap(gap, span, 1.45);
+                    // When another voice enters before any note in this column
+                    // ends, give it the elapsed fraction of the shortest note's
+                    // width. A dot can share the gap with that other voice.
+                    if (previous.release != null && current.onset.compareTo(previous.release) < 0) {
+                        double length = previous.release.quarters() - last.onset.quarters();
+                        gap = rhythm(length) * (span / length);
+                        if (previous.dotted && metrics.release != null
+                                && (previous.lastStaff < metrics.firstStaff || metrics.lastStaff < previous.firstStaff))
+                            minimum -= .5 * Math.min(previous.after, Chord.DOT_ADVANCE);
+                    }
                     if (upFlags.contains(last.onset)) {
                         // Allow the free flag, the next head and a narrow gap.
                         // The ordinary rhythmic spacing already covers most longer values.
-                        double room = Chord.FLAG_GAP - trailing.getOrDefault(last, 0.0) - entry.getValue();
+                        double room = Chord.FLAG_GAP - previous.after - metrics.before;
                         minimum = Math.max(minimum, room);
                     }
                     // A clipped slide still needs a visible stroke between the
@@ -280,7 +312,7 @@ public final class Layout {
                     if (slides.contains(last))
                         minimum = Math.max(minimum, upFlags.contains(last.onset) ? 3.65 : 2.8);
                     double ideal = Math.max(minimum, gap * stretch);
-                    double credit = sharedGap(ideal - minimum, span, trailing.getOrDefault(last, 0.0), entry.getValue());
+                    double credit = sharedGap(ideal - minimum, span, previous.after, metrics.before);
                     double natural = ideal - credit;
                     if (current.grace > 0) {
                         // The first grace note leads into this beat. Share its fixed
@@ -310,13 +342,14 @@ public final class Layout {
                 fixed += change;
             }
             if (rolled.contains(current)) {
-                arpeggios.reserve(bar, current.onset, current.grace, entry.getValue());
+                arpeggios.reserve(bar, current.onset, current.grace, metrics.before);
                 fixed += Arpeggios.WIDTH;
             }
-            fixed += entry.getValue();
+            fixed += metrics.before;
             if (pause != null) pauseInsets.put(current, fixed - boundary + pause / 2 + .95);
             offsets.put(current, new Space(fixed, rhythmic, reserve, graceReserve));
-            fixed += trailing.getOrDefault(current, 0.0);
+            fixed += metrics.after;
+            previous = metrics;
             last = current;
         }
         for (var pause : pauseWidths.entrySet()) {
@@ -332,10 +365,10 @@ public final class Layout {
         // The last system can give back the bar padding during final trimming.
         if (last != null && upFlags.contains(last.onset) && bar + 1 == score.staves().get(0).size())
             minimumTail = Math.max(minimumTail, Chord.STEM_OFFSET + Chord.FLAG_WIDTH + .2
-                    - trailing.getOrDefault(last, 0.0));
+                    - previous.after);
         double endGap = Math.max(minimumTail, tail * stretch);
         if (last != null) {
-            double credit = sharedGap(endGap - minimumTail, remaining, trailing.getOrDefault(last, 0.0), 0);
+            double credit = sharedGap(endGap - minimumTail, remaining, previous.after, 0);
             endGap -= credit;
             spacingCredit += credit;
         }

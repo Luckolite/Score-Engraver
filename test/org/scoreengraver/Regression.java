@@ -657,6 +657,22 @@ public final class Regression {
         double ratioPower = Math.log(dottedBar.spacingRatio()) / Math.log(2);
         double dotExtra = dottedGap - quarterGap * Math.pow(1.5, ratioPower);
         check(dotExtra > 0 && dotExtra < Chord.DOT_ADVANCE / 2, "long beat absorbs most of its dot");
+        String upper = plainNote.replace("<duration>1", "<duration>2").replace("</note>", "<staff>1</staff></note>");
+        String lower = halfBeat.replace("</note>", "<staff>2</staff></note>");
+        for (boolean simultaneous : new boolean[]{false, true}) {
+            String bass = simultaneous ? lower : "<forward><duration>1</duration></forward>";
+            var hands = parse("<measure><attributes><divisions>2</divisions><staves>2</staves></attributes>"
+                    + upper.repeat(4) + "<backup><duration>8</duration></backup>" + bass + lower + "</measure>")
+                    .withLastSystemFillLimit(0);
+            var positions = Layout.engrave(hands, 76).anchors().stream()
+                    .mapToDouble(Scene.Anchor::x).sorted().distinct().toArray();
+            check(positions.length == 5, "simultaneous attacks align across staves");
+            double firstHalf = positions[1] - positions[0];
+            double secondHalf = positions[2] - positions[1];
+            double full = positions[3] - positions[2];
+            check(Math.abs(firstHalf - (simultaneous ? secondHalf : full / 2)) < 1e-6,
+                    "interleaved spacing follows the shortest duration at the previous attack");
+        }
         String eighth = chord.replace("quarter", "eighth");
         String mixed = "<Measure><voice>" + eighth + chord + eighth + chord.repeat(2) + "</voice></Measure>";
         String source = "<museScore><Score>%s<Staff id='1'>%s</Staff></Score></museScore>";

@@ -650,6 +650,9 @@ and `Svg.render(scene, font)`.
   Accidentals and dots share part of the rhythmic gap. When the next
   attack is more than a quarter note away, the gap absorbs more of the
   first dot, including at a barline.
+  When another voice enters before the shortest note at the previous
+  attack ends, the gap uses the elapsed fraction of that note’s width.
+  Dots can share space with notes on a separate staff.
   Grace notes use part of the preceding beat so that the main notes stay
   aligned with the pulse. Tight lines preserve the gap into the grace group.
   The minimum space for symbols stays reserved. A single barline also
