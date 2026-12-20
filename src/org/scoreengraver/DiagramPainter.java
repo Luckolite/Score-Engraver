@@ -11,7 +11,7 @@ final class DiagramPainter {
     static void draw(Drawing pen, Diagram box) {
         FretDiagram frame = box.frame();
         double left = box.x() - frame.gridWidth() / 2;
-        double padding = DegreeStack.padding(box.stacks());
+        double padding = frame.degreePadding(box.stacks());
         double top = box.top() + frame.gridTop(box.name()) + 2 * padding;
         if (!box.name().isBlank()) {
             Align align = frame.legend().chordAlign();

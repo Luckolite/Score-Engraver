@@ -102,7 +102,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 - **[Pedals, trills and text lines](examples/echoes.musicxml)** — Draw pedal changes, extend trills over their final note and continue instructions across page turns.
 - **[Metronome marks](examples/tempo.musicxml)** — Print dotted beats, parenthesized tempos and changes of pulse with a note value on each side of the equals sign.
 - **[Rehearsal marks](examples/rehearsals.musicxml)** — Frame rehearsal letters and staff instructions with all 15 MusicXML enclosure choices. Keep MuseScore frame overrides and unboxed labels.
-- **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, triplet brackets, ties and arrows without adding playback events.
+- **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, nested tuplet brackets, ties and arrows without adding playback events.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
 - **[Instrument techniques](examples/techniques.musicxml)** — Read tonguing, brass mutes, wind fingerings, handbell signs and organ pedal marks.
 - **[Instrument directions](examples/instrument-directions.musicxml)** — Draw harp pedal diagrams, accordion registers, damping signs and string mutes.
@@ -173,7 +173,7 @@ At default settings, three scores needed extra page turns. Combining [staff fitt
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore horizontal placement | 0.2017% mean absolute difference, 0.1297% median | Measured as a fraction of staff width across 133,481 matched noteheads |
+| MuseScore horizontal placement | 0.2015% mean absolute difference, 0.1296% median | Measured as a fraction of staff width across 133,481 matched noteheads |
 | MuseScore staff placement | 0.616 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 

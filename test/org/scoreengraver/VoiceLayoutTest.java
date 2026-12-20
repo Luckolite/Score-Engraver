@@ -225,7 +225,7 @@ final class VoiceLayoutTest {
         var scene = Layout.engrave(score, 100);
         check(scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044).count() == 4,
                 "both pairs of repeat dots");
-        check(scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .5).count() == 2,
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .55).count() == 2,
                 "shared heavy rule and final");
         var split = parse("<measure><barline location='left'><ending type='start' number='1,2'>"
                 + "1 &amp; 2</ending></barline>" + rest + "</measure><measure><print new-page='yes'/>"

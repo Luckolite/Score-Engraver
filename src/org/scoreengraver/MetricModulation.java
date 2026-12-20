@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import org.w3c.dom.Element;
@@ -47,7 +48,7 @@ public record MetricModulation(Group left, Group right, String rate, boolean par
     private static final class Reader {
         final List<Note> notes = new ArrayList<>();
         final List<Tuplet> tuplets = new ArrayList<>();
-        Tuplet open;
+        final ArrayDeque<Tuplet> open = new ArrayDeque<>();
 
         Group group() { return new Group(notes, tuplets); }
 
@@ -79,10 +80,11 @@ public record MetricModulation(Group left, Group right, String rate, boolean par
             for (var t : children(item, "metronome-tuplet")) {
                 if ("start".equals(t.getAttribute("type"))) {
                     int actual = number(t, "actual-notes", 3);
-                    open = new Tuplet(index, index, actual, Tuplets.xmlStyle(t, actual, number(t, "normal-notes", 2)));
-                } else if (open != null) {
-                    tuplets.add(new Tuplet(open.first, index, open.actual, open.style));
-                    open = null;
+                    var style = Tuplets.xmlStyle(t, actual, number(t, "normal-notes", 2));
+                    open.push(new Tuplet(index, index, actual, style));
+                } else if ("stop".equals(t.getAttribute("type")) && !open.isEmpty()) {
+                    var start = open.pop();
+                    tuplets.add(new Tuplet(start.first, index, start.actual, start.style));
                 }
             }
         }

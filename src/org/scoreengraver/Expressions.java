@@ -217,7 +217,7 @@ final class Expressions {
                         double center = Math.max(left + extent.left(), Math.min(item.x, right - extent.right()));
                         double x1 = center - extent.left(), x2 = center + extent.right();
                         double limit = edge(ranges, x1, x2, d.below(), top, height);
-                        double size = d.diagram().height(d.value()) + 2 * DegreeStack.padding(d.stacks());
+                        double size = d.diagram().height(d.value(), d.stacks());
                         var gap = d.diagram().spacing();
                         double y = d.below()
                                 ? Math.max(top + height + gap.staff(), Math.max(limit, harmonyBottom) + gap.clearance())
@@ -278,7 +278,7 @@ final class Expressions {
                         case HARMONY -> HarmonyLayout.ASCENT * chordScale;
                         default -> Math.max(1.65, .8 * size);
                     };
-                    double padding = DegreeStack.padding(d.stacks());
+                    double padding = DegreeStack.padding(d.stacks()) * chordScale;
                     double rise = padding + Math.max(ascent, beatHeight);
                     double drop = padding + span + Math.max(.65, Math.max(depth, .25 * size));
                     if (cue && cueRows != null)
@@ -286,7 +286,7 @@ final class Expressions {
                     double y = d.below() ? edge + Math.max(2.05, Math.max(.8 * size, beatHeight) + .4)
                             : edge - Math.max(1, Math.max(depth, .25 * size) + .35) - span;
                     if (chordScale != 1) {
-                        drop = .65 * chordScale;
+                        drop = padding + .65 * chordScale;
                         y = d.below() ? edge + rise + .1 : edge - drop - .35;
                     } else y += d.below() ? padding : -padding;
                     if (!rows.isEmpty()) {

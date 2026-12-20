@@ -29,7 +29,8 @@ final class HarmonyLayout {
             + "(?:(/| on )([♭♯]{0,2}[A-Ga-g])([♭♯#b]{0,2}))?");
     private static final Pattern NUMERIC_BASS = Pattern.compile(
             "((?:" + KEY + ")?[♭♯]{0,3}[1-7][^/]*)(/| on )([♭♯]{0,3}[1-7])([♭♯]{0,3})");
-    private static final Type ROOT = new Type(Face.SANS, 2.15, false, false);
+    static final double ROOT_SIZE = 2.15;
+    private static final Type ROOT = new Type(Face.SANS, ROOT_SIZE, false, false);
     private static final Type ALTER = new Type(Face.SANS, 1.85, false, false);
     private static final Type QUALITY = new Type(Face.SANS, 1.96, false, false);
     private static final Type EXTENSION = new Type(Face.SANS, 1.55, false, false);
@@ -63,16 +64,22 @@ final class HarmonyLayout {
         double width;
 
         final double weight;
+        final boolean fixed, fixedFallback;
 
         Line(boolean painting, TextStyle style) {
             runs = painting ? new ArrayList<>(6) : null;
             weight = style.bold() ? 1.1 : 1;
+            fixed = !style.families().isEmpty() && style.families().get(0).equals("monospace");
+            fixedFallback = !fixed && style.families().contains("monospace");
         }
 
         void add(String text, Type type, double lift) {
             if (text == null || text.isEmpty()) return;
             if (runs != null) runs.add(new Run(text, type, width, lift));
-            for (int i = 0; i < text.length(); i++) width += advance(text.charAt(i)) * type.size() * weight;
+            for (int i = 0; i < text.length(); i++) {
+                double ems = fixed ? .65 : advance(text.charAt(i));
+                width += (fixedFallback ? Math.max(.65, ems) : ems) * type.size() * weight;
+            }
         }
 
         private void slash() {
@@ -147,7 +154,12 @@ final class HarmonyLayout {
             if (!chord.matches()) {
                 if (roman(name)) return;
                 if (runs != null) runs.add(new Run(name, ROOT, width, 0));
-                width += TextMetrics.ems(name) * ROOT.size() * weight;
+                double ems = TextMetrics.ems(name);
+                if (fixed || fixedFallback) {
+                    double mono = .65 * name.codePointCount(0, name.length());
+                    ems = fixed ? mono : Math.max(mono, ems);
+                }
+                width += ems * ROOT.size() * weight;
                 return;
             }
             add(chord.group(1), QUALITY, 0);
@@ -235,8 +247,13 @@ final class HarmonyLayout {
         if (line.frames != null) for (var frame : line.frames) frame.draw(pen, left, y - .8);
         for (Run run : line.runs) {
             Type type = run.type;
-            if (style.bold() || style.italic()) type = new Type(type.face(), type.size(), style.bold(), style.italic());
-            pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, type, false);
+            if (!style.families().isEmpty()) {
+                var span = new StyledText.Run(run.text, style.withSize(type.size()));
+                pen.styled(new StyledText(run.text, List.of(span)), left + run.x, y - run.lift, Align.LEFT);
+            } else {
+                if (style.bold() || style.italic()) type = new Type(type.face(), type.size(), style.bold(), style.italic());
+                pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, type, false);
+            }
         }
         if (scale != 1) pen.restore();
     }

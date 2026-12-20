@@ -56,8 +56,8 @@ final class FermataTest {
         var signsAtStart = holds(repeat);
         require(signsAtStart.size() == 2, "one hold for the chord and one at the opening repeat");
         var opening = repeat.ink().stream().filter(Line.class::isInstance).map(Line.class::cast)
-                .filter(l -> l.thickness() == .5).findFirst().orElseThrow();
-        require(Math.abs(signsAtStart.get(0).x() + 1.21 - (opening.x() + .265)) < .001, "opening repeat centre");
+                .filter(l -> l.thickness() == .55).findFirst().orElseThrow();
+        require(Math.abs(signsAtStart.get(0).x() + 1.21 - (opening.x() + .275)) < .001, "opening repeat centre");
 
         String music = """
                 <note><rest measure="yes"/><duration>4</duration>
@@ -80,8 +80,8 @@ final class FermataTest {
             require(signs.size() == 3, "rest and both barline holds");
             require(Math.abs(signs.get(0).x() + 1.21 - scene.anchors().get(0).headX()) < .001, "rest centre");
             var heavy = scene.ink().stream().filter(Line.class::isInstance).map(Line.class::cast)
-                    .filter(l -> l.thickness() == .5).findFirst().orElseThrow();
-            double center = heavy.x() + .25 - (.16 + .37 + .5) / 2;
+                    .filter(l -> l.thickness() == .55).findFirst().orElseThrow();
+            double center = heavy.x() + .275 - (.18 + .37 + .55) / 2;
             require(signs.get(1).code() == 0xe4c4 && signs.get(2).code() == 0xe4c7
                     && Math.abs(signs.get(1).x() + 1.21 - center) < .001
                     && Math.abs(signs.get(2).x() + 1.21 - center) < .001, "final barline centre");

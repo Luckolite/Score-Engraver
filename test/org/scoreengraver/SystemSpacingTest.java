@@ -25,7 +25,7 @@ final class SystemSpacingTest {
             var notes = Layout.engrave(score, width).anchors();
             double beat = notes.get(7).headX() - notes.get(6).headX();
             double tail = width - 4 - notes.get(7).headX();
-            double toRule = tail - Barlines.LIGHT / 2;
+            double toRule = tail - score.form().strokes().light() / 2;
             check(Math.abs(toRule + Chord.STEM_OFFSET - beat) < .02, "last beat follows the justified pulse");
             check(Math.abs(notes.get(1).headX() - notes.get(0).headX() - beat) < 1e-6,
                     "adjust the complete line uniformly");

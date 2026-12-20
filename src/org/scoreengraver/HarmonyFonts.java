@@ -29,5 +29,25 @@ record HarmonyFonts(TextStyle chord, TextStyle roman, TextStyle nashville) {
         };
     }
 
+    static TextStyle musicXml(Element harmony) {
+        boolean bold = "bold".equals(harmony.getAttribute("font-weight"));
+        boolean italic = "italic".equals(harmony.getAttribute("font-style"));
+        String size = harmony.getAttribute("font-size");
+        // MusicXML css-font-size ratios use the default root as medium.
+        double ratio = switch (size) {
+            case "xx-small" -> .6;
+            case "x-small" -> .75;
+            case "small" -> 8.0 / 9;
+            case "", "medium" -> 1;
+            case "large" -> 1.2;
+            case "x-large" -> 1.5;
+            case "xx-large" -> 2;
+            default -> TextMetrics.staffSize(size, HarmonyLayout.ROOT_SIZE) / HarmonyLayout.ROOT_SIZE;
+        };
+        var style = ratio == 1 && !bold && !italic ? BASE : new TextStyle(bold, italic, BASE.size() * ratio);
+        var families = TextFonts.parse(harmony.getAttribute("font-family"));
+        return families.isEmpty() ? style : style.withFamilies(families);
+    }
+
     static double scale(TextStyle style) { return style.size() / BASE.size(); }
 }

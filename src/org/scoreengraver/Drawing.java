@@ -392,6 +392,10 @@ abstract class Drawing {
             return;
         }
         String value = content.value();
+        if (label.mark() == Score.Mark.HARMONY) {
+            HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT, label.stacks(), label.style());
+            return;
+        }
         if (!value.isEmpty() && label.style().hasExplicitAppearance()) {
             styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, label.style()))), label.x(), y, Align.LEFT);
             return;
@@ -401,10 +405,6 @@ abstract class Drawing {
             return;
         }
         if (label.mark() == Score.Mark.FINGERING && Fingering.draw(this, value, label.x(), y)) return;
-        if (label.mark() == Score.Mark.HARMONY) {
-            HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT, label.stacks(), label.style());
-            return;
-        }
         var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
         double x = label.x();
         if (glyph != null) {

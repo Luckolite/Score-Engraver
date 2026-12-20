@@ -51,7 +51,33 @@ final class MetronomeTest {
             throw new AssertionError("Tied beat rate");
     }
 
+    private static void nestedBeats() throws Exception {
+        String pulse = """
+                <metronome-note><metronome-type>eighth</metronome-type>
+                  <metronome-tuplet type="%s" bracket="yes" show-number="both">
+                    <actual-notes>%d</actual-notes><normal-notes>2</normal-notes>
+                  </metronome-tuplet>
+                </metronome-note>
+                """;
+        String inner = pulse.formatted("start", 3) + pulse.formatted("stop", 3);
+        String rhythm = pulse.formatted("start", 5) + inner.repeat(2) + pulse.formatted("stop", 5);
+        var score = TestScores.parse("<measure><direction><direction-type><metronome>" + rhythm
+                + "<metronome-relation>equals</metronome-relation><metronome-note>"
+                + "<metronome-type>half</metronome-type></metronome-note></metronome></direction-type>"
+                + "</direction><note><rest/><duration>4</duration><type>whole</type></note></measure>");
+        var page = Layout.pages(score, 90, 100).get(0).scene();
+        var pulseGroup = page.ink().stream().filter(Scene.Modulation.class::isInstance)
+                .map(Scene.Modulation.class::cast).findFirst().orElseThrow();
+        var marks = pulseGroup.parts().stream().filter(Scene.TupletMark.class::isInstance)
+                .map(Scene.TupletMark.class::cast).toList();
+        if (marks.size() != 3 || marks.get(0).y() != marks.get(1).y()
+                || !marks.get(2).label().equals("5:2") || marks.get(2).bottom() >= marks.get(0).top()
+                || pulseGroup.y() + marks.get(2).top() < 0)
+            throw new AssertionError("Nested pulse ratios need a clear outer row within the page");
+    }
+
     static void run(Path file) throws Exception {
+        nestedBeats();
         groupedBeats(file);
         String xml = """
                 <score-partwise><part><measure>

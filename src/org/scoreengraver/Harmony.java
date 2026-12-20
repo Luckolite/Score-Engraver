@@ -210,7 +210,9 @@ final class Harmony {
         var frames = children(item, "frame");
         FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
                 ? null : DiagramReader.musicXml(frames.get(0));
-        add(result, time, groups.toString(), "below".equals(item.getAttribute("placement")), diagram, columns);
+        TextStyle style = HarmonyFonts.musicXml(item);
+        if (diagram != null) diagram = diagram.withChordStyle(style);
+        add(result, time, groups.toString(), "below".equals(item.getAttribute("placement")), diagram, columns, style);
     }
 
     private static String chord(List<Element> group, String pitchName, boolean roman,

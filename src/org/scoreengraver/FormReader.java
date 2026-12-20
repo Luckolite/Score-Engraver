@@ -28,13 +28,13 @@ final class FormReader {
     private record Start(int bar, String label) {}
 
     Form finish(int count) {
-        return finish(count, true, false);
+        return finish(count, true, false, BarlineStyle.DEFAULT);
     }
 
-    private Form finish(int count, boolean keyWarnings, boolean meterWarnings) {
+    private Form finish(int count, boolean keyWarnings, boolean meterWarnings, BarlineStyle strokes) {
         rules.putIfAbsent(count, Rule.FINAL);
         return new Form(rules, forwards, endings.values().stream().toList(), rests,
-                keyWarnings, meterWarnings, hiddenBarlines);
+                keyWarnings, meterWarnings, hiddenBarlines, strokes);
     }
 
     private enum DoubleRule {
@@ -50,7 +50,7 @@ final class FormReader {
         }
     }
 
-    Form nativeForm(List<List<Score.Bar>> staves, Element styles) {
+    Form nativeForm(List<List<Score.Bar>> staves, Element styles, boolean legacy) {
         DoubleRule key = DoubleRule.WARNING, meter = DoubleRule.NEVER;
         for (Element style : children(styles, "Style")) {
             key = DoubleRule.read(style, "keySigCourtesyBarlineMode", key);
@@ -68,7 +68,7 @@ final class FormReader {
             }
         }
         Form form = finish(staves.isEmpty() ? 0 : staves.get(0).size(),
-                key == DoubleRule.WARNING, meter == DoubleRule.WARNING);
+                key == DoubleRule.WARNING, meter == DoubleRule.WARNING, BarlineStyle.nativeScore(styles, legacy));
         // Older documents include display measures with explicit counts.
         if (staves.isEmpty() || !rests.isEmpty()) return form;
         for (Element style : children(styles, "Style")) {

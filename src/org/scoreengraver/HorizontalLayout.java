@@ -87,12 +87,12 @@ final class HorizontalLayout {
         // At a single rule, the padding after the last beat can stretch
         // with the pulse. Aim the beat at the stem side of the notehead,
         // keeping enough room for the final column even on a tight line.
-        double endAdjustment(double scale) {
+        double endAdjustment(double scale, double light) {
             if (offsets.size() < 2 || words != null && words.hasMarks()) return 0;
             Space last = offsets.lastEntry().getValue();
             double tail = (width.rhythmic - last.rhythmic) * scale;
             double free = Math.max(0, tail - Math.max(width.reserve - last.reserve, 1.45));
-            double elastic = BAR_PADDING - Barlines.LIGHT / 2;
+            double elastic = BAR_PADDING - light / 2;
             return Math.max(-free, Math.min(BAR_PADDING, elastic * (scale - 1) - Chord.STEM_OFFSET));
         }
 
@@ -413,8 +413,8 @@ final class HorizontalLayout {
         if (score.form().at(bar + 1) == Form.Rule.SINGLE) {
             // The single stroke is centered on the boundary. Its inner half
             // occupies some of the space after the last attack.
-            endGap += Barlines.LIGHT / 2;
-            spacingCredit -= Barlines.LIGHT / 2;
+            endGap += score.form().strokes().light() / 2;
+            spacingCredit -= score.form().strokes().light() / 2;
         }
         Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve, ledgerWeight);
         int count = rests.count(bar);
@@ -489,7 +489,7 @@ final class HorizontalLayout {
         double scaleHint = plan.scale;
         if (!plan.compact && end < grids.size() && plan.trailer == Signatures.Boundary.EMPTY
                 && score.form().at(end) == Form.Rule.SINGLE && clefs.isEmpty() && rhythmic > 0) {
-            double shift = grids.get(end - 1).endAdjustment(scaleHint);
+            double shift = grids.get(end - 1).endAdjustment(scaleHint, score.form().strokes().light());
             target -= shift;
             scaleHint -= shift / rhythmic;
         }
@@ -683,11 +683,12 @@ final class HorizontalLayout {
      * Minimize broken keeps first, then line count plus density and phrase penalties.
      * Equal costs favor the later break. Interior bars of grouped rests have no plan.
      */
-    SystemPlan[] planSystems(List<Grid> grids, double width, int[] crossings) {
+    SystemPlan[] planSystems(List<Grid> grids, double width, int[] crossings, BarlineGroups.Index groups) {
         int count = grids.size();
         var plans = new SystemPlan[count];
         var costs = new double[count + 1];
         var splitKeeps = new int[count + 1];
+        var splitGroups = new int[count + 1];
         var trailers = new Signatures.Boundary[count + 1];
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
@@ -800,7 +801,12 @@ final class HorizontalLayout {
                 // system can still split at its best feasible boundary.
                 int splits = splitKeeps[end];
                 if (end < count && grids.get(end).before == Break.KEEP) splits++;
-                if (splits < splitKeeps[first] || splits == splitKeeps[first] && cost <= costs[first]) {
+                // A beam or tremolo loses its connecting strokes at a line break.
+                // Keep authored constraints first, then minimize lost connections.
+                int lost = splitGroups[end] + (groups.crosses(end) ? 1 : 0);
+                if (splits < splitKeeps[first] || splits == splitKeeps[first]
+                        && (lost < splitGroups[first] || lost == splitGroups[first] && cost <= costs[first])) {
+                    splitGroups[first] = lost;
                     splitKeeps[first] = splits;
                     costs[first] = cost;
                     double right = left + header + fixed + rhythmic * scale - trim;

@@ -117,6 +117,8 @@ public final class HarmonyTest {
         FretDiagramTest.run();
         nativeNumbers();
         nativeFonts();
+        chartFonts();
+        chartFamilies();
         nativeQualities();
         nativeSides("", List.of("V7"));
         nativeSides("<harmonyPlacement>1</harmonyPlacement><romanNumeralPlacement>0</romanNumeralPlacement>"
@@ -144,6 +146,54 @@ public final class HarmonyTest {
         var labels = score.staves().get(0).get(0).directions().stream().map(Score.Direction::value).toList();
         if (!labels.equals(List.of("cDIM7", "Comit3", "cMin7", "CMAJ7")))
             throw new AssertionError("Chord quality capitalization: " + labels);
+    }
+
+    private static void chartFamilies() throws Exception {
+        String source = """
+                <score-partwise><part><measure>
+                  <harmony font-family="Courier New, invalid;fill:red, monospace">
+                    <root><root-step>C</root-step></root><kind>minor-seventh</kind>
+                    <bass><bass-step>F</bass-step></bass>
+                  </harmony>
+                  <note><rest/><duration>4</duration><type>whole</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+        String svg = Svg.render(Layout.engrave(score, 100), new byte[0]);
+        var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var labels = Xml.children(root, "text").stream().filter(e -> !Xml.children(e, "tspan").isEmpty()).toList();
+        if (!labels.stream().map(Element::getTextContent).toList().equals(List.of("C", "m", "7", "/", "F"))
+                || svg.contains("fill:red") || !svg.contains("font-family:&quot;Courier New&quot;,monospace,serif")
+                || Double.parseDouble(labels.get(2).getAttribute("y")) >= Double.parseDouble(labels.get(0).getAttribute("y")))
+            throw new AssertionError("Preserve chord typography with a named font");
+    }
+
+    private static void chartFonts() throws Exception {
+        String source = """
+                <score-partwise><part><measure>
+                  <harmony font-size="x-large" font-weight="bold" placement="below">
+                    <root><root-step>F</root-step></root><kind stack-degrees="yes" bracket-degrees="yes">dominant</kind>
+                    <degree><degree-value>9</degree-value><degree-alter>-1</degree-alter><degree-type>alter</degree-type></degree>
+                    <degree><degree-value>11</degree-value><degree-alter>1</degree-alter><degree-type>alter</degree-type></degree>
+                    <frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                      <frame-note><string>3</string><fret>2</fret></frame-note>
+                    </frame>
+                  </harmony>
+                  <note><rest/><duration>2</duration><type>half</type></note>
+                  <harmony font-size="8.5" font-style="italic"><root><root-step>C</root-step></root><kind>minor</kind></harmony>
+                  <note><rest/><duration>2</duration><type>half</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+        var marks = score.staves().get(0).get(0).directions();
+        var grid = marks.get(0).diagram();
+        var stacks = marks.get(0).stacks();
+        var small = marks.get(1).style();
+        var svg = Svg.render(Layout.engrave(score, 100), new byte[0]);
+        if (!svg.contains("font:bold") || !svg.contains("font:italic") || !svg.contains("scale(1.5)")
+                || Math.abs(HarmonyFonts.scale(small) * HarmonyLayout.ROOT_SIZE - 1.7) > 1e-6
+                || Math.abs(grid.degreePadding(stacks) - DegreeStack.padding(stacks) * 1.5) > 1e-6)
+            throw new AssertionError("Chord-level font settings and scaled alteration column");
     }
 
     private static void nativeFonts() throws Exception {

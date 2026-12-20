@@ -208,6 +208,14 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         double label = HarmonyFonts.scale(legend.chordStyle);
         return Math.max(2.5 * label + above * scale, HarmonyLayout.ASCENT * label + spacing.chord + edge * scale);
     }
+    double degreePadding(List<DegreeStack> stacks) {
+        return DegreeStack.padding(stacks) * HarmonyFonts.scale(legend.chordStyle);
+    }
+
+    double height(String name, List<DegreeStack> stacks) {
+        return height(name) + 2 * degreePadding(stacks);
+    }
+
     double height(String name) {
         double below = horizontal ? extraRim() + (legend.right || legend.position.isBlank() ? .5 : 1.65)
                 : Math.max(.15, fingerSpace());

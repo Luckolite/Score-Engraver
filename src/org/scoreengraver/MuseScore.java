@@ -138,7 +138,7 @@ final class MuseScore {
                 SystemLayout.OpeningRules.nativeScore(styles, legacy));
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
-                form.nativeForm(staves, styles), Credits.nativeScore(score, layout.framesAt(0)),
+                form.nativeForm(staves, styles, legacy), Credits.nativeScore(score, layout.framesAt(0)),
                 Numbering.nativeScore(score, styles),
                 PartNames.nativeScore(score, styles, staves.size(), changes), StaffVisibility.nativeStyle(styles),
                 spacing(styles, "measureSpacing", 1, 2, Score.DEFAULT_SPACING_RATIO),

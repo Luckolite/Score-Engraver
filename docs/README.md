@@ -311,6 +311,9 @@ and `Svg.render(scene, font)`.
   Divisions converts decimal MusicXML durations and offsets to fractions,
   including changes of resolution within a measure. The reduced numerator
   and denominator must fit in signed 64-bit integers.
+* BarlineStyle tracks native widths for light, heavy and double rules
+  and the gaps between strokes and repeat dots. Older scores keep
+  their narrower defaults.
 * FormReader merges repeated staff markings into shared barlines and alternate
   endings. Barlines draws paired rules, repeat dots and ending fragments across
   systems and page turns. These symbols describe the printed score. Playback
@@ -332,8 +335,8 @@ and `Svg.render(scene, font)`.
   It reads explicit beam levels and hooks, tied beat units, brackets,
   ratio labels, parentheses and arrows. A group moves with the staff and
   reserves space above or below it without creating playback anchors.
-  Nested tuplets within a metronome marking and automatic wrapping of
-  long equations are unsupported.
+  Nested pulse tuplets stack from the innermost group out. Adjacent
+  groups share a row. Long equations do not wrap automatically.
   [Swing example](../examples/swing.musicxml) passed MusicXML 4.0 schema
   validation and was checked in SVG and PDF. The MuseScore 4.7.5 command-line
   import timed out, so there is no native reference comparison for this file.
@@ -541,7 +544,9 @@ and `Svg.render(scene, font)`.
   space between opposing stems. The layout reserves room for the full
   stack of strokes and keeps whole notes stemless. On one staff, BarlineGroups
   carries alternating tremolos and explicitly joined beams across barlines
-  within a system. A rest, voice change or system break ends the connection.
+  within a system. Automatic wrapping keeps these groups together when
+  space and written breaks permit. A rest, voice change or forced system
+  break ends the connection.
 * Breath places four breath marks and four caesura styles at note releases.
   The widest simultaneous sign sets the gap across staves. Grace notes
   retain their order and the pause adds no beats to the measure.
@@ -627,6 +632,8 @@ and `Svg.render(scene, font)`.
   above numeric roots. Local major and minor keys apply to their own
   numeral group. HarmonyFonts reads separate native size, bold and italic
   settings for letter names, Roman numerals, number charts and diagram labels.
+  MusicXML harmony elements can set the font family, size, weight and
+  italics for an entire chord while retaining raised extensions.
 * [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as
   searchable PDF text. Music symbols show plucking fingers, substitutions
   and alternate choices. These groups retain their label in the scene but

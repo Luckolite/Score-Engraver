@@ -21,37 +21,72 @@ final class BarlineGroups {
 
     private final Map<Integer, Map<Integer, Run>> groups = new HashMap<>();
 
-    static BarlineGroups plan(List<Grid> grids, List<Bar> bars, int staff, int first, int end) {
-        BarlineGroups result = null;
-        for (int i = first + 1; i < end; i++) {
-            if (bars.get(i).tab() || bars.get(i - 1).tab()) continue;
-            Grid prior = grids.get(i - 1);
-            if (prior.chords().isEmpty() || grids.get(i).chords().isEmpty()) continue;
-            var after = grids.get(i).chords().get(staff);
-            if (after.isEmpty()) continue;
-            var attacks = after.stream().filter(c -> c.event().onset().equals(Time.ZERO)
-                    && eligible(c.event())).toList();
-            if (attacks.isEmpty()) continue;
-            for (Chord from : prior.chords().get(staff)) {
-                Event a = from.event();
-                var mark = a.style().tremolo();
-                boolean pair = mark != null && mark.paired();
-                if (!pair && a.value() < 8) continue;
-                if (!eligible(a)) continue;
-                for (Chord to : attacks) {
-                    Event b = to.event();
-                    if (!b.voice().equals(a.voice())) continue;
-                    if (pair) {
-                        if (!BeamPlan.endsPair(a, b) || !single(after, to)) continue;
-                    } else if (!continues(a, b)) continue;
-                    if (!a.onset().plus(a.duration()).equals(prior.duration())) continue;
+    private record Link(int staff, Chord from, Chord to) {}
+
+    /** Resolve endpoints once so wrapping and drawing agree on which joins exist. */
+    static final class Index {
+        private final Map<Integer, List<Link>> links = new HashMap<>();
+
+        Index(List<Grid> grids, Score score) {
+            for (int staff = 0; staff < score.staves().size(); staff++)
+                scan(grids, score.staves().get(staff), staff);
+        }
+
+        boolean crosses(int bar) { return links.containsKey(bar); }
+
+        BarlineGroups section(int staff, int first, int end) {
+            if (links.isEmpty()) return null;
+            BarlineGroups result = null;
+            for (int i = first + 1; i < end; i++) {
+                var row = links.get(i);
+                if (row == null) continue;
+                for (var link : row) {
+                    if (link.staff != staff) continue;
                     if (result == null) result = new BarlineGroups();
-                    result.join(i, from, to);
-                    break;
+                    result.join(i, link.from, link.to);
+                }
+            }
+            return result;
+        }
+
+        private void scan(List<Grid> grids, List<Bar> bars, int staff) {
+            for (int i = 1; i < grids.size(); i++) {
+                if (bars.get(i).tab() || bars.get(i - 1).tab()) continue;
+                Grid prior = grids.get(i - 1);
+                if (prior.chords().isEmpty() || grids.get(i).chords().isEmpty()) continue;
+                var after = grids.get(i).chords().get(staff);
+                var before = prior.chords().get(staff);
+                if (after.isEmpty() || before.isEmpty()) continue;
+                // The common case has no incoming beam or tremolo. Avoid building
+                // a filtered attack list or adding rational durations for it.
+                boolean incoming = false;
+                for (Chord chord : after) {
+                    Event event = chord.event();
+                    if (event.onset().equals(Time.ZERO) && eligible(event)
+                            && (explicitJoin(event) || !event.beams().isEmpty())) {
+                        incoming = true;
+                        break;
+                    }
+                }
+                for (Chord from : before) {
+                    Event a = from.event();
+                    var mark = a.style().tremolo();
+                    boolean pair = mark != null && mark.paired();
+                    if (!pair && (!incoming || a.value() < 8)) continue;
+                    if (!eligible(a)) continue;
+                    for (Chord to : after) {
+                        Event b = to.event();
+                        if (!b.onset().equals(Time.ZERO) || !b.voice().equals(a.voice()) || !eligible(b)) continue;
+                        if (pair) {
+                            if (!BeamPlan.endsPair(a, b) || !single(after, to)) continue;
+                        } else if (!continues(a, b)) continue;
+                        if (!a.onset().plus(a.duration()).equals(prior.duration())) continue;
+                        links.computeIfAbsent(i, k -> new ArrayList<>()).add(new Link(staff, from, to));
+                        break;
+                    }
                 }
             }
         }
-        return result;
     }
 
     private static boolean eligible(Event e) {
@@ -71,6 +106,10 @@ final class BarlineGroups {
             return (left.equals("begin") || left.equals("continue"))
                     && (right.equals("continue") || right.equals("end"));
         }
+        return explicitJoin(b);
+    }
+
+    private static boolean explicitJoin(Event b) {
         return switch (b.style().mode()) {
             case JOIN, BREAK_SECONDARY, BREAK_TERTIARY -> true;
             default -> false;

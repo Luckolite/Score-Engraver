@@ -68,8 +68,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     /** Shared columns on either side of a barline, including end-of-system warnings. */
     record Boundary(double before, double keys, double time, boolean doubleRule, double entry, double naturals,
-                    double afterClef, double repeat) {
-        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0, 0, 0, 0);
+                    double afterClef, double repeat, BarlineStyle strokes) {
+        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0, 0, 0, 0, BarlineStyle.DEFAULT);
 
         static Boundary at(Score score, int end, boolean warning) {
             if (end == 0 || end == score.staves().get(0).size()) return EMPTY;
@@ -94,12 +94,12 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             Form form = score.form();
             boolean extra = warning && !form.rules().containsKey(end)
                     && (keys > 0 && form.doubleKeyWarnings() || time > 0 && form.doubleMeterWarnings());
-            return new Boundary(before + naturals + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra, entryWidth,
-                    naturals, afterClef, Barlines.opening(score.form(), end));
+            return new Boundary(before + naturals + (extra ? form.strokes().doubleSpace() : 0), keys, time, extra, entryWidth,
+                    naturals, afterClef, Barlines.opening(form, end), form.strokes());
         }
 
         // Only the clef is staff-local. A double rule still occupies every staff.
-        double clefSpace() { return before - naturals - (doubleRule ? Barlines.DOUBLE_SPACE : 0); }
+        double clefSpace() { return before - naturals - (doubleRule ? strokes.doubleSpace() : 0); }
 
         boolean warnsClef(List<Bar> bars, int end) {
             return clefSpace() > 0 && preview(bars, end).clef();
@@ -142,8 +142,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                     case 0xe062, 0xe063, 0xe064, 0xe065, 0xe066 -> .435;
                     default -> .35;
                 };
-                if (doubleRule || closing == Barlines.DOUBLE_SPACE)
-                    inset -= Barlines.DOUBLE_OVERHANG / factor;
+                if (doubleRule || closing == strokes.doubleSpace())
+                    inset -= strokes.paired() / (2 * factor);
                 s.placeClef(ink, clef / factor + inset, top);
             }
             if (!s.current.additional().isEmpty()) {

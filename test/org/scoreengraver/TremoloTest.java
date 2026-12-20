@@ -76,6 +76,21 @@ final class TremoloTest {
         var group = Layout.engrave(ScoreFiles.read(file), 65);
         require(strokes(group, Stroke.BEAM).size() == 1 && group.anchors().size() == 3,
                 "keep an explicit beam intact through two barlines");
+
+        String plain = note("half", "");
+        String wrapped = meter + plain + boundary + start + boundary + end + boundary + plain;
+        var tremoloLine = Layout.engrave(TestScores.parse("<measure>" + wrapped + "</measure>"), 36);
+        require(strokes(tremoloLine, Stroke.ALTERNATING).size() == 3
+                && tremoloLine.anchors().get(1).top() == tremoloLine.anchors().get(2).top(),
+                "move the automatic break away from an alternating pair");
+        String spare = note("eighth", "");
+        String two = spare + boundary + spare;
+        String run = shortBar + two + boundary + beam.formatted("begin") + boundary
+                + beam.formatted("end") + boundary + two;
+        var beamLine = Layout.engrave(TestScores.parse("<measure>" + run + "</measure>"), 36);
+        require(strokes(beamLine, Stroke.BEAM).size() == 1
+                && beamLine.anchors().get(2).top() == beamLine.anchors().get(3).top(),
+                "retain a written beam when the line can break on either side");
         Files.writeString(file, """
                 <museScore><Score><Staff id="1"><Measure><voice>
                   <Chord><durationType>whole</durationType><duration>1/2</duration>

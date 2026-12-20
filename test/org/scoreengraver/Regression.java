@@ -197,7 +197,7 @@ public final class Regression {
                 if (op instanceof Scene.Diagram d) {
                     var extent = d.frame().reach(d.name(), d.stacks());
                     check(d.x() >= extent.left() && d.x() + extent.right() <= scene.width() && d.top() >= 0
-                            && d.top() + d.frame().height(d.name()) + 2 * DegreeStack.padding(d.stacks()) <= scene.height(),
+                            && d.top() + d.frame().height(d.name(), d.stacks()) <= scene.height(),
                             "diagram outside page");
                 }
                 if (op instanceof Scene.Arpeggio a)

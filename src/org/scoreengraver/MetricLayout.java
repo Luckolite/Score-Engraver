@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import static org.scoreengraver.Scene.*;
@@ -84,6 +85,10 @@ final class MetricLayout {
             x += width + (next ? 1.25 : .55);
         }
         ascent = Math.max(ascent, -high);
+        if (group.tuplets().isEmpty()) return;
+        // Stops arrive inside out. Consume enclosed marks once, letting
+        // neighboring groups reuse the same row above the pulse notes.
+        var marks = new ArrayDeque<TupletMark>();
         for (var t : group.tuplets()) {
             boolean unbroken = t.first() < t.last();
             for (int i = t.first() + 1; i <= t.last(); i++) {
@@ -93,8 +98,13 @@ final class MetricLayout {
             boolean bracket = t.style().bracket() == TupletBracket.SHOW
                     || t.style().bracket() == TupletBracket.AUTO && !unbroken;
             if (!bracket && t.style().label().isEmpty()) continue;
-            var mark = new TupletMark(t.actual(), positions[t.first()] - .1, positions[t.last()] + 1.15,
-                    high - 1.1, true, bracket, t.style().label(), true, true);
+            double left = positions[t.first()] - .1;
+            double edge = high;
+            while (!marks.isEmpty() && marks.peek().left() >= left)
+                edge = Math.min(edge, marks.pop().top());
+            var mark = new TupletMark(t.actual(), left, positions[t.last()] + 1.15,
+                    edge - 1.1, true, bracket, t.style().label(), true, true);
+            marks.push(mark);
             parts.add(mark);
             ascent = Math.max(ascent, -mark.top());
         }

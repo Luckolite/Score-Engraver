@@ -171,7 +171,8 @@ public final class Layout {
                 && grids.stream().skip(1).anyMatch(grid -> grid.before() == Break.PAGE);
         var bridges = new CrossSlurs(score);
         var curves = bridges.local;
-        SystemPlan[] plans = horizontal.planSystems(grids, width, bridges.crossings(grids.size()));
+        var groupIndex = new BarlineGroups.Index(grids, score);
+        SystemPlan[] plans = horizontal.planSystems(grids, width, bridges.crossings(grids.size()), groupIndex);
         double[] shared = new double[grids.size()];
         double[] origins = score.systemLayout().staffSizes().isEmpty() ? null : new double[grids.size()];
         var heading = new Heading(score.credits(), paper, width);
@@ -287,7 +288,7 @@ public final class Layout {
                     if (stop == end) plan.trailer().warning(ink, bars, end, plan.right(),
                             Barlines.closing(score.form(), end), top, factor);
                     var tuplets = new TupletLayout();
-                    var joins = BarlineGroups.plan(grids, bars, staff, section, stop);
+                    var joins = groupIndex.section(staff, section, stop);
                     for (int i = section; i < stop; i++) {
                         Grid grid = grids.get(i);
                         if (i != first && grid.prefix() != Signatures.Boundary.EMPTY) {
@@ -454,11 +455,11 @@ public final class Layout {
                     if (run < 0) run = staff;
                     lastPrinted = staff;
                 } else if (run >= 0) {
-                    ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], .16));
+                    ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], score.form().strokes().light()));
                     run = -1;
                 }
             }
-            if (run >= 0) ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], .16));
+            if (run >= 0) ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], score.form().strokes().light()));
             if (end == grids.size()) {
                 previousBottom = Heading.trailing(ink, score.systemLayout().framesAt(end), previousBottom, paper, width);
                 if (!(paged && score.numbering().running().suppliesRights()))

@@ -10,6 +10,7 @@ import static org.scoreengraver.TestScores.*;
 final class StaffLayoutTest {
     static void run() throws Exception {
         openingRules();
+        strokeWidths();
         staffSpacing();
         staffGroups();
         staffSpacers();
@@ -24,7 +25,30 @@ final class StaffLayoutTest {
         double left = ink.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .11)
                 .mapToDouble(op -> ((Scene.Line) op).x()).min().orElseThrow();
         return ink.stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()
-                && l.x() == left && l.thickness() == .16 && !l.stem()).count();
+                && l.x() == left && l.thickness() == .18 && !l.stem()).count();
+    }
+
+    private static void strokeWidths() throws Exception {
+        String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest>%s</voice></Measure>";
+        String measures = bar.formatted("") + bar.formatted("<BarLine><subtype>double</subtype></BarLine>") + bar.formatted("");
+        String score = "<museScore version='%s'><Score><Style><startBarlineSingle>1</startBarlineSingle>%s</Style>"
+                + "<Staff id='1'>" + measures + "</Staff></Score></museScore>";
+        String custom = "<barWidth>0.26</barWidth><doubleBarWidth>0.31</doubleBarWidth><endBarWidth>0.7</endBarWidth>"
+                + "<doubleBarDistance>0.42</doubleBarDistance><endBarDistance>0.49</endBarDistance>";
+        for (String version : List.of("4.70", "2.06", "custom")) {
+            boolean legacy = version.equals("2.06"), wide = version.equals("custom");
+            var scene = Layout.engrave(nativeScore(score.formatted(wide ? "4.70" : version, wide ? custom : "")), 120);
+            var rules = scene.ink().stream().filter(x -> x instanceof Scene.Line l && l.x() == l.endX() && !l.stem())
+                    .map(Scene.Line.class::cast).sorted(java.util.Comparator.comparingDouble(Scene.Line::x)).toList();
+            double light = wide ? .26 : legacy ? .16 : .18;
+            double heavy = wide ? .7 : legacy ? .50 : .55;
+            double pair = wide ? .31 : light;
+            check(rules.stream().map(Scene.Line::thickness).toList().equals(List.of(light, light, pair, pair, light, heavy)),
+                    "opening, single, double and final bar widths");
+            check(Math.abs(rules.get(3).x() - rules.get(2).x() - pair - (wide ? .42 : .37)) < 1e-6
+                    && Math.abs(rules.get(5).x() - rules.get(4).x() - (light + heavy) / 2 - (wide ? .49 : .37)) < 1e-6,
+                    "clear distance between rule edges");
+        }
     }
 
     private static void openingRules() throws Exception {

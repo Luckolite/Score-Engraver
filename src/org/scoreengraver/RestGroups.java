@@ -35,7 +35,7 @@ final class RestGroups {
             first = silent ? i : i + 1;
         }
         return new Form(form.rules(), form.forwards(), form.endings(), groups,
-                form.doubleKeyWarnings(), form.doubleMeterWarnings(), form.hiddenBarlines());
+                form.doubleKeyWarnings(), form.doubleMeterWarnings(), form.hiddenBarlines(), form.strokes());
     }
 
     private static boolean safe(Score score, int first, int end) {
