@@ -28,9 +28,45 @@ final class Harmony {
         };
     }
 
-    private static String nativePitch(Element item, String name) {
-        int tpc = number(item, name, -1);
-        return tpc < 0 ? "" : "CDEFGAB".charAt(degree(tpc)) + accidental(alteration(tpc));
+    record Defaults(DiagramReader.Defaults diagrams, boolean automatic, boolean minorLower, boolean bassLower,
+                    boolean standardBelow, boolean romanBelow, boolean nashvilleBelow) {
+        private static boolean placement(Element element, String name, boolean fallback) {
+            return switch (text(element, name)) {
+                case "below", "1" -> true;
+                case "above", "0" -> false;
+                default -> fallback;
+            };
+        }
+
+        boolean below(Element item) {
+            boolean fallback = switch (text(item, "harmonyType")) {
+                case "1" -> romanBelow;
+                case "2" -> nashvilleBelow;
+                default -> standardBelow;
+            };
+            return placement(item, "placement", fallback);
+        }
+
+        static Defaults read(Element root) {
+            var diagrams = DiagramReader.Defaults.read(root);
+            for (Element style : children(root, "Style"))
+                return new Defaults(diagrams, number(style, "automaticCapitalization", 1) != 0,
+                        number(style, "lowerCaseMinorChords", 0) != 0, number(style, "lowerCaseBassNotes", 0) != 0,
+                        placement(style, "harmonyPlacement", false), placement(style, "romanNumeralPlacement", true),
+                        placement(style, "nashvilleNumberPlacement", false));
+            return new Defaults(diagrams, true, false, false, false, true, false);
+        }
+    }
+
+    private static boolean minorQuality(String name) {
+        return name.startsWith("-") || name.startsWith("dim") || name.startsWith("o")
+                || name.startsWith("m") && (!name.startsWith("ma") || name.startsWith("madd"));
+    }
+
+    private static String nativePitch(int tpc, boolean lower) {
+        // -1 is F double-flat. Only the next lower value denotes an absent pitch.
+        if (tpc < -1) return "";
+        return (lower ? "cdefgab" : "CDEFGAB").charAt(degree(tpc)) + accidental(alteration(tpc));
     }
 
     private static String display(Element element, String fallback) {
@@ -74,30 +110,61 @@ final class Harmony {
         return "";
     }
 
-    static void nativeItem(Element item, Time time, List<Direction> result, DiagramReader.Defaults defaults) {
+    // A later voice may supply the key for this timestamp. Resolve relative
+    // numbers once the measure contains all its signature changes.
+    record Nashville(int index, int root, String quality, int bass) {
+        private static String numeral(int tpc, int fifths, boolean bass) {
+            if (tpc < -1) return "";
+            int relative = tpc - fifths;
+            int alter = alteration(relative);
+            String sign = (alter < 0 ? "♭" : "♯").repeat(Math.abs(alter));
+            int number = degree(relative) + 1;
+            return bass ? number + sign : sign + number;
+        }
+
+        void resolve(Bar bar, List<Direction> directions) {
+            var original = directions.get(index);
+            int fifths = bar.at(original.time()).key().fifths();
+            String value = numeral(root, fifths, false) + quality;
+            if (bass >= -1) value += "/" + numeral(bass, fifths, true);
+            directions.set(index, new Direction(original.time(), Mark.HARMONY, value, original.below(),
+                    original.style(), original.eventIndex(), original.diagram()));
+        }
+    }
+
+    static void nativeItem(Element item, Time time, List<Direction> result, Defaults defaults,
+                           List<Nashville> numbers) {
         if ("0".equals(text(item, "visible"))) return;
         FretDiagram diagram = null;
-        boolean below = "below".equals(text(item, "placement"));
+        boolean below;
         if (item.getTagName().equals("FretDiagram")) {
-            if (text(item, "placement").isEmpty()) below = defaults.below();
-            diagram = DiagramReader.nativeItem(item, defaults);
+            below = Defaults.placement(item, "placement", defaults.diagrams().below());
+            diagram = DiagramReader.nativeItem(item, defaults.diagrams());
             var chords = children(item, "Harmony");
             if (chords.isEmpty() || "0".equals(text(chords.get(0), "visible"))) {
                 add(result, time, "", below, diagram, List.of());
                 return;
             }
             item = chords.get(0);
-            boolean chordBelow = "below".equals(text(item, "placement"));
+            boolean chordBelow = defaults.below(item);
             if (below != chordBelow) {
                 add(result, time, "", below, diagram, List.of());
                 below = chordBelow;
                 diagram = null;
             }
-        }
+        } else below = defaults.below(item);
         var nested = children(item, "harmonyInfo");
         Element info = nested.isEmpty() ? item : nested.get(0);
-        String bass = nativePitch(info, "bass");
-        String value = nativePitch(info, "root") + text(info, "name") + (bass.isEmpty() ? "" : "/" + bass);
+        String name = text(info, "name");
+        boolean lowerRoot = defaults.automatic() ? defaults.minorLower() && minorQuality(name)
+                : number(item, "rootCase", 0) == 1;
+        boolean lowerBass = defaults.automatic() ? defaults.bassLower() : number(item, "bassCase", 0) == 1;
+        int root = number(info, "root", -2);
+        int bassTpc = number(info, "bass", -2);
+        if ((root >= -1 || bassTpc >= -1) && "2".equals(text(item, "harmonyType")))
+            numbers.add(new Nashville(result.size(), root, name, bassTpc));
+        String bass = nativePitch(bassTpc, lowerBass);
+        String value = nativePitch(root, lowerRoot) + name + (bass.isEmpty() ? "" : "/" + bass);
         add(result, time, value, below, diagram, List.of());
     }
 

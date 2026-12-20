@@ -20,10 +20,11 @@ final class HarmonyLayout {
     // A number chart may join the root and extension (e.g. 57).
     // Restrict adjacent digits to chord intervals to keep unrelated numbers intact.
     private static final Pattern CHORD = Pattern.compile(
-            "([A-Ga-g][♭♯]?: )?([A-G]|[♭♯]{0,2}[1-7](?=(?:[245679]|11|13)?(?:[^0-9/]|/[A-G]|$)))"
+            "([A-Ga-g][♭♯]?: )?([A-Ga-g]|[♭♯]{0,3}[1-7](?=(?:[245679]|11|13)?(?:[^0-9/]|/[A-Ga-g]|$)))"
             + "([♭♯#b]{0,2})(maj|min|dim|aug|sus|m|M|ø|°|△|[-+])?"
             + "((?:add|omit|no|maj|sus|alt|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
-            + "(?:/([A-G])([♭♯#b]{0,2}))?");
+            + "(?:/([A-Ga-g])([♭♯#b]{0,2}))?");
+    private static final Pattern NUMERIC_BASS = Pattern.compile("([♭♯]{0,3}[1-7][^/]*)/([1-7])([♭♯]{0,3})");
     private static final Type ROOT = new Type(Face.SANS, 2.15, false, false);
     private static final Type ALTER = new Type(Face.SANS, 1.85, false, false);
     private static final Type QUALITY = new Type(Face.SANS, 1.96, false, false);
@@ -123,7 +124,9 @@ final class HarmonyLayout {
                 slash();
                 name = name.substring(1);
             }
-            var chord = CHORD.matcher(name);
+            var numeric = name.indexOf('/') >= 0 ? NUMERIC_BASS.matcher(name) : null;
+            boolean numbered = numeric != null && numeric.matches();
+            var chord = CHORD.matcher(numbered ? numeric.group(1) : name);
             if (!chord.matches()) {
                 if (roman(name)) return;
                 if (runs != null) runs.add(new Run(name, ROOT, width, 0));
@@ -135,7 +138,11 @@ final class HarmonyLayout {
             add(chord.group(3), ALTER, .32);
             add(chord.group(4), QUALITY, 0);
             add(chord.group(5), EXTENSION, .66);
-            if (chord.group(6) != null) {
+            if (numbered) {
+                slash();
+                add(numeric.group(2), ROOT, 0);
+                add(numeric.group(3), ALTER, .32);
+            } else if (chord.group(6) != null) {
                 slash();
                 add(chord.group(6), ROOT, 0);
                 add(chord.group(7), ALTER, .32);
@@ -151,7 +158,9 @@ final class HarmonyLayout {
             case 'I' -> .29;
             case 'v' -> .51;
             case 'C', 'D' -> .73;
-            case 'f' -> .30;
+            case 'a', 'b', 'd', 'e', 'g' -> .63;
+            case 'c' -> .55;
+            case 'f' -> .36;
             case 'F', 'ø' -> .62;
             case 'G' -> .79;
             case 'm', 'M', '△' -> .86;

@@ -160,12 +160,15 @@ final class Directions {
         attach(result, start, eventIndex);
     }
 
-    record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines) {
-        static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false, DirectionLine.Defaults.PLAIN);
+    record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines,
+                       DirectionLine.Defaults pedals) {
+        static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
+                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL);
 
         static NativeStyle read(Element styles) {
             boolean numbers = children(styles, "Style").stream().anyMatch(s -> number(s, "ottavaNumbersOnly", 0) != 0);
-            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles));
+            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles),
+                    DirectionLine.Defaults.PEDAL.read(styles, "pedal"));
         }
     }
 
@@ -242,10 +245,7 @@ final class Directions {
                     for (Element ottava : children(item, "Ottava")) nativeItem(ottava, time, result, defaults);
                     return;
                 }
-                if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) {
-                    ExtensionReader.nativeSpan(item, time, result);
-                    return;
-                }
+                if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) return;
                 if (has(item, "prev")) add(result, time, STOP, "1", placement);
                 for (Element pin : children(item, "HairPin")) {
                     String side = text(pin, "direction");

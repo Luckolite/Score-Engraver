@@ -137,6 +137,17 @@ final class NativeNotes {
     static List<String> marks(Element chord) {
         List<String> result = new ArrayList<>();
         for (Element item : children(chord, null)) {
+            if (item.getTagName().equals("Note")) {
+                if (visible(item) && has(item, "Symbol"))
+                    for (Element symbol : children(item, "Symbol")) {
+                        if (!visible(symbol)) continue;
+                        String side = text(symbol, "placement");
+                        if (side.isBlank()) side = text(symbol, "direction");
+                        String mark = Articulations.explicit(text(symbol, "name"), side);
+                        if (mark != null) result.add(mark);
+                    }
+                continue;
+            }
             if (item.getTagName().equals("ChordLine") && visible(item)) {
                 String mark = ChordLine.nativeMark(item);
                 if (mark != null) result.add(mark);
@@ -144,23 +155,7 @@ final class NativeNotes {
             }
             if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;
             if (!visible(item)) continue;
-            String type = text(item, "subtype").replace("Above", "").replace("Below", "");
-            String mark = switch (type) {
-                case "articAccent" -> "accent";
-                case "articMarcato" -> "strong-accent";
-                case "articTenuto" -> "tenuto";
-                case "articStaccato" -> "staccato";
-                case "articStaccatissimo" -> "staccatissimo";
-                case "prall", "ornamentShortTrill" -> "inverted-mordent";
-                case "ornamentMordent", "mordent" -> "mordent";
-                case "ornamentTurn", "turn" -> "turn";
-                case "ornamentTurnInverted", "reverseturn" -> "inverted-turn";
-                case "ornamentTurnSlash" -> "slashed-turn";
-                case "ornamentTurnUp" -> "vertical-turn";
-                case "ornamentTurnUpS", "ornamentTurnUpInverted" -> "inverted-vertical-turn";
-                case "ornamentTremblement" -> "long-inverted-mordent";
-                default -> Articulations.nativeMark(type);
-            };
+            String mark = Articulations.nativeMark(text(item, "subtype"));
             if (mark != null) result.add(Articulations.placed(mark, text(item, "direction")));
         }
         return result;

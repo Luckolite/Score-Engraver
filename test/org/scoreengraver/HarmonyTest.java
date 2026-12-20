@@ -102,8 +102,87 @@ public final class HarmonyTest {
         diagramLegend();
         diagramShapes();
         nativeDiagramStyle();
+        nativeNumbers();
+        nativeSides("", List.of("V7"));
+        nativeSides("<harmonyPlacement>1</harmonyPlacement><romanNumeralPlacement>0</romanNumeralPlacement>"
+                + "<nashvilleNumberPlacement>1</nashvilleNumberPlacement>", List.of("C", "57"));
+        nativeSpelling("", List.of("F♭♭m7/G", "Cmaj7/F♭♭", "N.C."));
+        nativeSpelling("<automaticCapitalization>0</automaticCapitalization>", List.of("f♭♭m7/G", "Cmaj7/f♭♭", "N.C."));
+        nativeSpelling("<lowerCaseMinorChords>1</lowerCaseMinorChords><lowerCaseBassNotes>1</lowerCaseBassNotes>",
+                List.of("f♭♭m7/g", "Cmaj7/f♭♭", "N.C."));
         DegreeStackTest.main(args);
         System.out.println("Harmony checks passed");
+    }
+
+    private static void nativeNumbers() throws Exception {
+        String source = """
+                <museScore version="4.00"><Score><Staff><Measure><voice>
+                  <Harmony><harmonyType>2</harmonyType><harmonyInfo>
+                    <root>14</root><name>7</name><bass>13</bass>
+                  </harmonyInfo></Harmony><Rest><durationType>half</durationType></Rest>
+                  <Harmony><harmonyType>2</harmonyType><root>19</root><name>7</name><bass>18</bass></Harmony>
+                  <Rest><durationType>half</durationType></Rest>
+                </voice><voice>
+                  <KeySig><concertKey>2</concertKey><mode>major</mode></KeySig>
+                  <Rest><durationType>half</durationType></Rest>
+                  <KeySig><concertKey>-3</concertKey><mode>minor</mode></KeySig>
+                  <Rest><durationType>half</durationType></Rest>
+                </voice></Measure><Measure><voice>
+                  <Harmony><harmonyType>2</harmonyType><root>12</root><name>m</name></Harmony>
+                  <Rest><durationType>half</durationType></Rest>
+                  <Harmony><harmonyType>2</harmonyType><name>6sus4</name></Harmony>
+                  <Rest><durationType>half</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.engrave(score, 100);
+        var labels = scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).map(Scene.Label::value).toList();
+        var svg = Svg.render(scene, new byte[0]);
+        if (!labels.equals(List.of("♭77/3♭", "♯57/1♯", "5m", "6sus4"))
+                || !svg.contains(">/</text>") || !svg.contains(">7</text>"))
+            throw new AssertionError("Key-relative chord numbers: " + labels);
+    }
+
+    private static void nativeSides(String style, List<String> below) throws Exception {
+        String source = """
+                <museScore version="4.00"><Score><Style>%s</Style><Staff><Measure><voice>
+                  <Harmony><root>14</root></Harmony><Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><harmonyType>1</harmonyType><name>V7</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><harmonyType>2</harmonyType><name>57</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><placement>above</placement><harmonyType>1</harmonyType><name>I</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """.formatted(style);
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.engrave(score, 95);
+        double staff = scene.anchors().get(0).top();
+        var labels = scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).toList();
+        if (labels.size() != 4 || labels.stream().anyMatch(l -> below.contains(l.value()) ? l.y() < staff + 4 : l.y() > staff))
+            throw new AssertionError("Native harmony side: " + labels);
+    }
+
+    private static void nativeSpelling(String style, List<String> expected) throws Exception {
+        String source = """
+                <museScore version="4.00"><Score><Style>%s</Style><Staff><Measure><voice>
+                  <Harmony><rootCase>1</rootCase><bassCase>2</bassCase><harmonyInfo>
+                    <root>-1</root><name>m7</name><bass>15</bass>
+                  </harmonyInfo></Harmony><Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><root>14</root><name>maj7</name><bass>-1</bass><bassCase>1</bassCase></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><name>N.C.</name></Harmony><Rest><durationType>half</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """.formatted(style);
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.engrave(score, 95);
+        var labels = scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).map(Scene.Label::value).toList();
+        String svg = Svg.render(scene, new byte[0]);
+        if (!labels.equals(expected) || !svg.contains(">7</text>") || !svg.contains(">♭♭</text>"))
+            throw new AssertionError("Native chord case and double-flats: " + labels);
     }
 
     private static void nativeDiagramStyle() throws Exception {

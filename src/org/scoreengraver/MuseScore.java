@@ -24,7 +24,7 @@ final class MuseScore {
         StaffMoves moves = new StaffMoves();
         NativeSpanners spanners = new NativeSpanners();
         Element styles = style == null ? score : style;
-        var diagramDefaults = DiagramReader.Defaults.read(styles);
+        var harmonyDefaults = Harmony.Defaults.read(styles);
         var directionStyle = Directions.NativeStyle.read(styles);
         var lyricFonts = LyricFonts.Native.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
@@ -53,7 +53,7 @@ final class MuseScore {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
-            var scan = new Staff(moves, i, diagramDefaults, directionStyle, spanners, lyricFonts);
+            var scan = new Staff(moves, i, harmonyDefaults, directionStyle, spanners, lyricFonts);
             scan.division = division;
             scan.recording = true;
             scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
@@ -61,7 +61,7 @@ final class MuseScore {
                 if (!has(measure, "multiMeasureRest")) scan.bar(measure);
         }
         for (Element staff : sources) {
-            var state = new Staff(moves, staves.size(), diagramDefaults, directionStyle, spanners, lyricFonts);
+            var state = new Staff(moves, staves.size(), harmonyDefaults, directionStyle, spanners, lyricFonts);
             state.division = division;
             state.cueScale = cueScale;
             if (root.getAttribute("version").startsWith("2."))
@@ -81,6 +81,7 @@ final class MuseScore {
                 for (var type : children(definition, "StaffType")) {
                     state.track.staffSigns(number(type, "clef", 1) != 0,
                             number(type, "keysig", 1) != 0, number(type, "timesig", 1) != 0);
+                    if (number(type, "barlines", 1) == 0) form.hideBarlines(staves.size());
                     double mag = decimal(type, "mag", 1);
                     if (number(type, "small", 0) != 0) mag *= smallStaff;
                     if (mag > 0 && Double.isFinite(mag) && mag != 1)
@@ -88,7 +89,7 @@ final class MuseScore {
                     if ("tablature".equals(type.getAttribute("group"))) {
                         state.staffLines = number(type, "lines", 6);
                         state.track.tabStyle = TabStyle.nativeScore(type);
-                        defaultClef = clef("TAB");
+                        if (defaultClef == null || !defaultClef.tablature()) defaultClef = clef("TAB");
                     } else if ("percussion".equals(type.getAttribute("group"))) {
                         percussion = true;
                         state.staffLines = number(type, "lines", 5);
@@ -153,16 +154,16 @@ final class MuseScore {
         private int barIndex;
         private int keyNaturals;
 
-        private final DiagramReader.Defaults diagramDefaults;
+        private final Harmony.Defaults harmonyDefaults;
         private final Directions.NativeStyle directionStyle;
         private final LyricFonts.Native lyricFonts;
 
-        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults, Directions.NativeStyle directionStyle,
+        Staff(StaffMoves moves, int staff, Harmony.Defaults harmonyDefaults, Directions.NativeStyle directionStyle,
               NativeSpanners spanners, LyricFonts.Native lyricFonts) {
             this.lyricFonts = lyricFonts;
             this.spanners = spanners;
             this.directionStyle = directionStyle;
-            this.diagramDefaults = diagramDefaults;
+            this.harmonyDefaults = harmonyDefaults;
             this.moves = moves;
             this.staff = staff;
         }
@@ -182,6 +183,7 @@ final class MuseScore {
         Time measureStart = Time.ZERO;
         final Tuplets tuplets = new Tuplets();
         final List<Direction> directions = new ArrayList<>();
+        final List<Harmony.Nashville> numbers = new ArrayList<>();
         Break before = Break.AUTO;
 
         Bar bar(Element measure) throws SAXException {
@@ -200,6 +202,11 @@ final class MuseScore {
             measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
             double stretch = decimal(measure, "userStretch", decimal(measure, "stretch", 1));
             Bar bar = track.finish(before, staffLines, events, directions, tuplets.finish(events), stretch);
+            if (!numbers.isEmpty()) {
+                for (var number : numbers) number.resolve(bar, directions);
+                bar = bar.withDirections(directions);
+                numbers.clear();
+            }
             directions.clear();
             before = Break.AUTO;
             for (Element b : children(measure, "LayoutBreak")) {
@@ -333,14 +340,11 @@ final class MuseScore {
         }
 
         private void annotation(Element item, Time cursor, String voice) throws SAXException {
-            if (item.getTagName().equals("Spanner") && item.getAttribute("type").equals("TextLine")) {
-                spanners.textLine(item, staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, directions,
-                        directionStyle.lines());
-                return;
-            }
+            if (item.getTagName().equals("Spanner") && spanners.directionLine(item,
+                    staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, directions, directionStyle)) return;
             switch (item.getTagName()) {
                 case "FiguredBass" -> NativeFigures.read(item, cursor, division, directions);
-                case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
+                case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, harmonyDefaults, numbers);
                 case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions, directionStyle);
                 case "Ottava" -> {
@@ -374,7 +378,7 @@ final class MuseScore {
     private static Clef clef(String type) throws SAXException {
         return switch (type) {
             case "PERC", "PERC2" -> Clef.of("percussion", 3, 0);
-            case "TAB", "TAB4" -> Clef.of("TAB", 5, 0);
+            case "TAB", "TAB4" -> Clef.of(type, 5, 0);
             case "G", "G8va", "G8vb", "G15ma", "G15mb", "F", "F8va", "F8vb", "F15ma", "F15mb" ->
                     Clef.of(type.substring(0, 1), type.startsWith("G") ? 2 : 4, switch (type.substring(1)) {
                         case "8va" -> 1;

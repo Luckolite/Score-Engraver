@@ -145,6 +145,12 @@ final class HorizontalLayout {
         boolean reserveMarks(Event note, Chord chord, boolean tab, double size) {
             boolean startsSlide = false;
             if (!tab) for (String mark : note.marks()) {
+                var ornament = Articulations.beside(mark);
+                if (ornament != null) {
+                    if (ornament.incoming()) reserveBefore(ornament.reserve(chord) * size);
+                    else reserveAfter(ornament.reserve(chord) * size);
+                    continue;
+                }
                 var line = ChordLine.read(mark);
                 if (line == null) continue;
                 if (line.incoming()) reserveBefore(line.reserve(chord) * size);
@@ -593,13 +599,13 @@ final class HorizontalLayout {
     private record Opening(double width, double adjustment) {}
 
     private Opening systemOpening(int first, Grid grid) {
-        double header = 0, preferred = 0, minimumHeader = 0, late = 0;
+        double header = 0, preferred = 0, minimumHeader = 0;
+        var signs = new Signatures.Header(score, first, null);
         for (int staff = 0; staff < score.staves().size(); staff++) {
-            var signature = Signatures.start(score, staff, first);
+            var signature = signs.at(staff);
             double factor = score.systemLayout().staffSize(staff, first);
             // The late clef follows a possible opening repeat on every staff.
-            double measured = (signature.width() - signature.lateWidth()) * factor;
-            late = Math.max(late, signature.lateWidth() * factor);
+            double measured = signs.width(staff) * factor;
             header = Math.max(header, measured);
             preferred = Math.max(preferred, measured + signature.openingSpace() * factor);
             minimumHeader = Math.max(minimumHeader, measured - signature.openingInset() * factor);
@@ -612,7 +618,7 @@ final class HorizontalLayout {
         if (openingNote != null && openingNote.getKey().grace > 0) lead += GRACE_GAP;
         if (Barlines.opening(score.form(), first) > 0) minimumHeader = header;
         double adjustment = Math.max(minimumHeader, preferred - lead) - header;
-        return new Opening(header + late, adjustment);
+        return new Opening(header + signs.lateColumn(), adjustment);
     }
 
     private static double breakPenalty(double spare, boolean compact, boolean written, int first, int end,

@@ -98,7 +98,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 - **[Key changes](examples/key-changes.musicxml)** — Place cancellation naturals before or after a new key or ahead of its barline. Combine sharps and flats in a [custom key](examples/custom-keys.musicxml).
 - **[Interchangeable meters](examples/dual-meters.musicxml)** — Set two signatures side by side, in brackets or parentheses, or with an equals sign, hyphen or slash.
 - **[Direction brackets](examples/bracket-lines.musicxml)** — Carry overlapping instructions across systems with hooks, arrows and solid, dotted, dashed or wavy lines.
-- **[Pedal Study](examples/pedal-study.musicxml)** — Follow damper and sostenuto signs, retakes, release stars and interrupted lines.
+- **[Pedal Study](examples/pedal-study.musicxml)** — Follow damper and sostenuto signs, retakes, release stars and interrupted lines. Preserve [custom pedal hooks](examples/pedal-hooks.mscx).
 - **[Pedals, trills and text lines](examples/echoes.musicxml)** — Draw pedal changes, extend trills over their final note and continue instructions across page turns.
 - **[Metronome marks](examples/tempo.musicxml)** — Print dotted beats, parenthesized tempos and changes of pulse with a note value on each side of the equals sign.
 - **[Rehearsal marks](examples/rehearsals.musicxml)** — Frame rehearsal letters and staff instructions with all 15 MusicXML enclosure choices. Keep MuseScore frame overrides and unboxed labels.

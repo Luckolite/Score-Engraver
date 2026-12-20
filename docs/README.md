@@ -822,12 +822,15 @@ and `Svg.render(scene, font)`.
   can move its words to a separate row to preserve the hooks. Labels
   wider than the system wrap at word boundaries. A single oversized
   word scales down to stay inside the margins.
-  Native pedals and trills on the same staff
-  still require nonoverlapping spans of each kind.
+  NativeSpanners pairs pedals, trills and text lines by their linked musical
+  positions, so overlapping spans on one staff can end independently.
+  [Pedal hooks](../examples/pedal-hooks.mscx) demonstrates vertical, slanted,
+  double and open ends. Native lines keep their hook lengths, stroke width
+  and dash pattern. At a page turn, the line continues without a new hook.
   [Pedal Study](../examples/pedal-study.musicxml) shows MusicXML damper and
   sostenuto signs in full and abbreviated forms. A release star can replace
   the closing hook. Discontinue and resume leave the line open without a
-  lift or downstroke. Custom pedal hooks and playback effects remain unsupported.
+  lift or downstroke. These are print instructions and do not alter playback.
   [See the four-measure example](../examples/echoes.musicxml).
 * Directions imports timed expressions, staff text and system text. NativeText
   shares MuseScore inline formatting with lyrics. Adjacent MusicXML words

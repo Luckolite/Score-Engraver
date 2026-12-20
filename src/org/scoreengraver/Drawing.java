@@ -167,25 +167,27 @@ abstract class Drawing {
                 lineEnd(style.end(), endX, y, -arrow, style.width());
             }
             case PEDAL, PEDAL_HOOK -> {
-                double hook = y + (e.below() ? -1.15 : 1.15);
-                begin("Pedal", .12, false, false);
-                if (e.start() && e.kind() == Score.Extension.Kind.PEDAL_HOOK) {
-                    move(x, hook);
-                    line(x, y);
-                } else move(x, y);
-                double previous = x;
-                for (double offset : e.changes()) {
-                    double center = x + offset;
-                    double half = Math.min(.48, Math.min(center - previous, endX - center));
+                var style = e.line();
+                double room = (endX - x) / 2;
+                if (style.start().arrow() || style.end().arrow()) room = Math.min(.85, room);
+                double from = x + lineInset(style.start(), room);
+                double to = endX - lineInset(style.end(), room);
+                begin("Pedal", style.width(), false, style.stroke().fitted(to - from));
+                move(from, y);
+                double previous = from;
+                for (var notch : e.notches()) {
+                    double center = x + notch.offset();
+                    double half = Math.min(notch.reach(), Math.min(center - previous, to - center));
                     if (half <= 0) continue;
                     line(center - half, y);
-                    line(center, hook);
+                    line(center, y + notch.height());
                     line(center + half, y);
                     previous = center + half;
                 }
-                line(endX, y);
-                if (e.end()) line(endX, hook);
+                line(to, y);
                 end();
+                lineEnd(style.start(), x, y, room, style.width());
+                lineEnd(style.end(), endX, y, -room, style.width());
             }
             case RELEASE, PEDAL_SIGNS -> throw new IllegalArgumentException("Expected a line, not a sign");
         }

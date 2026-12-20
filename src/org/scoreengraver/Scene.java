@@ -107,14 +107,31 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
         double halfLabel() { return .5 * size() * TextMetrics.ems(label); }
     }
+    /** Signed pedal change height and horizontal reach in staff spaces. */
+    public record PedalChange(double offset, double height, double reach) {
+        static PedalChange standard(double offset, boolean below) {
+            return new PedalChange(offset, below ? -1.15 : 1.15, .48);
+        }
+    }
+
     /** One system fragment. Pedal change offsets are relative to its left end. */
     public record ExtensionLine(Score.Extension.Kind kind, double x, double endX, double y, boolean below,
-                                boolean start, boolean end, List<Double> changes, DirectionLine line) implements Ink {
+                                boolean start, boolean end, DirectionLine line, List<PedalChange> notches) implements Ink {
         public ExtensionLine(Score.Extension.Kind kind, double x, double endX, double y, boolean below,
                              boolean start, boolean end, List<Double> changes) {
-            this(kind, x, endX, y, below, start, end, changes, DirectionLine.standard(kind));
+            this(kind, x, endX, y, below, start, end, changes,
+                    kind.family() == Score.Extension.Kind.PEDAL
+                            ? DirectionLine.pedal(below, kind == Score.Extension.Kind.PEDAL_HOOK)
+                                    .fragment(start, end ? DirectionLine.PLAIN : null)
+                            : DirectionLine.standard(kind));
         }
-        public ExtensionLine { changes = List.copyOf(changes); }
+        public ExtensionLine(Score.Extension.Kind kind, double x, double endX, double y, boolean below,
+                             boolean start, boolean end, List<Double> changes, DirectionLine line) {
+            this(kind, x, endX, y, below, start, end, line,
+                    changes.stream().map(at -> PedalChange.standard(at, below)).toList());
+        }
+        public ExtensionLine { notches = List.copyOf(notches); }
+        public List<Double> changes() { return notches.stream().map(PedalChange::offset).toList(); }
     }
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
     /** Soft wrapping keeps the source text intact for selection and accessibility. */
@@ -180,12 +197,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                         0xe062, 0xe063, 0xe064, 0xe065, 0xe066 -> 2.8;
                 case 0xe069 -> 1.53;
                 case 0xe06d -> 1.65;
+                case 0xe06e -> 1.11;
                 default -> 0;
             };
         }
 
         double reach(int side) {
-            if (code >= 0xe050 && code <= 0xe06d) return verticalScale * switch (code) {
+            if (code >= 0xe050 && code <= 0xe06e) return verticalScale * switch (code) {
                 case 0xe050 -> side < 0 ? 4.40 : 2.64;
                 case 0xe051, 0xe052 -> side < 0 ? 4.40 : 3.52;
                 case 0xe053, 0xe054 -> side < 0 ? 5.28 : 2.64;
@@ -196,6 +214,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xe065, 0xe066 -> side < 0 ? 1.98 : 2.54;
                 case 0xe069 -> 1;
                 case 0xe06d -> side < 0 ? 3.06 : 3;
+                case 0xe06e -> side < 0 ? 2.02 : 2.04;
                 default -> .8;
             };
             if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return .724 * verticalScale;

@@ -51,9 +51,10 @@ final class ExtensionReader {
                         ? abbreviated ? PedalSign.S : PedalSign.SOST
                         : abbreviated ? PedalSign.P : PedalSign.PED;
                 var kind = !line ? PEDAL_SIGNS : sign ? PEDAL : PEDAL_HOOK;
-                add(out, time, new Extension(kind, START, number, mark), below, null);
+                add(out, time, new Extension(kind, START, number, mark, DirectionLine.pedal(below, !sign)), below, null);
             }
-            case "resume" -> add(out, time, PEDAL_HOOK, RESUME, number, below, null);
+            case "resume" -> add(out, time, new Extension(PEDAL_HOOK, RESUME, number,
+                    PedalSign.NONE, DirectionLine.pedal(below, false)), below, null);
             case "discontinue" -> add(out, time, PEDAL, DISCONTINUE, number, below, null);
             case "stop" -> {
                 var mark = !item.hasAttribute("sign") && !item.hasAttribute("line") ? PedalSign.DEFAULT
@@ -91,58 +92,32 @@ final class ExtensionReader {
         return !"no".equals(item.getAttribute("print-object"));
     }
 
-    static void closeTextLine(Time time, List<Direction> out, String number) {
-        add(out, time, DASHES, END, number, false, null);
+    static void closeNative(Extension.Kind family, Time time, List<Direction> out, String number) {
+        add(out, time, family, END, number, false, null);
     }
 
-    static void openTextLine(Element span, Time time, List<Direction> out, String number, DirectionLine.Defaults defaults) {
-        if (number(span, "visible", 1) == 0) return;
-        boolean below = text(span, "placement").equals("below");
-        var style = defaults.line(span, below);
+    static void openNative(Extension.Kind family, Element span, Time time, List<Direction> out, String number,
+                           Directions.NativeStyle defaults) {
+        String placement = text(span, "placement");
+        boolean below = placement.isEmpty() ? family == PEDAL : placement.equals("below");
+        if (family == PEDAL) {
+            var kind = number(span, "lineVisible", 1) == 0 ? PEDAL_SIGNS
+                    : number(span, "beginHookType", 0) != 0 ? PEDAL_HOOK : PEDAL;
+            add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT,
+                    defaults.pedals().line(span, below, true)), below, null);
+            return;
+        }
+        if (family == TRILL) {
+            var kind = text(span, "subtype").equals("prallprall") ? WAVE : TRILL;
+            add(out, time, kind, START, number, below, null);
+            return;
+        }
+        var style = defaults.lines().line(span, below);
         var kind = style.stroke().solid() ? SOLID : DASHES;
         var base = TextStyle.standard(Mark.WORDS);
         var label = new Direction(time, Mark.WORDS, NativeText.read(span, "beginText", base), below, base, -1, null);
         var words = new Extension.LineText(NativeText.read(span, "continueText", base),
                 NativeText.read(span, "endText", base), number(span, "lineVisible", 1) != 0);
         add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT, style, words), below, label);
-    }
-
-    static void nativeSpan(Element item, Time time, List<Direction> out) {
-        String type = item.getAttribute("type");
-        Extension.Kind family = switch (type) {
-            case "Pedal" -> PEDAL;
-            case "Trill" -> TRILL;
-            default -> null;
-        };
-        if (family == null) return;
-        if (has(item, "prev")) add(out, time, family, END, "", false, null);
-        for (Element span : children(item, type)) {
-            if (number(span, "visible", 1) == 0) continue;
-            String placement = text(span, "placement");
-            boolean below = placement.isEmpty() ? family == PEDAL : placement.equals("below");
-            var kind = family;
-            Direction label = null;
-            if (family == PEDAL) {
-                int hook = number(span, "beginHookType", 0);
-                if (hook == 2 && replaceRelease(out, time)) continue;
-                if (number(span, "lineVisible", 1) == 0) kind = PEDAL_SIGNS;
-                else if (hook != 0) kind = PEDAL_HOOK;
-            } else if (text(span, "subtype").equals("prallprall")) kind = WAVE;
-            add(out, time, kind, START, "", below, label);
-        }
-    }
-
-    // MuseScore pairs two slanted hooks at the exact beat of a pedal change.
-    private static boolean replaceRelease(List<Direction> out, Time time) {
-        for (int i = out.size() - 1; i >= 0; i--) {
-            Direction d = out.get(i);
-            if (d.time().equals(time) && d.extension() != null && d.extension().kind() == PEDAL
-                    && d.extension().action() == END) {
-                out.remove(i);
-                add(out, time, PEDAL, CHANGE, "", true, null);
-                return true;
-            }
-        }
-        return false;
     }
 }

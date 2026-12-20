@@ -20,6 +20,51 @@ final class ExtensionsTest {
         return scene.ink().stream().filter(i -> i instanceof Glyph g && g.code() == code).count();
     }
 
+    private static void nativePedals(Path file) throws Exception {
+        var hooks = lines(Layout.engrave(ScoreFiles.read(Path.of("examples/pedal-hooks.mscx")), 120));
+        require(hooks.size() == 4 && hooks.stream().allMatch(h -> h.line().width() == .17));
+        var vertical = hooks.get(0).line();
+        var slant = hooks.get(1).line();
+        var both = hooks.get(2).line();
+        require(vertical.start().up() == 2 && vertical.end().up() == 2.5 && vertical.start().inset() == 0);
+        require(slant.start().inset() == .8 && slant.end().inset() == 1);
+        require(!both.stroke().solid() && both.start().up() == 2 && both.start().down() == 2);
+        require(both.end().equals(DirectionLine.End.NONE));
+        require(hooks.get(3).line().end().up() == 2.5 && hooks.get(3).line().end().down() == 2.5);
+
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String first = """
+                <Spanner type="Pedal"><Pedal><beginHookType>1</beginHookType></Pedal>
+                  <next><location><fractions>1/2</fractions></location></next></Spanner>
+                """;
+        String stop = """
+                <Spanner type="Pedal"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+                """;
+        String source = "<museScore><Score><Style><pedalHookHeight>1.8</pedalHookHeight>"
+                + "<pedalLineWidth>0.2</pedalLineWidth></Style><Staff><Measure><voice>"
+                + first + chord + first + chord + stop + chord + stop + chord + "</voice></Measure></Staff></Score></museScore>";
+        for (String type : List.of("Pedal", "Trill")) {
+            Files.writeString(file, source.replace("Pedal", type));
+            var scene = Layout.engrave(ScoreFiles.read(file), 96);
+            var spans = lines(scene);
+            require(spans.size() == 2 && spans.get(0).x() < spans.get(1).x());
+            require(spans.get(0).endX() < spans.get(1).endX() && spans.get(0).y() != spans.get(1).y());
+            if (type.equals("Pedal")) require(spans.get(0).line().start().up() == 1.8
+                    && spans.get(0).line().width() == .2);
+        }
+        String split = "</voice><LayoutBreak><subtype>page</subtype></LayoutBreak></Measure><Measure><voice>";
+        Files.writeString(file, source.replace(first + chord + first + chord + stop + chord + stop + chord,
+                first.replace("<fractions>1/2</fractions>", "<measures>1</measures><fractions>1/4</fractions>")
+                + chord.repeat(4) + split + chord + stop.replace("<fractions>-1/2</fractions>",
+                "<measures>-1</measures><fractions>-1/4</fractions>") + chord.repeat(3)));
+        var score = ScoreFiles.read(file);
+        var pages = Layout.pages(score, score.paper());
+        var before = lines(pages.get(0).scene()).get(0).line();
+        var after = lines(pages.get(1).scene()).get(0).line();
+        require(before.start().up() == 1.8 && before.end().equals(DirectionLine.End.NONE));
+        require(after.start().equals(DirectionLine.End.NONE) && after.end().up() == 1.8);
+    }
+
     private static void pedalStudy(Path file) throws Exception {
         Path study = Path.of("examples/pedal-study.musicxml");
         var scene = Layout.engrave(ScoreFiles.read(study), 120);
@@ -186,6 +231,7 @@ final class ExtensionsTest {
         nativeLines(file);
         brackets(file);
         pedalStudy(file);
+        nativePedals(file);
         String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><type>half</type>";
         String plain = note + "</note>";
         String start = note + """
@@ -255,6 +301,8 @@ final class ExtensionsTest {
         Scene scene = Layout.engrave(ScoreFiles.read(file), 80);
         require(lines(scene).size() == 2 && symbols(scene, 0xe566) == 2);
         require(symbols(scene, 0xe650) == 2 && symbols(scene, 0xe655) == 1);
-        require(lines(scene).stream().anyMatch(e -> e.kind() == PEDAL && e.changes().size() == 1));
+        var change = lines(scene).stream().filter(e -> e.kind() == PEDAL).findFirst().orElseThrow();
+        require(change.notches().size() == 1 && change.notches().get(0).height() == -1.2);
+        require(change.line().end().up() == 1.2);
     }
 }

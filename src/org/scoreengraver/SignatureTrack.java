@@ -49,7 +49,7 @@ final class SignatureTrack {
     void clef(Time time, Clef value) {
         if (!printClef) value = value.hide();
         value = value.scaledChange(clefScale);
-        change(time).clef = firstTabOnly && value.glyph() == 0xe06d ? value.firstOnly() : value;
+        change(time).clef = firstTabOnly && value.tablature() ? value.firstOnly() : value;
     }
     void key(Time time, KeySignature value) {
         change(time).key = printKey || value.hidden() ? value : new KeySignature(value.fifths(), value.naturals(),
@@ -101,7 +101,7 @@ final class SignatureTrack {
             current = next;
         }
         pending.clear();
-        boolean tab = result.firstEntry().getValue().clef().glyph() == 0xe06d;
+        boolean tab = result.firstEntry().getValue().clef().tablature();
         boolean percussion = result.firstEntry().getValue().clef().percussion();
         int count = tab ? (lines == 0 ? 6 : lines) : percussion && lines != 0 ? lines : 5;
         return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch,

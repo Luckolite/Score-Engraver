@@ -13,6 +13,9 @@ import static org.scoreengraver.Xml.*;
 /** Merge redundant per-part markings into score-wide boundaries. */
 final class FormReader {
     private final Map<Integer, Integer> rests = new TreeMap<>();
+    private final Set<Integer> hiddenBarlines = new HashSet<>();
+
+    void hideBarlines(int staff) { hiddenBarlines.add(staff); }
 
     void rest(int bar, int length) {
         if (bar >= 0 && length > 0) rests.merge(bar, length, Math::min);
@@ -30,7 +33,8 @@ final class FormReader {
 
     private Form finish(int count, boolean keyWarnings, boolean meterWarnings) {
         rules.putIfAbsent(count, Rule.FINAL);
-        return new Form(rules, forwards, endings.values().stream().toList(), rests, keyWarnings, meterWarnings);
+        return new Form(rules, forwards, endings.values().stream().toList(), rests,
+                keyWarnings, meterWarnings, hiddenBarlines);
     }
 
     private enum DoubleRule {

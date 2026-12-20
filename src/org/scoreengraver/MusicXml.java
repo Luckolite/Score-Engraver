@@ -398,6 +398,13 @@ public final class MusicXml {
                     for (var technique : children(group, null)) endpoint(technique, endpoints, part, voice, slurs, divisions, false);
                     continue;
                 }
+                if (group.getTagName().equals("other-notation")) {
+                    if (group.getAttribute("type").equals("single") && !"no".equals(group.getAttribute("print-object"))) {
+                        String name = Articulations.explicit(group.getAttribute("smufl"), group.getAttribute("placement"));
+                        if (name != null) marks.add(name);
+                    }
+                    continue;
+                }
                 if (group.getTagName().equals("accidental-mark")) {
                     if (!"no".equals(group.getAttribute("print-object")))
                         marks.add(OrnamentSigns.standalone(group));
@@ -416,6 +423,10 @@ public final class MusicXml {
                     if (name.equals("detached-legato")) {
                         marks.add(Articulations.placed("staccato", side));
                         name = "tenuto";
+                    } else if (name.equals("other-ornament") || name.equals("other-articulation")) {
+                        name = Articulations.explicit(mark.getAttribute("smufl"), side);
+                        if (name == null) continue;
+                        side = "";
                     } else name = Articulations.musicXml(mark);
                     if (group.getTagName().equals("ornaments")) name = OrnamentSigns.following(mark).attach(name);
                     marks.add(Articulations.placed(name, side));

@@ -311,6 +311,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             return scale == changeScale ? this : new Clef(bottomStep, glyph, line, hidden, repeat, scale);
         }
         boolean percussion() { return glyph == 0xe069; }
+        boolean tablature() { return glyph == 0xe06d || compactTab(); }
+        boolean compactTab() { return glyph == 0xe06e; }
         static Clef of(String sign, int line, int octave) {
             if (sign.equals("none")) return of("G", 2, 0).hide();
             if (sign.equals("percussion")) return new Clef(DrumMap.CENTER - 4, 0xe069, 3);
@@ -318,13 +320,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                 case "G" -> 32;
                 case "F" -> 24;
                 case "C" -> 28;
-                case "TAB" -> 0;
+                case "TAB", "TAB4" -> 0;
                 default -> throw new IllegalArgumentException("Unsupported clef " + sign);
             };
             int glyph = switch (sign) {
                 case "G" -> octaveGlyph(0xe050, octave);
                 case "F" -> octaveGlyph(0xe062, octave);
                 case "TAB" -> 0xe06d;
+                case "TAB4" -> 0xe06e;
                 default -> octave == -1 ? 0xe05d : 0xe05c;
             };
             return new Clef(reference - 2 * (line - 1) + 7 * octave, glyph, line);

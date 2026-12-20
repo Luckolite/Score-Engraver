@@ -16,8 +16,18 @@ final class ExtensionLines {
     private static final double PEDAL_DEPTH = 2.2;
 
     private record Key(Extension.Kind family, String number) {}
-    private record Span(Direction opening, double x, boolean first, List<Double> changes) {
-        Span(Direction opening, double x, boolean first) { this(opening, x, first, new ArrayList<>()); }
+    private record Span(Direction opening, double x, boolean first, List<PedalChange> changes, DirectionLine line) {
+        Span(Direction opening, double x, boolean first) {
+            this(opening, x, first, new ArrayList<>(), opening.extension().line());
+        }
+
+        Span continuation(double left) { return new Span(opening, left, false, new ArrayList<>(), line); }
+
+        Span change(double at, DirectionLine next) {
+            changes.add(new PedalChange(at, line.end().down() - line.end().up(), line.end().inset()));
+            var joined = new DirectionLine(line.stroke(), false, line.start(), next.end(), line.width());
+            return new Span(opening, x, first, changes, joined);
+        }
     }
 
     private final Map<Key, Span> open = new LinkedHashMap<>();
@@ -26,7 +36,7 @@ final class ExtensionLines {
 
     void draw(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
               double top, double height) {
-        open.replaceAll((key, span) -> new Span(span.opening, left, false));
+        open.replaceAll((key, span) -> span.continuation(left));
         drawGroup(items, ink, ranges, left, right, top, height, false);
         if (open.keySet().stream().noneMatch(key -> key.family == PEDAL)
                 && items.stream().map(item -> item.direction().extension())
@@ -38,7 +48,10 @@ final class ExtensionLines {
 
     private void drawGroup(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
                            double top, double height, boolean pedals) {
-        for (Located item : items) {
+        java.util.Set<Integer> joined = null;
+        for (int i = 0; i < items.size(); i++) {
+            if (joined != null && joined.contains(i)) continue;
+            Located item = items.get(i);
             Direction d = item.direction();
             Extension e = d.extension();
             if (e == null || e.kind() == FIGURE || (e.kind().family() == PEDAL) != pedals) continue;
@@ -54,11 +67,23 @@ final class ExtensionLines {
                 }
                 case CHANGE -> {
                     Span span = open.get(key);
-                    if (span != null) span.changes.add(x);
+                    if (span != null) span.changes.add(PedalChange.standard(x, span.opening.below()));
                 }
                 case END, DISCONTINUE -> {
                     Span span = open.remove(key);
                     if (span == null) continue;
+                    // Adjacent slanted hooks form a pedal change. Keep each
+                    // native link independent until both sides are known.
+                    if (pedals && span.line.end().inset() > 0 && !span.line.end().arrow()) {
+                        int next = matchingHook(items, i, span, joined);
+                        if (next >= 0) {
+                            if (joined == null) joined = new java.util.HashSet<>();
+                            joined.add(next);
+                            var start = items.get(next).direction().extension();
+                            open.put(new Key(PEDAL, start.number()), span.change(x, start.line()));
+                            continue;
+                        }
+                    }
                     boolean signs = span.opening.extension().kind() == PEDAL_SIGNS;
                     if (!signs) fragment(span, x, e, left, right, ink, ranges, top, height);
                     else if (e.action() == Extension.Action.END && e.sign() != Extension.PedalSign.NONE)
@@ -71,6 +96,20 @@ final class ExtensionLines {
             if ((kind.family() == PEDAL) == pedals && kind != PEDAL_SIGNS)
                 fragment(span, right, null, left, right, ink, ranges, top, height);
         }
+    }
+
+    private static int matchingHook(List<Located> items, int index, Span span, java.util.Set<Integer> joined) {
+        double x = items.get(index).x();
+        for (int i = index + 1; i < items.size() && items.get(i).x() == x; i++) {
+            if (joined != null && joined.contains(i)) continue;
+            Direction d = items.get(i).direction();
+            Extension e = d.extension();
+            if (e != null && e.kind() == PEDAL_HOOK && e.action() == Extension.Action.START
+                    && d.below() == span.opening.below() && e.line().start().inset() > 0
+                    && e.line().start().equals(span.line.end()) && e.line().stroke().equals(span.line.stroke())
+                    && e.line().width() == span.line.width()) return i;
+        }
+        return -1;
     }
 
     /** Printed widths and vertical clearance in staff spaces at the selected scale. */
@@ -150,7 +189,17 @@ final class ExtensionLines {
         double depth = kind.family() == PEDAL ? PEDAL_DEPTH : prefix > 0 ? mark.depth() : .65;
         double edge = edge(ranges, span.x, extent, d.below(), top, height);
         var signs = span.first ? d.extension().ornamentSigns() : OrnamentSigns.NONE;
+        var line = span.line.fragment(span.first, closed && !lift ? closing.line() : null);
         double above = signs.depth(false), under = signs.depth(true);
+        if (kind.family() == PEDAL) {
+            double up = line.above(), down = line.below();
+            for (var change : span.changes) {
+                up = Math.max(up, -change.height());
+                down = Math.max(down, change.height());
+            }
+            above = Math.max(above, up - (d.below() ? depth : 0));
+            under = Math.max(under, down - (d.below() ? 0 : depth));
+        }
         double bottom = d.below() ? edge + .7 + depth + above : edge - .7 - under;
         double y = bottom - depth / 2;
         if (prefix > 0) mark.draw(ink, span.x, bottom);
@@ -164,8 +213,9 @@ final class ExtensionLines {
         }
         if (lineEnd > start) {
             if (kind.family() == PEDAL) y = d.below() ? bottom : bottom - depth;
-            var offsets = span.changes.stream().filter(x -> x > start && x < lineEnd).map(x -> x - start).toList();
-            ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, closed && !lift, offsets));
+            var notches = span.changes.stream().filter(c -> c.offset() > start && c.offset() < lineEnd)
+                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach())).toList();
+            ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, closed && !lift, line, notches));
         }
     }
 

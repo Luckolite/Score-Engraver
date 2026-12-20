@@ -6,7 +6,13 @@ import java.util.Set;
 
 /** Boundary indices count completed measures. Ending spans are half-open. */
 public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
-                   Map<Integer, Integer> multipleRests, boolean doubleKeyWarnings, boolean doubleMeterWarnings) {
+                   Map<Integer, Integer> multipleRests, boolean doubleKeyWarnings, boolean doubleMeterWarnings,
+                   Set<Integer> hiddenBarlines) {
+    public Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
+                Map<Integer, Integer> multipleRests, boolean doubleKeyWarnings, boolean doubleMeterWarnings) {
+        this(rules, forwards, endings, multipleRests, doubleKeyWarnings, doubleMeterWarnings, Set.of());
+    }
+
     public Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
                 Map<Integer, Integer> multipleRests) {
         this(rules, forwards, endings, multipleRests, true, false);
@@ -20,6 +26,7 @@ public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending>
     public record Ending(int first, int end, String label, boolean closed) {}
 
     public Form {
+        hiddenBarlines = Set.copyOf(hiddenBarlines);
         multipleRests = Map.copyOf(multipleRests);
         rules = Map.copyOf(rules);
         forwards = Set.copyOf(forwards);

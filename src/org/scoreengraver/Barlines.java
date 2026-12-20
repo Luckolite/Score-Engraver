@@ -75,7 +75,8 @@ final class Barlines {
 
     private double dynamicStart(int bar, int staff, boolean below, Score score) {
         int join = below ? staff : staff - 1;
-        if (bar == first || (!score.joinedBarlines().contains(join) && !score.mensurstriche().contains(join)))
+        if (bar == first || !forward(bar - first) && form.hiddenBarlines().contains(join)
+                || (!score.joinedBarlines().contains(join) && !score.mensurstriche().contains(join)))
             return Double.NEGATIVE_INFINITY;
         int index = bar - first;
         if (forward(index)) {
@@ -148,15 +149,24 @@ final class Barlines {
                             && !score.joinedBarlines().contains(staff)) continue;
                 }
                 double start = connected(score.joinedBarlines(), above, staff) ? bottoms[above] : top;
+                boolean hidden = form.hiddenBarlines().contains(staff);
                 double center = (top + bottom) / 2;
                 if (forward) {
                     double opening = openingX(i);
                     boolean combined = shared(rule) && opening == x;
                     double axis = combined ? x - .25 : opening + .25;
+                    // The opening repeat survives even when its closing partner is suppressed.
                     if (!combined) stroke(ink, axis, start, bottom, HEAVY);
+                    else if (hidden) stroke(ink, axis, top, bottom, HEAVY);
                     stroke(ink, axis + REPEAT_DISTANCE, start, bottom, LIGHT);
                     dots(ink, axis + 1.35, center);
                     if (!shared(rule)) continue;
+                }
+                // The upper staff owns the join down to this staff's top line.
+                if (above >= 0 && form.hiddenBarlines().contains(above)) start = top;
+                if (hidden) {
+                    if (start == top) continue;
+                    bottom = top;
                 }
                 switch (rule) {
                     case SINGLE -> stroke(ink, x, start, bottom, LIGHT);
@@ -166,7 +176,7 @@ final class Barlines {
                         double right = rule == Rule.DOUBLE || rule == Rule.REVERSE ? LIGHT : HEAVY;
                         stroke(ink, x - right / 2, start, bottom, right);
                         stroke(ink, x - right - SEPARATION - left / 2, start, bottom, left);
-                        if (rule == Rule.BACKWARD) dots(ink, x - 1.6, center);
+                        if (!hidden && rule == Rule.BACKWARD) dots(ink, x - 1.6, center);
                     }
                     case NONE -> { }
                 }

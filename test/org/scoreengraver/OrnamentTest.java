@@ -61,6 +61,9 @@ final class OrnamentTest {
                 }
             }
         }
+        namedSymbols();
+        historicalSigns();
+        besideNotes();
         delayed();
         accidentals();
     }
@@ -127,5 +130,100 @@ final class OrnamentTest {
                 || Math.abs(glyphs.get(0).x() + .92 - (first + last) / 2) > .01
                 || glyphs.get(1).x() <= last || glyphs.get(1).x() + 1.84 >= scene.width())
             throw new AssertionError("Delayed turns should stay in voice and within the final bar " + glyphs);
+    }
+
+    private static void namedSymbols() throws Exception {
+        String xml = """
+                <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations>
+                  <articulations><other-articulation smufl="articAccentAbove"/></articulations>
+                  <other-notation type="single" smufl="articAccentAbove"/>
+                  <other-notation type="single" smufl="articTenutoBelow" print-object="no"/>
+                </notations></note>
+                <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><other-articulation smufl="articStaccatoAbove" placement="below"/>
+                </articulations></notations></note>
+                <note><pitch><step>F</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><ornaments><other-ornament smufl="ornamentTurnInverted"/></ornaments></notations></note>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><ornaments><turn/></ornaments>
+                  <other-notation type="single" smufl="ornamentTurn" placement="above"/>
+                </notations></note>""";
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice>
+                <Chord><durationType>quarter</durationType><Note><pitch>62</pitch>
+                  <Symbol><name>articAccentAbove</name></Symbol>
+                  <Symbol><name>articTenutoBelow</name><visible>0</visible></Symbol>
+                </Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>64</pitch>
+                  <Symbol><name>articStaccatoBelow</name></Symbol></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>65</pitch>
+                  <Symbol><name>ornamentTurnInverted</name></Symbol></Note></Chord>
+                <Chord><durationType>quarter</durationType><Ornament><subtype>ornamentTurn</subtype></Ornament>
+                  <Note><pitch>67</pitch><Symbol><name>ornamentTurn</name><placement>above</placement></Symbol></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>""";
+        var nativeScore = MuseScore.read(Xml.parse(input(nativeXml)), null);
+        var expected = List.of(0xe4a0, 0xe4a3, 0xe568, 0xe567);
+        for (var scene : List.of(engrave(xml, 90), Layout.engrave(nativeScore, 90)))
+            if (!marks(scene).stream().map(Glyph::code).toList().equals(expected))
+                throw new AssertionError("Named marks and placement " + marks(scene));
+    }
+
+    private static void historicalSigns() throws Exception {
+        var names = List.of("ornamentPrecompDescendingSlide", "ornamentPrecompTurnTrillBach",
+                "ornamentPrecompSlideTrillSuffixMuffat", "ornamentPrecompCadenceUpperPrefixTurn",
+                "ornamentPrecompDoubleCadenceUpperPrefixTurn", "ornamentPinceCouperin", "ornamentSchleifer");
+        var expected = List.of(0xe5b1, 0xe5b7, 0xe5ba, 0xe5c2, 0xe5c4, 0xe588, 0xe587);
+        var xml = new StringBuilder();
+        var nativeXml = new StringBuilder("<museScore><Score><Staff><Measure><voice>");
+        for (String name : names) {
+            xml.append("<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>"
+                    + "<notations><ornaments><other-ornament smufl='" + name
+                    + "' placement='below'/></ornaments></notations></note>");
+            nativeXml.append("<Chord><durationType>quarter</durationType><Ornament><subtype>" + name
+                    + "</subtype><direction>down</direction></Ornament><Note><pitch>69</pitch></Note></Chord>");
+        }
+        nativeXml.append("</voice></Measure></Staff></Score></museScore>");
+        var score = MuseScore.read(Xml.parse(input(nativeXml.toString())), null);
+        for (var scene : List.of(engrave(xml.toString(), 120), Layout.engrave(score, 120))) {
+            var signs = marks(scene);
+            if (!signs.stream().map(Glyph::code).toList().equals(expected))
+                throw new AssertionError("Historical signs " + signs);
+            for (var sign : signs)
+                if (sign.y() - sign.reach(-1) <= scene.anchors().get(0).top() + 4)
+                    throw new AssertionError("Ornament extends into staff " + sign);
+        }
+    }
+
+    private static void besideNotes() throws Exception {
+        String note = """
+                <note><pitch><step>F</step>%s<octave>4</octave></pitch><duration>%s</duration><type>%s</type>%s
+                <notations><ornaments><other-ornament smufl="%s" placement="%s"/></ornaments></notations></note>""";
+        String notes = "<attributes><divisions>2</divisions></attributes>"
+                + note.formatted("", "3", "quarter", "<dot/>", "ornamentHookAfterNote", "above")
+                + note.formatted("<alter>1</alter>", "2", "quarter", "<accidental>sharp</accidental>",
+                        "ornamentDoubleObliqueLinesBeforeNote", "above")
+                + note.formatted("", "1", "eighth", "<stem>up</stem>", "ornamentObliqueLineAfterNote", "above")
+                + note.formatted("", "2", "quarter", "", "ornamentObliqueLineHorizBeforeNote", "below");
+        var scene = engrave(notes, 44);
+        var signs = marks(scene);
+        if (!signs.stream().map(Glyph::code).toList().equals(List.of(0xe576, 0xe57d, 0xe57c, 0xe57f)))
+            throw new AssertionError("Side ornament order " + signs);
+        var ink = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        var dot = ink.stream().filter(g -> g.code() == 0xe1e7).findFirst().orElseThrow();
+        var sharp = ink.stream().filter(Glyph::noteAccidental).findFirst().orElseThrow();
+        if (signs.get(0).x() < dot.x() + .4 || signs.get(1).x() + Articulations.symbol(0xe57d).width() >= sharp.x())
+            throw new AssertionError("Ornament touches a dot or accidental");
+        double end = 0;
+        for (int i = 0; i < signs.size(); i++) {
+            var sign = signs.get(i);
+            var head = scene.anchors().get(i);
+            if (sign.x() <= end) throw new AssertionError("Side ornaments overlap " + signs);
+            end = sign.x() + Articulations.symbol(sign.code()).width();
+            if (i % 2 == 0 ? sign.x() <= head.headX() + 1.2 : end >= head.headX() - .65)
+                throw new AssertionError("Side ornament overlaps chord " + sign);
+            if (i == 3 ? sign.y() <= head.y() : sign.y() >= head.y())
+                throw new AssertionError("Side ornament placement " + sign);
+        }
     }
 }

@@ -14,6 +14,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     static final double GAP = .5;
     // Keep a common planning width for aligned meters and courtesy changes.
     private static final double KEY_SLOT = 1.1;
+    private static final double CLEF_COLUMN = 4.5;
     static final double KEY_LEDGER_PAD = .3;
     private static final int[] SHARPS = {8, 5, 9, 6, 3, 7, 4};
     private static final int[] FLATS = {4, 7, 3, 6, 2, 5, 1};
@@ -176,19 +177,42 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private double clefWidth() {
         if (!clef()) return 0;
-        return system ? 4.5 : smallWidth(current.clef());
+        return system ? CLEF_COLUMN : smallWidth(current.clef());
     }
 
     double lateWidth() { return lateClef == null ? 0 : smallWidth(lateClef); }
 
-    static double lateColumn(Score score, int first) {
-        double width = 0;
-        for (int staff = 0; staff < score.staves().size(); staff++) {
-            if (score.staves().get(staff).get(first).courtesy().clefAfterBarline())
-                width = Math.max(width, start(score, staff, first).lateWidth()
-                        * score.systemLayout().staffSize(staff, first));
+    /** A hidden clef leaves the key and meter in their shared system columns. */
+    static final class Header {
+        private final Signatures[] signs;
+        private boolean hasClef;
+        private double late;
+
+        Header(Score score, int first, java.util.BitSet opening) {
+            // During line breaking the set of printed staves is not yet known.
+            signs = new Signatures[score.staves().size()];
+            for (int staff = 0; staff < signs.length; staff++) {
+                Signatures sign = signs[staff] = start(score, staff, first);
+                if (opening == null || opening.get(staff)) hasClef |= sign.clef();
+                late = Math.max(late, sign.lateWidth() * score.systemLayout().staffSize(staff, first));
+            }
         }
-        return width;
+
+        Signatures at(int staff) { return signs[staff]; }
+        double lateColumn() { return late; }
+
+        double width(int staff) {
+            Signatures s = at(staff);
+            double space = s.width() - s.lateWidth();
+            if (s.clef() || !s.meter() && s.keyWidth() == 0) return space;
+            return space + (hasClef ? CLEF_COLUMN : .68);
+        }
+
+        void draw(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
+            Signatures s = at(staff);
+            s.drawHeader(ink, left, top, rule, multiple, hasClef);
+            s.drawLateClef(ink, late, top);
+        }
     }
 
     double width() {
@@ -235,32 +259,25 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return meter() ? MeterLayout.width(current.meter()) : 0;
     }
 
-    /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
-    void drawOpening(List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
-        drawHeader(ink, left, top, rule, multiple);
-        drawLateClef(ink, late, top);
-    }
-
     private void drawLateClef(List<Ink> ink, double left, double top) {
         if (lateClef == null) return;
         double y = tab ? top + height / 2 : top + 5 - lateClef.line();
         ink.add(new Glyph(lateClef.glyph(), left + .25, y, lateClef.changeScale()));
     }
 
-    private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple) {
-        if (!clef()) {
-            draw(ink, left, top);
-            return;
-        }
-        double origin = left + .75 + (rule ? .18 : 0);
-        placeClef(ink, origin, top);
+    /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
+    private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef) {
+        double edge = left + (rule ? .18 : 0);
+        double origin = edge + .75;
+        if (clef()) placeClef(ink, origin, top);
         boolean soloTreble = !multiple && current.clef().glyph() == 0xe050;
-        double keyLeft = origin + (soloTreble ? 3.31 : 3.41);
+        double keyLeft = hasClef ? origin + (soloTreble ? 3.31 : 3.41) : edge + .5;
         drawKey(ink, keyLeft, top);
         if (!meter()) return;
         double meterLeft;
         if (keyWidth() == 0) {
-            meterLeft = origin + (tab && !multiple ? 2.7 : soloTreble ? 3.58 : 3.6);
+            double tabAdvance = current.clef().compactTab() ? 2.12 : 2.7;
+            meterLeft = !hasClef ? edge + .6 : origin + (tab && !multiple ? tabAdvance : soloTreble ? 3.58 : 3.6);
         } else if (current.fifths() != 0 && cancellations() == 0) {
             boolean sharp = current.fifths() > 0;
             meterLeft = keyLeft + (Math.abs(current.fifths()) - 1) * (sharp ? 1.1 : 1.11)

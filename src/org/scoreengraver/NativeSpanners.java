@@ -28,7 +28,7 @@ final class NativeSpanners {
     private record Open(int id, Point start, Point end) {}
     private record Link(Point start, Point end) {}
     private final Links slurs = new Links();
-    private final Links textLines = new Links();
+    private final Map<String, Links> lines = new HashMap<>();
     Map<Element, List<Endpoint>> legacySlurs = Map.of();
 
     private static final class Links {
@@ -71,18 +71,29 @@ final class NativeSpanners {
         }
     }
 
-    void textLine(Element item, int track, int bar, Time time, List<Direction> out, DirectionLine.Defaults defaults)
-            throws SAXException {
+    boolean directionLine(Element item, int track, int bar, Time time, List<Direction> out,
+                          Directions.NativeStyle defaults) throws SAXException {
+        String type = item.getAttribute("type");
+        Extension.Kind family = switch (type) {
+            case "TextLine" -> Extension.Kind.DASHES;
+            case "Pedal" -> Extension.Kind.PEDAL;
+            case "Trill" -> Extension.Kind.TRILL;
+            default -> null;
+        };
+        if (family == null) return false;
+        Links links = lines.computeIfAbsent(type, ignored -> new Links());
         var here = new Point(track, bar, time, 0);
         for (var prev : children(item, "prev")) {
-            int id = textLines.finish(here, here.relative(prev));
-            ExtensionReader.closeTextLine(time, out, Integer.toString(id));
+            int id = links.finish(here, here.relative(prev));
+            ExtensionReader.closeNative(family, time, out, Integer.toString(id));
         }
-        for (var line : children(item, "TextLine")) {
+        for (var line : children(item, type)) {
             var next = children(item, "next");
-            int id = textLines.begin(here, next.isEmpty() ? null : here.relative(next.get(0)));
-            ExtensionReader.openTextLine(line, time, out, Integer.toString(id), defaults);
+            int id = links.begin(here, next.isEmpty() ? null : here.relative(next.get(0)));
+            if (number(item, "visible", 1) != 0 && number(line, "visible", 1) != 0)
+                ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
         }
+        return true;
     }
 
     List<Endpoint> read(Element chord, Element note, int track, int bar, Time time, int grace) throws SAXException {

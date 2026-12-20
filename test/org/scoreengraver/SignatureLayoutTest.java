@@ -12,6 +12,8 @@ final class SignatureLayoutTest {
         inheritedSigns();
         doubleRules();
         staffSigns();
+        staffBarlines();
+        hiddenClefSpace();
         clefSide();
         courtesySignatures();
         boundarySignatures();
@@ -88,6 +90,60 @@ final class SignatureLayoutTest {
                     .mapToDouble(op -> ((Scene.Glyph) op).x()).max().orElseThrow();
             check(bass.x() > dots + .4, "clef clears forward repeat dots");
         }
+    }
+
+    private static void hiddenClefSpace() throws Exception {
+        String first = """
+                <Measure><voice><KeySig><concertKey>1</concertKey></KeySig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure>
+                """;
+        String xml = """
+                <museScore><Score><Style><startBarlineSingle>1</startBarlineSingle></Style><Part>
+                <Staff id="1"><StaffType group="pitched"><clef>0</clef></StaffType></Staff>%s</Part>
+                <Staff id="1">%s</Staff>%s</Score></museScore>
+                """;
+        for (boolean mixed : List.of(false, true)) {
+            var score = nativeScore(xml.formatted(mixed ? "<Staff id='2'/>" : "", first,
+                    mixed ? "<Staff id='2'>" + first + "</Staff>" : ""));
+            var scene = Layout.engrave(score, 120);
+            double left = scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX())
+                    .mapToDouble(op -> ((Scene.Line) op).x()).min().orElseThrow();
+            var keys = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe262)
+                    .mapToDouble(op -> ((Scene.Glyph) op).x()).toArray();
+            check(keys.length == (mixed ? 2 : 1) && keys[0] - left > .6
+                    && (mixed ? keys[0] == keys[1] && keys[0] - left > 4 : keys[0] - left < 1),
+                    "a suppressed clef clears the opening rule and respects the neighboring clef column");
+        }
+    }
+
+    private static void staffBarlines() throws Exception {
+        String xml = """
+                <museScore><Score><Part>
+                <Staff id="1"><barLineSpan>%d</barLineSpan><StaffType group="pitched"><barlines>%d</barlines></StaffType></Staff>
+                <Staff id="2"><StaffType group="pitched"><barlines>%d</barlines></StaffType></Staff></Part>
+                <Staff id="1">%s</Staff><Staff id="2">%s</Staff></Score></museScore>
+                """;
+        String bars = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>".repeat(2);
+        for (int join : List.of(0, 1)) for (int upper : List.of(0, 1)) for (int lower : List.of(0, 1)) {
+            var scene = Layout.engrave(nativeScore(xml.formatted(join, upper, lower, bars, bars)), 120);
+            var rules = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> !l.stem() && l.x() == l.endX()).toList();
+            check(rules.size() == 1 + 3 * (upper + lower + join * upper * (1 - lower)),
+                    "staff barlines preserve the group opener and authored joins");
+            check(rules.stream().filter(l -> l.endY() - l.y() > 4.01).count() == 1 + 3 * join * upper,
+                    "join to next staff top belongs to the upper staff");
+        }
+        String repeat = """
+                <museScore><Score><Part><Staff id="1"><StaffType group="pitched"><barlines>0</barlines>
+                </StaffType></Staff></Part><Staff id="1">
+                <Measure><endRepeat>2</endRepeat><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>
+                <Measure><startRepeat/><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>
+                </Staff></Score></museScore>
+                """;
+        var scene = Layout.engrave(nativeScore(repeat), 120);
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044).count() == 2
+                && scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()).count() == 2,
+                "a combined repeat retains just its opening sign when the staff hides closing barlines");
     }
 
     private static void staffSigns() throws Exception {

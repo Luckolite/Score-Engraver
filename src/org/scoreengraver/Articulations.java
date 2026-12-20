@@ -12,6 +12,27 @@ import static org.scoreengraver.Scene.*;
 record Articulations(Set<String> marks, Chord chord, double x, double high, double low) {
     record Symbol(int code, double width, double ascent, double descent) {
         boolean ornament() { return code >= 0xe567 && code <= 0xe5c8; }
+        boolean beside() { return code == 0xe575 || code == 0xe576 || code >= 0xe579 && code <= 0xe580; }
+        boolean incoming() { return (code & 1) != 0; }
+
+        // Chord bearings already include displaced heads, accidentals, dots and parentheses.
+        double flank(Chord chord) {
+            if (incoming()) return chord.before();
+            double right = chord.after() - chord.shift();
+            if (chord.direction() > 0 && chord.event().value() >= 8 && !chord.event().style().placement().stemless())
+                right = Math.max(right, chord.right() + Chord.FLAG_WIDTH * chord.size());
+            return right;
+        }
+
+        double reserve(Chord chord) { return flank(chord) + (width + .45) * chord.size(); }
+    }
+
+    static Symbol beside(String mark) {
+        int start = mark.indexOf(':') + 1;
+        if (!mark.startsWith("ornament", start)) return null;
+        int end = mark.indexOf('|');
+        var symbol = SYMBOLS.get(mark.substring(start, end < 0 ? mark.length() : end));
+        return symbol != null && symbol.beside() ? symbol : null;
     }
 
     private static final Map<String, Symbol> SYMBOLS = Map.ofEntries(
@@ -33,6 +54,47 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             entry("soft-staccato", new Symbol(0xed42, 3.52, .98, 0)),
             entry("soft-tenuto", new Symbol(0xed44, 3.84, .98, 0)),
             entry("soft-tenuto-staccato", new Symbol(0xed46, 3.84, .98, 0)),
+            entry("articLaissezVibrer", new Symbol(0xe4ba, 1.47, .58, 0)),
+            entry("ornamentPortDeVoixV", new Symbol(0xe570, 1.78, 1.91, 0)),
+            entry("ornamentRightFacingHalfCircle", new Symbol(0xe571, .64, 1.9, 0)),
+            entry("ornamentLeftFacingHalfCircle", new Symbol(0xe572, .64, 1.9, 0)),
+            entry("ornamentRightFacingHook", new Symbol(0xe573, .87, 1.9, 0)),
+            entry("ornamentLeftFacingHook", new Symbol(0xe574, .88, 1.9, 0)),
+            entry("ornamentHookBeforeNote", new Symbol(0xe575, 1.5, 1.42, 0)),
+            entry("ornamentHookAfterNote", new Symbol(0xe576, 2, 1.34, 0)),
+            entry("ornamentShortObliqueLineBeforeNote", new Symbol(0xe579, .8, 1.2, .01)),
+            entry("ornamentShortObliqueLineAfterNote", new Symbol(0xe57a, .8, 1.21, .01)),
+            entry("ornamentObliqueLineBeforeNote", new Symbol(0xe57b, 1.26, 1.91, .01)),
+            entry("ornamentObliqueLineAfterNote", new Symbol(0xe57c, 1.26, 1.91, .01)),
+            entry("ornamentDoubleObliqueLinesBeforeNote", new Symbol(0xe57d, 2.08, 1.9, .01)),
+            entry("ornamentDoubleObliqueLinesAfterNote", new Symbol(0xe57e, 2.08, 1.9, 0)),
+            entry("ornamentObliqueLineHorizBeforeNote", new Symbol(0xe57f, 1.95, .5, 0)),
+            entry("ornamentObliqueLineHorizAfterNote", new Symbol(0xe580, 1.95, .5, 0)),
+            entry("ornamentUpCurve", new Symbol(0xe577, 1.57, .5, 0)),
+            entry("ornamentDownCurve", new Symbol(0xe578, 1.57, .5, 0)),
+            entry("ornamentComma", new Symbol(0xe581, .57, .94, 0)),
+            entry("ornamentShake3", new Symbol(0xe582, 1.13, 1.13, .01)),
+            entry("ornamentVerticalLine", new Symbol(0xe583, .1, 1.56, 0)),
+            entry("ornamentShakeMuffat1", new Symbol(0xe584, .88, 1.9, 0)),
+            entry("ornamentSchleifer", new Symbol(0xe587, 4.58, 2.64, 0)),
+            entry("ornamentPinceCouperin", new Symbol(0xe588, 2.35, 1.89, 0)),
+            entry("ornamentPrecompDescendingSlide", new Symbol(0xe5b1, 4.52, .98, .74)),
+            entry("ornamentPrecompAppoggTrill", new Symbol(0xe5b2, 4.48, 1.93, 0)),
+            entry("ornamentPrecompAppoggTrillSuffix", new Symbol(0xe5b3, 3.51, 2.48, 0)),
+            entry("ornamentPrecompTurnTrillDAnglebert", new Symbol(0xe5b4, 5.98, 2.04, 0)),
+            entry("ornamentPrecompTurnTrillBach", new Symbol(0xe5b7, 5.9, 1.38, .25)),
+            entry("ornamentPrecompSlideTrillBach", new Symbol(0xe5b8, 4.2, 1.33, 1.47)),
+            entry("ornamentPrecompSlideTrillMuffat", new Symbol(0xe5b9, 5.65, 2.02, .79)),
+            entry("ornamentPrecompSlideTrillSuffixMuffat", new Symbol(0xe5ba, 4.33, 1.53, .79)),
+            entry("ornamentPrecompTrillSuffixDandrieu", new Symbol(0xe5bb, 3.8, 1.53, 0)),
+            entry("ornamentPrecompPortDeVoixMordent", new Symbol(0xe5bc, 5.22, 1.32, .25)),
+            entry("ornamentPrecompCadence", new Symbol(0xe5be, 4.43, 1.17, 0)),
+            entry("ornamentPrecompCadenceWithTurn", new Symbol(0xe5bf, 4.43, 1.34, .25)),
+            entry("ornamentPrecompDoubleCadenceLowerPrefix", new Symbol(0xe5c0, 5.48, 1.17, 0)),
+            entry("ornamentPrecompCadenceUpperPrefix", new Symbol(0xe5c1, 4.06, .99, 0)),
+            entry("ornamentPrecompCadenceUpperPrefixTurn", new Symbol(0xe5c2, 4.06, 1.34, .25)),
+            entry("ornamentPrecompDoubleCadenceUpperPrefix", new Symbol(0xe5c3, 5.12, .99, 0)),
+            entry("ornamentPrecompDoubleCadenceUpperPrefixTurn", new Symbol(0xe5c4, 5.11, 1.34, .25)),
             entry("turn", new Symbol(0xe567, 1.84, .88, 0)),
             entry("inverted-turn", new Symbol(0xe568, 1.84, .88, 0)),
             entry("slashed-turn", new Symbol(0xe569, 1.84, 1.23, .36)),
@@ -79,17 +141,38 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                     };
                 };
             }
-            case "other-articulation", "other-ornament" -> {
-                String id = mark.getAttribute("smufl").replaceFirst("(Above|Below)$", "");
-                String name = nativeMark(id);
-                yield name == null ? tag : name;
-            }
             default -> tag;
         };
     }
 
+    // A note symbol names a specific orientation. Ordinary chord articulations
+    // use automatic placement unless the score explicitly sets a direction.
+    static String explicit(String id, String side) {
+        String mark = nativeMark(id);
+        if (mark == null) return null;
+        if (side.isBlank()) {
+            if (id.endsWith("Above")) side = "above";
+            else if (id.endsWith("Below")) side = "below";
+        }
+        return placed(mark, side);
+    }
+
     static String nativeMark(String id) {
+        if (id.endsWith("Above") || id.endsWith("Below")) id = id.substring(0, id.length() - 5);
         return switch (id) {
+            case "articAccent" -> "accent";
+            case "articMarcato" -> "strong-accent";
+            case "articTenuto" -> "tenuto";
+            case "articStaccato" -> "staccato";
+            case "articStaccatissimo" -> "staccatissimo";
+            case "prall", "ornamentShortTrill" -> "inverted-mordent";
+            case "ornamentMordent", "mordent" -> "mordent";
+            case "ornamentTurn", "turn" -> "turn";
+            case "ornamentTurnInverted", "reverseturn" -> "inverted-turn";
+            case "ornamentTurnSlash" -> "slashed-turn";
+            case "ornamentTurnUp" -> "vertical-turn";
+            case "ornamentTurnUpS", "ornamentTurnUpInverted" -> "inverted-vertical-turn";
+            case "ornamentTremblement" -> "long-inverted-mordent";
             case "articStaccatissimoWedge" -> "staccatissimo-wedge";
             case "articStaccatissimoStroke" -> "spiccato";
             case "articMarcatoStaccato" -> "marcato-staccato";
@@ -114,7 +197,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             case "ornamentUpMordent", "upmordent" -> "lower-mordent";
             case "ornamentPrecompMordentRelease", "ornamentPrallUp", "prallup" -> "prall-upper";
             case "ornamentPrecompTrillLowerSuffix", "ornamentPrallDown", "pralldown" -> "prall-lower";
-            default -> null;
+            default -> SYMBOLS.containsKey(id) ? id : null;
         };
     }
 
@@ -221,6 +304,18 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             if (s == null) continue;
             if (cross != 0) s = new Symbol(s.code, s.width, Math.max(1.33, s.ascent), Math.max(.25, s.descent));
             int side = split < 0 ? (s.ornament() || s.code == 0 ? -1 : automatic) : mark.startsWith("above:") ? -1 : 1;
+            // A second representation of the same mark on the same side is
+            // redundant. Keep explicit pairs printed on opposite sides.
+            if (split < 0 && marks.size() > 1 && marks.contains((side < 0 ? "above:" : "below:") + mark)) continue;
+            if (s.beside()) {
+                double size = chord.size();
+                double near = s.flank(chord) + .87 * size;
+                double left = s.incoming() ? x - near - s.width * size : x + near;
+                double y = side < 0 ? high - .12 * size : low + (.12 + s.ascent) * size;
+                ink.add(new Glyph(s.code, left, y, size));
+                signs.draw(ink, left + s.width * size / 2, y - s.ascent * size, y + s.descent * size);
+                continue;
+            }
             double ascent = s.ascent, descent = s.descent, glyphLeft = center - s.width / 2;
             if (!signs.signs().isEmpty()) s = new Symbol(s.code, Math.max(s.width, signs.width()),
                     ascent + signs.depth(false), descent + signs.depth(true));

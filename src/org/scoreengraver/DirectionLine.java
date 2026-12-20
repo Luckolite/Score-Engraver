@@ -15,15 +15,21 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
     record Defaults(String style, double height, double width, double dash, double gap) {
         static final Defaults PLAIN = new Defaults("solid", 1.5, .15, 4, 4);
 
-        static Defaults read(Element styles) {
+        static final Defaults PEDAL = new Defaults("solid", 1.2, .11, 4, 4);
+
+        static Defaults read(Element styles) { return PLAIN.read(styles, "textLine"); }
+
+        Defaults read(Element styles, String prefix) {
             for (var s : Xml.children(styles, "Style"))
-                return new Defaults(Xml.text(s, "textLineLineStyle"), Xml.decimal(s, "textLineHookHeight", 1.5),
-                        Xml.decimal(s, "textLineLineWidth", .15), Xml.decimal(s, "textLineDashLineLen", 4),
-                        Xml.decimal(s, "textLineDashGapLen", 4));
-            return PLAIN;
+                return new Defaults(Xml.text(s, prefix + "LineStyle"), Xml.decimal(s, prefix + "HookHeight", height),
+                        Xml.decimal(s, prefix + "LineWidth", width), Xml.decimal(s, prefix + "DashLineLen", dash),
+                        Xml.decimal(s, prefix + "DashGapLen", gap));
+            return this;
         }
 
-        DirectionLine line(Element span, boolean below) {
+        DirectionLine line(Element span, boolean below) { return line(span, below, false); }
+
+        DirectionLine line(Element span, boolean below, boolean pedal) {
             String type = Xml.text(span, "lineStyle");
             double weight = Xml.decimal(span, "lineWidth", width);
             if (!(weight > 0 && Double.isFinite(weight))) weight = PLAIN.width;
@@ -34,9 +40,8 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
                 case "dashed", "2" -> new StrokePattern(weight * dashLength, weight * gapLength, StrokePattern.Cap.BUTT);
                 default -> StrokePattern.SOLID;
             };
-            double hook = below ? -height : height;
-            return new DirectionLine(stroke, false, End.nativeHook(span, "begin", hook),
-                    End.nativeHook(span, "end", hook), weight);
+            return new DirectionLine(stroke, false, End.nativeHook(span, "begin", height, below, pedal),
+                    End.nativeHook(span, "end", height, below, pedal), weight);
         }
     }
 
@@ -45,10 +50,13 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
             this(up, down, arrow, 0);
         }
 
-        static End nativeHook(Element span, String side, double fallback) {
-            double height = Xml.decimal(span, side + "HookHeight", fallback);
+        static End nativeHook(Element span, String side, double fallback, boolean below, boolean pedal) {
+            // Pedal hook lengths are relative to the staff-facing side.
+            // Text lines store a signed vertical displacement instead.
+            double height = Xml.decimal(span, side + "HookHeight", !pedal && below ? -fallback : fallback);
+            if (pedal && below) height = -height;
             double up = Math.max(0, -height), down = Math.max(0, height);
-            return switch (Xml.number(span, side + "HookType", 0)) {
+            return switch (Xml.number(span, side + "HookType", pedal && side.equals("end") ? 1 : 0)) {
                 case 1 -> new End(up, down, false);
                 case 2 -> new End(up, down, false, Math.abs(height) * .4);
                 case 3 -> new End(Math.abs(height), Math.abs(height), false);
@@ -80,6 +88,11 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
 
     static final DirectionLine PLAIN = new DirectionLine(StrokePattern.SOLID, false, End.NONE, End.NONE);
     private static final DirectionLine DASHES = new DirectionLine(StrokePattern.TEXT, false, End.NONE, End.NONE);
+
+    static DirectionLine pedal(boolean below, boolean hook) {
+        End tip = below ? new End(1.15, 0, false) : new End(0, 1.15, false);
+        return new DirectionLine(StrokePattern.SOLID, false, hook ? tip : End.NONE, tip);
+    }
 
     static DirectionLine standard(Score.Extension.Kind kind) {
         return kind == Score.Extension.Kind.DASHES ? DASHES : PLAIN;
