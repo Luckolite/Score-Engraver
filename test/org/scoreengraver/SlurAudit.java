@@ -11,7 +11,7 @@ public final class SlurAudit {
     private static final class Counts {
         final boolean ties;
         Counts(boolean ties) { this.ties = ties; }
-        int dots, signs, rules;
+        int dots, signs, rules, duplicates;
         int total, heads, stems, beams, any, reversals, tall, wide, steep;
     }
 
@@ -36,7 +36,8 @@ public final class SlurAudit {
                 counts.steep, counts.wide);
         if (counts.ties) System.out.printf("%d dot, %d accidental and %d staff-line warnings%n",
                 counts.dots, counts.signs, counts.rules);
-        if (counts.reversals + counts.tall + counts.any + counts.dots + counts.signs + counts.rules > 0
+        System.out.printf("%d duplicate curves%n", counts.duplicates);
+        if (counts.duplicates + counts.reversals + counts.tall + counts.any + counts.dots + counts.signs + counts.rules > 0
                 || counts.total == 0) throw new AssertionError("Curve audit failed");
     }
 
@@ -93,10 +94,12 @@ public final class SlurAudit {
                     || counts.ties && l.thickness() == .11 && l.y() == l.endY())
                     || op instanceof Beam) obstacles.add(op);
         }
+        var seen = new java.util.HashSet<Curve>();
         for (Ink op : scene.ink()) {
             if (!(op instanceof Curve c)) continue;
             if (counts.ties ? c.kind() != Score.CurveKind.TIE && c.kind() != Score.CurveKind.LET_RING
                     : c.kind() != Score.CurveKind.SLUR) continue;
+            if (!seen.add(c)) counts.duplicates++;
             counts.total++;
             // Opposite turns at the two control points imply an inflection.
             double span = c.endX() - c.x(), middle = span - c.arm() - c.rightArm();

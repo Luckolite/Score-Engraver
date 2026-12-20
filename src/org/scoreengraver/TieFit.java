@@ -51,6 +51,19 @@ record TieFit(double top, double spacing, int lines) {
                 arc.leftLift(), arc.rightLift(), arc.thickness());
     }
 
+    // Split a stack at its median pitch. An odd middle note keeps the
+    // ordinary stem-based side. Written directions and voice sides win.
+    static int chordSide(Score.Event note, java.util.List<Score.Event> events) {
+        if (note.step() == null) return 0;
+        int balance = 0;
+        for (var other : events) {
+            if (other == note || !other.visible() || other.step() == null || !other.onset().equals(note.onset())
+                    || other.graceIndex() != note.graceIndex() || !other.voice().equals(note.voice())) continue;
+            balance += Integer.compare(note.step(), other.step());
+        }
+        return Integer.signum(balance);
+    }
+
     static Curve fit(SystemLine line, Score.Bar staff, Anchor from, Anchor to, double height,
                      int direction, boolean automatic) {
         var rules = new TieFit(line.top() + staff.ruleInset(), staff.tab() ? 1.5 : 1, staff.lines());
@@ -61,7 +74,19 @@ record TieFit(double top, double spacing, int lines) {
         // A written dot belongs inside the left attachment. Stop before
         // courtesy accidentals at the destination, including after a break.
         for (Ink op : line.obstacles()) {
-            if (!(op instanceof Glyph g) || g.x() > right || g.x() + 1.5 < x) continue;
+            if (!(op instanceof Glyph g) || g.x() > right) continue;
+            // Wide heads can cover a standard tip. Moving the tip horizontally
+            // keeps each tie at its own pitch instead of pushing the whole
+            // stack past the outermost head.
+            double radius = Notehead.radius(g.code()) * g.scale();
+            if (radius > .68) {
+                double center = g.x() + radius;
+                if (from != null && Math.abs(center - from.headX()) < .001 && Math.abs(g.y() - start) < .001)
+                    x = Math.max(x, Math.min(center + radius + .08, right - .65));
+                if (to != null && Math.abs(center - to.headX()) < .001 && Math.abs(g.y() - end) < .001)
+                    right = Math.min(right, Math.max(x + .65, center - radius - .08));
+            }
+            if (g.x() + 1.5 < x) continue;
             if (from != null && g.code() == 0xe1e7 && g.x() < x + 1.5
                     && Math.abs(g.y() - start + direction * .32) < .65) {
                 double after = g.x() + .4 * g.scale() + .22;

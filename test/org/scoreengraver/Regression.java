@@ -924,6 +924,27 @@ public final class Regression {
     }
 
     private static void tieClearance() throws Exception {
+        StringBuilder stack = new StringBuilder();
+        for (String action : List.of("start", "stop")) {
+            stack.append("<measure>");
+            for (String step : List.of("C", "E", "G", "B"))
+                stack.append("<note>").append(step.equals("C") ? "" : "<chord/>")
+                        .append("<pitch><step>").append(step).append("</step><octave>4</octave></pitch>")
+                        .append("<duration>4</duration><type>whole</type><notations><tied type='")
+                        .append(action).append("'/></notations></note>");
+            stack.append("</measure>");
+        }
+        Scene sustained = Layout.engrave(parse(stack.toString()), 100);
+        var ties = sustained.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(ties.size() == 4 && ties.stream().map(Scene.Curve::y).distinct().count() == 4
+                && ties.stream().filter(c -> c.leftLift() < 0).count() == 2,
+                "whole-note chord ties keep four distinct pitches and fan outwards");
+        for (int i = 0; i < 4; i++) {
+            var note = sustained.anchors().get(i);
+            var arc = ties.get(i);
+            check(arc.x() > note.headX() + Notehead.NORMAL.printedRadius(1)
+                    && Math.abs(arc.y() - note.y()) < .5, "wide head tie stays beside its own pitch");
+        }
         Bar bar = parse("<measure><note><rest/><duration>1</duration></note></measure>").staves().get(0).get(0);
         var from = new Scene.Anchor(0, 0, 0, 10, 4.5, 0, 10, -1);
         var to = new Scene.Anchor(0, 0, 1, 40, 4.5, 0, 40, -1);

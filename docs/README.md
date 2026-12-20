@@ -462,7 +462,9 @@ and `Svg.render(scene, font)`.
   dots. A visible tie start on the final MusicXML attack also produces a
   release arc when there is no following attack or repeat instruction.
   Grace slurs keep their separate attachment rules. TieFit keeps
-  ties near their pitch, trims tips beside dots and accidentals, and moves
+  ties near their pitch and moves their tips beyond wide heads, dots and
+  accidentals. Automatic ties fan outward from the median pitch of the
+  chord. Written direction and voice placement take priority. TieFit moves
   blocked attachments around other voices. Only automatic ties within one
   system can switch sides.
 * StrokePattern carries [dotted and dashed slurs and ties](../examples/threads.musicxml)

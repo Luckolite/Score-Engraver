@@ -97,6 +97,8 @@ final class Curves {
                         if (direction == 0 && end.kind().legato() && bars.get(bar).tab()) direction = 1;
                         if (direction == 0 && voices.active())
                             direction = voices.direction(event, 0);
+                        if (direction == 0 && end.kind() == CurveKind.TIE && !bars.get(bar).tab())
+                            direction = TieFit.chordSide(event, events);
                         starts.push(new Start(point, direction, end));
                     } else if (!starts.isEmpty()) {
                         Start start = takeStart(starts, event);
