@@ -487,7 +487,20 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     /** Explicit sides are independent of stem direction. Positive extension lengthens a free stem. */
     public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
-                            HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep) {
+                            HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
+                            boolean stemless, Integer fixedLine) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
+                         HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep) {
+            this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep, false, null);
+        }
+
+        /** Fixed line in half spaces from the upper rule, independent of sounding pitch. */
+        Placement withRhythm(boolean hideStem, Integer line) {
+            if (hideStem == stemless && java.util.Objects.equals(line, fixedLine)) return this;
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
+                    hideStem, line);
+        }
+
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                          HeadSide headSide, DotSide dotSide, double stemExtension) {
             this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, null);
@@ -510,11 +523,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement note(Offset head, List<Offset> dots, HeadSide headSide, DotSide dotSide) {
             if (head == Offset.ZERO && dots.isEmpty() && headSide == HeadSide.AUTO && dotSide == DotSide.AUTO)
                 return this;
-            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep);
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep, stemless, fixedLine);
         }
 
         Placement withRestStep(int step) {
-            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step);
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step, stemless, fixedLine);
         }
 
         Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
@@ -588,6 +601,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
 
         public String accidental() { return sign.display() == Accidental.Display.HIDDEN ? "" : sign.name(); }
+
+        Event asSlash(boolean withStem, int line, boolean inner) {
+            var placed = style.placement.withRhythm(!withStem, line);
+            var visual = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, null,
+                    null, Notehead.SLASH, style.unpitched, placed, style.tremolo, style.bend);
+            return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, -1, grace,
+                    graceIndex, visible && !inner, beams, marks, visual);
+        }
 
         Event linked(BeamLink bridge, int side) {
             return withStrokes(bridge, side, style.tremolo);

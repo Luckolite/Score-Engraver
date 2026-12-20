@@ -101,7 +101,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         for (int i = 0; i < chords.size(); i++) {
             Chord chord = chords.get(i);
             Event e = chord.event;
-            if (chord.direction < 0 || e.value() < 8 || e.step() == null || e.style().bridge() != null
+            if (e.style().placement().stemless() || chord.direction < 0 || e.value() < 8 || e.step() == null || e.style().bridge() != null
                     || !e.visible()) continue;
             // The next attack can complete a beam even when this note has no beam tags.
             if (members == null) {
@@ -150,6 +150,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 throw new IllegalArgumentException("Missing or out-of-range TAB string");
             return (fret.string() - 1) * bar.ruleSpacing();
         }
+        Integer fixed = note.style().placement().fixedLine();
+        if (fixed != null) return bar.ruleInset() + fixed * .5;
         Integer step = note.step() == null ? note.style().placement().restStep() : note.step();
         if (step == null) return note.value() == 1 ? 1 : 2;
         return 4 - .5 * (step - bar.at(note.onset()).clef().bottomStep());
@@ -222,7 +224,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             offset *= direction * size;
             left = Math.min(left, offset);
             right = Math.max(right, offset);
-            double sign = bar.tab() || note.accidental().isEmpty() ? 0 : lanes.place(y, note.sign(), signClearance(note, y, bar)) * size;
+            double sign = bar.tab() || note.style().placement().fixedLine() != null || note.accidental().isEmpty()
+                    ? 0 : lanes.place(y, note.sign(), signClearance(note, y, bar)) * size;
             double dotY = placement.dotSide().row(y);
             if (note.dots() > 0) {
                 int step = placement.dotSide().step(direction);

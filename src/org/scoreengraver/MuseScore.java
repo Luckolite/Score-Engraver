@@ -428,6 +428,8 @@ final class MuseScore {
                                Placement placement, int dotCount, Tremolo tremolo,
                                List<Endpoint> endpoints, LyricFonts.Native lyricFonts) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
+        Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
+        placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;

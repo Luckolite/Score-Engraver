@@ -1319,6 +1319,7 @@ public final class Regression {
         staffSizes();
         turnWindows();
         MeasureRepeatTest.run();
+        SlashTest.run();
         phraseBreaks();
         keepMeasures();
         letRing();

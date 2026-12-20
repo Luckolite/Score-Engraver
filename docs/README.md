@@ -513,6 +513,10 @@ and `Svg.render(scene, font)`.
   and historic diamonds. MusicXML `none` hides a head while retaining the
   stem and attack position. Custom kit symbols include slash X, ornate X
   and heavy X with a hat.
+  MusicXML stem suppression and native `noStem` also remove flags and break
+  beam groups. A MusicXML slash passage displays one slash per chord with
+  optional stems. Native fixed lines position the head independently of
+  pitch. Both paths preserve event durations and keep rests visible.
   Stems attach to the head edges, with space reserved for projecting strokes.
   The slur fitter and geometry
   checks use the same head widths as the renderer. With Bravura, the

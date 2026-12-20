@@ -64,7 +64,8 @@ final class Accidentals {
         int count = 0;
         for (int i = 0; i < ordered.length; i++) {
             Event note = ordered[i];
-            if (note.step() != null && note.visible() && !note.style().unpitched()) indices[count++] = i;
+            if (note.step() != null && note.visible() && !note.style().unpitched()
+                    && note.style().placement().fixedLine() == null) indices[count++] = i;
         }
         var order = Comparator.comparing((Integer i) -> ordered[i].onset())
                 .thenComparingInt(i -> phase(ordered[i])).thenComparingInt(i -> ordered[i].step());

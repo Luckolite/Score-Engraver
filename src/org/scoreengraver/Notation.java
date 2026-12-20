@@ -73,7 +73,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
             if (measure.tab()) {
-                if (e.value() > 1) {
+                if (!placement.stemless() && e.value() > 1) {
                     double base = top + measure.height() + .75;
                     for (int i = 0; i < e.dots(); i++)
                         ink.add(new Glyph(0xe1e7, x + .65 + .55 * i, base + 1.4, 1));
@@ -94,6 +94,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ledgers.add(column, left, right, y, size);
             int direction = chord.direction();
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
+            if (placement.stemless()) continue;
             if (e.value() == 1 && e.style().tremolo() == null && group.isEmpty()) continue;
             Offset stemOffset = placement.stem();
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
@@ -186,6 +187,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double minimum = flags > 0 ? 3.25 : 2.5;
             length = Math.max(-outward, Math.min(3.5, Math.max(minimum, 3 - .5 * outward)));
         }
+        // A slash touches the stem a full space away from the centre.
+        if (stem.baseNote.style().head() == Notehead.SLASH) length = Math.max(length, 3.5);
         // Keep the base attached to the note. The flag follows the adjusted tip.
         return Math.max(.5 * stem.size, length * stem.size + stem.note.style().placement().stemExtension());
     }

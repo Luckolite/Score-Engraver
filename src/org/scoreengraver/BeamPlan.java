@@ -18,6 +18,10 @@ final class BeamPlan {
 
     Member add(Event event, int direction, Bar bar) {
         var lane = new Lane(event.voice(), event.grace() ? event.onset() : null);
+        if (event.style().placement().stemless()) {
+            active.remove(lane);
+            return new Member(sequence++, direction);
+        }
         Previous previous = active.get(lane);
         // Native scores mark just the first chord. MusicXML marks both ends.
         // Never pair across a rest, a voice change, or a gap in musical time.

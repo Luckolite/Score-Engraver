@@ -108,6 +108,8 @@ public final class MusicXml {
                             if (event.style().unpitched() && staff.staffLines != 0 && staff.staffLines != 5
                                     && has(children(e, "unpitched").get(0), "display-step"))
                                 event = event.spelled(event.step() + 5 - staff.staffLines, "");
+                            if (staff.slashes && event.step() != null)
+                                event = event.asSlash(staff.slashStems, staff.staffLines == 0 ? 4 : staff.staffLines - 1, chord);
                             staff.events.add(event);
                             if (!chord && group.size() > 1) links.accept(result.size() + target, staff.events);
                             if (event.visible()) Directions.note(e, event, staff.directions, staff.events.size() - 1);
@@ -141,6 +143,7 @@ public final class MusicXml {
 
     private static final class Staff {
         int staffLines, octaveShift;
+        boolean slashes, slashStems;
         final Tuplets tuplets = new Tuplets();
         final SignatureTrack track = new SignatureTrack();
         final List<Bar> bars = new ArrayList<>();
@@ -152,6 +155,12 @@ public final class MusicXml {
                 String staff = item.getAttribute("number");
                 if (!staff.isEmpty() && Integer.parseInt(staff) != index) continue;
                 switch (item.getTagName()) {
+                    case "measure-style" -> {
+                        for (Element mark : children(item, "slash")) {
+                            slashes = "start".equals(mark.getAttribute("type"));
+                            slashStems = "yes".equals(mark.getAttribute("use-stems"));
+                        }
+                    }
                     case "staff-details" -> staffLines = number(item, "staff-lines", staffLines);
                     case "key" -> track.key(time, number(item, "fifths", 0));
                     case "time" -> track.meter(time, MeterReader.musicXml(item, track.openingMeter()));
@@ -337,7 +346,9 @@ public final class MusicXml {
                 if (dots == 0) dots = inferred.dots();
             }
         }
-        int stem = switch (text(e, "stem")) { case "up" -> 1; case "down" -> -1; default -> 0; };
+        String stemType = text(e, "stem");
+        if ("none".equals(stemType)) placement = placement.withRhythm(true, null);
+        int stem = switch (stemType) { case "up" -> 1; case "down" -> -1; default -> 0; };
         Roll roll = null;
         Tremolo tremolo = null;
         List<String> marks = new ArrayList<>();
