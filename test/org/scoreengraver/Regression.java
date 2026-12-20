@@ -646,6 +646,17 @@ public final class Regression {
                 "sharp shares space with rhythm without losing clearance");
         check(Math.abs(attacks.get(3).x() - attacks.get(2).x() - clearGap) < 1e-6,
                 "ordinary beats remain even after accidental");
+        String dottedBeat = plainNote.replace("<duration>1", "<duration>3").replace("</note>", "<dot/></note>");
+        String halfBeat = plainNote.replace("quarter", "eighth");
+        var dottedBar = parse("<measure><attributes><divisions>2</divisions></attributes>"
+                + dottedBeat + halfBeat + plainNote.replace("<duration>1", "<duration>2").repeat(2)
+                + "</measure>").withLastSystemFillLimit(0);
+        var spaced = Layout.engrave(dottedBar, 42).anchors();
+        double quarterGap = spaced.get(3).x() - spaced.get(2).x();
+        double dottedGap = spaced.get(1).x() - spaced.get(0).x();
+        double ratioPower = Math.log(dottedBar.spacingRatio()) / Math.log(2);
+        double dotExtra = dottedGap - quarterGap * Math.pow(1.5, ratioPower);
+        check(dotExtra > 0 && dotExtra < Chord.DOT_ADVANCE / 2, "long beat absorbs most of its dot");
         String eighth = chord.replace("quarter", "eighth");
         String mixed = "<Measure><voice>" + eighth + chord + eighth + chord.repeat(2) + "</voice></Measure>";
         String source = "<museScore><Score>%s<Staff id='1'>%s</Staff></Score></museScore>";

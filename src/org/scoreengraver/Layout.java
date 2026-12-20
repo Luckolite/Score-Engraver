@@ -280,7 +280,7 @@ public final class Layout {
                     if (slides.contains(last))
                         minimum = Math.max(minimum, upFlags.contains(last.onset) ? 3.65 : 2.8);
                     double ideal = Math.max(minimum, gap * stretch);
-                    double credit = sharedGap(ideal - minimum, trailing.getOrDefault(last, 0.0), entry.getValue());
+                    double credit = sharedGap(ideal - minimum, span, trailing.getOrDefault(last, 0.0), entry.getValue());
                     double natural = ideal - credit;
                     if (current.grace > 0) {
                         // The first grace note leads into this beat. Share its fixed
@@ -335,7 +335,7 @@ public final class Layout {
                     - trailing.getOrDefault(last, 0.0));
         double endGap = Math.max(minimumTail, tail * stretch);
         if (last != null) {
-            double credit = sharedGap(endGap - minimumTail, trailing.getOrDefault(last, 0.0), 0);
+            double credit = sharedGap(endGap - minimumTail, remaining, trailing.getOrDefault(last, 0.0), 0);
             endGap -= credit;
             spacingCredit += credit;
         }
@@ -411,10 +411,12 @@ public final class Layout {
     }
 
     // The fixed bearings already include accidentals and dots. Let them
-    // occupy half their width within the flexible gap, retaining the full
-    // collision floor. Only one dot column can overlap on the trailing side.
-    private static double sharedGap(double flexible, double trailing, double leading) {
-        return Math.min(flexible, .5 * (leading + Math.min(Chord.DOT_ADVANCE, trailing)));
+    // occupy part of the flexible gap, retaining the full collision floor.
+    // Intervals longer than a quarter can absorb more of the first dot.
+    // Use the next attack on any staff, even when the dotted note sustains.
+    private static double sharedGap(double flexible, double span, double trailing, double leading) {
+        double share = span > 1 ? .75 : .5;
+        return Math.min(flexible, .5 * leading + share * Math.min(Chord.DOT_ADVANCE, trailing));
     }
 
     // A flatter spacing curve gives brief notes more room at normal density.
