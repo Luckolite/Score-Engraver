@@ -19,8 +19,11 @@ final class NoteheadTest {
     static void run() throws Exception {
         namedHeads();
         shapeSchemes();
+        smuflHeads();
+        explicitSmuflVariants();
         headTypes();
         longValues();
+        relativePositions();
         NoteColorTest.run();
         String[] names = {"do", "re", "mi", "fa", "fa up", "so", "la", "ti", "circle dot", "circled",
                 "arrow up", "arrow down", "left triangle"};
@@ -79,6 +82,11 @@ final class NoteheadTest {
                 }
             }
         }
+        var naturals = TestScores.parse("<measure>" + note.formatted("", "C", "<accidental-text>natural</accidental-text>")
+                + note.formatted("", "B\u266e", "") + "</measure>");
+        if (!naturals.staves().get(0).get(0).events().stream().map(e -> e.style().head()).toList()
+                .equals(List.of(Notehead.NAME_C, Notehead.NAME_B)))
+            throw new AssertionError("Explicit natural named heads");
         var control = TestScores.parse("<measure>" + note.formatted("", "B", "<accidental-text>flat</accidental-text>")
                 + note.formatted("<notehead>none</notehead>", "C", "") + note.formatted("<notehead>do</notehead>", "Re", "")
                 + note.formatted("", "unknown", "") + "</measure>");
@@ -148,6 +156,50 @@ final class NoteheadTest {
             throw new AssertionError("Native head types " + printed);
     }
 
+    private static void smuflHeads() throws Exception {
+        String[] names = {"noteheadXBlack", "noteheadPlusBlack", "noteheadCircleX",
+                "noteheadSquareBlack", "noteheadTriangleUpBlack", "noteheadTriangleDownBlack",
+                "noteheadTriangleLeftBlack", "noteheadTriangleRightBlack", "noteheadTriangleUpRightBlack",
+                "noteheadTriangleRoundDownBlack", "noteheadDiamondBlack", "noteheadDiamondBlackOld",
+                "noteheadCircledBlack", "noteheadLargeArrowUpBlack", "noteheadLargeArrowDownBlack",
+                "noteheadSlashedBlack1", "noteheadSlashedBlack2", "noteheadSlashHorizontalEnds",
+                "noteheadRoundWhiteWithDot", "noteheadHeavyX", "noteheadCircleSlash", "noteheadRoundBlack",
+                "noteheadRoundBlackLarge", "noteheadMoonBlack"};
+        int[] codes = {0xe0a9, 0xe0af, 0xe0b3, 0xe0b9, 0xe0be, 0xe0c7, 0xe0c0,
+                0xe0c2, 0xe0c9, 0xe0cd, 0xe0db, 0xe0e2, 0xe0e4, 0xe0f0, 0xe0f4,
+                0xe0cf, 0xe0d0, 0xe101, 0xe115, 0xe0f8, 0xe0f7, 0xe113, 0xe110, 0xe0cb};
+        var note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><notehead smufl='%s'>other</notehead></note>";
+        for (int i = 0; i < names.length; i++) {
+            var score = TestScores.parse("<measure>" + note.formatted(names[i]) + "</measure>");
+            var glyphs = Scene.leaves(Layout.engrave(score, 90).ink()).filter(op -> op instanceof Glyph g
+                    && Notehead.radius(g.code()) > 0).map(op -> ((Glyph) op).code()).toList();
+            if (!glyphs.equals(List.of(codes[i]))) throw new AssertionError(names[i] + " " + glyphs);
+        }
+    }
+
+    private static void explicitSmuflVariants() throws Exception {
+        String[] heads = {"<notehead smufl='noteheadDiamondHalf'>normal</notehead>",
+                "<notehead smufl='noteheadBlack'>diamond</notehead>",
+                "<notehead smufl='noteheadClusterQuarter3rd'>cluster</notehead>",
+                "<notehead smufl='noteheadRectangularClusterWhiteMiddle'>rectangle</notehead>",
+                "<notehead smufl='noteheadClusterDoubleWholeTop'>cluster</notehead>",
+                "<notehead>cluster</notehead>", "<notehead>rectangle</notehead>",
+                "<notehead smufl='unknown'>diamond</notehead>"};
+        int[] expected = {0xe0d9, 0xe0a4, 0xe12b, 0xe146, 0xe12c, 0xe12b, 0xe143, 0xe0db};
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type>%s</note>";
+        for (int i = 0; i < heads.length; i++) {
+            var score = TestScores.parse("<measure>" + note.formatted(heads[i]) + "</measure>");
+            var event = score.staves().get(0).get(0).events().get(0);
+            if (event.value() != 4 || !event.duration().equals(new Score.Time(1, 1)))
+                throw new AssertionError("A glyph variant must not change rhythmic value");
+            var glyphs = Scene.leaves(Layout.engrave(score, 90).ink()).filter(op -> op instanceof Glyph g
+                    && Notehead.radius(g.code()) > 0).map(op -> ((Glyph) op).code()).toList();
+            if (!glyphs.equals(List.of(expected[i]))) throw new AssertionError(heads[i] + " " + glyphs);
+        }
+    }
+
     private static void shapeSchemes() throws Exception {
         String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch>%s</Note></Chord>";
         var inherited = TestScores.nativeScore("<museScore><Score><Part><Staff id='1'><StaffType group='pitched'>"
@@ -184,6 +236,62 @@ final class NoteheadTest {
                     throw new AssertionError(names[i] + " degree " + (j + 1));
             }
         }
+    }
+
+    private static void relativePositions() throws Exception {
+        String note = """
+                <measure><attributes><divisions>4</divisions></attributes>
+                <note %s><pitch><step>G</step><octave>4</octave></pitch><duration>7</duration>
+                <type>quarter</type><dot/><dot %s/><stem %s>down</stem></note>
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>16th</type></note>
+                </measure>
+                """;
+        var plain = TestScores.parse(note.formatted("", "", ""));
+        var placed = TestScores.parse(note.formatted("relative-x='12' relative-y='3'",
+                "relative-x='4' relative-y='6'", "relative-y='-10'"));
+        var event = placed.staves().get(0).get(0).events().get(0);
+        var placement = event.style().placement();
+        if (!placement.chord().equals(new Score.Offset(1.2, -.3))
+                || !placement.head().equals(Score.Offset.ZERO)
+                || placement.stemExtension() != 1
+                || !placement.dot(0).equals(Score.Offset.ZERO)
+                || !placement.dot(1).equals(new Score.Offset(.4, -.6)))
+            throw new AssertionError("Relative note positions " + placement);
+        var a = Layout.engrave(plain, 90);
+        var b = Layout.engrave(placed, 90);
+        // Authored positions never alter the onset time or the head's written staff step.
+        if (!event.onset().equals(Score.Time.ZERO)
+                || !event.duration().equals(new Score.Time(7, 4))
+                || event.step() != 32)
+            throw new AssertionError("Relative position altered timing or pitch");
+        var rest = TestScores.parse("<measure><note relative-x='12' relative-y='3'><rest measure='yes'/>"
+                + "<duration>4</duration><type>whole</type></note></measure>");
+        var restPlacement = rest.staves().get(0).get(0).events().get(0).style().placement();
+        if (!restPlacement.chord().equals(Score.Offset.ZERO)
+                || !restPlacement.head().equals(new Score.Offset(1.2, -.3)))
+            throw new AssertionError("Measure rest offset");
+        var chord = TestScores.parse("<measure><note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note><note relative-x='12' relative-y='3'>"
+                + "<chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>"
+                + "</note></measure>");
+        var member = chord.staves().get(0).get(0).events().get(1).style().placement();
+        if (!member.chord().equals(Score.Offset.ZERO) || !member.head().equals(new Score.Offset(1.2, -.3)))
+            throw new AssertionError("Chord-member offset");
+        var first = a.anchors().get(0);
+        var shifted = b.anchors().get(0);
+        if (Math.abs(shifted.y() - shifted.top() - (first.y() - first.top()) + .3) > 1e-6)
+            throw new AssertionError("Relative pitch-plane displacement");
+        var aStem = Scene.leaves(a.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).findFirst().orElseThrow();
+        var bStem = Scene.leaves(b.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).findFirst().orElseThrow();
+        // The authored stem end lengthens the free down-stem.
+        if (Math.abs(Math.abs(bStem.endY() - bStem.y()) - Math.abs(aStem.endY() - aStem.y()) - 1) > .2)
+            throw new AssertionError("Relative stem extension");
+        var dots = Scene.leaves(b.ink()).filter(op -> op instanceof Glyph g && g.code() == 0xe1e7)
+                .map(Glyph.class::cast).toList();
+        if (dots.size() != 2 || Math.abs(dots.get(1).y() - dots.get(0).y() + .6) > 1e-6)
+            throw new AssertionError("Second dot relative displacement " + dots);
     }
 
     private static void longValues() throws Exception {

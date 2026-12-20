@@ -40,7 +40,8 @@ final class LegacySlurs {
                     endpoints.computeIfAbsent(start, k -> new ArrayList<>())
                             .add(new Endpoint(CurveKind.SLUR, true, number, direction, SlideStyle.PLAIN, "", null,
                                     definition == null ? StrokePattern.SOLID : StrokePattern.nativeLine(definition), 0,
-                                    definition == null ? SlurPlacement.NONE : SlurPlacement.nativeScore(definition, true)));
+                                    definition == null ? SlurPlacement.NONE : SlurPlacement.nativeScore(definition, true),
+                                    definition == null ? CurveAppearance.DEFAULT : CurveAppearance.nativeItem(definition)));
                     endpoints.computeIfAbsent(parent, k -> new ArrayList<>())
                             .add(new Endpoint(CurveKind.SLUR, false, number, 0));
                 }

@@ -10,7 +10,8 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves,
-                double factor, BarlineGroups joins, SystemLayout.StaffLines lines, boolean printLedgers) {
+                double factor, BarlineGroups joins, SystemLayout.StaffLines lines, boolean printLedgers,
+                TabDurations tabDurations) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
                 Event baseNote, double baseSize, boolean displacedRight) {
         double width() { return Chord.STEM_WIDTH * size; }
@@ -37,6 +38,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
         }
         var ledgers = new LedgerLines();
+        var tabPairs = measure.tab() ? TabRhythm.pairs(chords) : java.util.Set.<Integer>of();
+        var pairStarts = tabPairs.isEmpty() ? null : new java.util.HashMap<Integer, TabRhythm.Attack>();
         for (Chord chord : chords) {
             Event e = chord.event();
             List<Integer> stack = null;
@@ -52,6 +55,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double size = chord.size();
             LinkedHashSet<String> marks = null;
             HeadParentheses.Layout parentheses = null;
+            boolean durationRest = tabDurations != null && tabDurations.draw(ink, e, x, center, top);
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 Offset head = note.style().placement().head();
@@ -72,6 +76,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     for (double line = measure.firstLowerLedger(); line <= h.y(); line++)
                         ledgers.add(column, axis - reach, axis + reach, line + baseY, note.headScale());
                 }
+                if (durationRest) continue;
                 if (!note.visible()) {
                     if (!h.shared() && note.printedDots() > 0) dots(note, chord, h, origin, y);
                     continue;
@@ -104,13 +109,21 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
+            if (marks != null) pending.add(new Articulations(marks, chord, x, high, low, measure.tab(), measure.ruleSpacing()));
             if (measure.tab()) {
                 TabStyle tab = measure.tabStyle();
-                if (!tab.stemless() && !placement.stemless() && e.value() > 1) {
+                if (tabPairs.contains(chord.group())) {
+                    var attack = new TabRhythm.Attack(e, x, high, low);
+                    var start = pairStarts.putIfAbsent(chord.group(), attack);
+                    if (start != null) TabRhythm.pair(ink, tab, start, attack, top, top + measure.height());
+                    continue;
+                }
+                boolean stemmed = !tab.stemless() && !placement.stemless() && e.value() > 1;
+                if (stemmed || tab.stemsThrough() || e.style().tremolo() != null) {
                     int sign = tab.direction(e.stem());
                     double bottom = top + measure.height();
                     double base = tab.stemStart(top, bottom, high, low, sign);
-                    if (TabRhythm.draw(ink, tab, e, sign, x, top, bottom, base, high)) continue;
+                    if (TabRhythm.draw(ink, tab, e, sign, x, top, bottom, base, high, low, stemmed)) continue;
                     Stem rhythm = new Stem(x - sign * Chord.stemOffset(e), base, base, sign, 1, e,
                             Tuplets.division(measure, e), e, 0, false);
                     group.add(rhythm);
@@ -118,7 +131,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 continue;
             }
             int direction = chord.direction();
-            if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
             if (placement.stemless()) continue;
             if (!e.stemmedValue() && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()
                     && (joins == null || !joins.includes(bar, chord.group()))) continue;
@@ -273,7 +285,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             } else if (measure != null && measure.tab()) {
                 double edge = sign > 0 ? top : top + measure.height();
                 double reach = measure.tabStyle().reach(s.edge(sign), sign, edge);
-                length = Math.max(reach, 2.35 + .75 * (levels(s) - 1));
+                length = Math.max(Math.max(reach, 2.35 + .75 * (levels(s) - 1)),
+                        TremoloLayout.tabMinimum(s.note, group.size() > 1));
             } else {
                 length = Math.max(stemLength(s, group.size() > 1, top),
                         TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
@@ -305,7 +318,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (s.rest()) continue;
             double x = s.axis(), y = baseline + slope * (x - start);
             if (s.note.stemmedValue()) ink.add(Line.stem(x, s.base(), y + inset, s.width(), s.note));
-            if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
+            if (!pair) {
+                if (measure != null && measure.tab())
+                    TremoloLayout.tabSingle(ink, s.note, x, s.low(), y, sign, true, group.size() > 1, s.size);
+                else TremoloLayout.single(ink, s, y, group.size() > 1);
+            }
             if (group.size() == 1 && s.note.value() >= 8) {
                 int code = 0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3) + (sign < 0 ? 1 : 0);
                 // A flag curls towards the heads on the right of the shaft,

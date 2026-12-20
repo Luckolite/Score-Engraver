@@ -86,14 +86,15 @@ public final class Layout {
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span, double measureStart,
                          int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets,
-                         Barlines barlines, Curves curves, double factor, BarlineGroups joins) {
+                         Barlines barlines, Curves curves, double factor, BarlineGroups joins, boolean first) {
         int noteStart = anchors.size();
         if (bar.repeat() != null) {
             MeasureRepeats.draw(ink, anchors, bar, staff, i, top, origin / factor, span / factor,
                     barlines.center(i + 1, false, staff) / factor);
         } else {
             new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor, joins, score.systemLayout().lines(),
-                    !score.systemLayout().rulesAt(staff, i).invisible())
+                    !score.systemLayout().rulesAt(staff, i).invisible(),
+                    bar.tab() ? TabDurations.start(bar.tabStyle(), score.staves().get(staff), i, first) : null)
                     .draw(bar, grid.chords().get(staff),
                     (origin + span / 2) / factor, (origin + span) / factor,
                     event -> (origin + grid.offsets().get(new Column(event)).at(scale)) / factor);
@@ -286,9 +287,9 @@ public final class Layout {
                 int anchorStart = anchors.size();
                 double right = plan.right() + (plan.trailer().warnsClef(bars, end) ? 0 : plan.trailer().clefSpace());
                 Expressions marks = expressions.get(staff);
-                String number = staff == leading ? score.numbering().system(first) : "";
-                double numberWidth = 1.5 * TextMetrics.ems(number);
-                if (!number.isEmpty()) marks.reserveNumber(left, numberWidth, top, factor);
+                var numberStyle = score.numbering().appearance();
+                boolean numberStaff = staff == (numberStyle.below() ? occupied.length() - 1 : leading);
+                var measureNumbers = new ArrayList<Caption>();
                 double x = left + header;
                 var extent = new Expressions.Extent(top - Expressions.HEADER_PADDING,
                         top + start.height() + Expressions.HEADER_PADDING, new Skyline(width / factor, top, top + start.height()));
@@ -318,6 +319,15 @@ public final class Layout {
                     for (int i = section; i < stop; i++) {
                         Grid grid = grids.get(i);
                         double measureStart = i == first ? left : x;
+                        if (numberStaff && printed) {
+                            String number = score.numbering().measure(i, i == first);
+                            if (!number.isEmpty()) {
+                                var caption = numberStyle.caption(number, measureStart, top * factor,
+                                        start.height() * factor, factor, paper);
+                                measureNumbers.add(caption);
+                                marks.reserveNumber(numberStyle.bounds(caption, top * factor, start.height() * factor), factor);
+                            }
+                        }
                         if (i != first && grid.prefix() != Signatures.Boundary.EMPTY) {
                             if (StaffSections.reentry(score, staff, i) && !sections.prints(staff, i - 1))
                                 grid.prefix().reentry(ink, bars, i, x, top, factor);
@@ -326,8 +336,16 @@ public final class Layout {
                             if (i == section) sectionLeft = x;
                         }
                         x += Barlines.opening(score.form(), i);
-                        for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet())
-                            inline(bars.get(i), time).draw(ink, (x + grid.changes().get(time).at(scale)) / factor, top);
+                        var ruleWidths = Barlines.inlineWidths(score.form(), i);
+                        if (staff == leading) for (var rule : ruleWidths.entrySet()) {
+                            double rightEdge = x + grid.changes().get(rule.getKey()).at(scale)
+                                    + Barlines.INLINE_CLEARANCE / 2 + rule.getValue();
+                            barlines.inlineAt(i, rule.getKey(), rightEdge);
+                        }
+                        for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet()) {
+                            double ruleWidth = ruleWidths.containsKey(time) ? ruleWidths.get(time) + Barlines.INLINE_CLEARANCE : 0;
+                            inline(bars.get(i), time).draw(ink, (x + grid.changes().get(time).at(scale) + ruleWidth) / factor, top);
+                        }
                         double origin = x;
                         if (factor != 1) origins[i] = origin;
                         double span = grid.width().at(scale);
@@ -351,7 +369,7 @@ public final class Layout {
                             i += restCount - 1;
                         } else {
                             measure(bars.get(i), grid, scale, origin, span, measureStart, staff, i, top, lyrics.get(staff), marks,
-                                    tuplets, barlines, curves.get(staff), factor, joins);
+                                    tuplets, barlines, curves.get(staff), factor, joins, i == first);
                         }
                     }
                     if (stop < end) {
@@ -408,12 +426,15 @@ public final class Layout {
                 if (!occupied.get(staff)) continue;
                 Skyline skyline = extent.skyline();
                 double edge = extent.top();
+                double bottomEdge = extent.bottom();
+                for (var number : measureNumbers) {
+                    ink.add(number);
+                    var bounds = numberStyle.bounds(number, top, start.height() * factor);
+                    edge = Math.min(edge, numberStyle.systemTop(bounds, top));
+                    bottomEdge = Math.max(bottomEdge, bounds.bottom());
+                    skyline.include(bounds.left(), bounds.right(), bounds.top(), bounds.bottom());
+                }
                 if (staff == leading) {
-                    if (!number.isEmpty()) {
-                        ink.add(new Caption(Credits.Role.MEASURE, number, left, top - 1.6, 1.5, Align.LEFT));
-                        edge = Math.min(edge, top - 3);
-                        skyline.include(left, left + numberWidth, top - 3, top);
-                    }
                     edge = barlines.endings(ink, skyline, edge);
                     if (score.names().above(first, left - labelShift - paper.left())) {
                         edge = score.names().drawAbove(ink, first, left, width - paper.right(), edge);
@@ -452,7 +473,7 @@ public final class Layout {
                 bottoms[staff] = bottomLine;
                 skyline.move(shift);
                 previous = skyline;
-                previousBottom = extent.bottom() + shift;
+                previousBottom = bottomEdge + shift;
                 y = top + staffDistance - tighten;
             }
             bridges.startRow(count, ink.size());
@@ -493,8 +514,15 @@ public final class Layout {
             int run = -1, lastPrinted = -1;
             for (int staff = openingRule ? leading : -1; staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
                 if (opening.get(staff)) {
-                    if (run < 0) run = staff;
-                    lastPrinted = staff;
+                    if (score.systemLayout().openingRules().hidden().contains(staff)) {
+                        if (run >= 0) {
+                            ink.add(new Line(left, tops[run], left, tops[staff], score.form().strokes().light()));
+                            run = -1;
+                        }
+                    } else {
+                        if (run < 0) run = staff;
+                        lastPrinted = staff;
+                    }
                 } else if (run >= 0) {
                     ink.add(new Line(left, tops[run], left, bottoms[lastPrinted], score.form().strokes().light()));
                     run = -1;

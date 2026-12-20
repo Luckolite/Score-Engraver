@@ -11,12 +11,36 @@ final class TextLayoutTest {
         rehearsalLabels();
         expressions();
         textDecorations();
+        textColors();
         textFamilies();
         pdfGlyphFallback();
         styledDirections();
         styledLyrics();
         lyricPlacement();
         localLyricClearance();
+    }
+
+    private static void textColors() throws Exception {
+        var score = parse("""
+                <measure>
+                  <direction><direction-type><words color="#FF0000">Red </words>
+                    <words color="#800000FF">blue</words></direction-type></direction>
+                  <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>
+                    <type>quarter</type><lyric color="#008800"><text>Sing</text></lyric></note>
+                </measure>
+                """);
+        String svg = Svg.render(Layout.engrave(score, 110), new byte[0]);
+        check(svg.contains("fill:#ff0000") && svg.contains("fill:#0000ff")
+                && svg.contains("opacity:0.501") && svg.contains("fill:#008800"), "authored text colors");
+        var nativeScore = nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                <StaffText><color r="0" g="0" b="255"/><text>Blue</text></StaffText>
+                <Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note>
+                <Lyrics><color r="255" g="0" b="0"/><text>Sing</text></Lyrics></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        String nativeSvg = Svg.render(Layout.engrave(nativeScore, 110), new byte[0]);
+        check(nativeSvg.contains("fill:#0000ff") && nativeSvg.contains("fill:#ff0000"), "native text colors");
     }
 
     private static void rehearsalLabels() throws Exception {

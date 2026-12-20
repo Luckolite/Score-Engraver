@@ -7,7 +7,11 @@ import static org.scoreengraver.Xml.*;
 
 /** Printed measure labels are independent of the event index, particularly in excerpts. */
 public record Numbering(List<String> labels, boolean measures, boolean firstMeasure,
-                        boolean pages, boolean firstPage, boolean alternating, PageText running) {
+                        boolean pages, boolean firstPage, boolean alternating, PageText running, MeasureNumbers appearance) {
+    public Numbering(List<String> labels, boolean measures, boolean firstMeasure, boolean pages,
+                     boolean firstPage, boolean alternating, PageText running) {
+        this(labels, measures, firstMeasure, pages, firstPage, alternating, running, MeasureNumbers.DEFAULT);
+    }
     public Numbering(List<String> labels, boolean measures, boolean firstMeasure,
                      boolean pages, boolean firstPage, boolean alternating) {
         this(labels, measures, firstMeasure, pages, firstPage, alternating, PageText.EMPTY);
@@ -19,22 +23,23 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
         return new Numbering(labels, true, false, true, false, true);
     }
 
-    static Numbering musicXml(Element root) {
+    static Numbering musicXml(Element root, RasterSources.Resolver images) {
         List<String> labels = new ArrayList<>();
-        boolean show = true;
+        var changes = new java.util.TreeMap<Integer, MeasureNumbers.Mode>();
         for (Element part : children(root, "part")) {
             for (Element measure : children(part, "measure")) {
                 String label = measure.getAttribute("text");
                 if (label.isEmpty()) label = measure.getAttribute("number");
                 if ("yes".equals(measure.getAttribute("implicit"))) label = "";
                 labels.add(label);
-                if (labels.size() == 1)
-                    for (Element print : children(measure, "print"))
-                        show = !"none".equals(text(print, "measure-numbering"));
+                for (Element print : children(measure, "print")) {
+                    var mode = MeasureNumbers.Mode.xml(text(print, "measure-numbering"));
+                    if (mode != null) changes.put(labels.size() - 1, mode);
+                }
             }
             break;
         }
-        return new Numbering(labels, show, false, true, false, true, PageText.musicXml(root));
+        return new Numbering(labels, true, false, true, false, true, PageText.musicXml(root, images), MeasureNumbers.xml(changes));
     }
 
     static Numbering nativeScore(Element score, Element styles, Element document,
@@ -55,15 +60,18 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
                     number(style, "showMeasureNumberOne", 0) != 0,
                     number(style, "showPageNumber", 1) != 0,
                     number(style, "showPageNumberOne", 0) != 0,
-                    number(style, "pageNumberOddEven", 1) != 0, PageText.nativeScore(score, style, document, source));
+                    number(style, "pageNumberOddEven", 1) != 0, PageText.nativeScore(score, style, document, source), MeasureNumbers.nativeStyle(style));
         return defaults(labels);
     }
 
     String system(int index) {
+        return measure(index, true);
+    }
+
+    String measure(int index, boolean systemStart) {
         if (!measures) return "";
         String label = index < labels.size() ? labels.get(index) : Integer.toString(index + 1);
-        if (index == 0 && !firstMeasure && label.equals("1")) return "";
-        return label;
+        return appearance.shows(index, systemStart, firstMeasure, label) ? label : "";
     }
 
     void page(List<Scene.Ink> ink, Paper paper, int page, int total) {

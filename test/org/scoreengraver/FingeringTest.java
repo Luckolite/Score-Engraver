@@ -15,6 +15,8 @@ final class FingeringTest {
 
     static void run() throws Exception {
         explicitSigns();
+        authoredStyles();
+        authoredPositions();
         stackedTechniques();
         var study = Layout.engrave(ScoreFiles.read(Path.of("examples/fingering.musicxml")), 100);
         var labels = fingers(study);
@@ -52,6 +54,62 @@ final class FingeringTest {
                 """;
         var chord = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), 70);
         if (fingers(chord).size() != 2) throw new AssertionError("Unexpected chord fingering or hidden string");
+    }
+
+    private static void authoredPositions() throws Exception {
+        String note = "<measure><note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><notations><technical><fingering %s>2</fingering>"
+                + "</technical></notations></note></measure>";
+        var plain = Layout.engrave(TestScores.parse(note.formatted("")), 90);
+        var shifted = Layout.engrave(TestScores.parse(note.formatted("relative-x='8' relative-y='12'")), 90);
+        Label a = fingers(plain).get(0), b = fingers(shifted).get(0);
+        double dx = b.x() - shifted.anchors().get(0).headX() - (a.x() - plain.anchors().get(0).headX());
+        double dy = b.y() - shifted.anchors().get(0).top() - (a.y() - plain.anchors().get(0).top());
+        if (Math.abs(dx - .8) > 1e-6 || Math.abs(dy + 1.2) > 1e-6)
+            throw new AssertionError("Relative fingering offset " + dx + ", " + dy);
+        var absolute = Layout.engrave(TestScores.parse(note.formatted("default-y='100'")), 90);
+        if (Math.abs(fingers(absolute).get(0).y() - absolute.anchors().get(0).top() + 10) > 1e-6)
+            throw new AssertionError("Staff-relative fingering baseline");
+        String nativeNote = """
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Note><pitch>72</pitch><Fingering><offset x="0.8" y="-1.2"/><text>2</text></Fingering></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = TestScores.nativeScore(nativeNote);
+        var nativeScene = Layout.engrave(nativeScore, 90);
+        Label nativeFinger = fingers(nativeScene).get(0);
+        if (Math.abs(nativeFinger.y() - nativeScene.anchors().get(0).top()
+                - (b.y() - shifted.anchors().get(0).top())) > 1e-6)
+            throw new AssertionError("Native fingering offset");
+    }
+
+    private static void authoredStyles() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type><notations><technical>%s</technical></notations></note>";
+        var score = TestScores.parse("<measure>" + note.formatted(
+                "<fingering font-size='16' font-weight='bold' color='#FF0000'>2</fingering>"
+                + "<fingering font-size='20' font-style='italic'>4</fingering>") + "</measure>");
+        var scene = Layout.engrave(score, 90);
+        var labels = fingers(scene);
+        if (labels.size() != 2) throw new AssertionError("Styled fingering count");
+        var red = labels.get(0).content().runs().get(0).style();
+        var italic = labels.get(1).content().runs().get(0).style();
+        if (!red.bold() || red.size() != 3.2 || red.argb() != 0xffff0000
+                || !italic.italic() || italic.size() != 4)
+            throw new AssertionError("Fingering local text styles");
+        if (labels.get(1).y() >= labels.get(0).y() - 2)
+            throw new AssertionError("Large styled fingers must reserve separate rows");
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Note><pitch>72</pitch><Fingering><size>16</size><color r="255" g="0" b="0" a="255"/>
+                <text><b><font size="16"/>2</b></text></Fingering></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeRed = fingers(Layout.engrave(nativeScore, 90)).get(0).content().runs().get(0).style();
+        if (!red.equals(nativeRed)) throw new AssertionError("Native and MusicXML authored fingering styles");
+        String svg = Svg.render(scene, new byte[0]);
+        if (!svg.contains("#ff0000") || !svg.contains("font:bold 3.2px") || !svg.contains("font:italic 4.0px"))
+            throw new AssertionError("Styled fingering SVG");
     }
 
     private static void explicitSigns() throws Exception {

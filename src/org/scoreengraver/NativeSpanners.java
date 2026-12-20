@@ -152,10 +152,10 @@ final class NativeSpanners {
             for (Element ring : children(parent, "LaissezVib"))
                 if (!text(ring, "visible").equals("0"))
                     result.add(new Endpoint(CurveKind.LET_RING, true, 1, MuseScore.direction(text(ring, "up")),
-                            SlideStyle.PLAIN, "", null, StrokePattern.nativeLine(ring)));
+                            SlideStyle.PLAIN, "", null, StrokePattern.nativeLine(ring), 0, SlurPlacement.NONE, CurveAppearance.nativeItem(ring)));
             for (Element tie : children(parent, "Tie"))
                 result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0, SlideStyle.PLAIN,
-                        "", null, StrokePattern.nativeLine(tie)));
+                        "", null, StrokePattern.nativeLine(tie), 0, SlurPlacement.NONE, CurveAppearance.nativeItem(tie)));
             for (Element stop : children(parent, "endSpanner"))
                 result.add(new Endpoint(CurveKind.TIE, false, legacyId(stop), 0));
         }
@@ -176,10 +176,13 @@ final class NativeSpanners {
             SlideStyle slide = SlideStyle.PLAIN;
             StrokePattern stroke = StrokePattern.SOLID;
             SlurPlacement placement = SlurPlacement.NONE;
+            CurveAppearance appearance = type == CurveKind.SLUR || type == CurveKind.TIE
+                    ? CurveAppearance.nativeItem(span) : CurveAppearance.DEFAULT;
             for (Element detail : children(span, name)) {
                 if (type == CurveKind.SLIDE) slide = slide(detail);
                 else stroke = StrokePattern.nativeLine(detail);
                 if (type == CurveKind.SLUR) placement = SlurPlacement.nativeScore(detail, false);
+                if (type == CurveKind.SLUR || type == CurveKind.TIE) appearance = CurveAppearance.nativeItem(detail, appearance);
                 direction = MuseScore.direction(text(detail, "up"));
             }
             // A native slide can connect individual heads of two chords. Its
@@ -192,7 +195,7 @@ final class NativeSpanners {
             }
             for (var next : children(span, "next")) {
                 int id = links != null ? links.begin(here, here.relative(next)) : 1;
-                result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke, 0, placement));
+                result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke, 0, placement, appearance));
             }
         }
     }

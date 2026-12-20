@@ -89,7 +89,7 @@ final class CrossSlurs {
         if (from.staff == to.staff) return;
         routed.add(from.mark);
         routed.add(to.mark);
-        spans.add(new Span(from, to));
+        if (from.mark.appearance().visible()) spans.add(new Span(from, to));
     }
 
     boolean contains(Endpoint mark) { return routed.contains(mark); }
@@ -189,7 +189,7 @@ final class CrossSlurs {
                             span.to.mark.slurPlacement(),
                             closing ? boundaryTip(score, span.to, staff, end - 1, curve.endX(), curve.endY(), tops[staff], factor)
                                     : xmlTip(score, b, span.to.mark.slurPlacement(), notes, first, end, left, right));
-                ink.add(score.systemLayout().slurs().apply(curve, sourceScale));
+                ink.add(score.systemLayout().slurs().apply(curve, sourceScale).withColor(span.from.mark.appearance().argb()));
             }
             if (!span.from.mark.slurPlacement().segments().isEmpty()) {
                 if (span.to.bar >= end) fragments.put(span, fragment + 1);

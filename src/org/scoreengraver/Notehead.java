@@ -13,6 +13,7 @@ public enum Notehead {
     PLUS(0xe0ad, .57, 0xe0ae, .52, 0xe0af, .5, 0xe0ac, .946),
     CIRCLE_X(0xe0b1, .5, 0xe0b2, .5, 0xe0b3, .5, 0xe0b0, .844),
     SQUARE(0xe0b8, .63, 0xe0b8, .63, 0xe0b9, .63),
+    RECTANGLE(0xe0b8, .63, 0xe0b8, .63, 0xe143, .688),
     TRIANGLE(0xe0bb, .64, 0xe0bc, .57, 0xe0be, .59, 0xe0ba, .966),
     INVERTED_TRIANGLE(0xe0c4, .64, 0xe0c5, .57, 0xe0c7, .58, 0xe0c3, .966),
     SLASH(0xe102, 1.96, 0xe103, 1.56, 0xe101, 1.062, 0xe10a, 2.322),
@@ -20,6 +21,37 @@ public enum Notehead {
     SLASHED(0xe0d3, .836, 0xe0d1, .584, 0xe0cf, .59, 0xe0d5, 1.192),
     BACK_SLASHED(0xe0d4, .836, 0xe0d2, .586, 0xe0d0, .59, 0xe0d6, 1.192),
     HEAVY_X_HAT(0xe0f9, .77),
+    HEAVY_X(0xe0f8, .77),
+    CIRCLE_SLASH(0xe0f7, .50),
+    ROUND(0xe114, .50, 0xe114, .50, 0xe113, .502),
+    ROUND_LARGE(0xe111, 1, 0xe111, 1, 0xe110, 1),
+    MOON(0xe0ca, .63, 0xe0ca, .63, 0xe0cb, .63),
+    RIGHT_TRIANGLE(0xe0c1, .678, 0xe0c1, .678, 0xe0c2, .678),
+    UP_RIGHT_TRIANGLE(0xe0c8, .678, 0xe0c8, .678, 0xe0c9, .678),
+    ROUND_DOWN_TRIANGLE(0xe0cc, .556, 0xe0cc, .556, 0xe0cd, .556),
+    TRIANGLE_WHITE(0xe0bd, .586),
+    INVERTED_TRIANGLE_WHITE(0xe0c6, .586),
+    SQUARE_BREVE(0xe0a1, .832),
+    WHOLE_FILLED(0xe0fa, .844),
+    HALF_FILLED(0xe0fb, .59),
+    DIAMOND_WHITE(0xe0dd, .564),
+    DIAMOND_OPEN(0xe0fc, .576),
+    DIAMOND_FILLED_HALF(0xe0e3, .578),
+    CLUSTER_SQUARE(0xe120, .664, 0xe120, .664, 0xe121, .664),
+    CLUSTER_ROUND(0xe122, .748, 0xe122, .748, 0xe123, .664),
+    CLUSTER_SECOND(0xe125, .864, 0xe126, .62, 0xe127, .654, 0xe124, 1.214),
+    CLUSTER_THIRD(0xe129, .85, 0xe12a, .632, 0xe12b, .72, 0xe128, 1.212),
+    CLUSTER_TOP(0xe12f, .848, 0xe132, .60, 0xe135, .59, 0xe12c, 1.196),
+    CLUSTER_MIDDLE(0xe130, .848, 0xe133, .60, 0xe136, .59, 0xe12d, 1.196),
+    CLUSTER_BOTTOM(0xe131, .848, 0xe134, .598, 0xe137, .59, 0xe12e, 1.196),
+    DIAMOND_CLUSTER_SECOND(0xe138, .53, 0xe138, .53, 0xe139, .534),
+    DIAMOND_CLUSTER_THIRD(0xe13a, .546, 0xe13a, .546, 0xe13b, .548),
+    DIAMOND_CLUSTER_TOP(0xe13c, .582, 0xe13c, .582, 0xe13f, .592),
+    DIAMOND_CLUSTER_MIDDLE(0xe13d, .582, 0xe13d, .582, 0xe140, .592),
+    DIAMOND_CLUSTER_BOTTOM(0xe13e, .582, 0xe13e, .582, 0xe141, .592),
+    RECTANGULAR_CLUSTER_TOP(0xe145, .688, 0xe145, .688, 0xe142, .688),
+    RECTANGULAR_CLUSTER_MIDDLE(0xe146, .688, 0xe146, .688, 0xe143, .688),
+    RECTANGULAR_CLUSTER_BOTTOM(0xe147, .688, 0xe147, .688, 0xe144, .688),
     ORNATE_X(0xe0aa, .496),
     LEFT_TRIANGLE(0xe0bf, .678, 0xe0bf, .678, 0xe0c0, .678),
     CIRCLED(0xe0e6, .874, 0xe0e5, .586, 0xe0e4, .59, 0xe0e7, 1.206),
@@ -160,8 +192,8 @@ public enum Notehead {
     // Vertical attachment relative to the head centre, positive down the page.
     double stemBase(int sign) {
         return switch (this) {
-            case TRIANGLE, LEFT_TRIANGLE, ARROW_UP, DO -> .46;
-            case INVERTED_TRIANGLE, ARROW_DOWN -> -.46;
+            case TRIANGLE, TRIANGLE_WHITE, LEFT_TRIANGLE, ARROW_UP, DO -> .46;
+            case INVERTED_TRIANGLE, INVERTED_TRIANGLE_WHITE, ARROW_DOWN -> -.46;
             case FA, FA_UP -> .46 * sign;
             case SOL -> -.17 * sign;
             case LA -> .44 * sign;
@@ -170,7 +202,7 @@ public enum Notehead {
             case ISOSCELES -> sign > 0 ? -.40 : 0;
             case RE -> -.06;
             case SLASH, SLASH_X -> -.94 * sign;
-            case CROSS, HEAVY_X_HAT -> -.41 * sign;
+            case CROSS, HEAVY_X_HAT, HEAVY_X -> -.41 * sign;
             case ORNATE_X -> -.28 * sign;
             case TI -> -.14;
             default -> 0;
@@ -180,6 +212,29 @@ public enum Notehead {
     private static int widthIndex(int code) {
         if (code >= 0xeee0 && code <= 0xeefa) return 0xe1cc - FIRST + code - 0xeee0;
         return code >= FIRST && code < 0xe1cc ? code - FIRST : -1;
+    }
+
+    // Registered SMuFL heads that extend beyond the ordinary half-space
+    // contour. Direction is in page coordinates, negative above the staff.
+    static double verticalReach(int code, int side) {
+        return switch (code) {
+            case 0xe0e6 -> side < 0 ? .844 : .9;
+            case 0xe0e7 -> side < 0 ? .852 : .872;
+            case 0xe0ed -> side < 0 ? 1.14 : .62;
+            case 0xe0ee, 0xe0ef, 0xe0f0 -> side < 0 ? 1 : .5;
+            case 0xe0f1 -> side < 0 ? .62 : 1.14;
+            case 0xe0f2, 0xe0f3, 0xe0f4 -> side > 0 ? 1 : .5;
+            case 0xe0f9 -> side < 0 ? 1.04 : .5;
+            case 0xe101, 0xe102, 0xe103, 0xe106, 0xe10a, 0xe110, 0xe111 -> 1;
+            case 0xe120, 0xe121, 0xe122, 0xe123 -> side < 0 ? 2.5 : .5;
+            case 0xe124 -> side < 0 ? 1.14 : .62;
+            case 0xe125, 0xe126, 0xe127, 0xe138, 0xe139 -> side < 0 ? 1 : .5;
+            case 0xe128 -> side < 0 ? 1.62 : .62;
+            case 0xe129, 0xe12a, 0xe12b, 0xe13a, 0xe13b -> side < 0 ? 1.5 : .5;
+            case 0xe12f -> side > 0 ? .84 : .5;
+            case 0xe131 -> side < 0 ? .844 : .5;
+            default -> .5;
+        };
     }
 
     static double radius(int code) {
@@ -193,7 +248,9 @@ public enum Notehead {
             if (!(node instanceof Element label)) continue;
             if (label.getTagName().equals("notehead")) {
                 String name = label.getTextContent().trim();
-                var shape = name.equals("other") ? parse(label.getAttribute("smufl")) : musicXml(name);
+                Notehead explicit = smuflShape(label.getAttribute("smufl"));
+                if (explicit != null) return explicit;
+                var shape = name.equals("other") ? NORMAL : musicXml(name);
                 if (shape != NORMAL) return shape;
                 continue;
             }
@@ -205,6 +262,7 @@ public enum Notehead {
                     part = switch (part) {
                         case "flat" -> "b";
                         case "sharp" -> "#";
+                        case "natural" -> "";
                         default -> "?";
                     };
                 }
@@ -224,7 +282,8 @@ public enum Notehead {
     }
 
     private static Notehead named(String value) {
-        String label = value.toUpperCase(java.util.Locale.ROOT).replace('\u266d', 'B').replace('\u266f', '#');
+        String label = value.toUpperCase(java.util.Locale.ROOT).replace('\u266d', 'B').replace('\u266f', '#')
+                .replace("\u266e", "");
         return LABELS.getOrDefault(label, NORMAL);
     }
 
@@ -267,8 +326,38 @@ public enum Notehead {
         return switch (name) {
             case "cross" -> PLUS;
             case "none" -> NONE;
+            case "cluster" -> CLUSTER_THIRD;
+            case "rectangle" -> RECTANGLE;
             default -> parse(name);
         };
+    }
+
+    static Notehead smuflShape(String name) {
+        if (!name.startsWith("notehead") && !name.startsWith("noteShape")) return null;
+        Notehead head = parse(name);
+        if (head != NORMAL) return head;
+        return switch (name) {
+            case "noteheadBlack", "noteheadHalf", "noteheadWhole", "noteheadDoubleWhole" -> NORMAL;
+            default -> null;
+        };
+    }
+
+    static HeadType smuflType(String name) {
+        if (smuflShape(name) == null) return HeadType.AUTO;
+        if (name.startsWith("noteheadClusterDoubleWhole")) return HeadType.BREVE;
+        if (name.startsWith("noteheadClusterWhole")) return HeadType.WHOLE;
+        if (name.startsWith("noteheadClusterHalf")) return HeadType.HALF;
+        if (name.startsWith("noteheadClusterQuarter")) return HeadType.FILLED;
+        // These compound clusters encode white/black before the component.
+        if (name.startsWith("noteheadDiamondCluster") || name.startsWith("noteheadRectangularCluster"))
+            return name.contains("Black") ? HeadType.FILLED : HeadType.HALF;
+        String variant = name.replaceFirst("(?:Old|Large|[12])$", "");
+        if (variant.endsWith("DoubleWhole")) return HeadType.BREVE;
+        if (variant.endsWith("Whole")) return HeadType.WHOLE;
+        if (variant.endsWith("Half") || variant.endsWith("White")) return HeadType.HALF;
+        if (variant.endsWith("Black") || name.equals("noteheadCircleX")
+                || name.equals("noteheadSlashHorizontalEnds")) return HeadType.FILLED;
+        return HeadType.AUTO;
     }
 
     static Notehead parse(String name) {
@@ -281,6 +370,69 @@ public enum Notehead {
             case "back slashed", "slashed2" -> BACK_SLASHED;
             case "noteheadSlashX" -> SLASH_X;
             case "noteheadHeavyXHat" -> HEAVY_X_HAT;
+            case "noteheadTriangleUpWhite" -> TRIANGLE_WHITE;
+            case "noteheadTriangleDownWhite" -> INVERTED_TRIANGLE_WHITE;
+            case "noteheadDoubleWholeSquare" -> SQUARE_BREVE;
+            case "noteheadWholeFilled" -> WHOLE_FILLED;
+            case "noteheadHalfFilled" -> HALF_FILLED;
+            case "noteheadDiamondWhite" -> DIAMOND_WHITE;
+            case "noteheadDiamondOpen" -> DIAMOND_OPEN;
+            case "noteheadDiamondHalfFilled" -> DIAMOND_FILLED_HALF;
+            case "noteheadClusterSquareWhite", "noteheadClusterSquareBlack" -> CLUSTER_SQUARE;
+            case "noteheadClusterRoundWhite", "noteheadClusterRoundBlack" -> CLUSTER_ROUND;
+            case "noteheadClusterDoubleWhole2nd", "noteheadClusterWhole2nd",
+                    "noteheadClusterHalf2nd", "noteheadClusterQuarter2nd" -> CLUSTER_SECOND;
+            case "noteheadClusterDoubleWhole3rd", "noteheadClusterWhole3rd",
+                    "noteheadClusterHalf3rd", "noteheadClusterQuarter3rd" -> CLUSTER_THIRD;
+            case "noteheadClusterDoubleWholeTop", "noteheadClusterWholeTop",
+                    "noteheadClusterHalfTop", "noteheadClusterQuarterTop" -> CLUSTER_TOP;
+            case "noteheadClusterDoubleWholeMiddle", "noteheadClusterWholeMiddle",
+                    "noteheadClusterHalfMiddle", "noteheadClusterQuarterMiddle" -> CLUSTER_MIDDLE;
+            case "noteheadClusterDoubleWholeBottom", "noteheadClusterWholeBottom",
+                    "noteheadClusterHalfBottom", "noteheadClusterQuarterBottom" -> CLUSTER_BOTTOM;
+            case "noteheadDiamondClusterWhite2nd", "noteheadDiamondClusterBlack2nd" -> DIAMOND_CLUSTER_SECOND;
+            case "noteheadDiamondClusterWhite3rd", "noteheadDiamondClusterBlack3rd" -> DIAMOND_CLUSTER_THIRD;
+            case "noteheadDiamondClusterWhiteTop", "noteheadDiamondClusterBlackTop" -> DIAMOND_CLUSTER_TOP;
+            case "noteheadDiamondClusterWhiteMiddle", "noteheadDiamondClusterBlackMiddle" -> DIAMOND_CLUSTER_MIDDLE;
+            case "noteheadDiamondClusterWhiteBottom", "noteheadDiamondClusterBlackBottom" -> DIAMOND_CLUSTER_BOTTOM;
+            case "noteheadRectangularClusterWhiteTop", "noteheadRectangularClusterBlackTop" -> RECTANGULAR_CLUSTER_TOP;
+            case "noteheadRectangularClusterWhiteMiddle", "noteheadRectangularClusterBlackMiddle" -> RECTANGULAR_CLUSTER_MIDDLE;
+            case "noteheadRectangularClusterWhiteBottom", "noteheadRectangularClusterBlackBottom" -> RECTANGULAR_CLUSTER_BOTTOM;
+            case "noteheadHeavyX" -> HEAVY_X;
+            case "noteheadCircleSlash" -> CIRCLE_SLASH;
+            case "noteheadRoundBlack", "noteheadRoundWhite" -> ROUND;
+            case "noteheadRoundBlackLarge", "noteheadRoundWhiteLarge" -> ROUND_LARGE;
+            case "noteheadMoonBlack", "noteheadMoonWhite" -> MOON;
+            case "noteheadTriangleRightBlack", "noteheadTriangleRightWhite" -> RIGHT_TRIANGLE;
+            case "noteheadTriangleUpRightBlack", "noteheadTriangleUpRightWhite" -> UP_RIGHT_TRIANGLE;
+            case "noteheadTriangleRoundDownBlack", "noteheadTriangleRoundDownWhite" -> ROUND_DOWN_TRIANGLE;
+            case "noteheadXBlack", "noteheadXHalf", "noteheadXWhole", "noteheadXDoubleWhole" -> CROSS;
+            case "noteheadPlusBlack", "noteheadPlusHalf", "noteheadPlusWhole", "noteheadPlusDoubleWhole" -> PLUS;
+            case "noteheadCircleX", "noteheadCircleXHalf", "noteheadCircleXWhole", "noteheadCircleXDoubleWhole" -> CIRCLE_X;
+            case "noteheadSquareBlack", "noteheadSquareWhite" -> SQUARE;
+            case "noteheadTriangleUpBlack", "noteheadTriangleUpHalf", "noteheadTriangleUpWhole",
+                    "noteheadTriangleUpDoubleWhole" -> TRIANGLE;
+            case "noteheadTriangleDownBlack", "noteheadTriangleDownHalf", "noteheadTriangleDownWhole",
+                    "noteheadTriangleDownDoubleWhole" -> INVERTED_TRIANGLE;
+            case "noteheadTriangleLeftBlack", "noteheadTriangleLeftWhite" -> LEFT_TRIANGLE;
+            case "noteheadDiamondBlack", "noteheadDiamondHalf", "noteheadDiamondWhole",
+                    "noteheadDiamondDoubleWhole" -> DIAMOND;
+            case "noteheadDiamondBlackOld", "noteheadDiamondHalfOld", "noteheadDiamondWholeOld",
+                    "noteheadDiamondDoubleWholeOld" -> OLD_DIAMOND;
+            case "noteheadCircledBlack", "noteheadCircledHalf", "noteheadCircledWhole",
+                    "noteheadCircledDoubleWhole" -> CIRCLED;
+            case "noteheadLargeArrowUpBlack", "noteheadLargeArrowUpHalf", "noteheadLargeArrowUpWhole",
+                    "noteheadLargeArrowUpDoubleWhole" -> ARROW_UP;
+            case "noteheadLargeArrowDownBlack", "noteheadLargeArrowDownHalf", "noteheadLargeArrowDownWhole",
+                    "noteheadLargeArrowDownDoubleWhole" -> ARROW_DOWN;
+            case "noteheadSlashedBlack1", "noteheadSlashedHalf1", "noteheadSlashedWhole1",
+                    "noteheadSlashedDoubleWhole1" -> SLASHED;
+            case "noteheadSlashedBlack2", "noteheadSlashedHalf2", "noteheadSlashedWhole2",
+                    "noteheadSlashedDoubleWhole2" -> BACK_SLASHED;
+            case "noteheadSlashHorizontalEnds", "noteheadSlashWhiteHalf", "noteheadSlashWhiteWhole",
+                    "noteheadSlashWhiteDoubleWhole" -> SLASH;
+            case "noteheadRoundWhiteWithDot" -> CIRCLE_DOT;
+            case "noteheadNull" -> NONE;
             case "noteheadXOrnate" -> ORNATE_X;
             case "noteShapeKeystoneWhite", "noteShapeKeystoneBlack" -> KEYSTONE;
             case "noteShapeQuarterMoonWhite", "noteShapeQuarterMoonBlack" -> QUARTER_MOON;

@@ -153,7 +153,11 @@ final class InstrumentDirection {
         };
         String override = item.getAttribute("smufl");
         if (find(override) != null) symbol = override;
-        if (!symbol.isEmpty()) out.add(new Direction(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below")));
+        if (!symbol.isEmpty()) {
+            double normal = symbol.startsWith("pict") ? .78 : 1;
+            out.add(new Direction(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below"),
+                    MarkAppearance.symbolStyle(item, Mark.INSTRUMENT_SYMBOL, normal, false)));
+        }
         else if (item.getTagName().equals("scordatura")) {
             String tuning = scordatura(item);
             if (!tuning.isEmpty()) out.add(new Direction(time, Mark.WORDS, tuning, placement.equals("below"),
@@ -218,7 +222,8 @@ final class InstrumentDirection {
             if (find(symbol) == null || !field.getTextContent().strip().equals(symbol)) return false;
         }
         if (symbol.isEmpty()) return false;
-        out.add(new Direction(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below") || placement.equals("down")));
+        out.add(new Direction(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below") || placement.equals("down"),
+                MarkAppearance.symbolStyle(item, Mark.INSTRUMENT_SYMBOL, 1, true)));
         return true;
     }
 
@@ -253,26 +258,27 @@ final class InstrumentDirection {
         boolean harp = key.startsWith("harp:") && key.length() == 12;
         boolean accordion = key.startsWith("accordion:") && key.length() == 13;
         if (symbol == null && !harp && !accordion) return;
-        double scale = key.startsWith("pict") ? .78 : 1;
-        double width = harp ? 8 : accordion ? 3.13 : symbol.width * scale;
-        double depth = harp ? 3 : accordion ? 3.13 : symbol.height * scale;
+        double scale = (key.startsWith("pict") ? .78 : 1) * MarkAppearance.symbolScale(direction);
+        int color = direction.style().argb();
+        double width = (harp ? 8 : accordion ? 3.13 : symbol.width) * scale;
+        double depth = (harp ? 3 : accordion ? 3.13 : symbol.height) * scale;
         double x = Math.max(left, Math.min(right - width, item.x() - width / 2));
         double y = rows.reserve(x - .15, x + width + .15, .05, direction.below(), depth, 0);
         if (harp) {
-            ink.add(new Glyph(0xe683, x + 3, y, 1));
+            ink.add(new Glyph(0xe683, x + 3 * scale, y, scale, false, scale, color));
             for (int i = 0; i < 7; i++) {
                 int value = key.charAt(i + 5) - '0';
-                if (value >= 0 && value <= 2) ink.add(new Glyph(0xe680 + value, x + i + (i >= 3 ? 1 : 0), y, 1));
+                if (value >= 0 && value <= 2) ink.add(new Glyph(0xe680 + value, x + (i + (i >= 3 ? 1 : 0)) * scale, y, scale, false, scale, color));
             }
         } else if (accordion) {
-            ink.add(new Glyph(0xe8c6, x, y, 1));
+            ink.add(new Glyph(0xe8c6, x, y, scale, false, scale, color));
             for (int row = 0; row < 3; row++) {
                 int dots = key.charAt(10 + row) - '0';
                 for (int i = 0; i < dots && i < 3; i++) {
                     double dx = (i - (dots - 1) / 2.0) * .74;
-                    ink.add(new Glyph(0xe8ca, x + 1.316 + dx, y - 1.316 + (row - 1) * .97, 1));
+                    ink.add(new Glyph(0xe8ca, x + (1.316 + dx) * scale, y + (-1.316 + (row - 1) * .97) * scale, scale, false, scale, color));
                 }
             }
-        } else ink.add(new Glyph(symbol.code, x - symbol.left * scale, y - symbol.descent * scale, scale));
+        } else ink.add(new Glyph(symbol.code, x - symbol.left * scale, y - symbol.descent * scale, scale, false, scale, color));
     }
 }

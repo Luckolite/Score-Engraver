@@ -202,7 +202,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         var lanes = new Accidentals.Columns();
         var dots = new HashSet<Double>();
         double previous = Double.NaN, left = 0, right = 0, after = 0;
-        double opening = 0, closing = 0;
+        double opening = 0, closing = 0, accidentalOffsetReserve = 0;
         boolean shifted = false;
         Event prior = null, base = null;
         for (int j = 0; j < indices.size(); j++) {
@@ -250,7 +250,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             left = Math.min(left, offset);
             right = Math.max(right, offset);
             double sign = bar.tab() || note.style().placement().fixedLine() != null || note.accidental().isEmpty()
-                    ? 0 : lanes.place(y, note.sign(), signClearance(note, y, bar)) * size;
+                    ? 0 : lanes.place(y + note.sign().offset().y(), note.sign(), signClearance(note, y, bar)) * size;
+            if (sign != 0) accidentalOffsetReserve = Math.max(accidentalOffsetReserve, -note.sign().offset().x());
             double dotY = placement.dotSide().row(y);
             if (note.printedDots() > 0) {
                 int step = placement.dotSide().step(direction);
@@ -270,7 +271,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (opening > 0) opening += .5 * size;
             if (closing > 0) closing += .5 * size;
         }
-        double before = -left + lanes.width() * size + opening;
+        double before = -left + lanes.width() * size + opening + accidentalOffsetReserve;
         after += closing;
         return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after, 0);
     }

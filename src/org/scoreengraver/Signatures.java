@@ -335,6 +335,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 case 0xe06a -> 2.19;
                 case 0xe06d -> 2.7;
                 case 0xe06e -> 2.12;
+                case 0xf40b -> 2.95;
+                case 0xf40d -> 2.30;
                 default -> 3.6;
             };
         } else if (current.fifths() != 0 && cancellations() == 0) {

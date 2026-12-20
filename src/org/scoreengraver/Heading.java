@@ -112,10 +112,33 @@ final class Heading {
             var block = new Heading(entries, paper, width, margins);
             double top = margins.top() / paper.spaceMm(), bottom = margins.bottom() / paper.spaceMm();
             double minimum = frame.autoSize() ? 0 : Math.max(0, frame.height() - top - bottom);
-            edge = block.above(ink, edge - bottom, minimum, frame.bottomGap(), opening.isEmpty())
-                    - top - frame.topGap();
+            double textEdge = edge - bottom, gap = frame.bottomGap();
+            if (!frame.images().isEmpty()) {
+                double imageTop = block.imagesAbove(ink, frame.images(), textEdge - gap);
+                minimum = Math.max(0, minimum - (textEdge - imageTop));
+                textEdge = imageTop;
+                gap = entries.isEmpty() ? 0 : .5;
+            }
+            edge = block.above(ink, textEdge, minimum, gap, opening.isEmpty()) - top - frame.topGap();
         }
         return edge;
+    }
+
+    private double imagesAbove(List<Ink> ink, List<SystemLayout.FrameImage> images, double bottom) {
+        var placed = new ArrayList<Raster>();
+        double height = 0;
+        for (var item : images) {
+            var image = item.image();
+            double ratio = Math.min(1, (right - left) / image.width());
+            double width = image.width() * ratio, tall = image.height() * ratio;
+            double x = item.x() == null ? (left + right - width) / 2 : left + item.x();
+            x = Math.max(left, Math.min(x, right - width));
+            placed.add(new Raster(x, item.y(), width, tall, image.asset()));
+            height = Math.max(height, item.y() + tall);
+        }
+        double top = bottom - height;
+        for (var image : placed) ink.add(StaffShift.shift(image, 0, top));
+        return top;
     }
 
     static double trailing(List<Ink> ink, List<SystemLayout.Frame> frames, double edge,

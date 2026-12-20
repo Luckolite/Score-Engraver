@@ -125,7 +125,7 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         double rightLift = curve.rightLift() + scale * placement.right.y() + (endY - y) * (b - rightArm) / span;
         double dx = scale * placement.shift.x(), dy = scale * placement.shift.y();
         return new Curve(curve.kind(), x + dx, y + dy, endX + dx, endY + dy, leftLift, rightLift,
-                curve.thickness(), curve.stroke(), a, b);
+                curve.thickness(), curve.stroke(), a, b, curve.strokeWidth(), curve.argb());
     }
 
     private record Arms(double left, double right) {}
@@ -174,6 +174,6 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         double rightY = b.controlY == null ? endY - rise * autoRight / span + curve.rightLift() : endY - b.controlY * endScale;
         return new Curve(curve.kind(), x, y, endX, endY, leftY - y - rise * handles.left / span,
                 rightY - endY + rise * handles.right / span, curve.thickness(), curve.stroke(),
-                handles.left, handles.right);
+                handles.left, handles.right, curve.strokeWidth(), curve.argb());
     }
 }

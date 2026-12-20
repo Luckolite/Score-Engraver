@@ -82,6 +82,12 @@ final class SignatureTrack {
     void showKey(Time time, boolean show) { change(time).showKey = show; }
     void showMeter(Time time, boolean show) { change(time).showMeter = show; }
 
+    boolean tablatureAt(Time time) {
+        for (var change : pending.headMap(time, true).descendingMap().values())
+            if (change.clef != null) return change.clef.tablature();
+        return current.clef().tablature();
+    }
+
     int fifthsAt(Time time) {
         for (var change : pending.headMap(time, true).descendingMap().values())
             if (change.key != null) return change.key.fifths();

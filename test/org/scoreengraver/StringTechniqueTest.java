@@ -17,7 +17,45 @@ final class StringTechniqueTest {
                 .filter(g -> StringTechnique.isSign(g.code())).toList();
     }
 
+    private static void styledTechniques() throws Exception {
+        String xml = """
+                <measure><direction placement="above"><direction-type>
+                <other-direction smufl="pictXylTenor" color="#0C243C" font-size="x-large"/>
+                </direction-type></direction>
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><technical><down-bow color="#804080C0" font-size="xx-large"/>
+                <other-technical smufl="stringsThumbPosition" color="#FF0000" font-size="small"/></technical>
+                <other-notation type="single" smufl="stringsMuteOn" color="#105010" font-size="x-small"/>
+                </notations></note></measure>
+                """;
+        var score = TestScores.parse(xml);
+        var colored = Scene.leaves(Layout.engrave(score, 90).ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> g.argb() != NoteColors.BLACK).toList();
+        if (!colored.stream().map(Glyph::code).toList().containsAll(List.of(0xe610, 0xe624, 0xe616, 0xe6a2)))
+            throw new AssertionError("Styled technical/instrument symbols " + colored);
+        int[] codes = {0xe610, 0xe624, 0xe616, 0xe6a2};
+        int[] colors = {0x804080c0, 0xffff0000, 0xff105010, 0xff0c243c};
+        double[] scales = {2, 8.0 / 9, .75, .78 * 1.5};
+        for (int i = 0; i < codes.length; i++) {
+            int code = codes[i];
+            var sign = colored.stream().filter(g -> g.code() == code).findFirst().orElseThrow();
+            check(sign.argb() == colors[i] && Math.abs(sign.scale() - scales[i]) < 1e-9, "Authored symbol appearance");
+        }
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Articulation><subtype>stringsThumbPosition</subtype><color r="200" g="20" b="30"/></Articulation>
+                <Articulation><subtype>stringsDownBow</subtype><color r="15" g="30" b="45"/></Articulation>
+                <Articulation><subtype>stringsOpenString</subtype><color r="45" g="30" b="15"/></Articulation>
+                <Note><pitch>69</pitch><Symbol><name>stringsMuteOn</name><color r="12" g="34" b="56"/></Symbol></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeSigns = signs(Layout.engrave(nativeScore, 90));
+        check(nativeSigns.stream().map(Glyph::argb).toList().equals(List.of(0xffc8141e, 0xff0f1e2d, 0xff2d1e0f, 0xff0c2238)),
+                "Native technical symbol colors");
+    }
+
     static void run() throws Exception {
+        styledTechniques();
         FingeringTest.run();
         TechniqueSignsTest.run();
         var score = ScoreFiles.read(Path.of("examples/string-techniques.musicxml"));
@@ -51,6 +89,16 @@ final class StringTechniqueTest {
                 "diamond heads are independent of harmonic circles");
         check(signs(diamonds).size() == 3 && signs(diamonds).get(0).x() > diamonds.anchors().get(0).x(),
                 "hidden and duplicate harmonic circles");
+
+        var harmonics = new StringBuilder();
+        for (String kind : List.of("natural", "artificial")) {
+            for (String role : List.of("", "<base-pitch/>", "<touching-pitch/>", "<sounding-pitch/>"))
+                harmonics.append(note.formatted("<harmonic><" + kind + "/>" + role + "</harmonic>"));
+        }
+        var kinds = Layout.engrave(TestScores.parse("<measure>" + harmonics + "</measure>"), 90);
+        check(signs(kinds).size() == 4, "only natural harmonics use the open circle");
+        check(kinds.ink().stream().filter(i -> i instanceof Glyph g && g.code() == 0xe0db).count() == 8,
+                "artificial harmonic noteheads remain authored independently");
 
         String nativeSource = """
                 <museScore><Score><Staff><Measure><voice>

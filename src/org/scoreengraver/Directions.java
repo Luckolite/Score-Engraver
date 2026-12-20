@@ -12,6 +12,11 @@ final class Directions {
     private Directions() {}
 
     static void musicXml(Element direction, Time cursor, Divisions divisions, List<Direction> result) {
+        musicXml(direction, cursor, divisions, result, RasterSources.NONE);
+    }
+
+    static void musicXml(Element direction, Time cursor, Divisions divisions, List<Direction> result,
+                         RasterSources.Resolver images) {
         if ("no".equals(direction.getAttribute("print-object"))) return;
         Time time = divisions.at(direction, cursor);
         String placement = direction.getAttribute("placement");
@@ -28,6 +33,11 @@ final class Directions {
                             "principal-voice", "string-mute", "staff-divide", "scordatura", "other-direction" ->
                             InstrumentDirection.musicXml(item, time, result, placement);
                     case "dynamics" -> dynamics(item, time, result, placement);
+                    case "image" -> {
+                        var image = RasterMark.musicXml(item, images);
+                        if (image != null) result.add(Direction.raster(time, placement.equals("below"),
+                                image, LabelPlacement.musicXml(item)));
+                    }
                     case "segno", "coda" -> result.add(Navigation.musicXml(item, time, placement.equals("below"), false));
                     case "words" -> {
                         TextStyle style = Enclosure.musicXml(item, false);
@@ -62,7 +72,8 @@ final class Directions {
                             String size = item.getAttribute("size");
                             if (size.isEmpty()) size = "8";
                             String suffix = size.equals("8") ? lower ? "vb" : "va" : lower ? "mb" : "ma";
-                            result.add(new Direction(time, OCTAVE, size + suffix, lower));
+                            result.add(new Direction(time, OCTAVE, size + suffix, lower,
+                                    TextStyle.standard(OCTAVE).withColor(NoteColors.color(item, NoteColors.BLACK))));
                         }
                     }
                     case "pedal", "dashes", "bracket" -> ExtensionReader.musicXml(item, time, placement, result, first);
@@ -105,6 +116,7 @@ final class Directions {
         var components = children(item, null);
         if (components.isEmpty()) return;
         var style = item.hasAttribute("enclosure") ? Enclosure.musicXml(item, false) : TextStyle.standard(DYNAMIC);
+        style = style.withColor(NoteColors.color(item, style.argb()));
         if (components.size() == 1) {
             dynamic(result, time, dynamicText(components.get(0)), placement, style);
             return;
@@ -181,7 +193,7 @@ final class Directions {
         }
         for (Element symbol : symbols)
             if (!"no".equals(symbol.getAttribute("print-object")))
-                StringTechnique.noteSymbol(symbol.getAttribute("smufl"), symbol.getAttribute("placement"), time, result, start);
+                StringTechnique.noteSymbol(symbol.getAttribute("smufl"), symbol.getAttribute("placement"), time, result, start, symbol, false);
         attach(result, start, eventIndex);
     }
 
@@ -196,7 +208,7 @@ final class Directions {
             else if (item.getTagName().equals("Symbol") && !"0".equals(text(item, "visible"))) {
                 String placement = text(item, "placement");
                 if (placement.isBlank()) placement = text(item, "direction");
-                StringTechnique.noteSymbol(text(item, "name"), placement, time, result, first);
+                StringTechnique.noteSymbol(text(item, "name"), placement, time, result, first, item, true);
             }
         }
         attach(result, start, eventIndex);
@@ -204,9 +216,9 @@ final class Directions {
 
     record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines,
                        DirectionLine.Defaults pedals, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
-                       Enclosure dynamicFrame) {
+                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale) {
         static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
-                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL, WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE);
+                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL, WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25);
 
         static NativeStyle read(Element styles) {
             boolean numbers = children(styles, "Style").stream().anyMatch(s -> number(s, "ottavaNumbersOnly", 0) != 0);
@@ -214,7 +226,9 @@ final class Directions {
             return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles),
                     DirectionLine.Defaults.PEDAL.read(styles, "pedal"), WedgeStyle.Defaults.read(styles),
                     style != null && text(style, "dynamicsPlacement").equals("0"),
-                    style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE));
+                    style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE),
+                    style == null ? OctaveStyle.BARE_DEFAULTS : OctaveStyle.DEFAULTS.read(styles, "ottava"),
+                    style == null ? 1.25 : Math.max(.1, decimal(style, "ottavaMusicalSymbolSize", 10) / 10));
         }
     }
 
@@ -234,19 +248,21 @@ final class Directions {
             case "Fingering" -> {
                 if (Fingering.stringStyle(item))
                     Fingering.stringNumber(richText(item), placement, time, result);
-                else add(result, time, FINGERING, richText(item), placement);
+                else Fingering.nativeItem(item, time, placement, result);
             }
             case "Ornament", "Fermata", "Articulation" -> {
                 String subtype = text(item, "subtype");
                 if (subtype.equals("ornamentTrill")) {
-                    ExtensionReader.trill(time, below(EXTENSION, placement), result);
+                    ExtensionReader.trill(time, below(EXTENSION, placement), result, NoteColors.nativeColor(item, NoteColors.BLACK));
                 } else if (subtype.startsWith("fermata") || item.getTagName().equals("Fermata")) {
                     Direction hold = Fermata.nativeMark(item, subtype, placement, time);
                     if (!result.contains(hold)) result.add(hold);
                 } else if (subtype.equals("stringsOpenString"))
-                    add(result, time, OPEN_STRING, "open", placement);
+                    result.add(new Direction(time, OPEN_STRING, "open", below(OPEN_STRING, placement),
+                            MarkAppearance.symbolStyle(item, OPEN_STRING, 1, true)));
                 else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
-                    add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
+                    result.add(new Direction(time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", below(BOW, placement),
+                            MarkAppearance.symbolStyle(item, BOW, 1, true)));
                 else StringTechnique.nativeItem(item, time, result);
             }
             case "Dynamic" -> {
@@ -300,7 +316,9 @@ final class Directions {
                 if (label.matches("(8v|15m|22m)[ab]")) {
                     boolean numbers = number(item, "numbersOnly", defaults.octaveNumbers ? 1 : 0) != 0;
                     String display = numbers ? label.substring(0, label.length() - 2) : label;
-                    result.add(new Direction(time, OCTAVE, display, label.endsWith("b")));
+                    result.add(new Direction(time, OCTAVE, display, label.endsWith("b"),
+                            TextStyle.standard(OCTAVE).withColor(NoteColors.nativeColor(item, NoteColors.BLACK)))
+                            .withOctave(OctaveStyle.nativeItem(item, label.endsWith("b"), defaults.octaveLine, defaults.octaveScale)));
                 }
             }
             case "Spanner" -> {

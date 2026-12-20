@@ -3,7 +3,14 @@ package org.scoreengraver;
 import org.w3c.dom.Element;
 
 /** Stroke and endpoint geometry for horizontal instructions, in staff spaces. */
-public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End end, double width) {
+public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End end, double width, int argb) {
+    public DirectionLine(StrokePattern stroke, boolean wavy, End start, End end, double width) {
+        this(stroke, wavy, start, end, width, NoteColors.BLACK);
+    }
+
+    DirectionLine withColor(int color) {
+        return color == argb ? this : new DirectionLine(stroke, wavy, start, end, width, color);
+    }
     public DirectionLine {
         if (!(width > 0 && Double.isFinite(width))) throw new IllegalArgumentException("Invalid line width");
     }
@@ -21,7 +28,7 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
 
         Defaults read(Element styles, String prefix) {
             for (var s : Xml.children(styles, "Style"))
-                return new Defaults(Xml.text(s, prefix + "LineStyle"), Xml.decimal(s, prefix + "HookHeight", height),
+                return new Defaults(Xml.text(s, prefix + "LineStyle").isBlank() ? style : Xml.text(s, prefix + "LineStyle"), Xml.decimal(s, prefix + "HookHeight", height),
                         Xml.decimal(s, prefix + "LineWidth", width), Xml.decimal(s, prefix + "DashLineLen", dash),
                         Xml.decimal(s, prefix + "DashGapLen", gap));
             return this;
@@ -41,7 +48,7 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
                 default -> StrokePattern.SOLID;
             };
             return new DirectionLine(stroke, false, End.nativeHook(span, "begin", height, below, pedal),
-                    End.nativeHook(span, "end", height, below, pedal), weight);
+                    End.nativeHook(span, "end", height, below, pedal), weight, NoteColors.nativeColor(span, NoteColors.BLACK));
         }
     }
 
@@ -100,16 +107,18 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
 
     static DirectionLine read(Element item, boolean opening) {
         if (item.getTagName().equals("dashes"))
-            return new DirectionLine(StrokePattern.textLine(item), false, End.NONE, End.NONE);
+            return new DirectionLine(StrokePattern.textLine(item), false, End.NONE, End.NONE)
+                    .withColor(NoteColors.color(item, NoteColors.BLACK));
         String type = item.getAttribute("line-type");
         StrokePattern stroke = type.equals("dashed") ? StrokePattern.textLine(item) : StrokePattern.musicXml(item);
         End endpoint = End.read(item);
-        return new DirectionLine(stroke, type.equals("wavy"), opening ? endpoint : End.NONE, opening ? End.NONE : endpoint);
+        return new DirectionLine(stroke, type.equals("wavy"), opening ? endpoint : End.NONE, opening ? End.NONE : endpoint)
+                .withColor(NoteColors.color(item, NoteColors.BLACK));
     }
 
     DirectionLine fragment(boolean first, DirectionLine closing) {
         End tip = closing == null ? End.NONE : closing.end.equals(End.NONE) ? end : closing.end;
-        return new DirectionLine(stroke, wavy, first ? start : End.NONE, tip, width);
+        return new DirectionLine(stroke, wavy, first ? start : End.NONE, tip, width, argb);
     }
 
     double above() { return Math.max(start.up, end.up); }

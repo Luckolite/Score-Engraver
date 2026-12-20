@@ -49,7 +49,7 @@ public final class Credits {
 
     private final Map<Role, List<Entry>> entries = new EnumMap<>(Role.class);
 
-    private static Role role(String type) {
+    static Role role(String type) {
         return switch (type.toLowerCase(Locale.ROOT)) {
             case "title", "worktitle" -> Role.TITLE;
             case "subtitle" -> Role.SUBTITLE;
@@ -108,7 +108,7 @@ public final class Credits {
                     "italic".equals(run.getAttribute("font-style")),
                     TextMetrics.points(run.getAttribute("font-size"), points))
                     .withFamilies(TextFonts.parse(run.getAttribute("font-family")))
-                    .withDecoration(TextDecoration.musicXml(run));
+                    .withDecoration(TextDecoration.musicXml(run)).withColor(NoteColors.color(run, NoteColors.BLACK));
             text.append(run.getTextContent(), style);
         }
         return text.build(new TextStyle(false, false, points));
@@ -143,7 +143,8 @@ public final class Credits {
         return printed.finish(fallback);
     }
 
-    static SystemLayout.Frame nativeFrame(Element item, Element styles, boolean pageBefore) {
+    static SystemLayout.Frame nativeFrame(Element item, Element styles, boolean pageBefore,
+                                          RasterSources.Resolver resolver, Paper paper) {
         var printed = new Credits();
         for (Element label : children(item, "Text")) {
             if (text(label, "visible").equals("0")) continue;
@@ -157,6 +158,20 @@ public final class Credits {
             for (Element run : children(label, "text"))
                 printed.add(role, NativeText.credit(run, base), base.size());
         }
+        var images = new ArrayList<SystemLayout.FrameImage>();
+        double nextY = 0;
+        for (var element : children(item, "Image")) {
+            var image = RasterMark.nativeItem(element, resolver, paper);
+            if (image == null) continue;
+            Double x = null;
+            double y = nextY;
+            for (var offset : children(element, "offset")) {
+                if (offset.hasAttribute("x")) x = Double.parseDouble(offset.getAttribute("x"));
+                if (offset.hasAttribute("y")) y = Double.parseDouble(offset.getAttribute("y"));
+            }
+            images.add(new SystemLayout.FrameImage(image, x, Math.max(0, y)));
+            nextY = Math.max(nextY, y + image.height());
+        }
         double height = Math.max(0, decimal(item, "height", 0));
         boolean autoSize = !printed.entries.isEmpty() && number(item, "boxAutoSize", 1) != 0;
         var margins = new Paper.Margins(decimal(item, "leftMargin", 0), decimal(item, "rightMargin", 0),
@@ -164,7 +179,7 @@ public final class Credits {
         boolean pageAfter = children(item, "LayoutBreak").stream()
                 .anyMatch(breakMark -> text(breakMark, "subtype").equals("page"));
         return new SystemLayout.Frame(height, Math.max(0, decimal(item, "topGap", 0)),
-                Math.max(0, decimal(item, "bottomGap", 2)), autoSize, margins, printed.lines(), pageBefore, pageAfter);
+                Math.max(0, decimal(item, "bottomGap", 2)), autoSize, margins, printed.lines(), pageBefore, pageAfter, images);
     }
 
     static List<Entry> nativeScore(Element score, List<SystemLayout.Frame> opening) {

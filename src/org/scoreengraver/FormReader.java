@@ -26,6 +26,7 @@ final class FormReader {
     private final Map<BarlineStyle.Repeat, BarlineStyle.Wing> wings = new HashMap<>();
     private final Map<Integer, Map<Integer, Rule>> authored = new HashMap<>();
     private int staffCount;
+    private final Map<Integer, List<Form.InlineRule>> inlineRules = new HashMap<>();
     private final Map<Integer, Rule> rules = new HashMap<>();
     private final Set<Integer> restBreaks = new HashSet<>();
     private final Set<Integer> forwards = new HashSet<>();
@@ -61,7 +62,7 @@ final class FormReader {
         authored.entrySet().removeIf(e -> e.getValue().values().stream().allMatch(r -> r == rules.get(e.getKey()))
                 || rules.get(e.getKey()) == Rule.BACKWARD || forwards.contains(e.getKey()) || e.getKey() == 0);
         return new Form(rules, forwards, endings.values().stream().toList(), rests,
-                keyWarnings, meterWarnings, hiddenBarlines, strokes, authored, restStyle.withSymbols(symbolBars));
+                keyWarnings, meterWarnings, hiddenBarlines, strokes, authored, restStyle.withSymbols(symbolBars), inlineRules);
     }
 
     private enum DoubleRule {
@@ -171,24 +172,56 @@ final class FormReader {
         }
     }
 
-    void nativeMeasure(Element measure, int bar, int staff) {
+    void nativeMeasure(Element measure, int bar, int staff, Score.Bar parsed, List<Form.InlineRule> marks) {
         if (number(measure, "breakMultiMeasureRest", 0) != 0) restBreaks.add(bar);
         if (has(measure, "startRepeat")) forwards.add(bar);
         if (has(measure, "endRepeat")) rules.put(bar + 1, Rule.BACKWARD);
-        nativeLayer(measure, bar, staff);
-        for (Element layer : children(measure, "voice")) nativeLayer(layer, bar, staff);
+        Score.Time end = parsed.events().stream().map(e -> e.onset().plus(e.duration()))
+                .max(Score.Time::compareTo).orElse(Score.Time.ZERO);
+        for (var mark : marks) {
+            if (mark.time().compareTo(end) >= 0) boundary(bar + 1, mark);
+            else if (mark.time().equals(Score.Time.ZERO)) boundary(bar, mark);
+            else inline(bar, mark);
+        }
+        nativeLayer(measure, bar);
+        var voices = children(measure, "voice");
+        if (!voices.isEmpty())
+            for (Element line : children(measure, "BarLine")) boundary(bar + 1, nativeInline(line, staff, end));
+        for (Element layer : voices) nativeLayer(layer, bar);
     }
 
-    private void nativeLayer(Element layer, int bar, int staff) {
-        for (Element line : children(layer, "BarLine")) {
-            String type = text(line, "subtype");
-            if (type.isEmpty() || type.equals("normal")) {
-                int from = number(line, "spanFromOffset", 0), to = number(line, "spanToOffset", 0);
-                if (from == 2 && to == -2) type = "short";
-                if (from == -1 && to == -7) type = "tick";
+    private void boundary(int at, Form.InlineRule mark) {
+        if (mark == null) return;
+        if (mark.forward()) forwards.add(at);
+        if (mark.backward()) rules.put(at, Rule.BACKWARD);
+        else if (!mark.forward()) style(at, mark.rule(), mark.staff(), 1);
+    }
+
+    static Form.InlineRule nativeInline(Element line, int staff, Score.Time time) {
+        if (number(line, "visible", 1) == 0) return new Form.InlineRule(staff, time, Rule.NONE);
+        return switch (text(line, "subtype")) {
+            case "start-repeat" -> new Form.InlineRule(staff, time, Rule.NONE, true, false);
+            case "end-repeat" -> new Form.InlineRule(staff, time, Rule.NONE, false, true);
+            case "end-start-repeat" -> new Form.InlineRule(staff, time, Rule.NONE, true, true);
+            default -> {
+                Rule rule = nativeRule(line);
+                yield rule == null ? null : new Form.InlineRule(staff, time, rule);
             }
-            style(bar + 1, type, staff, 1);
+        };
+    }
+
+    private static Rule nativeRule(Element line) {
+        String type = text(line, "subtype");
+        if (type.isEmpty() || type.equals("normal")) {
+            type = "normal";
+            int from = number(line, "spanFromOffset", 0), to = number(line, "spanToOffset", 0);
+            if (from == 2 && to == -2) type = "short";
+            if (from == -1 && to == -7) type = "tick";
         }
+        return rule(type);
+    }
+
+    private void nativeLayer(Element layer, int bar) {
         for (Element span : children(layer, "Spanner")) {
             if (!"Volta".equals(span.getAttribute("type"))) continue;
             for (Element volta : children(span, "Volta")) {
@@ -209,8 +242,8 @@ final class FormReader {
         endings.putIfAbsent(bar, new Ending(bar, end, label, closed, style));
     }
 
-    private void style(int at, String style, int firstStaff, int count) {
-        Rule rule = switch (style) {
+    static Rule rule(String style) {
+        return switch (style) {
             case "light-light", "double" -> Rule.DOUBLE;
             case "light-heavy", "end" -> Rule.FINAL;
             case "heavy-light", "reverse-end" -> Rule.REVERSE;
@@ -218,12 +251,33 @@ final class FormReader {
             case "heavy-heavy", "double-heavy" -> Rule.HEAVY_DOUBLE;
             case "none" -> Rule.NONE;
             case "regular", "normal" -> Rule.SINGLE;
-            case "dashed" -> Rule.DASHED;
+            case "dashed", "broken" -> Rule.DASHED;
             case "dotted" -> Rule.DOTTED;
             case "short" -> Rule.SHORT;
             case "tick" -> Rule.TICK;
             default -> null;
         };
+    }
+
+    void inline(int bar, Form.InlineRule rule) {
+        if (!rule.repeat() && rule.rule() == Rule.NONE) return;
+        var marks = inlineRules.computeIfAbsent(bar, key -> new java.util.ArrayList<>());
+        for (int i = 0; i < marks.size(); i++) {
+            var prior = marks.get(i);
+            if (prior.staff() != rule.staff() || !prior.time().equals(rule.time())) continue;
+            Rule combined = prior.rule() == Rule.NONE ? rule.rule() : prior.rule();
+            marks.set(i, new Form.InlineRule(rule.staff(), rule.time(), combined,
+                    prior.forward() || rule.forward(), prior.backward() || rule.backward()));
+            return;
+        }
+        marks.add(rule);
+    }
+
+    private void style(int at, String style, int firstStaff, int count) {
+        style(at, rule(style), firstStaff, count);
+    }
+
+    private void style(int at, Rule rule, int firstStaff, int count) {
         if (rule == null) return;
         rules.putIfAbsent(at, rule);
         var parts = authored.computeIfAbsent(at, k -> new HashMap<>());

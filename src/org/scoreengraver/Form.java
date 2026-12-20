@@ -8,7 +8,15 @@ import java.util.Set;
 public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
                    Map<Integer, Integer> multipleRests, boolean doubleKeyWarnings, boolean doubleMeterWarnings,
                    Set<Integer> hiddenBarlines, BarlineStyle strokes, Map<Integer, Map<Integer, Rule>> staffRules,
-                   MultiRestStyle restStyle) {
+                   MultiRestStyle restStyle, Map<Integer, List<InlineRule>> inlineRules) {
+    public Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
+                Map<Integer, Integer> multipleRests, boolean doubleKeyWarnings, boolean doubleMeterWarnings,
+                Set<Integer> hiddenBarlines, BarlineStyle strokes, Map<Integer, Map<Integer, Rule>> staffRules,
+                MultiRestStyle restStyle) {
+        this(rules, forwards, endings, multipleRests, doubleKeyWarnings, doubleMeterWarnings, hiddenBarlines,
+                strokes, staffRules, restStyle, Map.of());
+    }
+
     public Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
                 Map<Integer, Integer> multipleRests, boolean doubleKeyWarnings, boolean doubleMeterWarnings,
                 Set<Integer> hiddenBarlines, BarlineStyle strokes, Map<Integer, Map<Integer, Rule>> staffRules) {
@@ -47,6 +55,20 @@ public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending>
         SINGLE, DOUBLE, FINAL, REVERSE, HEAVY, HEAVY_DOUBLE, BACKWARD, NONE, DASHED, DOTTED, SHORT, TICK;
         boolean light() { return this == SINGLE || this == DASHED || this == DOTTED || this == SHORT || this == TICK; }
     }
+    /** A visible rule at a rhythmic position inside a measure. */
+    public record InlineRule(int staff, Score.Time time, Rule rule, boolean forward, boolean backward) {
+        public InlineRule(int staff, Score.Time time, Rule rule) { this(staff, time, rule, false, false); }
+        public InlineRule {
+            java.util.Objects.requireNonNull(time);
+            java.util.Objects.requireNonNull(rule);
+            if (staff < 0) throw new IllegalArgumentException("Invalid inline staff");
+        }
+        boolean repeat() { return forward || backward; }
+        boolean sameRule(InlineRule other) {
+            return other != null && rule == other.rule && forward == other.forward && backward == other.backward;
+        }
+    }
+
     public record Ending(int first, int end, String label, boolean closed, EndingStyle style) {
         public Ending(int first, int end, String label, boolean closed) {
             this(first, end, label, closed, EndingStyle.DEFAULT);
@@ -62,6 +84,9 @@ public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending>
         var overrides = new java.util.HashMap<Integer, Map<Integer, Rule>>();
         staffRules.forEach((boundary, parts) -> overrides.put(boundary, Map.copyOf(parts)));
         staffRules = Map.copyOf(overrides);
+        var inline = new java.util.HashMap<Integer, List<InlineRule>>();
+        inlineRules.forEach((bar, marks) -> inline.put(bar, List.copyOf(marks)));
+        inlineRules = Map.copyOf(inline);
         forwards = Set.copyOf(forwards);
         endings = List.copyOf(endings);
     }

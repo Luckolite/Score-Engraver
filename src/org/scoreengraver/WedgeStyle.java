@@ -4,7 +4,15 @@ import org.w3c.dom.Element;
 
 /** Open and continued heights are full distances between the two arms, in staff spaces. */
 public record WedgeStyle(double height, double continuation, boolean niente, double width,
-                         StrokePattern stroke, boolean wavy, double dynamicGap) {
+                         StrokePattern stroke, boolean wavy, double dynamicGap, int argb) {
+    public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
+                      boolean wavy, double dynamicGap) {
+        this(height, continuation, niente, width, stroke, wavy, dynamicGap, NoteColors.BLACK);
+    }
+
+    WedgeStyle withColor(int color) {
+        return color == argb ? this : new WedgeStyle(height, continuation, niente, width, stroke, wavy, dynamicGap, color);
+    }
     public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
                       boolean wavy) {
         this(height, continuation, niente, width, stroke, wavy, .9);
@@ -60,9 +68,10 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
         boolean circle = mark != Score.Mark.DIMINUENDO && "yes".equals(item.getAttribute("niente"));
         var stroke = StrokePattern.musicXml(item);
         boolean wavy = "wavy".equals(item.getAttribute("line-type"));
-        if (height == 0 && !circle && stroke.solid() && !wavy) return PLAIN;
+        int color = NoteColors.color(item, NoteColors.BLACK);
+        if (height == 0 && !circle && stroke.solid() && !wavy) return PLAIN.withColor(color);
         return new WedgeStyle(height > 0 ? height : PLAIN.height, PLAIN.continuation, circle,
-                wavy ? .18 : PLAIN.width, stroke, wavy);
+                wavy ? .18 : PLAIN.width, stroke, wavy).withColor(color);
     }
 
     static WedgeStyle nativeItem(Element pin, Defaults defaults) {
@@ -71,6 +80,6 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
         var line = defaults.wedge.line(pin, false);
         return new WedgeStyle(height > 0 && Double.isFinite(height) ? height : PLAIN.height,
                 continuation >= 0 && Double.isFinite(continuation) ? continuation : PLAIN.continuation,
-                Xml.number(pin, "hairpinCircledTip", 0) == 1, line.width(), line.stroke(), false, defaults.dynamicGap);
+                Xml.number(pin, "hairpinCircledTip", 0) == 1, line.width(), line.stroke(), false, defaults.dynamicGap, NoteColors.nativeColor(pin, NoteColors.BLACK));
     }
 }

@@ -9,9 +9,10 @@ import static java.util.Map.entry;
 import static org.scoreengraver.Scene.*;
 
 /** Chord marks are fitted after the stems and beams of all voices in a measure are known. */
-record Articulations(Set<String> marks, Chord chord, double x, double high, double low) {
+record Articulations(Set<String> marks, Chord chord, double x, double high, double low, boolean tablature, double spacing) {
     record Symbol(int code, double width, double ascent, double descent) {
-        boolean ornament() { return code >= 0xe567 && code <= 0xe5c8; }
+        Symbol scaled(double scale) { return scale == 1 ? this : new Symbol(code, width * scale, ascent * scale, descent * scale); }
+        boolean ornament() { return code >= 0xe566 && code <= 0xe5c8; }
         boolean beside() { return code == 0xe575 || code == 0xe576 || code >= 0xe579 && code <= 0xe580; }
         boolean incoming() { return (code & 1) != 0; }
 
@@ -31,8 +32,9 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         int start = mark.indexOf(':') + 1;
         if (!mark.startsWith("ornament", start)) return null;
         int end = mark.indexOf('|');
-        var symbol = SYMBOLS.get(mark.substring(start, end < 0 ? mark.length() : end));
-        return symbol != null && symbol.beside() ? symbol : null;
+        var appearance = MarkAppearance.read(mark.substring(start, end < 0 ? mark.length() : end));
+        var symbol = SYMBOLS.get(appearance.name());
+        return symbol != null && symbol.beside() ? symbol.scaled(appearance.scale()) : null;
     }
 
     private static final Map<String, Symbol> SYMBOLS = Map.ofEntries(
@@ -95,6 +97,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             entry("ornamentPrecompCadenceUpperPrefixTurn", new Symbol(0xe5c2, 4.06, 1.34, .25)),
             entry("ornamentPrecompDoubleCadenceUpperPrefix", new Symbol(0xe5c3, 5.12, .99, 0)),
             entry("ornamentPrecompDoubleCadenceUpperPrefixTurn", new Symbol(0xe5c4, 5.11, 1.34, .25)),
+            entry("ornamentTrill", new Symbol(0xe566, 2.084, 1.56, .04)),
             entry("turn", new Symbol(0xe567, 1.84, .88, 0)),
             entry("inverted-turn", new Symbol(0xe568, 1.84, .88, 0)),
             entry("slashed-turn", new Symbol(0xe569, 1.84, 1.23, .36)),
@@ -154,7 +157,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     // A note symbol names a specific orientation. Ordinary chord articulations
     // use automatic placement unless the score explicitly sets a direction.
     static String explicit(String id, String side) {
-        String mark = nativeMark(id);
+        String mark = id.equals("ornamentTrill") ? id : nativeMark(id);
         if (mark == null) return null;
         if (side.isBlank()) {
             if (id.endsWith("Above")) side = "above";
@@ -166,6 +169,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     static String nativeMark(String id) {
         if (id.endsWith("Above") || id.endsWith("Below")) id = id.substring(0, id.length() - 5);
         return switch (id) {
+            case "ornamentTrill" -> null; // Native Ornament is rendered by its extension direction.
             case "articAccent" -> "accent";
             case "articMarcato" -> "strong-accent";
             case "articTenuto" -> "tenuto";
@@ -211,11 +215,11 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     // the same glyph and its original bearing on either side of the staff.
     private static final Symbol[] ARTICULATIONS = new Symbol[0x20];
     private static final Symbol[] SOFT = new Symbol[8];
-    private static final Symbol[] ORNAMENTS = new Symbol[0xe5c9 - 0xe567];
+    private static final Symbol[] ORNAMENTS = new Symbol[0xe5c9 - 0xe566];
     static {
-        ORNAMENTS[0xe59f - 0xe567] = new Symbol(0xe59f, .13, 1.33, .25);
+        ORNAMENTS[0xe59f - 0xe566] = new Symbol(0xe59f, .13, 1.33, .25);
         for (Symbol s : SYMBOLS.values()) {
-            if (s.ornament()) ORNAMENTS[s.code - 0xe567] = s;
+            if (s.ornament()) ORNAMENTS[s.code - 0xe566] = s;
             else {
                 boolean soft = s.code >= 0xed40;
                 Symbol[] pair = soft ? SOFT : ARTICULATIONS;
@@ -229,7 +233,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     static Symbol symbol(int code) {
         if (code >= 0xe4a0 && code <= 0xe4bf) return ARTICULATIONS[code - 0xe4a0];
         if (code >= 0xed40 && code <= 0xed47) return SOFT[code - 0xed40];
-        return code >= 0xe567 && code <= 0xe5c8 ? ORNAMENTS[code - 0xe567] : null;
+        return code >= 0xe566 && code <= 0xe5c8 ? ORNAMENTS[code - 0xe566] : null;
     }
 
     private boolean polyphonic(List<Chord> chords) {
@@ -251,7 +255,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             if (!(ink.get(i) instanceof Glyph g)) continue;
             Symbol other = symbol(g.code());
             if (other == null && !g.noteAccidental()) continue;
-            double width = other == null ? Accidental.advance(g.code()) * g.scale() : other.width;
+            double width = other == null ? Accidental.advance(g.code()) * g.scale() : other.width * g.scale();
             if (g.x() >= left + symbol.width || g.x() + width <= left) continue;
             double near = side * g.y() - g.reach(-side);
             double far = side * g.y() + g.reach(side);
@@ -279,6 +283,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     }
 
     private static int rank(String mark) {
+        int separator = mark.indexOf('|');
+        mark = MarkAppearance.read(separator < 0 ? mark : mark.substring(0, separator)).name();
         if (mark.equals("staccato") || mark.endsWith(":staccato")) return 0;
         if (mark.equals("tenuto") || mark.endsWith(":tenuto")) return 1;
         return 2;
@@ -303,7 +309,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
 
     void draw(List<Ink> ink, int first, List<Chord> chords, double top, double height,
               ToDoubleFunction<Score.Event> position, double measureEnd) {
-        int automatic = polyphonic(chords) ? -chord.direction() : chord.direction();
+        int automatic = tablature ? -1 : polyphonic(chords) ? -chord.direction() : chord.direction();
         double above = high, below = low;
         for (String mark : ordered()) {
             var inflection = ChordLine.read(mark);
@@ -316,6 +322,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             int separator = name.indexOf('|');
             var signs = OrnamentSigns.parse(name, separator);
             if (separator >= 0) name = name.substring(0, separator);
+            var appearance = MarkAppearance.read(name);
+            name = appearance.name();
             boolean inverted = name.equals("inverted-strong-accent");
             if (inverted) name = "strong-accent";
             double center = x;
@@ -339,27 +347,31 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             // redundant. Keep explicit pairs printed on opposite sides.
             if (split < 0 && marks.size() > 1 && marks.contains((side < 0 ? "above:" : "below:") + mark)) continue;
             if (s.beside()) {
-                double size = chord.size();
-                double near = s.flank(chord) + .87 * size;
+                double size = chord.size() * appearance.scale();
+                double near = s.flank(chord) + .87 * chord.size();
                 double left = s.incoming() ? x - near - s.width * size : x + near;
                 double y = side < 0 ? high - .12 * size : low + (.12 + s.ascent) * size;
-                ink.add(new Glyph(s.code, left, y, size));
+                ink.add(new Glyph(s.code, left, y, size, false, size, appearance.argb()));
                 signs.draw(ink, left + s.width * size / 2, y - s.ascent * size, y + s.descent * size);
                 continue;
             }
+            double scale = appearance.scale();
+            s = s.scaled(scale);
+            cross *= scale;
             double ascent = s.ascent, descent = s.descent, glyphLeft = center - s.width / 2;
             if (!signs.signs().isEmpty()) s = new Symbol(s.code, Math.max(s.width, signs.width()),
                     ascent + signs.depth(false), descent + signs.depth(true));
             double left = center - s.width / 2;
             double staffEdge = side < 0 ? -top : top + height;
             double noteEdge = side < 0 ? -high : low;
-            boolean shortMark = (s.code == 0xe4a2 || s.code == 0xe4a4) && signs.signs().isEmpty();
+            boolean shortMark = (s.code == 0xe4a4 || !tablature && s.code == 0xe4a2) && signs.signs().isEmpty();
             boolean articulation = !s.ornament() && s.code != 0;
-            double clearance = articulation && side == chord.direction() ? .38 : .42;
+            double clearance = tablature ? (shortMark ? .15 : .30)
+                    : articulation && side == chord.direction() ? .38 : .42;
             double headGap = shortMark && noteEdge <= staffEdge - 1 + 1e-6 ? .27 : clearance;
             double edge = Math.max(side < 0 ? -above : below, shortMark
                     ? noteEdge + .5 + headGap : articulation ? Math.max(staffEdge + .46, noteEdge + .92)
-                    : Math.max(staffEdge, noteEdge) + 1);
+                    : Math.max(staffEdge, noteEdge) + (tablature ? .46 : 1));
             for (int i = first; i < ink.size(); i++) {
                 Ink op = ink.get(i);
                 double obstacle;
@@ -372,11 +384,15 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                     double end = Math.min(left + s.width, Math.max(b.x(), b.endX()));
                     if (start > end) continue;
                     obstacle = Math.max(side * b.yAt(start), side * b.yAt(end)) + Math.max(0, side * b.thickness());
+                } else if (op instanceof TabNumber tab && tablature) {
+                    if (tab.x() - tab.halfWidth() > left + s.width || tab.x() + tab.halfWidth() < left) continue;
+                    obstacle = side * tab.centerY() + tab.halfHeight();
                 } else if (op instanceof Glyph g) {
                     double radius = Notehead.radius(g.code());
-                    boolean rest = g.rest();
-                    if (radius == 0 && !rest && !g.flag()) continue;
-                    if (g.x() > left + s.width || g.x() + Math.max(1.4, 2 * radius) * g.scale() < left) continue;
+                    boolean rest = g.rest(), duration = tablature && TabDurations.sign(g.code());
+                    if (radius == 0 && !rest && !g.flag() && !duration) continue;
+                    double width = duration ? TabDurations.width(g.code()) : Math.max(1.4, 2 * radius);
+                    if (g.x() > left + s.width || g.x() + width * g.scale() < left) continue;
                     obstacle = side * g.y() + (radius > 0 ? .5 * g.scale() : g.reach(side));
                 } else continue;
                 edge = Math.max(edge, obstacle + (obstacle < staffEdge - .2 ? headGap : clearance));
@@ -387,8 +403,9 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 if (shortMark && height > 0) {
                     double half = (s.ascent + s.descent) / 2;
                     double offset = edge + half - staffEdge;
-                    if (offset < .5)
-                        edge = staffEdge + Math.ceil(offset - .5 - 1e-6) + .5 - half;
+                    if (offset < spacing / 2)
+                        edge = staffEdge + Math.ceil((offset - spacing / 2) / spacing - 1e-6)
+                                * spacing + spacing / 2 - half;
                 }
                 double next = clearMarks(ink, first, s, left, side, edge);
                 if (next <= edge + 1e-6) break;
@@ -397,8 +414,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             // A strong accent's point may face the note instead of away from it.
             boolean reflected = articulation && (side > 0) != inverted;
             double y = side * (edge + ((side > 0) != reflected ? s.ascent : s.descent));
-            if (s.code != 0) ink.add(new Glyph(s.code + (reflected ? 1 : 0), glyphLeft, y, 1));
-            if (cross != 0) ink.add(new Glyph(0xe59f, glyphLeft + cross, y, 1));
+            if (s.code != 0) ink.add(new Glyph(s.code + (reflected ? 1 : 0), glyphLeft, y, scale, false, scale, appearance.argb()));
+            if (cross != 0) ink.add(new Glyph(0xe59f, glyphLeft + cross, y, scale, false, scale, appearance.argb()));
             signs.draw(ink, center, y - ascent, y + descent);
             double next = edge + (shortMark ? s.ascent + s.descent + .36 : Math.max(1, s.ascent + s.descent + .36));
             if (side < 0) above = -next;

@@ -39,6 +39,6 @@ public record SlurStyle(double tip, double middle, double dotted) {
         }
         double span = Math.hypot(c.endX() - c.x(), c.endY() - c.y()) / scale;
         return new Scene.Curve(c.kind(), c.x(), c.y(), c.endX(), c.endY(), c.leftLift(), c.rightLift(),
-                spread(span) * scale, pattern, c.explicitArm(), c.explicitRightArm(), width);
+                spread(span) * scale, pattern, c.explicitArm(), c.explicitRightArm(), width, c.argb());
     }
 }

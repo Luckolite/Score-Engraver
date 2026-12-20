@@ -1,6 +1,8 @@
 package org.scoreengraver;
 
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Form.Rule;
 import static org.scoreengraver.BarlineStyle.Wing;
@@ -13,6 +15,26 @@ final class Barlines {
     private final int first;
     private final double[] positions;
     private double[] splitRepeats;
+    private record TimedPosition(int bar, Score.Time time, double right) {}
+    private final List<TimedPosition> timed = new java.util.ArrayList<>();
+
+    static final double INLINE_CLEARANCE = 1.3;
+
+    static Map<Score.Time, Double> inlineWidths(Form form, int bar) {
+        var marks = form.inlineRules().get(bar);
+        if (marks == null) return Map.of();
+        var widths = new TreeMap<Score.Time, Double>();
+        for (var mark : marks)
+            widths.merge(mark.time(), inlineWidth(form.strokes(), mark), Math::max);
+        return widths;
+    }
+
+    private static double inlineWidth(BarlineStyle strokes, Form.InlineRule rule) {
+        if (rule.forward() && rule.backward()) return 2 * strokes.repeatSpace() - strokes.heavy();
+        return rule.repeat() ? strokes.repeatSpace() : strokes.width(rule.rule());
+    }
+
+    void inlineAt(int bar, Score.Time time, double right) { timed.add(new TimedPosition(bar, time, right)); }
 
     Barlines(Form form, int first, int end, double start, boolean doubleEnd) {
         this.doubleEnd = doubleEnd;
@@ -83,6 +105,10 @@ final class Barlines {
     void direction(Expressions marks, Score.Direction d, double at, double measureStart,
                    int bar, int staff, Score score, double factor) {
         if (d.mark() != Score.Mark.DYNAMIC) {
+            if (Fermata.isHold(d.mark()) && d.eventIndex() < 0) {
+                Double middle = inlineCenter(bar, staff, d.time());
+                if (middle != null) at = middle / factor;
+            }
             if (d.mark() == Score.Mark.REHEARSAL && d.time().equals(Score.Time.ZERO)
                     && forward(bar - first))
                 at = center(bar, true, staff) / factor + Expressions.REHEARSAL_NOTE_OFFSET;
@@ -100,6 +126,16 @@ final class Barlines {
             limit = (axis(i, mark) - reach) / factor - .2;
         }
         marks.add(d, at, start / factor + .35, limit);
+    }
+
+    private Double inlineCenter(int bar, int staff, Score.Time time) {
+        for (var position : timed) {
+            if (position.bar() != bar || !position.time().equals(time)) continue;
+            for (var mark : form.inlineRules().get(bar))
+                if (mark.staff() == staff && mark.time().equals(time))
+                    return position.right() - inlineWidth(strokes, mark) / 2;
+        }
+        return null;
     }
 
     private double dynamicStart(int bar, int staff, boolean below, Score score) {
@@ -223,35 +259,82 @@ final class Barlines {
                     if (start == top) continue;
                     bottom = top;
                 }
-                switch (rule) {
-                    case SINGLE, DASHED, DOTTED -> lightRule(ink, rule, x, start, bottom);
-                    case SHORT, TICK -> {
-                        if (hidden) continue;
-                        double unit = score.systemLayout().staffSize(staff, first);
-                        if (rule == Rule.TICK) stroke(ink, x, top - unit / 2, top + unit / 2, strokes.light());
-                        else {
-                            double span = Math.min(unit, (bottom - top) / 4);
-                            stroke(ink, x, top + span, bottom - span, strokes.light());
-                        }
+                if (!(hidden && (rule == Rule.SHORT || rule == Rule.TICK)))
+                    paintRule(ink, rule, x, start, top, bottom, score.systemLayout().staffSize(staff, first));
+                if (rule == Rule.BACKWARD) {
+                    if (!hidden) dots(ink, x - strokes.dotOffset(), center, offset);
+                    if (closingTip != Wing.NONE)
+                        tips(ink, closingTip, x - strokes.heavy() / 2, false, top, bottom, start == top, lastTip || hidden);
+                }
+            }
+        }
+        drawInline(ink, tops, bottoms, score, occupied, sections);
+    }
+
+    private void paintRule(List<Ink> ink, Rule rule, double x, double start, double top, double bottom, double unit) {
+        switch (rule) {
+            case SINGLE, DASHED, DOTTED -> lightRule(ink, rule, x, start, bottom);
+            case SHORT, TICK -> {
+                if (rule == Rule.TICK) stroke(ink, x, top - unit / 2, top + unit / 2, strokes.light());
+                else {
+                    double span = Math.min(unit, (bottom - top) / 4);
+                    stroke(ink, x, top + span, bottom - span, strokes.light());
+                }
+            }
+            case HEAVY -> stroke(ink, x - strokes.heavy() / 2, start, bottom, strokes.heavy());
+            case DOUBLE -> {
+                double axis = x - strokes.paired() / 2;
+                stroke(ink, axis, start, bottom, strokes.paired());
+                stroke(ink, axis - strokes.doubleSpace(), start, bottom, strokes.paired());
+            }
+            case BACKWARD, FINAL, REVERSE, HEAVY_DOUBLE -> {
+                double left = rule == Rule.REVERSE || rule == Rule.HEAVY_DOUBLE ? strokes.heavy() : strokes.light();
+                double right = rule == Rule.REVERSE ? strokes.light() : strokes.heavy();
+                stroke(ink, x - right / 2, start, bottom, right);
+                stroke(ink, x - right - strokes.endGap() - left / 2, start, bottom, left);
+            }
+            case NONE -> { }
+        }
+    }
+
+    private void drawInline(List<Ink> ink, double[] tops, double[] bottoms, Score score,
+                            java.util.BitSet occupied, StaffSections sections) {
+        for (var position : timed) {
+            var authored = form.inlineRules().get(position.bar);
+            var rules = new java.util.TreeMap<Integer, Form.InlineRule>();
+            for (var mark : authored) if (mark.time().equals(position.time)) rules.put(mark.staff(), mark);
+            for (var entry : rules.entrySet()) {
+                int staff = entry.getKey();
+                if (!occupied.get(staff) || !sections.prints(staff, position.bar) || form.hiddenBarlines().contains(staff))
+                    continue;
+                var mark = entry.getValue();
+                Rule rule = mark.rule();
+                double top = tops[staff], bottom = bottoms[staff], center = (top + bottom) / 2;
+                int below = occupied.nextSetBit(staff + 1);
+                if (below >= 0 && mark.sameRule(rules.get(below)) && sections.prints(below, position.bar)
+                        && !form.hiddenBarlines().contains(below) && connected(score.joinedBarlines(), staff, below)
+                        && rule != Rule.SHORT && rule != Rule.TICK) bottom = tops[below];
+                double unit = score.systemLayout().staffSize(staff, position.bar);
+                if (!mark.repeat()) {
+                    double x = position.right - (rule.light() ? strokes.light() / 2 : 0);
+                    paintRule(ink, rule, x, top, top, bottom, unit);
+                } else {
+                    var bar = score.staves().get(staff).get(position.bar);
+                    double distance = bar.ruleSpacing() * unit;
+                    double offset = bar.lines() % 2 == 0 ? distance : distance / 2;
+                    double right = position.right;
+                    double axis = mark.forward() ? right - strokes.repeatSpace() + strokes.heavy() / 2
+                            : right - strokes.heavy() / 2;
+                    if (mark.backward()) {
+                        double closing = axis + strokes.heavy() / 2;
+                        paintRule(ink, Rule.BACKWARD, closing, top, top, bottom, unit);
+                        dots(ink, closing - strokes.dotOffset(), center, offset);
                     }
-                    case HEAVY -> stroke(ink, x - strokes.heavy() / 2, start, bottom, strokes.heavy());
-                    case DOUBLE -> {
-                        double axis = x - strokes.paired() / 2;
-                        stroke(ink, axis, start, bottom, strokes.paired());
-                        stroke(ink, axis - strokes.doubleSpace(), start, bottom, strokes.paired());
+                    if (mark.forward()) {
+                        if (!mark.backward()) stroke(ink, axis, top, bottom, strokes.heavy());
+                        stroke(ink, axis + (strokes.endWidth() + strokes.endGap()) / 2, top, bottom, strokes.light());
+                        dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), center, offset);
                     }
-                    case BACKWARD, FINAL, REVERSE, HEAVY_DOUBLE -> {
-                        double left = rule == Rule.REVERSE || rule == Rule.HEAVY_DOUBLE ? strokes.heavy() : strokes.light();
-                        double right = rule == Rule.REVERSE ? strokes.light() : strokes.heavy();
-                        stroke(ink, x - right / 2, start, bottom, right);
-                        stroke(ink, x - right - strokes.endGap() - left / 2, start, bottom, left);
-                        if (rule == Rule.BACKWARD) {
-                            if (!hidden) dots(ink, x - strokes.dotOffset(), center, offset);
-                            if (closingTip != Wing.NONE)
-                                tips(ink, closingTip, x - right / 2, false, top, bottom, start == top, lastTip || hidden);
-                        }
-                    }
-                    case NONE -> { }
                 }
             }
         }

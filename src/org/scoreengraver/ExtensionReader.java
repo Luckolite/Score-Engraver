@@ -51,10 +51,10 @@ final class ExtensionReader {
                         ? abbreviated ? PedalSign.S : PedalSign.SOST
                         : abbreviated ? PedalSign.P : PedalSign.PED;
                 var kind = !line ? PEDAL_SIGNS : sign ? PEDAL : PEDAL_HOOK;
-                add(out, time, new Extension(kind, START, number, mark, DirectionLine.pedal(below, !sign)), below, null);
+                add(out, time, new Extension(kind, START, number, mark, DirectionLine.pedal(below, !sign).withColor(NoteColors.color(item, NoteColors.BLACK))), below, null);
             }
             case "resume" -> add(out, time, new Extension(PEDAL_HOOK, RESUME, number,
-                    PedalSign.NONE, DirectionLine.pedal(below, false)), below, null);
+                    PedalSign.NONE, DirectionLine.pedal(below, false).withColor(NoteColors.color(item, NoteColors.BLACK))), below, null);
             case "discontinue" -> add(out, time, PEDAL, DISCONTINUE, number, below, null);
             case "stop" -> {
                 var mark = !item.hasAttribute("sign") && !item.hasAttribute("line") ? PedalSign.DEFAULT
@@ -65,8 +65,8 @@ final class ExtensionReader {
         }
     }
 
-    static void trill(Time time, boolean below, List<Direction> out) {
-        add(out, time, TRILL, SINGLE, "", below, null);
+    static void trill(Time time, boolean below, List<Direction> out, int color) {
+        add(out, time, new Extension(TRILL, SINGLE, "", PedalSign.DEFAULT, DirectionLine.PLAIN.withColor(color)), below, null);
     }
 
     static void ornaments(Element group, Time time, List<Direction> out) {
@@ -77,14 +77,17 @@ final class ExtensionReader {
             switch (wave.getAttribute("type")) {
                 case "start" -> {
                     boolean below = "below".equals((trill == null ? wave : trill).getAttribute("placement"));
-                    var extension = new Extension(trill == null ? WAVE : TRILL, START, number);
+                    int color = NoteColors.color(wave, trill == null ? NoteColors.BLACK : NoteColors.color(trill, NoteColors.BLACK));
+                    var extension = new Extension(trill == null ? WAVE : TRILL, START, number,
+                            PedalSign.DEFAULT, DirectionLine.PLAIN.withColor(color));
                     add(out, time, extension.withSigns(OrnamentSigns.following(trill, wave)), below, null);
                     trill = null;
                 }
                 case "stop" -> add(out, time, TRILL, END, number, false, null);
             }
         }
-        if (trill != null) add(out, time, new Extension(TRILL, SINGLE, "").withSigns(OrnamentSigns.following(trill)),
+        if (trill != null) add(out, time, new Extension(TRILL, SINGLE, "", PedalSign.DEFAULT,
+                        DirectionLine.PLAIN.withColor(NoteColors.color(trill, NoteColors.BLACK))).withSigns(OrnamentSigns.following(trill)),
                 "below".equals(trill.getAttribute("placement")), null);
     }
 
@@ -109,7 +112,8 @@ final class ExtensionReader {
         }
         if (family == TRILL) {
             var kind = text(span, "subtype").equals("prallprall") ? WAVE : TRILL;
-            add(out, time, kind, START, number, below, null);
+            add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT,
+                    DirectionLine.PLAIN.withColor(NoteColors.nativeColor(span, NoteColors.BLACK))), below, null);
             return;
         }
         var style = defaults.lines().line(span, below);

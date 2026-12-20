@@ -58,6 +58,40 @@ final class TremoloLayout {
         double head = stem.edge(sign);
         double free = sign * (head - tip) - inset(stem, beamed) * size;
         double middle = head - sign * (free + .95 * size) / 2;
+        singleAt(ink, mark, x, middle, size);
+    }
+
+    private static boolean singleMark(Tremolo mark) {
+        return mark != null && !mark.paired() && mark.kind() != Tremolo.Kind.STOP;
+    }
+
+    private static double tabHalfHeight(Tremolo mark) {
+        return mark.kind() == Tremolo.Kind.BUZZ ? .56 : .5 + .4 * (mark.strokes() - 1);
+    }
+
+    private static double tabFlagClearance(Score.Event note, boolean beamed) {
+        int levels = Math.max(0, Integer.numberOfTrailingZeros(note.value()) - 2);
+        return levels == 0 ? 0 : beamed ? .75 * levels : 1 + .5 * (levels - 1);
+    }
+
+    static double tabMinimum(Score.Event note, boolean beamed) {
+        Tremolo mark = note.style().tremolo();
+        return singleMark(mark) ? 2 * tabHalfHeight(mark) + .5 + tabFlagClearance(note, beamed) : 0;
+    }
+
+    // TAB tremolos have strokes at the stem tip, or below the fret when the
+    // duration is represented without a stem. Retain the original rhythm.
+    static void tabSingle(List<Ink> ink, Score.Event note, double x, double fretY,
+                          double tip, int sign, boolean stemmed, boolean beamed, double size) {
+        Tremolo mark = note.style().tremolo();
+        if (!singleMark(mark)) return;
+        double half = tabHalfHeight(mark), gap = mark.kind() == Tremolo.Kind.BUZZ ? .44 : .25;
+        double middle = stemmed ? tip + sign * (half + gap + tabFlagClearance(note, beamed)) * size
+                : fretY - sign * (mark.kind() == Tremolo.Kind.BUZZ ? 1.37 : 1 + half) * size;
+        singleAt(ink, mark, x, middle, size);
+    }
+
+    private static void singleAt(List<Ink> ink, Tremolo mark, double x, double middle, double size) {
         if (mark.kind() == Tremolo.Kind.BUZZ) {
             ink.add(new Glyph(0xe22a, x, middle, size));
             return;
@@ -68,20 +102,29 @@ final class TremoloLayout {
         }
     }
 
+    static void tabPair(List<Ink> ink, Tremolo mark, double start, double y, double end, double endY, int sign) {
+        if (end <= start) return;
+        pairAt(ink, mark, start, end, start, y, (endY - y) / (end - start), sign, 1, .75);
+    }
+
     static void pair(List<Ink> ink, Stem first, Stem last, double baseline, double slope) {
         int sign = first.direction();
         double size = first.size();
         boolean whole = !first.note().stemmedValue();
         double a = whole ? first.x() : first.axis();
         double b = whole ? last.x() : last.axis();
-        double inset = Math.min((b - a) * .2, .6 * size);
-        if (b <= a) return;
-        double left = a + inset, right = b - inset;
-        int count = first.note().style().tremolo().strokes();
-        for (int i = 0; i < count; i++) {
-            double y = baseline + sign * i * .8 * size;
-            ink.add(new Beam(left, y + slope * (left - first.axis()), right,
-                    y + slope * (right - first.axis()), sign * .5 * size, Stroke.ALTERNATING));
+        pairAt(ink, first.note().style().tremolo(), a, b, first.axis(), baseline, slope, sign, size, .8);
+    }
+
+    private static void pairAt(List<Ink> ink, Tremolo mark, double start, double end, double origin,
+                               double baseline, double slope, int sign, double size, double spacing) {
+        if (end <= start) return;
+        double inset = Math.min((end - start) * .2, .6 * size);
+        double left = start + inset, right = end - inset;
+        for (int i = 0; i < mark.strokes(); i++) {
+            double y = baseline + sign * i * spacing * size;
+            ink.add(new Beam(left, y + slope * (left - origin), right,
+                    y + slope * (right - origin), sign * .5 * size, Stroke.ALTERNATING));
         }
     }
 }

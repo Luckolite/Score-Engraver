@@ -135,6 +135,322 @@ final class GuitarTest {
             throw new AssertionError("Both legacy and modern string numbers print circled on pitched staves");
     }
 
+    private static void tabTies(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="tablature"><lines>6</lines><lineDistance>%s</lineDistance>
+                <useNumbers>1</useNumbers><stemless>1</stemless></StaffType>
+                <defaultClef>TAB</defaultClef></Staff></Part><Staff id="1">
+                """;
+        String note = "<Chord><durationType>half</durationType><Note><pitch>%d</pitch><tpc>%d</tpc>"
+                + "<string>0</string><fret>%d</fret>%s</Note></Chord>";
+        String start = "<Spanner type='Tie'><Tie/><next/></Spanner>";
+        String stop = "<Spanner type='Tie'><prev/></Spanner>";
+        int[] frets = {0, 10, 17};
+        int[] tpc = {18, 16, 17};
+        for (double spacing : new double[]{1.5, 2}) for (int f = 0; f < frets.length; f++) {
+            int fret = frets[f];
+            String a = note.formatted(64 + fret, tpc[f], fret, start);
+            String b = note.formatted(64 + fret, tpc[f], fret, stop + start);
+            String c = note.formatted(64 + fret, tpc[f], fret, stop);
+            Scene score = render(file, header.formatted(spacing) + "<Measure><voice>" + a + b
+                    + "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>"
+                    + c + "</voice></Measure></Staff></Score></museScore>");
+            var tabs = find(score, TabNumber.class);
+            var ties = find(score, Curve.class).stream().filter(curve -> curve.kind() == CurveKind.TIE).toList();
+            if (tabs.size() != 3 || ties.size() != 3 || score.anchors().size() != 3)
+                throw new AssertionError("TAB tie fragments and playback anchors");
+            Curve joined = ties.get(0);
+            TabNumber source = tabs.get(0), target = tabs.get(1);
+            if (Math.abs(joined.x() - source.x() - .1) > .001
+                    || Math.abs(joined.endX() - target.x() + .2) > .001
+                    || source.centerY() - source.halfHeight() - joined.y() < .08
+                    || target.centerY() - target.halfHeight() - joined.endY() < .08)
+                throw new AssertionError("TAB tie must clear fret glyphs vertically");
+            if (tabs.get(1).centerY() - tabs.get(1).halfHeight() - ties.get(1).y() < .08
+                    || tabs.get(2).centerY() - tabs.get(2).halfHeight() - ties.get(2).endY() < .08)
+                throw new AssertionError("TAB tie must clear fret glyphs at system breaks");
+        }
+    }
+
+    private static void tabDottedValues(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="tablature"><lines>6</lines><useNumbers>1</useNumbers>
+                <stemsThrough>%d</stemsThrough><stemless>%d</stemless><minimStyle>%d</minimStyle>
+                </StaffType><defaultClef>TAB</defaultClef></Staff></Part><Staff id="1">
+                """;
+        String measure = "<Measure><voice><TimeSig><sigN>%d</sigN><sigD>%d</sigD></TimeSig>"
+                + "<Chord><dots>1</dots><durationType>%s</durationType><Note><pitch>64</pitch><tpc>18</tpc>"
+                + "<string>0</string><fret>0</fret></Note></Chord></voice></Measure>";
+        String music = measure.formatted(3, 8, "quarter") + measure.formatted(3, 4, "half")
+                + measure.formatted(6, 4, "whole") + measure.formatted(3, 16, "eighth");
+        for (int through = 0; through < 2; through++) for (int stemless = 0; stemless < 2; stemless++) {
+            for (int minim = 0; minim < 3; minim++) {
+                Scene scene = render(file, header.formatted(through, stemless, minim) + music + "</Staff></Score></museScore>");
+                var dots = find(scene, Glyph.class).stream().filter(g -> g.code() == 0xe1e7).toList();
+                var frets = find(scene, TabNumber.class);
+                int expected = through == 1 ? 4 : stemless == 1 ? 0 : minim == 1 ? 3 : 2;
+                if (dots.size() != expected || frets.size() != 4 || scene.anchors().size() != 4)
+                    throw new AssertionError("TAB dots for whole, half, quarter and eighth rhythms");
+                if (through == 1) for (int i = 0; i < 4; i++) {
+                    if (Math.abs(dots.get(i).x() - frets.get(i).x() - 1.03) > .001
+                            || Math.abs(dots.get(i).y() - frets.get(i).y() + .75) > .001)
+                        throw new AssertionError("TAB through-staff dots remain at the fret");
+                }
+            }
+        }
+    }
+
+    private static void tabArticulations(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="tablature"><lines>6</lines><lineDistance>1.5</lineDistance>
+                <stemsThrough>%d</stemsThrough><stemless>%d</stemless></StaffType>
+                <defaultClef>TAB</defaultClef></Staff></Part><Staff id="1"><Measure><voice>
+                """;
+        String chord = "<Chord><durationType>quarter</durationType><Articulation><subtype>%s</subtype>"
+                + "<direction>%s</direction></Articulation><Note><pitch>%d</pitch><tpc>%d</tpc>"
+                + "<string>%d</string><fret>0</fret></Note></Chord>";
+        List<String> marks = List.of("articAccentAbove", "articStaccatoAbove", "articTenutoAbove", "ornamentTurn");
+        for (int through = 0; through < 2; through++) for (int stemless = 0; stemless < 2; stemless++) {
+            for (int string : new int[]{0, 4}) {
+                String music = "";
+                for (String mark : marks) music += chord.formatted(mark, "down", string == 0 ? 64 : 45,
+                        string == 0 ? 18 : 17, string);
+                Scene scene = render(file, header.formatted(through, stemless) + music
+                        + "</voice></Measure></Staff></Score></museScore>");
+                var glyphs = find(scene, Glyph.class).stream().filter(g -> Articulations.symbol(g.code()) != null).toList();
+                double top = scene.anchors().get(0).top();
+                if (!glyphs.stream().map(Glyph::code).toList().equals(List.of(0xe4a0, 0xe4a2, 0xe4a4, 0xe567)))
+                    throw new AssertionError("TAB articulation and ornament glyphs");
+                double edge = string == 0 ? 1.07 : .46;
+                for (int i : new int[]{0, 1, 3})
+                    if (Math.abs(glyphs.get(i).y() + glyphs.get(i).reach(1) - top + edge) > .12)
+                        throw new AssertionError("Native TAB marks above the staff");
+                double tenuto = glyphs.get(2).y() + glyphs.get(2).reach(1) - top;
+                if (Math.abs(tenuto - (string == 0 ? -.93 : 3.84)) > .12)
+                    throw new AssertionError("TAB tenuto in the nearest clear string gap");
+            }
+        }
+        String rhythmHeader = header.formatted(1, 1).replace("</StaffType>",
+                "<durations>1</durations><symbolRepeat>3</symbolRepeat><durationFontSize>15</durationFontSize></StaffType>");
+        Scene withRhythm = render(file, rhythmHeader + chord.formatted("articAccentAbove", "auto", 64, 18, 0)
+                + "</voice></Measure></Staff></Score></museScore>");
+        var rhythm = rhythmSigns(withRhythm).get(0);
+        var mark = find(withRhythm, Glyph.class).stream().filter(g -> g.code() == 0xe4a0).findFirst().orElseThrow();
+        if (mark.y() + mark.reach(1) > rhythm.y() - rhythm.reach(-1) - .15)
+            throw new AssertionError("TAB marks must clear duration signs");
+        var xml = TestScores.parse("<measure><attributes><clef><sign>TAB</sign></clef>"
+                + "<staff-details><staff-lines>6</staff-lines></staff-details></attributes>"
+                + "<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>"
+                + "<notations><articulations><accent placement='below'/></articulations>"
+                + "<technical><string>1</string><fret>0</fret></technical></notations></note></measure>");
+        var placed = Layout.engrave(xml, 100);
+        var accent = find(placed, Glyph.class).stream().filter(g -> g.code() == 0xe4a1).findFirst().orElseThrow();
+        if (accent.y() < placed.anchors().get(0).top() + 7.5)
+            throw new AssertionError("MusicXML explicit TAB articulation placement");
+    }
+
+    private static void tabTremolos(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="tablature"><lines>6</lines><lineDistance>1.5</lineDistance>
+                <stemsThrough>%d</stemsThrough><stemless>%d</stemless><minimStyle>%d</minimStyle>
+                </StaffType><defaultClef>TAB</defaultClef></Staff></Part><Staff id="1">
+                """;
+        String measure = "<Measure><voice><TimeSig><sigN>%d</sigN><sigD>4</sigD></TimeSig>"
+                + "<Chord><durationType>%s</durationType>"
+                + "<TremoloSingleChord><subtype>r32</subtype></TremoloSingleChord>"
+                + "<Note><pitch>64</pitch><tpc>18</tpc><string>0</string><fret>0</fret></Note></Chord></voice></Measure>";
+        String music = measure.formatted(1, "quarter") + measure.formatted(2, "half") + measure.formatted(4, "whole");
+        String end = "</Staff></Score></museScore>";
+        for (int through = 0; through < 2; through++) for (int stemless = 0; stemless < 2; stemless++) {
+            for (int minim = 0; minim < 3; minim++) {
+                Scene scene = render(file, header.formatted(through, stemless, minim) + music + end);
+                var strokes = find(scene, Beam.class).stream().filter(b -> b.stroke() == Stroke.TREMOLO).toList();
+                if (strokes.size() != 9 || scene.anchors().size() != 3)
+                    throw new AssertionError("TAB single tremolos retain all strokes and note anchors");
+                double top = scene.anchors().get(0).top();
+                double regular = through == 1 ? 3.7 : 9.95;
+                double[] centers = {stemless == 1 ? 2.3 : regular,
+                        stemless == 1 || minim == 0 ? 2.3 : regular, 2.3};
+                for (int i = 0; i < centers.length; i++)
+                    if (Math.abs(strokes.get(3 * i + 1).y() - top - centers[i]) > .16)
+                        throw new AssertionError("TAB tremolo center follows stem or fret");
+            }
+        }
+        Scene up = render(file, header.formatted(1, 0, 1) + music.replace("<Chord>", "<Chord><StemDirection>up</StemDirection>") + end);
+        var marks = find(up, Beam.class).stream().filter(b -> b.stroke() == Stroke.TREMOLO).toList();
+        if (marks.get(7).y() >= up.anchors().get(2).top())
+            throw new AssertionError("TAB whole-note tremolo follows the printed stem side");
+        Scene buzz = render(file, header.formatted(0, 1, 0) + music.replace("r32", "buzzroll") + end);
+        if (find(buzz, Glyph.class).stream().filter(g -> g.code() == 0xe22a).count() != 3)
+            throw new AssertionError("TAB buzzroll on stemless rhythms");
+    }
+
+    private static void tabAlternatingTremolos(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="tablature"><lines>6</lines><lineDistance>1.5</lineDistance>
+                <stemsThrough>%d</stemsThrough><stemless>%d</stemless><minimStyle>%d</minimStyle>
+                </StaffType><defaultClef>TAB</defaultClef></Staff></Part><Staff id="1">
+                """;
+        String chord = "<Chord><durationType>%s</durationType><duration>%s</duration>%s"
+                + "<Note><pitch>%d</pitch><tpc>%d</tpc><string>%d</string><fret>0</fret></Note></Chord>";
+        String pair = "<TremoloTwoChord><subtype>c16</subtype></TremoloTwoChord>";
+        String measure = "<Measure><voice><TimeSig><sigN>%d</sigN><sigD>4</sigD></TimeSig>%s</voice></Measure>";
+        String music = measure.formatted(2, chord.formatted("half", "1/4", pair, 64, 18, 0)
+                + chord.formatted("half", "1/4", "", 55, 15, 2))
+                + measure.formatted(4, chord.formatted("whole", "1/2", pair, 64, 18, 0)
+                + chord.formatted("whole", "1/2", "", 55, 15, 2));
+        for (int through = 0; through < 2; through++) for (int stemless = 0; stemless < 2; stemless++) {
+            for (int minim = 0; minim < 3; minim++) {
+                Scene scene = render(file, header.formatted(through, stemless, minim) + music + "</Staff></Score></museScore>");
+                var strokes = find(scene, Beam.class).stream().filter(b -> b.stroke() == Stroke.ALTERNATING).toList();
+                long stems = find(scene, Line.class).stream().filter(Line::stem).count();
+                long slashes = find(scene, Beam.class).stream().filter(b -> b.stroke() == Stroke.TAB_HALF).count();
+                if (strokes.size() != 4 || scene.anchors().size() != 4
+                        || stems != (stemless == 1 || minim == 0 ? 0 : 2)
+                        || slashes != (stemless == 0 && minim == 2 ? 4 : 0))
+                    throw new AssertionError("TAB alternating tremolo rhythm and minim style");
+                if (find(scene, Beam.class).stream().anyMatch(b -> b.stroke() == Stroke.BEAM))
+                    throw new AssertionError("TAB alternating tremolo must not add a regular beam");
+                double baseline = scene.anchors().get(0).top() + (through == 0 && stemless == 0 ? 11.5 : 7.75);
+                for (int i : new int[]{0, 2}) {
+                    Beam outside = strokes.get(i), inside = strokes.get(i + 1);
+                    if (outside.y() < baseline - .1 || outside.y() > baseline + .5
+                            || Math.abs(outside.y() - inside.y() - .75) > .001 || outside.endY() <= outside.y())
+                        throw new AssertionError("TAB paired tremolo position near stem tips");
+                }
+            }
+        }
+    }
+
+    private static void tabLetRing(Path file) throws Exception {
+        String score = """
+                <museScore version="4.70"><Score><Part><Staff id="1"><StaffType group="tablature">
+                <lines>6</lines><lineDistance>1.5</lineDistance><stemless>1</stemless></StaffType>
+                <defaultClef>TAB</defaultClef></Staff></Part><Staff id="1"><Measure><voice>
+                <Chord><durationType>whole</durationType><Note><pitch>%d</pitch><tpc>%d</tpc>
+                <string>%d</string><fret>%d</fret><LaissezVib><up>%s</up></LaissezVib></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (int string : new int[]{0, 4}) for (int fret : new int[]{0, 10}) {
+            int pitch = (string == 0 ? 64 : 45) + fret;
+            int tpc = string == 0 ? (fret == 0 ? 18 : 16) : (fret == 0 ? 17 : 15);
+            for (String side : List.of("auto", "up", "down")) {
+                Scene scene = render(file, score.formatted(pitch, tpc, string, fret, side));
+                var number = find(scene, TabNumber.class).get(0);
+                var mark = find(scene, Curve.class).stream().filter(c -> c.kind() == CurveKind.LET_RING).findFirst().orElseThrow();
+                int sign = side.equals("down") ? -1 : 1;
+                if (Math.abs(mark.x() - number.x() - .1) > .001
+                        || Math.abs(mark.endX() - mark.x() - 2) > .001
+                        || sign * (number.centerY() - mark.y()) < number.halfHeight() + .08
+                        || sign * mark.leftLift() >= 0)
+                    throw new AssertionError("TAB let-ring must clear its fret and preserve its requested direction");
+            }
+        }
+    }
+
+    private static List<Glyph> rhythmSigns(Scene scene) {
+        return find(scene, Glyph.class).stream().filter(g -> TabDurations.sign(g.code())).toList();
+    }
+
+    private static void tabRhythm(Path file) throws Exception {
+        String score = Files.readString(Path.of("examples/tab-rhythm.mscx"));
+        Scene scene = render(file, score);
+        var signs = rhythmSigns(scene);
+        if (!signs.stream().map(Glyph::code).toList().equals(List.of(0xeca5, 0xeca5, 0xecb7, 0xeca7, 0xeca7, 0xeca5, 0xeca3))
+                || find(scene, Glyph.class).stream().anyMatch(Glyph::rest)
+                || find(scene, Line.class).stream().anyMatch(Line::stem)
+                || scene.anchors().size() != 9 || find(scene, TabNumber.class).size() != 8)
+            throw new AssertionError("Independent TAB rhythm signs for chord attacks, changed values, dots and rests");
+        double top = scene.anchors().get(0).top();
+        if (Math.abs(signs.get(3).y() + signs.get(3).reach(1) - top + .97) > .01
+                || Math.abs(signs.get(4).y() - signs.get(3).y() - 2) > .01)
+            throw new AssertionError("Rest sign belongs two spaces below the rhythm row");
+        String system = score.replace("<symbolRepeat>0", "<symbolRepeat>1");
+        if (rhythmSigns(render(file, system)).size() != 7
+                || rhythmSigns(render(file, system.replaceFirst("</Measure>",
+                        "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"))).size() != 8
+                || rhythmSigns(render(file, score.replace("<symbolRepeat>0", "<symbolRepeat>2"))).size() != 8
+                || rhythmSigns(render(file, score.replace("<symbolRepeat>0", "<symbolRepeat>3"))).size() != 9)
+            throw new AssertionError("TAB rhythm repeats at the requested system, measure, or attack");
+        var smaller = rhythmSigns(render(file, score.replace("<durationFontSize>15", "<durationFontSize>9")
+                .replace("<durationFontY>0", "<durationFontY>.5"))).get(0);
+        if (Math.abs(smaller.scale() / signs.get(0).scale() - .6) > .001
+                || Math.abs(smaller.y() + smaller.reach(1) - top + .47) > .01)
+            throw new AssertionError("Duration font size and vertical offset");
+        Scene disabled = render(file, score.replace("<durations>1", "<durations>0"));
+        if (!rhythmSigns(disabled).isEmpty() || find(disabled, Glyph.class).stream().noneMatch(Glyph::rest))
+            throw new AssertionError("Disabled rhythm signs retain the ordinary rest");
+    }
+
+    private static void tabLongRhythm(Path file) throws Exception {
+        String source = Files.readString(Path.of("examples/tab-rhythm.mscx")).split("<Measure>", 2)[0];
+        String measure = """
+                <Measure><voice><TimeSig><sigN>%d</sigN><sigD>4</sigD></TimeSig>
+                <Chord><durationType>%s</durationType><Note><pitch>64</pitch><tpc>18</tpc>
+                <string>0</string><fret>0</fret>%s</Note></Chord></voice></Measure>
+                """;
+        String whole = measure.formatted(4, "whole", "");
+        String breve = measure.formatted(8, "breve", "");
+        String longa = measure.formatted(16, "long", "");
+        String maxima = measure.formatted(32, "maxima", "");
+        String end = "</Staff></Score></museScore>";
+        Scene sequence = render(file, source + whole + breve + whole + longa + breve + whole + maxima + end);
+        var signs = rhythmSigns(sequence);
+        if (!signs.stream().map(Glyph::code).toList().equals(
+                List.of(0xeca2, 0xeca1, 0xeca2, 0xeca1, 0xeca1, 0xeca2, 0xeca1))
+                || Math.abs(signs.get(6).scale() / signs.get(1).scale() - 2) > .001)
+            throw new AssertionError("Longer written values have distinct rhythm signs");
+        if (find(sequence, Line.class).stream().filter(l -> l.x() == l.endX()
+                && l.y() - l.endY() > 1.6 && l.y() - l.endY() < 2.0).count() != 2)
+            throw new AssertionError("Independent longa and maxima signs carry upright extensions");
+        String overridden = measure.formatted(4, "whole", "<headType>breve</headType>")
+                + measure.formatted(4, "whole", "<headType>quarter</headType>")
+                + measure.formatted(8, "breve", "<headType>whole</headType>");
+        var forced = rhythmSigns(render(file, source + overridden + end));
+        if (!forced.stream().map(Glyph::code).toList().equals(List.of(0xeca2, 0xeca1)))
+            throw new AssertionError("Visual head overrides must not alter written TAB rhythm or repetition");
+        String xml = """
+                <score-partwise><part><measure><note>
+                <pitch><step>C</step><octave>4</octave></pitch><duration>8</duration><type>breve</type>
+                <notehead filled="yes">normal</notehead></note></measure></part></score-partwise>
+                """;
+        Files.writeString(file, xml);
+        Event event = ScoreFiles.read(file).staves().get(0).get(0).events().get(0);
+        if (event.style().headType() != HeadType.FILLED || event.style().writtenType() != HeadType.BREVE
+                || event.asSlash(true, 2, false).style().writtenType() != HeadType.BREVE)
+            throw new AssertionError("MusicXML and derived events retain independently authored rhythm");
+    }
+
+    private static void historicalTabRhythm(Path file) throws Exception {
+        String score = Files.readString(Path.of("examples/tab-rhythm.mscx"))
+                .replace("<symbolRepeat>0", "<symbolRepeat>3");
+        Scene french = render(file, score.replace("MuseScore Tab Modern", "MuseScore Tab French"));
+        var heads = find(french, Glyph.class).stream().filter(g -> g.code() == 0xe93d || g.code() == 0xe962).toList();
+        if (heads.size() != 8 || heads.stream().filter(g -> g.code() == 0xe962).count() != 1
+                || find(french, Glyph.class).stream().filter(g -> g.code() == 0xe941).count() != 3
+                || find(french, Glyph.class).stream().noneMatch(g -> g.code() == 0xe938))
+            throw new AssertionError("French duration signs use mensural diamonds, flags and diamond dots");
+        var rest = heads.get(5);
+        var attack = heads.get(4);
+        if (Math.abs(rest.y() - attack.y() - 2) > .001)
+            throw new AssertionError("Historical rest duration row remains two spaces below the attacks");
+        Scene italian = render(file, score.replace("MuseScore Tab Modern", "MuseScore Tab Italian"));
+        var marks = find(italian, Line.class).stream()
+                .filter(l -> l.role() == LineRole.PLAIN && l.thickness() == .14).toList();
+        if (marks.stream().filter(l -> l.x() == l.endX()).count() != 8
+                || marks.stream().filter(l -> l.x() != l.endX()).count() != 18
+                || find(italian, Glyph.class).stream().noneMatch(g -> g.code() == 0xe938))
+            throw new AssertionError("Italian rhythm signs use detached flag strokes and diamond dots");
+        Scene fallback = render(file, score.replace("MuseScore Tab Modern", "Unknown duration font"));
+        if (rhythmSigns(fallback).size() != 9)
+            throw new AssertionError("Unknown duration font continues with the default modern style");
+    }
+
     private static void deadNotes(Path file) throws Exception {
         String source = Files.readString(Path.of("examples/lettered-tab.mscx"))
                 .replace("<fret>0", "<dead>1</dead><head>normal</head><fret>0")
@@ -204,6 +520,15 @@ final class GuitarTest {
         fretFonts(file);
         fretGaps(file);
         tabFingering(file);
+        tabRhythm(file);
+        tabLongRhythm(file);
+        historicalTabRhythm(file);
+        tabTies(file);
+        tabDottedValues(file);
+        tabArticulations(file);
+        tabTremolos(file);
+        tabAlternatingTremolos(file);
+        tabLetRing(file);
         halfNotes(file);
         deadNotes(file);
         String xml = "<score-partwise><part><measure><attributes><clef><sign>TAB</sign></clef>"

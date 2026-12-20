@@ -6,7 +6,9 @@ import java.util.Map;
 /** Optional pitch signs, with ink bounds in staff spaces. Explicit source alterations take precedence. */
 record Microtone(String name, int code, double cents, double left, double width, double ascent, double descent) {
     private static final Map<String, Microtone> NAMES = new HashMap<>();
-    private static final Microtone[] GLYPHS = new Microtone[0xe462 - 0xe270];
+    private static final int FIRST_GLYPH = 0xe270, LAST_GLYPH = 0xed5a;
+    private static final Microtone[] GLYPHS = new Microtone[LAST_GLYPH - FIRST_GLYPH + 1];
+    private static final Microtone[] SPELLINGS = new Microtone[0xe462 - FIRST_GLYPH];
 
     static {
         add("quarter-flat", "accidentalQuarterToneFlatStein", 0xe280, -50, 0, 0.908, 1.756, 0.7);
@@ -39,6 +41,48 @@ record Microtone(String name, int code, double cents, double left, double width,
         add("flat-4", "accidental4CommaFlat", 0xe457, -88.9, 0, 1.368, 1.968, 0.7);
         add("sori", "accidentalSori", 0xe461, 33, 0, 1.684, 1.312, 1.272);
         add("koron", "accidentalKoron", 0xe460, -67, 0, 1.2, 0.628, 1.888);
+
+        // Explicit SMuFL alternatives retain the requested sign and leave automatic spellings unchanged.
+        alternate("accidentalNarrowReversedFlat", 0xe284, -50, 0, 0.656, 1.684, 0.776);
+        alternate("accidentalNarrowReversedFlatAndFlat", 0xe285, -150, 0, 1.656, 1.684, 0.776);
+        alternate("accidentalWyschnegradsky1TwelfthsSharp", 0xe420, 200.0 * 1 / 12, 0, 0.652, 1.404, 1.452);
+        alternate("accidentalWyschnegradsky2TwelfthsSharp", 0xe421, 200.0 * 2 / 12, 0, 0.652, 1.404, 1.452);
+        alternate("accidentalWyschnegradsky3TwelfthsSharp", 0xe422, 200.0 * 3 / 12, 0, 0.652, 1.228, 1.388);
+        alternate("accidentalWyschnegradsky4TwelfthsSharp", 0xe423, 200.0 * 4 / 12, 0, 0.904, 1.464, 1.388);
+        alternate("accidentalWyschnegradsky5TwelfthsSharp", 0xe424, 200.0 * 5 / 12, 0, 0.9, 2.044, 1.388);
+        alternate("accidentalWyschnegradsky6TwelfthsSharp", 0xe425, 200.0 * 6 / 12, 0, 0.996, 1.4, 1.392);
+        alternate("accidentalWyschnegradsky7TwelfthsSharp", 0xe426, 200.0 * 7 / 12, 0, 1.324, 2.008, 1.392);
+        alternate("accidentalWyschnegradsky8TwelfthsSharp", 0xe427, 200.0 * 8 / 12, 0, 1.324, 2.588, 1.392);
+        alternate("accidentalWyschnegradsky9TwelfthsSharp", 0xe428, 200.0 * 9 / 12, 0, 1.256, 1.476, 1.388);
+        alternate("accidentalWyschnegradsky10TwelfthsSharp", 0xe429, 200.0 * 10 / 12, 0, 1.576, 1.988, 1.388);
+        alternate("accidentalWyschnegradsky11TwelfthsSharp", 0xe42a, 200.0 * 11 / 12, 0, 1.576, 2.572, 1.388);
+        alternate("accidentalWyschnegradsky1TwelfthsFlat", 0xe42b, -200.0 * 1 / 12, 0, 0.852, 1.832, 1.264);
+        alternate("accidentalWyschnegradsky2TwelfthsFlat", 0xe42c, -200.0 * 2 / 12, 0, 0.852, 1.832, 1.264);
+        alternate("accidentalWyschnegradsky3TwelfthsFlat", 0xe42d, -200.0 * 3 / 12, 0, 0.852, 1.592, 1.264);
+        alternate("accidentalWyschnegradsky4TwelfthsFlat", 0xe42e, -200.0 * 4 / 12, 0, 0.904, 1.972, 0.7);
+        alternate("accidentalWyschnegradsky5TwelfthsFlat", 0xe42f, -200.0 * 5 / 12, 0, 0.904, 1.972, 0.7);
+        alternate("accidentalWyschnegradsky6TwelfthsFlat", 0xe430, -200.0 * 6 / 12, 0, 0.904, 1.756, 0.7);
+        alternate("accidentalWyschnegradsky7TwelfthsFlat", 0xe431, -200.0 * 7 / 12, 0, 1.664, 1.908, 1.188);
+        alternate("accidentalWyschnegradsky8TwelfthsFlat", 0xe432, -200.0 * 8 / 12, 0, 1.664, 1.908, 1.188);
+        alternate("accidentalWyschnegradsky9TwelfthsFlat", 0xe433, -200.0 * 9 / 12, 0, 1.664, 1.756, 1.188);
+        alternate("accidentalWyschnegradsky10TwelfthsFlat", 0xe434, -200.0 * 10 / 12, 0, 1.656, 1.972, 0.7);
+        alternate("accidentalWyschnegradsky11TwelfthsFlat", 0xe435, -200.0 * 11 / 12, 0, 1.656, 1.972, 0.7);
+        alternate("accidentalQuarterToneSharpBusotti", 0xe472, 50, 0, 0.668, 1.22, 1.388);
+        alternate("accidentalThreeQuarterTonesSharpBusotti", 0xe474, 150, 0, 1.472, 1.66, 1.396);
+        alternate("accidentalQuarterToneSharpWiggle", 0xe475, 50, 0.004, 2.196, 1.4, 1.392);
+        alternate("accidentalQuarterToneFlatPenderecki", 0xe478, -50, 0.008, 0.9, 1.748, 0.696);
+        alternate("accidentalQuarterToneSharp4", 0xe47e, 50, 0, 1.576, 2.416, 1.404);
+        alternate("accidentalQuarterToneFlat4", 0xe47f, -50, 0, 1.672, 2.5, 0.704);
+        alternate("accidentalQuarterToneFlatFilledReversed", 0xe480, -50, 0.008, 0.9, 1.748, 0.696);
+        alternate("accidentalThreeQuarterTonesFlatGrisey", 0xe486, -150, 0, 0.9, 1.748, 0.696);
+        alternate("accidentalThreeQuarterTonesFlatTartini", 0xe487, -150, 0, 1.376, 1.756, 0.7);
+        alternate("accidentalQuarterToneFlatVanBlankenburg", 0xe488, -50, 0, 0.94, 1.76, 0.696);
+        alternate("accidentalThreeQuarterTonesFlatCouper", 0xe489, -150, 0, 1.64, 1.764, 0.712);
+        alternate("accidentalOneQuarterToneSharpFerneyhough", 0xe48e, 50, 0, 0.796, 2.164, 0.512);
+        alternate("accidentalOneQuarterToneFlatFerneyhough", 0xe48f, -50, 0, 0.872, 0.492, 2.148);
+        alternate("accidentalOneQuarterToneSharpStockhausen", 0xed58, 50, 0, 0.668, 0.864, 0.864);
+        alternate("accidentalOneQuarterToneFlatStockhausen", 0xed59, -50, -0.004, 1.148, 1.756, 0.7);
+        alternate("accidentalThreeQuarterTonesSharpStockhausen", 0xed5a, 150, 0, 0.996, 1.868, 1.868);
     }
 
     private static void add(String name, String id, int code, double cents,
@@ -46,13 +90,21 @@ record Microtone(String name, int code, double cents, double left, double width,
         var value = new Microtone(name, code, cents, left, width, ascent, descent);
         NAMES.put(name, value);
         NAMES.put(id, value);
-        GLYPHS[code - 0xe270] = value;
+        GLYPHS[code - FIRST_GLYPH] = value;
+        SPELLINGS[code - FIRST_GLYPH] = value;
+    }
+
+    private static void alternate(String id, int code, double cents,
+                                  double left, double width, double ascent, double descent) {
+        var value = new Microtone(id, code, cents, left, width, ascent, descent);
+        NAMES.put(id, value);
+        GLYPHS[code - FIRST_GLYPH] = value;
     }
 
     static Microtone named(String name) { return NAMES.get(name); }
 
     static Microtone glyph(int code) {
-        return code < 0xe270 || code >= 0xe462 ? null : GLYPHS[code - 0xe270];
+        return code < FIRST_GLYPH || code > LAST_GLYPH ? null : GLYPHS[code - FIRST_GLYPH];
     }
 
     static double origin(int code) {
@@ -63,7 +115,7 @@ record Microtone(String name, int code, double cents, double left, double width,
     static String spelling(double alteration) {
         // A fractional change can have a nonstandard tuning. Only infer a
         // sign from an exact correspondence, never round the written pitch.
-        for (Microtone sign : GLYPHS)
+        for (Microtone sign : SPELLINGS)
             if (sign != null && sign.cents / 100 == alteration) return sign.name;
         throw new IllegalArgumentException("Unsupported alteration " + alteration);
     }

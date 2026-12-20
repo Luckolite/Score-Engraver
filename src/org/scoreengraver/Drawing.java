@@ -11,6 +11,7 @@ abstract class Drawing {
     }
     abstract void text(String value, double x, double y, Align align, Type type, boolean halo);
     abstract void styled(StyledText content, double x, double y, Align align);
+    void raster(Raster image) {}
     abstract void rotate(double x, double y, double angle);
     abstract void scale(double x, double y, double factor);
     abstract void color(int argb);
@@ -69,13 +70,27 @@ abstract class Drawing {
                             new Type(c.size(), false, c.role() == Credits.Role.MEASURE), false);
                 else styled(c.content(), c.x(), c.y(), c.align());
             }
+            else if (op instanceof Raster image) raster(image);
             else if (op instanceof Label l) label(l);
             else if (op instanceof Diagram d) DiagramPainter.draw(this, d);
             else if (op instanceof Bracket b) bracket(b);
             else if (op instanceof TupletMark t) tuplet(t);
-            else if (op instanceof ExtensionLine e) extension(e);
-            else if (op instanceof Ottava o) octave(o);
-            else if (op instanceof Hairpin h) hairpin(h);
+            else if (op instanceof ExtensionLine e) {
+                int argb = e.line() == null ? NoteColors.BLACK : e.line().argb();
+                if (argb != NoteColors.BLACK) color(argb);
+                extension(e);
+                if (argb != NoteColors.BLACK) restore();
+            }
+            else if (op instanceof Ottava o) {
+                if (o.argb() != NoteColors.BLACK) color(o.argb());
+                octave(o);
+                if (o.argb() != NoteColors.BLACK) restore();
+            }
+            else if (op instanceof Hairpin h) {
+                if (h.argb() != NoteColors.BLACK) color(h.argb());
+                hairpin(h);
+                if (h.argb() != NoteColors.BLACK) restore();
+            }
             else if (op instanceof TabNumber t) {
                 if (t.argb() != NoteColors.BLACK) color(t.argb());
                 var font = t.style().font();
@@ -94,12 +109,15 @@ abstract class Drawing {
                 } else segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness(), l.stroke(), l.role().tag);
                 if (l.argb() != NoteColors.BLACK) restore();
             } else if (op instanceof Curve c) {
+                boolean colored = c.argb() != NoteColors.BLACK;
+                if (colored) color(c.argb());
                 double dx = c.arm();
                 if (!c.stroke().solid()) {
                     begin(c.kind().name(), c.strokeWidth(), false, c.stroke());
                     move(c.x(), c.y());
                     cubic(c.x() + dx, c.leftY(), c.endX() - c.rightArm(), c.rightY(), c.endX(), c.endY());
                     end();
+                    if (colored) restore();
                     continue;
                 }
                 double ox = 0, oy = c.thickness() / 2;
@@ -118,6 +136,7 @@ abstract class Drawing {
                 cubic(right - ox, c.rightY() + oy, left - ox, c.leftY() + oy, c.x(), c.y());
                 close();
                 end();
+                if (colored) restore();
             } else if (op instanceof Beam b) {
                 begin(switch (b.stroke()) {
                     case BEAM -> "";
@@ -261,19 +280,25 @@ abstract class Drawing {
         double start = o.x();
         if (!o.label().isEmpty()) {
             var glyph = OctaveGlyph.find(o.label());
-            if (glyph == null) label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85));
-            else music(glyph.code, start, o.y() + .72, OctaveGlyph.SIZE);
-            start += OctaveGlyph.width(o.label()) + .25;
+            double scale = o.style().glyphScale();
+            if (glyph == null) {
+                var type = Score.TextStyle.standard(Score.Mark.OCTAVE);
+                label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85 * scale,
+                        type.withSize(type.size() * scale)));
+            } else music(glyph.code, start, o.y() + .72 * scale, OctaveGlyph.SIZE * scale);
+            start += OctaveGlyph.width(o.label()) * scale + .25;
         }
-        if (start >= o.endX()) return;
-        begin("", .12, false, StrokePattern.octave(o.endX() - start));
-        move(start, o.y());
-        line(o.endX(), o.y());
+        if (!o.style().visible() || start >= o.endX()) return;
+        var style = o.style().line();
+        double arrow = Math.min(.85, (o.endX() - start) / 2);
+        double from = start + lineInset(style.start(), arrow);
+        double to = o.endX() - lineInset(style.end(), arrow);
+        begin("", style.width(), false, style.stroke().fitted(to - from));
+        move(from, o.y());
+        line(to, o.y());
         end();
-        if (o.end()) {
-            double direction = o.below() ? -1 : 1;
-            segment(o.endX(), o.y() - direction * .06, o.endX(), o.y() + direction, .12);
-        }
+        lineEnd(style.start(), start, o.y(), arrow, style.width());
+        if (o.end()) lineEnd(style.end(), o.endX(), o.y(), -arrow, style.width());
     }
 
     private void multiRest(MultiRest r) {
@@ -393,7 +418,10 @@ abstract class Drawing {
         if (label.mark() == Score.Mark.DYNAMIC && label.style().enclosure().visible()) {
             var metrics = DynamicGlyph.measure(label.value());
             var box = metrics.frame(label.style().enclosure());
+            boolean colored = label.style().argb() != NoteColors.BLACK;
+            if (colored) color(label.style().argb());
             box.border(this, label);
+            if (colored && !metrics.compound()) restore();
             double x = label.x() + (box.width() - metrics.width()) / 2;
             if (metrics.compound()) {
                 for (int i = 0; i < label.value().length(); i++) {
@@ -401,6 +429,7 @@ abstract class Drawing {
                     music(part.code, x - part.left, label.y(), 4);
                     x += part.width() + DynamicGlyph.GAP;
                 }
+                if (colored) restore();
             } else {
                 var plain = new Label(label.mark(), label.content(), x + metrics.inset(), label.y(),
                         label.style().withEnclosure(Enclosure.NONE));
@@ -434,6 +463,13 @@ abstract class Drawing {
             HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT, label.stacks(), label.style());
             return;
         }
+        var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
+        if (glyph != null && label.style().argb() != NoteColors.BLACK) {
+            color(label.style().argb());
+            music(glyph.code, label.x(), y, 4);
+            restore();
+            return;
+        }
         if (!value.isEmpty() && label.style().hasExplicitAppearance()) {
             styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, label.style()))), label.x(), y, Align.LEFT);
             return;
@@ -443,7 +479,6 @@ abstract class Drawing {
             return;
         }
         if (label.mark() == Score.Mark.FINGERING && Fingering.draw(this, value, label.x(), y)) return;
-        var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
         double x = label.x();
         if (glyph != null) {
             music(glyph.code, x, y, 4);

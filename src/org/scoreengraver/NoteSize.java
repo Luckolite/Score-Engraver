@@ -47,6 +47,14 @@ public record NoteSize(double chord, double head) {
             return new Appearance(cue, large, graceCue > 0 ? graceCue : cue.chord() * DEFAULT_CUE);
         }
 
+        double accidentalMagnification(String size) {
+            return switch (size) {
+                case "cue", "grace-cue" -> cue.chord;
+                case "large" -> large.chord;
+                default -> 1;
+            };
+        }
+
         NoteSize size(Element note) {
             // Grace notes already have their own reduction at layout time.
             if (has(note, "grace")) return NORMAL;

@@ -33,18 +33,18 @@ final class RestGroups {
         var groups = new TreeMap<Integer, Integer>();
         int first = 0;
         for (int i = 0; i <= size; i++) {
-            boolean silent = i < size && eligible(staves, i, true);
+            boolean silent = i < size && !form.inlineRules().containsKey(i) && eligible(staves, i, true);
             if (silent && (i == first || !breaks.contains(i) && joins(staves, form, i))) continue;
             if (i - first >= minimum) groups.put(first, i - first);
             first = silent ? i : i + 1;
         }
         return new Form(form.rules(), form.forwards(), form.endings(), groups,
-                form.doubleKeyWarnings(), form.doubleMeterWarnings(), form.hiddenBarlines(), form.strokes(), form.staffRules(), form.restStyle());
+                form.doubleKeyWarnings(), form.doubleMeterWarnings(), form.hiddenBarlines(), form.strokes(), form.staffRules(), form.restStyle(), form.inlineRules());
     }
 
     private static boolean safe(Score score, int first, int end) {
         for (int i = first; i < end; i++) {
-            if (!eligible(score.staves(), i, false)) return false;
+            if (score.form().inlineRules().containsKey(i) || !eligible(score.staves(), i, false)) return false;
             if (i > first && (!joins(score.staves(), score.form(), i) || score.systemLayout().sizeChange(i))) return false;
             if (i > first && StaffSections.authored(score)) {
                 for (var changes : score.systemLayout().staffDisplay().values())

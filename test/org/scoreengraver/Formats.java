@@ -201,6 +201,26 @@ final class Formats {
         require(runs.size() == 2 && runs.get(0).style().bold() && runs.get(1).style().italic());
         require(Math.abs(runs.get(1).style().size() / runs.get(0).style().size() - .75) < 1e-8);
         require(header.size() < Paper.A4.top());
+
+        // Page words may use absolute page coordinates, including relative offsets.
+        String xml = Files.readString(file).replace("font-weight=\"bold\" font-size=\"12\"",
+                "default-x=\"220\" default-y=\"900\" relative-x=\"10\" relative-y=\"-5\""
+                        + " valign=\"top\" halign=\"left\" font-weight=\"bold\" font-size=\"12\"");
+        Files.writeString(file, xml);
+        var positioned = Layout.pages(ScoreFiles.read(file), Paper.A4).get(1).scene().ink().stream()
+                .filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.text().equals("Study $P")).findFirst().orElseThrow();
+        require(positioned.align() == Scene.Align.LEFT && Math.abs(positioned.x() - 23) < 1e-8);
+        require(Math.abs(positioned.y() - (Paper.A4.height() - 89.5 + positioned.size() * .91)) < 1e-8);
+        Files.writeString(file, xml.replace("<part><measure>", """
+                <credit page="2"><credit-type>composer</credit-type>
+                  <credit-words default-x="500" default-y="700" halign="center">Second movement</credit-words></credit>
+                <credit page="2"><credit-words default-x="600" default-y="500" halign="right">Unclassified</credit-words></credit>
+                <part><measure>"""));
+        var captions = Layout.pages(ScoreFiles.read(file), Paper.A4).get(1).scene().ink().stream()
+                .filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast).toList();
+        require(captions.stream().anyMatch(c -> c.text().equals("Second movement") && Math.abs(c.x() - 50) < 1e-8));
+        require(captions.stream().anyMatch(c -> c.text().equals("Unclassified") && Math.abs(c.x() - 60) < 1e-8));
     }
 
     private static void nestedRhythm(Path file) throws Exception {
@@ -605,10 +625,45 @@ final class Formats {
         }
     }
 
+    private static void measureNumbers(Path file) throws Exception {
+        String rest = "<Measure><voice><Rest><durationType>whole</durationType></Rest></voice></Measure>";
+        String nativeXml = """
+                <museScore version="4.70"><Score><Style>
+                  <measureNumberSystem>0</measureNumberSystem><measureNumberInterval>3</measureNumberInterval>
+                  <showMeasureNumberOne>1</showMeasureNumberOne><measureNumberPlacementMode>below-system</measureNumberPlacementMode>
+                  <measureNumberHPlacement>center</measureNumberHPlacement><measureNumberFontSize>8</measureNumberFontSize>
+                  <measureNumberFontStyle>2</measureNumberFontStyle>
+                </Style><Staff>
+                """ + rest.repeat(7) + "</Staff></Score></museScore>";
+        Files.writeString(file, nativeXml);
+        var score = ScoreFiles.read(file);
+        var page = Layout.pages(score, score.paper()).get(0).scene();
+        var numbers = Scene.leaves(page.ink()).filter(Scene.Caption.class::isInstance)
+                .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.MEASURE).toList();
+        require(numbers.stream().map(Scene.Caption::text).toList().equals(java.util.List.of("1", "4", "7")));
+        require(numbers.stream().allMatch(c -> c.align() == Scene.Align.CENTER && c.content().runs().get(0).style().italic()));
+        require(numbers.get(0).y() > page.anchors().get(0).top() + 4);
+
+        String xml = """
+                <score-partwise><part>
+                  <measure number="1"><print><measure-numbering>none</measure-numbering></print><note><rest/><duration>1</duration></note></measure>
+                  <measure number="2"><print><measure-numbering>measure</measure-numbering></print><note><rest/><duration>1</duration></note></measure>
+                  <measure number="3"><note><rest/><duration>1</duration></note></measure>
+                  <measure number="4"><print><measure-numbering>none</measure-numbering></print><note><rest/><duration>1</duration></note></measure>
+                </part></score-partwise>
+                """;
+        Files.writeString(file, xml);
+        score = ScoreFiles.read(file);
+        numbers = Scene.leaves(Layout.engrave(score, 120).ink()).filter(Scene.Caption.class::isInstance)
+                .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.MEASURE).toList();
+        require(numbers.stream().map(Scene.Caption::text).toList().equals(java.util.List.of("2", "3")));
+    }
+
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
             timewise(file);
+            RasterTest.run(file);
             dotOffsets(file);
             ExtensionsTest.run(file);
             TremoloTest.run(file);
@@ -624,6 +679,7 @@ final class Formats {
             UnderlayTest.run(file);
             systemLayout(file);
             credits(file);
+            measureNumbers(file);
             positionedCredits();
             FrameTest.run(file);
             staffChanges(file);

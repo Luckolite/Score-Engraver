@@ -18,11 +18,33 @@ import static org.scoreengraver.Xml.*;
 
 /** Native running text and page-specific MusicXML credits, resolved after page turns. */
 public final class PageText {
-    private record Field(boolean footer, Align align, StyledText content, double points, boolean number) {
+    private record Field(boolean footer, Align align, StyledText content, double points, boolean number,
+                         LabelPlacement position) {
+        Field(boolean footer, Align align, StyledText content, double points, boolean number) {
+            this(footer, align, content, points, number, LabelPlacement.AUTO);
+        }
         Field(boolean footer, Align align, String text, double points) {
             this(footer, align, new StyledText(text), points, false);
         }
     }
+    private record PageRaster(RasterMark image, LabelPlacement position) {
+        Raster placed(Paper paper) {
+            double scale = Math.min(1, Math.min(paper.width() / image.width(), paper.height() / image.height()));
+            double width = image.width() * scale, height = image.height() * scale;
+            double x = position.left((paper.width() - width) / 2, paper.width() / 2,
+                    0, width, Align.LEFT);
+            double y = position.staffY() == null ? paper.top() : paper.height() + position.staffY();
+            y += position.y();
+            y -= switch (position.vertical()) {
+                case MIDDLE -> height / 2;
+                case BOTTOM -> height;
+                default -> 0;
+            };
+            return new Raster(Math.max(0, Math.min(x, paper.width() - width)),
+                    Math.max(0, Math.min(y, paper.height() - height)), width, height, image.asset(), true);
+        }
+    }
+
     private record Band(boolean first, List<Field> odd, List<Field> even) {
         List<Field> at(int page) {
             if (page == 1 && !first) return List.of();
@@ -34,6 +56,7 @@ public final class PageText {
     private final Band header, footer;
     private final Map<String, String> metadata, macros;
     private final Map<Integer, List<Field>> credits;
+    private final Map<Integer, List<PageRaster>> images;
 
     private PageText(Band header, Band footer, Map<String, String> metadata, Map<Integer, List<Field>> credits) {
         this(header, footer, metadata, credits, Map.of());
@@ -41,11 +64,17 @@ public final class PageText {
 
     private PageText(Band header, Band footer, Map<String, String> metadata, Map<Integer, List<Field>> credits,
                      Map<String, String> macros) {
+        this(header, footer, metadata, credits, macros, Map.of());
+    }
+
+    private PageText(Band header, Band footer, Map<String, String> metadata, Map<Integer, List<Field>> credits,
+                     Map<String, String> macros, Map<Integer, List<PageRaster>> images) {
         this.header = header;
         this.footer = footer;
         this.metadata = Map.copyOf(metadata);
         this.credits = Map.copyOf(credits);
         this.macros = Map.copyOf(macros);
+        this.images = Map.copyOf(images);
     }
 
     static Map<String, String> fileMacros(Path path) throws IOException {
@@ -92,26 +121,34 @@ public final class PageText {
         return List.copyOf(fields);
     }
 
-    static PageText musicXml(Element root) {
+    static PageText musicXml(Element root, RasterSources.Resolver resolver) {
         Map<Integer, List<Field>> pages = new HashMap<>();
+        Map<Integer, List<PageRaster>> images = new HashMap<>();
         for (Element c : children(root, "credit")) {
             String type = text(c, "credit-type");
-            if (!type.equals("page number") && !type.equals("header") && !type.equals("footer")) continue;
             int page = c.hasAttribute("page") ? Integer.parseInt(c.getAttribute("page")) : 1;
+            for (var element : children(c, "credit-image")) {
+                var image = RasterMark.musicXml(element, resolver);
+                if (image != null) images.computeIfAbsent(page, key -> new ArrayList<>())
+                        .add(new PageRaster(image, LabelPlacement.musicXml(element)));
+            }
+            boolean running = type.equals("page number") || type.equals("header") || type.equals("footer");
+            if (!running && page == 1 && Credits.role(type) != null) continue;
             var runs = children(c, "credit-words");
             if (runs.isEmpty()) continue;
             Element first = runs.get(0);
-            boolean bottom = type.equals("footer") || type.equals("page number")
-                    && first.getAttribute("valign").equals("bottom");
+            boolean bottom = type.equals("footer") || type.equals("rights") || type.equals("copyright")
+                    || !type.equals("header") && first.getAttribute("valign").equals("bottom");
             Align align = Credits.alignment(first, type.equals("page number")
                     ? (page % 2 == 0 ? Align.LEFT : Align.RIGHT) : Align.CENTER);
             double points = TextMetrics.points(first.getAttribute("font-size"), 9);
             pages.computeIfAbsent(page, k -> new ArrayList<>()).add(
                     new Field(bottom, align, Credits.words(runs, points), points,
-                            type.equals("page number")));
+                            type.equals("page number"), LabelPlacement.musicXml(first)));
         }
         pages.replaceAll((page, fields) -> List.copyOf(fields));
-        return pages.isEmpty() ? EMPTY : new PageText(null, null, Map.of(), pages);
+        images.replaceAll((page, list) -> List.copyOf(list));
+        return pages.isEmpty() && images.isEmpty() ? EMPTY : new PageText(null, null, Map.of(), pages, Map.of(), images);
     }
 
     boolean suppliesRights() {
@@ -174,9 +211,57 @@ public final class PageText {
         if (automatic != null && header == null && paper.top() >= 3
                 && fields.stream().noneMatch(f -> f.number || (!f.footer && f.align == automatic)))
             fields.add(new Field(false, automatic, Integer.toString(page), 11));
+        for (var image : images.getOrDefault(page, List.of())) ink.add(image.placed(paper));
         if (fields.isEmpty()) return;
+        for (Field f : fields) {
+            if (f.position.staffY() != null)
+                drawPositioned(ink, paper, f);
+        }
+        fields.removeIf(f -> f.position.staffY() != null);
         drawBand(ink, paper, page, total, fields, false);
         drawBand(ink, paper, page, total, fields, true);
+    }
+
+    private static void drawPositioned(List<Ink> ink, Paper paper, Field field) {
+        LabelPlacement pos = field.position;
+        double units = 25.4 / (72 * paper.spaceMm());
+        double x = (pos.measureX() == null ? switch (field.align) {
+            case LEFT -> paper.left();
+            case CENTER -> (paper.left() + paper.width() - paper.right()) / 2;
+            case RIGHT -> paper.width() - paper.right();
+        } : pos.measureX()) + pos.x();
+        double y = paper.height() + pos.staffY() + pos.y();
+        for (var line : field.content.lines()) {
+            if (line.value().isBlank()) continue;
+            double scale = Math.min(units, paper.width() / line.width(field.points));
+            double size = line.height(field.points) * scale;
+            double width = line.width(field.points) * scale;
+            double baseline = y + verticalInset(pos, size);
+            ink.add(new Caption(field.footer ? Credits.Role.FOOTER : Credits.Role.PAGE, line.scaled(scale),
+                    boundedAnchor(paper, field.align, x, width), boundedBaseline(paper, baseline, size), size, field.align));
+            y += size * 1.15;
+        }
+    }
+
+    private static double boundedAnchor(Paper paper, Align align, double x, double width) {
+        return switch (align) {
+            case LEFT -> Math.max(0, Math.min(x, paper.width() - width));
+            case CENTER -> Math.max(width / 2, Math.min(x, paper.width() - width / 2));
+            case RIGHT -> Math.max(width, Math.min(x, paper.width()));
+        };
+    }
+
+    private static double boundedBaseline(Paper paper, double baseline, double size) {
+        return Math.max(size * .91, Math.min(baseline, paper.height() - size * .23));
+    }
+
+    private static double verticalInset(LabelPlacement pos, double size) {
+        return switch (pos.vertical()) {
+            case TOP -> size * .91;
+            case MIDDLE -> size * .34;
+            case BOTTOM -> -size * .23;
+            case BASELINE -> 0;
+        };
     }
 
     private void drawBand(List<Ink> ink, Paper paper, int page, int total, List<Field> fields, boolean below) {
@@ -187,7 +272,7 @@ public final class PageText {
                     : expand(f.content, page, total);
             for (var line : content.lines())
                 if (!line.value().isBlank()) columns.computeIfAbsent(f.align, k -> new ArrayList<>())
-                        .add(new Field(below, f.align, line.strip(), f.points, f.number));
+                        .add(new Field(below, f.align, line.strip(), f.points, f.number, f.position));
         }
         double width = paper.width() - paper.left() - paper.right();
         double margin = below ? paper.bottom() : paper.top();
@@ -208,8 +293,12 @@ public final class PageText {
                 double scale = Math.min(25.4 / (72 * paper.spaceMm()),
                         Math.min(step * .65 / points, span / f.content.width(f.points)));
                 double size = points * scale;
+                LabelPlacement pos = f.position;
+                double anchor = (pos.measureX() == null ? x : pos.measureX()) + pos.x();
+                double baseline = y + step / 2 + size * .32 + pos.y();
                 ink.add(new Caption(below ? Credits.Role.FOOTER : Credits.Role.PAGE, f.content.scaled(scale),
-                        x, y + step / 2 + size * .32, size, align));
+                        boundedAnchor(paper, align, anchor, f.content.width(f.points) * scale),
+                        boundedBaseline(paper, baseline, size), size, align));
                 y += step;
             }
         }

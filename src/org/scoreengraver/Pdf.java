@@ -51,6 +51,10 @@ public final class Pdf {
             forms.append('/').append(form.name()).append(' ').append(id).append(" 0 R ");
             stream(id, "/Type /XObject /Subtype /Form /Resources <<>> /BBox [" + form.bounds() + "] ", form.path());
         }
+        for (var entry : drawing.images().entrySet()) {
+            int id = image(entry.getKey());
+            forms.append('/').append(entry.getValue()).append(' ').append(id).append(" 0 R ");
+        }
         object(resources, "<< /XObject << " + forms + ">> " + drawing.colors() + fonts(drawing.textLayer) + ">>");
         object(tree, "<< /Type /Pages /Count " + pages.size() + " /Kids [" + kids + "] >>");
         int start = bytes.size();
@@ -98,10 +102,47 @@ public final class Pdf {
         write(value + "\nendobj\n");
     }
 
+    private int image(RasterAsset asset) throws IOException {
+        var decoded = javax.imageio.ImageIO.read(new ByteArrayInputStream(asset.bytes()));
+        if (decoded == null || decoded.getWidth() != asset.width() || decoded.getHeight() != asset.height())
+            throw new IOException("Invalid raster image");
+        int width = asset.width(), height = asset.height(), pixels = width * height;
+        byte[] rgb = new byte[pixels * 3];
+        byte[] alpha = decoded.getColorModel().hasAlpha() ? new byte[pixels] : null;
+        boolean transparent = false;
+        int[] row = new int[width];
+        for (int y = 0, pixel = 0, offset = 0; y < height; y++) {
+            decoded.getRGB(0, y, width, 1, row, 0, width);
+            for (int value : row) {
+                rgb[offset++] = (byte) (value >>> 16);
+                rgb[offset++] = (byte) (value >>> 8);
+                rgb[offset++] = (byte) value;
+                if (alpha != null) {
+                    alpha[pixel++] = (byte) (value >>> 24);
+                    transparent |= (value >>> 24) != 255;
+                }
+            }
+        }
+        String dictionary = "/Type /XObject /Subtype /Image /Width " + width + " /Height " + height
+                + " /BitsPerComponent 8 ";
+        int mask = 0;
+        if (transparent) {
+            mask = reserve();
+            stream(mask, dictionary + "/ColorSpace /DeviceGray ", alpha);
+        }
+        int id = reserve();
+        stream(id, dictionary + "/ColorSpace /DeviceRGB " + (mask == 0 ? "" : "/SMask " + mask + " 0 R "), rgb);
+        return id;
+    }
+
     private void stream(int id, String dictionary, String contents) throws IOException {
+        stream(id, dictionary, contents.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private void stream(int id, String dictionary, byte[] contents) throws IOException {
         var data = new ByteArrayOutputStream();
         try (var zip = new DeflaterOutputStream(data)) {
-            zip.write(contents.getBytes(StandardCharsets.US_ASCII));
+            zip.write(contents);
         }
         begin(id);
         write("<< " + dictionary + "/Filter /FlateDecode /Length " + data.size() + " >>\nstream\n");

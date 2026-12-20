@@ -98,9 +98,8 @@ public final class InkAudit {
             path.closePath();
             return new Symbol("beam", b, path);
         }
-        if (ink instanceof Line l && l.y() == l.endY()
-                && (l.thickness() >= .13 && l.thickness() <= .17 || Math.abs(l.thickness() - lines.ledger()) < 1e-6)
-                && l.endX() > l.x() && l.endX() - l.x() < 6)
+        if (ink instanceof Line l && l.role() == LineRole.LEDGER
+                && l.y() == l.endY() && l.endX() > l.x())
             return new Symbol("ledger", l, new Rectangle2D.Double(l.x(), l.y() - l.thickness() / 2,
                     l.endX() - l.x(), l.thickness()));
         if (ink instanceof Line l && l.x() == l.endX()) {

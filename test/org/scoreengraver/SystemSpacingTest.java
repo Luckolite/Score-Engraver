@@ -275,8 +275,12 @@ final class SystemSpacingTest {
         var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         var style = Xml.parse(new ByteArrayInputStream(external.getBytes(StandardCharsets.UTF_8)));
         var styled = MuseScore.read(root, style);
-        var wide = new Paper(128, 160, 4, 4, 6, 6, Paper.A4.spaceMm());
+        var wide = new Paper(160, 160, 4, 4, 6, 6, Paper.A4.spaceMm());
         check(styled.spacingRatio() == 1.15 && Layout.prepare(styled, wide).boxes().get(0).end() == 4,
-                "flat external spacing keeps a dense written line intact");
+                "flat external spacing keeps a readable written line intact");
+        var densePaper = new Paper(128, 160, 4, 4, 6, 6, Paper.A4.spaceMm());
+        var readable = Layout.prepare(styled, densePaper).boxes();
+        check(readable.get(0).end() == 3 && readable.get(1).end() == 4,
+                "overflow splits after the longest readable prefix, preserving the written break");
     }
 }

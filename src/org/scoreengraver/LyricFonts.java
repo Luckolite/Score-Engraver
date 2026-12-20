@@ -48,7 +48,8 @@ final class LyricFonts {
             if (base == PLAIN) return style;
             return style.withFlags(item.hasAttribute("font-weight") ? style.bold() : base.bold(),
                     item.hasAttribute("font-style") ? style.italic() : base.italic())
-                    .withFamilies(style.families().isEmpty() ? base.families() : style.families());
+                    .withFamilies(style.families().isEmpty() ? base.families() : style.families())
+                    .withColor(NoteColors.color(item, base.argb()));
         }
     }
 

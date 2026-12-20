@@ -35,6 +35,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             if (verse.isEmpty()) verse = node.getAttribute("name");
             if (verse.isEmpty()) verse = "1";
             var base = fonts.base(node);
+            base = base.withColor(NoteColors.color(node, base.argb()));
             var words = new StyledText.Builder();
             String syllabic = "";
             Extension extension = Extension.NONE;

@@ -23,12 +23,21 @@ final class PdfDrawing extends Drawing {
     private final Font music;
     final PdfText textLayer = new PdfText();
     private final Map<Integer, Symbol> forms = new LinkedHashMap<>();
+    private final Map<RasterAsset, String> images = new LinkedHashMap<>();
     private final Map<Type, Font> fonts = new LinkedHashMap<>();
     private StringBuilder out;
     private String paint;
 
     PdfDrawing(Font music) { this.music = music.deriveFont((float) EM); }
     Collection<Symbol> symbols() { return forms.values(); }
+    Map<RasterAsset, String> images() { return java.util.Collections.unmodifiableMap(images); }
+
+    @Override void raster(Scene.Raster image) {
+        String name = images.computeIfAbsent(image.asset(), key -> "I" + images.size());
+        out.append("q ").append(number(image.width())).append(" 0 0 ").append(number(-image.height()))
+                .append(' ').append(number(image.x())).append(' ').append(number(image.y() + image.height()))
+                .append(" cm /").append(name).append(" Do Q\n");
+    }
 
     static String number(double value) {
         if (!Double.isFinite(value)) throw new IllegalArgumentException("Non-finite PDF coordinate");
@@ -257,11 +266,23 @@ final class PdfDrawing extends Drawing {
             } else assignFamilies(value, start, run);
             start = end;
         }
-        TextLayout layout = drawRuns(content.value(), value, x, y, align, false);
+        TextLayout layout = layoutRuns(content.value(), value);
+        int uniform = content.runs().get(0).style().argb();
+        if (content.runs().stream().allMatch(run -> run.style().argb() == uniform)) {
+            if (uniform != NoteColors.BLACK) color(uniform);
+            drawText(content.value(), layout, x, y, align, 1.0 / EM, false);
+            if (uniform != NoteColors.BLACK) restore();
+        } else drawColoredText(content, layout, x, y, align);
         drawDecorations(content, layout, x - offset(align, layout.getAdvance() / EM), y);
     }
 
     private TextLayout drawRuns(String text, AttributedString value, double x, double y, Align align, boolean halo) {
+        TextLayout layout = layoutRuns(text, value);
+        drawText(text, layout, x, y, align, 1.0 / EM, halo);
+        return layout;
+    }
+
+    private TextLayout layoutRuns(String text, AttributedString value) {
         var runs = Metronome.MUSIC.matcher(text);
         while (runs.find()) {
             for (int i = runs.start(); i < runs.end(); i++)
@@ -269,9 +290,30 @@ final class PdfDrawing extends Drawing {
                     throw new IllegalArgumentException("Missing metronome glyph U+" + Integer.toHexString(text.charAt(i)));
             value.addAttribute(TextAttribute.FONT, music.deriveFont((float) (EM * Metronome.SIZE)), runs.start(), runs.end());
         }
-        TextLayout layout = new TextLayout(value.getIterator(), CONTEXT);
-        drawText(text, layout, x, y, align, 1.0 / EM, halo);
-        return layout;
+        return new TextLayout(value.getIterator(), CONTEXT);
+    }
+
+    private void drawColoredText(StyledText content, TextLayout layout, double x, double y, Align align) {
+        double left = x - offset(align, layout.getAdvance() / EM);
+        textLayer.append(out, content.value(), layout, left, y, 1.0 / EM);
+        var move = AffineTransform.getTranslateInstance(left, y);
+        move.scale(1.0 / EM, 1.0 / EM);
+        var shape = layout.getOutline(null);
+        var bounds = shape.getBounds2D().createUnion(new java.awt.geom.Rectangle2D.Double(
+                0, -layout.getAscent(), layout.getAdvance(), layout.getAscent() + layout.getDescent()));
+        int start = 0;
+        for (var run : content.runs()) {
+            int end = start + run.text().length();
+            var area = new java.awt.geom.Area(shape);
+            area.intersect(new java.awt.geom.Area(layout.getLogicalHighlightShape(start, end, bounds)));
+            if (!area.isEmpty()) {
+                color(run.style().argb());
+                outline(move.createTransformedShape(area));
+                out.append("f\n");
+                restore();
+            }
+            start = end;
+        }
     }
 
     private void drawDecorations(StyledText content, TextLayout layout, double left, double y) {
@@ -280,6 +322,8 @@ final class PdfDrawing extends Drawing {
             int end = start + run.text().length();
             var rules = run.style().decoration();
             if (rules.visible()) {
+                boolean colored = run.style().argb() != NoteColors.BLACK;
+                if (colored) color(run.style().argb());
                 // Each subpath is a visual highlight interval, even for mixed-direction text.
                 var path = layout.getLogicalHighlightShape(start, end).getPathIterator(null);
                 double[] point = new double[6];
@@ -298,6 +342,7 @@ final class PdfDrawing extends Drawing {
                     }
                     path.next();
                 }
+                if (colored) restore();
             }
             start = end;
         }

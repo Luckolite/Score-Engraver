@@ -202,6 +202,11 @@ public final class Regression {
                                     .anyMatch(credit -> credit.role() == Credits.Role.TITLE)),
                             "title outside first page without an authored frame");
                 }
+                if (op instanceof Scene.Raster image) {
+                    check(image.x() >= 0 && image.y() >= 0 && image.x() + image.width() <= scene.width()
+                            && image.y() + image.height() <= scene.height(), "image outside page");
+                    if (image.pageCredit()) continue;
+                }
                 if (op instanceof Scene.Diagram d) {
                     var extent = d.frame().reach(d.name(), d.stacks());
                     check(d.x() >= extent.left() && d.x() + extent.right() <= scene.width() && d.top() >= 0

@@ -59,6 +59,13 @@ public final class Svg extends Drawing {
         escaped(value.substring(start));
     }
 
+    @Override void raster(Raster image) {
+        out.append("<image class='Image' x='").append(image.x()).append("' y='").append(image.y())
+                .append("' width='").append(image.width()).append("' height='").append(image.height())
+                .append("' preserveAspectRatio='none' href='data:").append(image.asset().mime())
+                .append(";base64,").append(Base64.getEncoder().encodeToString(image.asset().bytes())).append("'/>");
+    }
+
     @Override void styled(StyledText content, double x, double y, Align align) {
         startText(x, y, align);
         out.append("xml:space='preserve'>");
@@ -72,6 +79,11 @@ public final class Svg extends Drawing {
                     out.append(TextFonts.generic(name) ? name : "&quot;" + name + "&quot;").append(',');
                 }
                 out.append("serif");
+            }
+            if (style.argb() != NoteColors.BLACK) {
+                String rgb = Integer.toHexString(style.argb() | 0xff000000).substring(2);
+                out.append(";fill:#").append(rgb).append(";color:#").append(rgb);
+                if ((style.argb() >>> 24) != 255) out.append(";opacity:").append((style.argb() >>> 24) / 255.0);
             }
             out.append("'>");
             var rules = style.decoration();
@@ -136,18 +148,22 @@ public final class Svg extends Drawing {
     }
 
     @Override void rotate(double x, double y, double angle) {
+        colorStates.push(colored);
         out.append("<g transform='translate(").append(x).append(' ').append(y)
                 .append(") rotate(").append(Math.toDegrees(angle)).append(")'>");
     }
 
     @Override void scale(double x, double y, double factor) {
+        colorStates.push(colored);
         out.append("<g data-staff-scale='").append(factor).append("' transform='translate(")
                 .append(x).append(' ').append(y).append(") scale(").append(factor).append(")'>");
     }
 
     private boolean colored;
+    private final java.util.ArrayDeque<Boolean> colorStates = new java.util.ArrayDeque<>();
 
     @Override void color(int argb) {
+        colorStates.push(colored);
         String rgb = "#" + Integer.toHexString(argb | 0xff000000).substring(2);
         out.append("<g fill='").append(rgb).append("' color='").append(rgb).append("'");
         int alpha = argb >>> 24;
@@ -158,7 +174,7 @@ public final class Svg extends Drawing {
 
     @Override void restore() {
         out.append("</g>");
-        colored = false;
+        colored = colorStates.pop();
     }
 
     @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {

@@ -12,6 +12,7 @@ final class NativeText {
     /** Page text uses points. Staff text uses the score's staff-space scale. */
     static TextStyle font(Element node, String prefix, TextStyle base, boolean points) {
         boolean local = prefix.isEmpty();
+        if (local) base = base.withColor(NoteColors.nativeColor(node, base.argb()));
         int flags = number(node, local ? "fontStyle" : prefix + "Style", -1);
         if (flags >= 0) base = base.withFlags((flags & 1) != 0, (flags & 2) != 0)
                 .withDecoration(TextDecoration.nativeFlags(flags));
@@ -31,6 +32,7 @@ final class NativeText {
     }
 
     static StyledText read(Element item, String field, TextStyle base, TextStyle inherited) {
+        base = base.withColor(NoteColors.nativeColor(item, base.argb()));
         var words = new StyledText.Builder();
         for (Element text : children(item, field)) append(text, base, words, false);
         return words.build(inherited);
@@ -61,6 +63,7 @@ final class NativeText {
                             points ? TextMetrics.points(child.getAttribute("size"), style.size())
                                     : TextMetrics.staffSize(child.getAttribute("size"), style.size()));
                     if (child.hasAttribute("face")) style = style.withFamilies(TextFonts.parse(child.getAttribute("face")));
+                    style = style.withColor(NoteColors.color(child, style.argb()));
                 }
                 append(child, style.withFlags(style.bold() || child.getTagName().equals("b"),
                         style.italic() || child.getTagName().equals("i"))

@@ -52,6 +52,8 @@ public enum HeadType {
         if (duration.longStem()) return duration;
         for (var node = note.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (!(node instanceof Element head) || !head.getTagName().equals("notehead")) continue;
+            HeadType explicit = Notehead.smuflType(head.getAttribute("smufl"));
+            if (explicit != AUTO) return explicit;
             String filled = head.getAttribute("filled");
             if (filled.equals("yes") && rhythm <= 2) return FILLED;
             if (filled.equals("no") && rhythm > 2) return HALF;

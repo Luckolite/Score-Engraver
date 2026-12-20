@@ -16,6 +16,7 @@ public final class Reference {
             default -> "";
         };
         if (ink instanceof Modulation) return "Tempo";
+        if (ink instanceof Raster) return "Image";
         if (ink instanceof Diagram d) return d.name().isBlank() ? "" : "Harmony";
         if (ink instanceof Arpeggio) return "Arpeggio";
         if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) return "GuitarBendSegment";
@@ -158,7 +159,7 @@ public final class Reference {
         return new Result(pages.size(), last - 1, pageErrors, differences(expected, observed, label + "Score"));
     }
 
-    private static void readPage(Path pathName, Map<String, Integer> reference) throws Exception {
+    static void readPage(Path pathName, Map<String, Integer> reference) throws Exception {
         try (var input = Files.newInputStream(pathName)) {
             var nodes = Xml.parse(input).getElementsByTagName("*");
             var rolls = new RollPaths();
@@ -248,7 +249,7 @@ public final class Reference {
         }
     }
 
-    private static void count(Scene scene, Map<String, Integer> actual) {
+    static void count(Scene scene, Map<String, Integer> actual) {
         for (Ink ink : Scene.leaves(scene.ink()).toList()) {
             // MuseScore exports a path per alternating text and metronome run.
             int paths = 1;
@@ -296,7 +297,7 @@ public final class Reference {
         String[] symbols = tagged ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "Parenthesis", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest"};
+                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest", "Image"};
         for (String key : symbols) {
             String name = tagged ? switch (key) {
                 case "Note" -> "NoteHead";

@@ -10,6 +10,7 @@ import static org.scoreengraver.TestScores.*;
 final class StaffLayoutTest {
     static void run() throws Exception {
         openingRules();
+        nativeHiddenOpeningRules();
         strokeWidths();
         barlinePatterns();
         staffWidths();
@@ -20,9 +21,105 @@ final class StaffLayoutTest {
         staffSpacers();
         verticalSpacing();
         authoredStaffVisibility();
+        nativeEmptyStaffPolicies();
+        nativeCutaway();
         staffSizes();
         impliedStaffSizes();
         pitchedStaffLines();
+    }
+
+    private static void nativeEmptyStaffPolicies() throws Exception {
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String rest = "<Rest><durationType>measure</durationType><duration>4/4</duration></Rest>";
+        String staff = "<Staff id='%s'><Measure><voice>%s</voice><LayoutBreak><subtype>line</subtype></LayoutBreak>"
+                + "</Measure><Measure><voice>%s</voice></Measure></Staff>";
+        String definition = "<Staff id='%s'><StaffType group='pitched'/>%s</Staff>";
+        for (boolean modern : new boolean[]{false, true}) {
+            for (int mode = 1; mode <= 3; mode++) {
+                for (boolean hasMusic : new boolean[]{false, true}) {
+                    String property = "<hideWhenEmpty>" + (modern ? new String[]{"on", "off", "auto"}[mode - 1] : mode)
+                            + "</hideWhenEmpty>";
+                    String staves = definition.formatted(2, modern ? "" : property)
+                            + definition.formatted(3, modern ? "" : property);
+                    String xml = "<museScore version='" + (modern ? "4.70" : "3.02") + "'><Score><Style>"
+                            + "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>1</dontHideStavesInFirstSystem>"
+                            + "</Style><Part>" + definition.formatted(1, "") + "</Part><Part>" + staves
+                            + (modern ? property : "") + "</Part>" + staff.formatted(1, note, note)
+                            + staff.formatted(2, hasMusic ? note : rest, hasMusic ? note : rest)
+                            + staff.formatted(3, rest, rest) + "</Score></museScore>";
+                    var score = nativeScore(xml);
+                    var rows = Layout.prepare(score, score.paper()).boxes().stream().map(Pagination.SystemBox::visibleStaves).toList();
+                    int later = mode == 2 || hasMusic && (modern || mode == 3) ? 3 : hasMusic ? 2 : 1;
+                    int opening = mode == 3 ? 3 : later;
+                    check(rows.equals(List.of(opening, later)), "native part and staff emptiness policies");
+                    var all = score.withStaffVisibility(StaffVisibility.ALL);
+                    check(Layout.prepare(all, all.paper()).boxes().stream().allMatch(box -> box.visibleStaves() == 3),
+                            "explicit show-all override bypasses native emptiness policy");
+                }
+            }
+        }
+        String rescue = "<showIfSystemEmpty>1</showIfSystemEmpty>";
+        String xml = "<museScore version='4.70'><Score><Style><hideEmptyStaves>1</hideEmptyStaves>"
+                + "<dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem></Style><Part>"
+                + definition.formatted(1, rescue) + "</Part><Part>" + definition.formatted(2, rescue)
+                + "</Part>" + staff.formatted(1, rest, rest) + staff.formatted(2, rest, rest) + "</Score></museScore>";
+        var score = nativeScore(xml);
+        check(Layout.prepare(score, score.paper()).boxes().stream().allMatch(box -> box.visibleStaves() == 2),
+                "rescue all flagged staves when an entire system is empty");
+    }
+
+    private static void nativeCutaway() throws Exception {
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String rest = "<Rest><durationType>measure</durationType><duration>4/4</duration></Rest>";
+        String measure = "<Measure><voice>%s</voice>%s</Measure>";
+        String line = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
+        String upper = measure.formatted(note, "") + measure.formatted(note, line) + measure.formatted(note, "").repeat(2);
+        String lower = measure.formatted(rest, "") + measure.formatted(note, line) + measure.formatted(rest, "").repeat(2);
+        String xml = "<museScore version='4.70'><Score><Part><Staff id='1'><StaffType group='pitched'/></Staff></Part>"
+                + "<Part><Staff id='2'><StaffType group='pitched'/><cutaway>1</cutaway></Staff></Part>"
+                + "<Staff id='1'>" + upper + "</Staff><Staff id='2'>" + lower + "</Staff></Score></museScore>";
+        var score = nativeScore(xml);
+        var pages = Layout.pages(score, score.paper());
+        var ink = pages.stream().flatMap(p -> Scene.leaves(p.scene().ink())).toList();
+        long rules = ink.stream().filter(item -> item instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF).count();
+        long clefs = ink.stream().filter(item -> item instanceof Scene.Glyph g && g.code() == 0xe050).count();
+        long rests = ink.stream().filter(item -> item instanceof Scene.Glyph g && g.code() >= 0xe4e0 && g.code() <= 0xe4ef).count();
+        check(rules == 15 && clefs == 2 && rests == 0, "native cutaway omits silent rules, rests and reentry clef");
+        check(pages.stream().mapToInt(p -> p.scene().anchors().size()).sum() == 8, "cutaway preserves playback anchors");
+        var all = score.withStaffVisibility(StaffVisibility.ALL);
+        check(Layout.pages(all, all.paper()).stream().flatMap(p -> Scene.leaves(p.scene().ink()))
+                .filter(item -> item instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF).count() == 20,
+                "show-all overrides native cutaway");
+    }
+
+    private static void nativeHiddenOpeningRules() throws Exception {
+        String note = "<Measure><voice><Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc>"
+                + "</Note></Chord></voice></Measure>";
+        for (int hidden = 0; hidden < 3; hidden++) {
+            var xml = new StringBuilder("<museScore version='4.70'><Score><Style><startBarlineMultiple>1"
+                    + "</startBarlineMultiple></Style>");
+            for (int staff = 0; staff < 3; staff++) {
+                xml.append("<Part><Staff id='").append(staff + 1).append("'><StaffType group='pitched'/>");
+                if (staff == hidden) xml.append("<hideSystemBarLine>1</hideSystemBarLine>");
+                xml.append("</Staff></Part>");
+            }
+            for (int staff = 0; staff < 3; staff++) xml.append("<Staff id='").append(staff + 1)
+                    .append("'>").append(note).append("</Staff>");
+            var score = nativeScore(xml.append("</Score></museScore>").toString());
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var lines = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast).toList();
+            double left = lines.stream().filter(l -> l.role() == Scene.LineRole.STAFF)
+                    .mapToDouble(Scene.Line::x).min().orElseThrow();
+            var opening = lines.stream().filter(l -> l.x() == l.endX() && l.x() == left && l.endY() > l.y()).toList();
+            double top0 = scene.anchors().get(0).top(), top1 = scene.anchors().get(1).top(), top2 = scene.anchors().get(2).top();
+            check(opening.size() == (hidden == 1 ? 2 : 1), "native hidden opening segment count");
+            check(opening.get(0).y() == (hidden == 0 ? top1 : top0)
+                    && opening.get(0).endY() == (hidden == 0 ? top2 + 4 : hidden == 1 ? top1 : top2),
+                    "native opening rule ends at the next staff even if that staff hides its own segment");
+            if (hidden == 1)
+                check(opening.get(1).y() == top2 && opening.get(1).endY() == top2 + 4,
+                        "native opening rule resumes after hidden middle staff");
+        }
     }
 
     private static long openingRules(List<Scene.Ink> ink) {

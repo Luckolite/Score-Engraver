@@ -3,6 +3,8 @@ package org.scoreengraver;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
@@ -12,7 +14,17 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
                            Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
                            StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
-                           Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties) {
+                           Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
+                           NativeStaffVisibility nativeVisibility) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, lines, slurs, rules, ties,
+                NativeStaffVisibility.EMPTY);
+    }
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
@@ -102,9 +114,13 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     /** Start rules depend on the printed staves. Repeat settings affect inherited signs only. */
     public record OpeningRules(boolean single, boolean multiple, boolean repeatClef, boolean repeatKey,
-                               HeaderSpacing spacing) {
+                               HeaderSpacing spacing, Set<Integer> hidden) {
         public OpeningRules {
             java.util.Objects.requireNonNull(spacing);
+            hidden = Set.copyOf(hidden);
+        }
+        public OpeningRules(boolean single, boolean multiple, boolean repeatClef, boolean repeatKey, HeaderSpacing spacing) {
+            this(single, multiple, repeatClef, repeatKey, spacing, Set.of());
         }
         public OpeningRules(boolean single, boolean multiple, boolean repeatClef, boolean repeatKey) {
             this(single, multiple, repeatClef, repeatKey, HeaderSpacing.DEFAULT);
@@ -112,14 +128,17 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         public OpeningRules(boolean single, boolean multiple) { this(single, multiple, true, true); }
         static final OpeningRules DEFAULT = new OpeningRules(false, true);
 
-        static OpeningRules nativeScore(Element styles, boolean legacy) {
+        static OpeningRules nativeScore(Element styles, boolean legacy, List<Element> definitions) {
             HeaderSpacing spacing = legacy ? HeaderSpacing.LEGACY : HeaderSpacing.DEFAULT;
+            var hidden = new HashSet<Integer>();
+            for (int staff = 0; staff < definitions.size(); staff++)
+                if (number(definitions.get(staff), "hideSystemBarLine", 0) != 0) hidden.add(staff);
             for (Element style : children(styles, "Style"))
                 return new OpeningRules(number(style, "startBarlineSingle", 0) != 0,
                         number(style, "startBarlineMultiple", 1) != 0,
                         number(style, "genClef", 1) != 0, number(style, "genKeysig", 1) != 0,
-                        spacing.withOverrides(style));
-            return legacy ? new OpeningRules(false, true, true, true, spacing) : DEFAULT;
+                        spacing.withOverrides(style), hidden);
+            return new OpeningRules(false, true, true, true, spacing, hidden);
         }
 
         boolean show(int printed) { return printed > 1 ? multiple : printed == 1 && single; }
@@ -155,7 +174,11 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     /** Height and gaps follow staff size. Frame margins stay in millimetres. */
     public record Frame(double height, double topGap, double bottomGap, boolean autoSize,
                         Paper.Margins marginsMm, List<Credits.Entry> entries,
-                        boolean pageBefore, boolean pageAfter) {
+                        boolean pageBefore, boolean pageAfter, List<FrameImage> images) {
+        public Frame(double height, double topGap, double bottomGap, boolean autoSize,
+                     Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter) {
+            this(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter, List.of());
+        }
         public Frame(double height, double topGap, double bottomGap, boolean autoSize,
                      Paper.Margins marginsMm, List<Credits.Entry> entries) {
             this(height, topGap, bottomGap, autoSize, marginsMm, entries, false, false);
@@ -169,6 +192,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             checkDistance(marginsMm.top());
             checkDistance(marginsMm.bottom());
             entries = List.copyOf(entries);
+            images = List.copyOf(images);
+        }
+    }
+
+    public record FrameImage(RasterMark image, Double x, double y) {
+        public FrameImage {
+            if (image == null || x != null && !Double.isFinite(x) || !Double.isFinite(y))
+                throw new IllegalArgumentException("Invalid frame image position");
         }
     }
 
@@ -219,6 +250,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     }
 
     public SystemLayout {
+        java.util.Objects.requireNonNull(nativeVisibility);
         java.util.Objects.requireNonNull(lines);
         java.util.Objects.requireNonNull(slurs);
         java.util.Objects.requireNonNull(ties);

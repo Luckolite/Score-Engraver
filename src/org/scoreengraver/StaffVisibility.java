@@ -7,7 +7,7 @@ import static org.scoreengraver.Xml.*;
 
 /** Score-level policy for hiding completely silent staves within a system. */
 public enum StaffVisibility {
-    AUTHORED, ALL, HIDE_EMPTY, KEEP_FIRST_SYSTEM, FIT;
+    AUTHORED, ALL, HIDE_EMPTY, KEEP_FIRST_SYSTEM, FIT, NATIVE;
 
     static StaffVisibility nativeStyle(Element styles) {
         for (Element style : children(styles, "Style")) {
@@ -22,6 +22,12 @@ public enum StaffVisibility {
         int count = score.staves().size();
         BitSet visible = new BitSet(count);
         visible.set(0, count);
+        if (this == NATIVE) {
+            BitSet active = new BitSet(count);
+            for (int staff = 0; staff < count; staff++)
+                if (!silentStaff(score, first, end, curves, marks, lyrics, staff)) active.set(staff);
+            return score.systemLayout().nativeVisibility().select(score, first, active);
+        }
         if (this == AUTHORED || this == FIT) {
             for (int staff = 0; staff < count; staff++)
                 if (score.systemLayout().display(staff, first, end) != SystemLayout.StaffDisplay.SHOW)
@@ -43,15 +49,18 @@ public enum StaffVisibility {
             if (this == FIT && (score.systemLayout().staffDisplay().containsKey(staff)
                     || staff > 0 && score.braced(staff - 1, staff)
                     || staff + 1 < count && score.braced(staff, staff + 1))) continue;
-            if (curves.get(staff).continues() || marks.get(staff).continues() || lyrics.get(staff).continues())
-                continue;
-            var bars = score.staves().get(staff).subList(first, end);
-            if (bars.stream().allMatch(StaffVisibility::silent)) visible.clear(staff);
+            if (silentStaff(score, first, end, curves, marks, lyrics, staff)) visible.clear(staff);
         }
         if (visible.isEmpty() && fallback >= 0) visible.set(fallback);
     }
 
-    private static boolean silent(Score.Bar bar) {
+    private static boolean silentStaff(Score score, int first, int end, List<Curves> curves,
+                                       List<Expressions> marks, List<LyricLayout> lyrics, int staff) {
+        if (curves.get(staff).continues() || marks.get(staff).continues() || lyrics.get(staff).continues()) return false;
+        return score.staves().get(staff).subList(first, end).stream().allMatch(StaffVisibility::silent);
+    }
+
+    static boolean silent(Score.Bar bar) {
         if (bar.repeat() != null || !bar.directions().isEmpty() || !bar.tuplets().isEmpty() || bar.signatures().size() > 1) return false;
         for (var note : bar.events()) {
             if (note.step() != null || !note.marks().isEmpty() || !note.style().lyrics().isEmpty()

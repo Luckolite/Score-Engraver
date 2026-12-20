@@ -6,7 +6,23 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 final class WedgeTest {
+    private static void coloredWedge() throws Exception {
+        String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        var score = TestScores.parse("<measure><direction><direction-type><dynamics color='#AA0033'><f/>"
+                + "</dynamics></direction-type></direction><direction><direction-type>"
+                + "<wedge type='crescendo' color='#800000FF'/></direction-type></direction>" + rest
+                + "</measure><measure><print new-system='yes'/>" + rest
+                + "<direction><direction-type><wedge type='stop'/></direction-type></direction>" + rest + "</measure>");
+        var scene = Layout.engrave(score, 90);
+        var wedges = Scene.leaves(scene.ink()).filter(Hairpin.class::isInstance).map(Hairpin.class::cast).toList();
+        require(wedges.size() == 2 && wedges.stream().allMatch(w -> w.argb() == 0x800000ff));
+        String svg = Svg.render(scene, new byte[0]);
+        require(svg.contains("fill='#0000ff'") && svg.contains("fill='#aa0033'")
+                && svg.contains("&#" + DynamicGlyph.find("f").code + ";"));
+    }
+
     static void run() throws Exception {
+        coloredWedge();
         nativeLines();
         wavy();
         inheritedStyle();

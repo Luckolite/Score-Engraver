@@ -32,7 +32,7 @@ final class ScaledObstacles {
             return new Beam(x + f * b.x(), y + f * b.y(), x + f * b.endX(), y + f * b.endY(), f * b.thickness(), b.stroke());
         if (op instanceof Curve c)
             return new Curve(c.kind(), x + f * c.x(), y + f * c.y(), x + f * c.endX(), y + f * c.endY(),
-                    f * c.leftLift(), f * c.rightLift(), f * c.thickness(), c.stroke(), f * c.arm(), f * c.rightArm(), f * c.strokeWidth());
+                    f * c.leftLift(), f * c.rightLift(), f * c.thickness(), c.stroke(), f * c.arm(), f * c.rightArm(), f * c.strokeWidth(), c.argb());
         if (op instanceof TabNumber tab)
             return tab.placed(x + f * tab.x(), y + f * tab.y(), f);
         if (op instanceof TupletMark t)

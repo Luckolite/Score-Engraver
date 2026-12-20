@@ -27,6 +27,8 @@ final class StaffShift {
         if (op instanceof Modulation m) return new Modulation(m.x() + dx, m.y() + dy, m.parts());
         if (op instanceof Slide s) return new Slide(s.x() + dx, s.y() + dy, s.endX() + dx, s.endY() + dy, s.style());
         if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy, a.style());
+        if (op instanceof Raster image)
+            return new Raster(image.x() + dx, image.y() + dy, image.width(), image.height(), image.asset(), image.pageCredit());
         if (op instanceof Caption c)
             return new Caption(c.role(), c.content(), c.x() + dx, c.y() + dy, c.size(), c.align());
         if (op instanceof Bracket b)
@@ -40,7 +42,7 @@ final class StaffShift {
         if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading(), l.stacks());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,
-                    c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm(), c.explicitRightArm(), c.strokeWidth());
+                    c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm(), c.explicitRightArm(), c.strokeWidth(), c.argb());
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), t.left() + dx, t.right() + dx, t.y() + dy, t.above(), t.bracket(),
                     t.label(), t.leftHook(), t.rightHook(), t.rise());
@@ -48,9 +50,9 @@ final class StaffShift {
             return new ExtensionLine(e.kind(), e.x() + dx, e.endX() + dx, e.y() + dy,
                     e.below(), e.start(), e.end(), e.line(), e.notches());
         if (op instanceof Ottava o)
-            return new Ottava(o.label(), o.x() + dx, o.endX() + dx, o.y() + dy, o.below(), o.end());
+            return new Ottava(o.label(), o.x() + dx, o.endX() + dx, o.y() + dy, o.below(), o.end(), o.style());
         if (op instanceof Hairpin h) return new Hairpin(h.x() + dx, h.endX() + dx, h.y() + dy, h.leftGap(), h.rightGap(),
-                h.niente(), h.width(), h.stroke(), h.wavy());
+                h.niente(), h.width(), h.stroke(), h.wavy(), h.argb());
         throw new IllegalStateException("Unexpected staff primitive " + op.getClass());
     }
 }

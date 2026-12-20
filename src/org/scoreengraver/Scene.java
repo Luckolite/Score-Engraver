@@ -9,7 +9,18 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits Scaled, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket {}
+    public sealed interface Ink permits Scaled, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
+    /** Image rectangle in staff spaces. The source pixels are immutable. */
+    public record Raster(double x, double y, double width, double height, RasterAsset asset, boolean pageCredit) implements Ink {
+        public Raster(double x, double y, double width, double height, RasterAsset asset) {
+            this(x, y, width, height, asset, false);
+        }
+        public Raster {
+            if (!Double.isFinite(x + y + width + height) || width <= 0 || height <= 0 || asset == null)
+                throw new IllegalArgumentException("Invalid image rectangle");
+        }
+    }
+
     /** Traverse staff-local groups for symbol inventories. */
     public static java.util.stream.Stream<Ink> leaves(List<Ink> items) {
         return items.stream().flatMap(op -> op instanceof Scaled row ? leaves(row.parts()) : java.util.stream.Stream.of(op));
@@ -153,7 +164,15 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public ExtensionLine { notches = List.copyOf(notches); }
         public List<Double> changes() { return notches.stream().map(PedalChange::offset).toList(); }
     }
-    public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
+    public record Ottava(String label, double x, double endX, double y, boolean below, boolean end, OctaveStyle style) implements Ink {
+        public Ottava(String label, double x, double endX, double y, boolean below, boolean end, int argb) {
+            this(label, x, endX, y, below, end, OctaveStyle.standard(below, argb));
+        }
+        public int argb() { return style.line().argb(); }
+        public Ottava(String label, double x, double endX, double y, boolean below, boolean end) {
+            this(label, x, endX, y, below, end, NoteColors.BLACK);
+        }
+    }
     /** Soft wrapping keeps the source text intact for selection and accessibility. */
     public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
                         List<StyledText> rows, double leading, List<DegreeStack> stacks) implements Ink {
@@ -179,7 +198,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public record Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
-                          double width, StrokePattern stroke, boolean wavy) implements Ink {
+                          double width, StrokePattern stroke, boolean wavy, int argb) implements Ink {
+        public Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
+                       double width, StrokePattern stroke, boolean wavy) {
+            this(x, endX, y, leftGap, rightGap, niente, width, stroke, wavy, NoteColors.BLACK);
+        }
         public Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
                        double width, StrokePattern stroke) {
             this(x, endX, y, leftGap, rightGap, niente, width, stroke, false);
@@ -283,12 +306,15 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xe06a -> 1.25;
                 case 0xe06d -> 1.65;
                 case 0xe06e -> 1.11;
+                case 0xf40b -> 1.95;
+                case 0xf40d -> 1.30;
                 default -> 0;
             };
         }
 
         double reach(int side) {
-            if (code >= 0xe050 && code <= 0xe06e) return verticalScale * switch (code) {
+            if (code >= 0xe050 && code <= 0xe06e || code == 0xf40b || code == 0xf40d)
+                return verticalScale * switch (code) {
                 case 0xe050 -> side < 0 ? 4.40 : 2.64;
                 case 0xe051, 0xe052 -> side < 0 ? 4.40 : 3.52;
                 case 0xe053, 0xe054 -> side < 0 ? 5.28 : 2.64;
@@ -301,8 +327,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xe06a -> side < 0 ? 1.85 : 1.86;
                 case 0xe06d -> side < 0 ? 3.06 : 3;
                 case 0xe06e -> side < 0 ? 2.02 : 2.04;
+                case 0xf40b -> side < 0 ? 3.02 : 3.016;
+                case 0xf40d -> 2.008;
                 default -> .8;
             };
+            if (Notehead.radius(code) > 0 && Notehead.verticalReach(code, side) > .8)
+                return Notehead.verticalReach(code, side) * verticalScale;
+            if (TabDurations.sign(code)) return TabDurations.reach(code, side) * verticalScale;
             if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return .724 * verticalScale;
             var micro = Microtone.glyph(code);
             if (micro != null) return scale * (side < 0 ? micro.ascent() : micro.descent());
@@ -356,7 +387,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     /** Cubic centreline with independent shoulder heights and a tapered outline. */
     public record Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                         double leftLift, double rightLift, double thickness, StrokePattern stroke,
-                        double explicitArm, double explicitRightArm, double strokeWidth) implements Ink {
+                        double explicitArm, double explicitRightArm, double strokeWidth, int argb) implements Ink {
+        public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
+                     double leftLift, double rightLift, double thickness, StrokePattern stroke,
+                     double explicitArm, double explicitRightArm, double strokeWidth) {
+            this(kind, x, y, endX, endY, leftLift, rightLift, thickness, stroke, explicitArm, explicitRightArm,
+                    strokeWidth, NoteColors.BLACK);
+        }
         public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                      double leftLift, double rightLift, double thickness, StrokePattern stroke,
                      double explicitArm, double explicitRightArm) {
@@ -380,7 +417,14 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
 
         Curve withStroke(StrokePattern pattern) {
-            return stroke.equals(pattern) ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift, thickness, pattern, explicitArm, explicitRightArm);
+            return stroke.equals(pattern) ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift,
+                    thickness, pattern, explicitArm, explicitRightArm,
+                    pattern.solid() ? SlurStyle.DEFAULT.tip() : SlurStyle.DEFAULT.dotted(), argb);
+        }
+
+        Curve withColor(int color) {
+            return color == argb ? this : new Curve(kind, x, y, endX, endY, leftLift, rightLift, thickness,
+                    stroke, explicitArm, explicitRightArm, strokeWidth, color);
         }
 
         // Shorter relative arms give long phrases a rounded entrance and exit.

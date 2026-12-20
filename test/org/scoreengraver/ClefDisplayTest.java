@@ -154,7 +154,7 @@ final class ClefDisplayTest {
                 <Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>
                 </Staff></Score></museScore>
                 """;
-        for (int lines : List.of(4, 6)) for (String type : List.of("TAB4", "TAB")) {
+        for (int lines : List.of(4, 6)) for (String type : List.of("TAB4", "TAB", "TAB2", "TAB4_SERIF")) {
             for (boolean change : List.of(false, true)) {
                 String explicit = change ? "<Clef><concertClefType>" + type + "</concertClefType></Clef>" : "";
                 String xml = nativeTab.formatted(lines, change ? "TAB" : type, explicit);
@@ -162,8 +162,13 @@ final class ClefDisplayTest {
                 var scene = Layout.engrave(score, 120);
                 var clefs = scene.ink().stream().filter(op -> op instanceof Glyph g && g.clefWidth() > 0)
                         .map(Glyph.class::cast).toList();
-                boolean compact = type.equals("TAB4");
-                if (clefs.size() != 1 || clefs.get(0).code() != (compact ? 0xe06e : 0xe06d)
+                boolean compact = type.startsWith("TAB4");
+                int expected = switch (type) {
+                    case "TAB2" -> 0xf40b;
+                    case "TAB4_SERIF" -> 0xf40d;
+                    default -> compact ? 0xe06e : 0xe06d;
+                };
+                if (clefs.size() != 1 || clefs.get(0).code() != expected
                         || score.staves().get(0).get(0).tabLines() != lines)
                     throw new AssertionError("TAB clef variant must be independent of the string count");
                 Glyph clef = clefs.get(0);

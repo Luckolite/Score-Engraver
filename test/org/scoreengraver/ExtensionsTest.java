@@ -227,7 +227,35 @@ final class ExtensionsTest {
         require(b.y() > a.y() + a.leading() * (a.rows().size() - 1));
     }
 
+    private static void coloredExtensions() throws Exception {
+        String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        String start = "<direction><direction-type><bracket type='start' number='1' line-end='up' color='#118800'/>"
+                + "<pedal type='start' line='yes' sign='yes' color='#800000FF'/>"
+                + "<octave-shift type='down' color='#CC1122'/></direction-type></direction>";
+        String end = "<direction><direction-type><bracket type='stop' number='1' line-end='down'/>"
+                + "<pedal type='stop'/><octave-shift type='stop'/></direction-type></direction>";
+        var score = TestScores.parse("<measure>" + start + rest + "</measure><measure><print new-system='yes'/>"
+                + rest + end + rest + "</measure>");
+        var scene = Layout.engrave(score, 90);
+        var lines = Scene.leaves(scene.ink()).filter(ExtensionLine.class::isInstance).map(ExtensionLine.class::cast).toList();
+        require(lines.stream().filter(l -> l.kind() == BRACKET).count() == 2
+                && lines.stream().filter(l -> l.kind() == BRACKET).allMatch(l -> l.line().argb() == 0xff118800));
+        require(lines.stream().filter(l -> l.kind() == PEDAL).count() == 2
+                && lines.stream().filter(l -> l.kind() == PEDAL).allMatch(l -> l.line().argb() == 0x800000ff));
+        var octaves = Scene.leaves(scene.ink()).filter(Ottava.class::isInstance).map(Ottava.class::cast).toList();
+        require(octaves.size() == 2 && octaves.stream().allMatch(o -> o.argb() == 0xffcc1122));
+        String svg = Svg.render(scene, new byte[0]);
+        require(svg.contains("fill='#118800'") && svg.contains("fill='#0000ff'") && svg.contains("fill='#cc1122'"));
+        // Rotated wave groups must restore the enclosing line color before drawing the hook.
+        var style = new DirectionLine(StrokePattern.SOLID, true, DirectionLine.End.NONE,
+                new DirectionLine.End(1, 0, false)).withColor(0xff118800);
+        var wave = new Scene.ExtensionLine(BRACKET, 2, 10, 4, false, true, true, List.of(), style);
+        String waveSvg = Svg.render(new Scene(20, 20, List.of(wave), List.of()), new byte[0]);
+        require(waveSvg.contains("stroke='currentColor'") && !waveSvg.contains("stroke='black'"));
+    }
+
     static void run(Path file) throws Exception {
+        coloredExtensions();
         nativeLines(file);
         brackets(file);
         pedalStudy(file);

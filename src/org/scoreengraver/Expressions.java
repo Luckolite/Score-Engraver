@@ -54,7 +54,7 @@ final class Expressions {
         boolean intersects(double start, double end) { return start < right && end > left; }
     }
 
-    private record Shift(double x, String label, boolean below) {}
+    private record Shift(double x, String label, boolean below, OctaveStyle style, boolean first) {}
     private Shift octave;
     private ExtensionLines extensions;
     private FigureLines figures;
@@ -66,10 +66,15 @@ final class Expressions {
                 || (figures != null && figures.continues());
     }
 
-    private Range measureNumber;
+    private final List<Range> measureNumbers = new ArrayList<>();
 
     void reserveNumber(double x, double width, double top, double factor) {
-        measureNumber = new Range(x / factor, (x + width) / factor, top - 3 / factor, top);
+        reserveNumber(new Range(x, x + width, top * factor - 3, top * factor), factor);
+    }
+
+    void reserveNumber(Range bounds, double factor) {
+        measureNumbers.add(new Range(bounds.left / factor, bounds.right / factor,
+                bounds.top / factor, bounds.bottom / factor));
     }
 
     void add(Direction direction, double x) {
@@ -135,6 +140,7 @@ final class Expressions {
                 }
                 var ornament = Articulations.symbol(g.code());
                 double width = ornament == null ? 1.4 : ornament.width();
+                if (TabDurations.sign(g.code())) width = TabDurations.width(g.code());
                 if (g.noteAccidental()) width = Math.max(width, Accidental.advance(g.code()));
                 ranges.add(new Range(g.x(), g.x() + Math.max(g.clefWidth(), width * g.scale()),
                         g.y() - g.reach(-1), g.y() + g.reach(1)));
@@ -163,7 +169,7 @@ final class Expressions {
                         b.top(), b.bottom()));
             }
         }
-        if (octave != null) octave = new Shift(left, "", octave.below);
+        if (octave != null) octave = new Shift(left, octave.style.continuation(), octave.below, octave.style, false);
         items.sort(Comparator.comparingDouble(Located::x)
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
         MarkRows instruments = null, techniques = null;
@@ -176,16 +182,21 @@ final class Expressions {
                 Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
             else if (mark == OPEN_STRING || mark == FINGERING || mark == BOW || mark == STRING_TECHNIQUE) {
                 if (techniques == null) techniques = new MarkRows(ranges, top, height, .42);
-                if (mark == FINGERING) Fingering.place(ink, techniques, item.direction, item.x);
+                if (mark == FINGERING) Fingering.place(ink, techniques, item.direction, item.x, item.measureStart, right);
                 else StringTechnique.draw(ink, techniques, item.direction, item.x);
             } else if (mark == LEGATO || Fermata.isHold(mark)) hold(ink, ranges, item, top, height);
         }
         // Octave lines hug the notes. Chord names and other text sit outside them.
         for (Located item : items) {
             Direction d = item.direction;
-            if (d.mark() == OCTAVE) octave = new Shift(item.x - .5, d.value(), d.below());
+            if (d.mark() == OCTAVE) {
+                var appearance = d.octave();
+                String label = appearance.start() == null ? d.value() : appearance.start();
+                octave = new Shift(item.x - .5, label, d.below(), appearance, true);
+            }
             if (d.mark() == OCTAVE_END && octave != null) {
-                ottava(ink, ranges, item.x, true, top, height);
+                double end = Math.min(right, item.x + octave.style.endOffsetX());
+                ottava(ink, ranges, end, true, top, height);
                 octave = null;
             }
         }
@@ -228,6 +239,19 @@ final class Expressions {
                 default -> {
                     if (d.modulation() != null) {
                         MetricLayout.place(d.modulation(), item.x, d.below(), ink, ranges, left, tempoRight, top, height);
+                        continue;
+                    }
+                    if (d.raster() != null) {
+                        var image = d.raster();
+                        double scale = Math.min(1, (right - left + 1) / image.width());
+                        double width = image.width() * scale, tall = image.height() * scale;
+                        double x = d.placement().left(item.x - width / 2, item.x, item.measureStart, width, Align.CENTER);
+                        x = Math.max(left - 1, Math.min(x, right - width));
+                        double edge = edge(ranges, x, x + width, d.below(), top, height);
+                        double y = d.below() ? edge + .5 : edge - .5 - tall;
+                        y = d.placement().baseline(y, top, d.below(), 0, tall);
+                        ink.add(new Raster(x, y, width, tall, image.asset()));
+                        ranges.add(new Range(x, x + width, y, y + tall));
                         continue;
                     }
                     if (d.diagram() != null) {
@@ -281,8 +305,9 @@ final class Expressions {
                     if (d.mark() == REHEARSAL && x < left)
                         edge = d.below() ? Math.max(edge, top + height + HEADER_PADDING)
                                 : Math.min(edge, top - HEADER_PADDING);
-                    if (measureNumber != null && !d.below() && measureNumber.intersects(x, x + width))
-                        edge = Math.min(edge, measureNumber.top);
+                    for (Range number : measureNumbers)
+                        if (number.intersects(x, x + width))
+                            edge = d.below() ? Math.max(edge, number.bottom) : Math.min(edge, number.top);
                     if (framed) {
                         double margin = d.style().enclosure().visible() ? d.style().enclosure().stroke() / 2 : 0;
                         double gap = margin + .35;
@@ -336,7 +361,7 @@ final class Expressions {
         for (Pin pin : open.values()) wedge(ink, ranges, pin, right, null, null, top, height);
         if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
-        measureNumber = null;
+        measureNumbers.clear();
         double min = top - HEADER_PADDING, max = top + height + HEADER_PADDING;
         skyline.include(0, left, min, max);
         for (Range r : ranges) {
@@ -467,9 +492,15 @@ final class Expressions {
         }
 
         double reserve(double x, double end, double pad, boolean below, double ascent, double descent) {
+            return reserve(x, end, pad, below, ascent, descent, LabelPlacement.AUTO);
+        }
+
+        double reserve(double x, double end, double pad, boolean below, double ascent, double descent,
+                       LabelPlacement position) {
             double limit = edge(ranges, x - pad, end + pad, below, top, height, rows);
             limit = cueEdge(ranges, rows, x - pad, end + pad, below, limit, ascent + descent, gap);
             double baseline = below ? limit + gap + ascent : limit - gap - descent;
+            baseline = position.baseline(baseline, top, below, ascent, descent);
             rows.set(ranges.size());
             ranges.add(new Range(x, end, baseline - ascent, baseline + descent));
             return baseline;
@@ -478,16 +509,33 @@ final class Expressions {
 
     private void ottava(List<Ink> ink, List<Range> ranges, double end, boolean stop, double top, double height) {
         if (end - octave.x < .25) return;
-        double labelEnd = octave.x + OctaveGlyph.width(octave.label);
+        double labelEnd = octave.x + OctaveGlyph.width(octave.label) * octave.style.glyphScale();
         double edge = edge(ranges, octave.x, Math.max(end, labelEnd), octave.below, top, height);
+        var appearance = octave.style;
+        var line = appearance.line();
+        var start = octave.first ? line.start() : DirectionLine.End.NONE;
+        var finish = stop ? line.end() : DirectionLine.End.NONE;
+        double inward = octave.below ? Math.max(start.up(), finish.up()) : Math.max(start.down(), finish.down());
         double padding = octave.label.isEmpty() && !stop ? .8 : 1.55;
+        if (appearance.visible()) padding = Math.max(padding, inward + .55);
         double y = edge + (octave.below ? padding : -padding);
-        ink.add(new Ottava(octave.label, octave.x, end, y, octave.below, stop));
-        ranges.add(new Range(octave.x, end, y - .15, y + .15));
-        if (stop && end > labelEnd)
-            ranges.add(new Range(end - .1, end + .1, y - (octave.below ? 1.1 : .1), y + (octave.below ? .1 : 1.1)));
+        var fragment = new OctaveStyle(new DirectionLine(line.stroke(), line.wavy(), start, finish,
+                line.width(), line.argb()), appearance.visible(), appearance.start(), appearance.continuation(),
+                appearance.endOffsetX(), appearance.glyphScale());
+        ink.add(new Ottava(octave.label, octave.x, end, y, octave.below, stop, fragment));
+        if (appearance.visible()) {
+            double half = Math.max(.1, line.width() / 2);
+            double strokeClearance = Math.max(.15, line.width() / 2);
+            ranges.add(new Range(octave.x, end, y - strokeClearance, y + strokeClearance));
+            if (end > labelEnd) {
+                if (!finish.equals(DirectionLine.End.NONE))
+                    ranges.add(new Range(end - half, end + half, y - finish.up() - half, y + finish.down() + half));
+                if (!start.equals(DirectionLine.End.NONE))
+                    ranges.add(new Range(labelEnd - half, labelEnd + half, y - start.up() - half, y + start.down() + half));
+            }
+        }
         if (!octave.label.isEmpty())
-            ranges.add(new Range(octave.x, labelEnd, y - 1.25, y + 1.25));
+            ranges.add(new Range(octave.x, labelEnd, y - 1.25 * appearance.glyphScale(), y + 1.25 * appearance.glyphScale()));
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,
@@ -504,7 +552,7 @@ final class Expressions {
         double limit = edge(ranges, start, stop, pin.below, top, height);
         // Only the true open end takes the MusicXML spread. Native heights apply throughout.
         boolean continues = finish == null;
-        double wide = (pin.growing && !continues && !finish.equals(WedgeStyle.PLAIN) ? finish : pin.style).height() / 2;
+        double wide = (pin.growing && !continues && !finish.withColor(NoteColors.BLACK).equals(WedgeStyle.PLAIN) ? finish : pin.style).height() / 2;
         double narrow = Math.min(wide, pin.style.continuation() / 2);
         boolean circle = pin.growing ? !pin.continuation && pin.style.niente()
                 : !continues && (pin.style.niente() || finish.niente());
@@ -521,7 +569,7 @@ final class Expressions {
         // narrow end has a small gap instead of a closed point.
         double left = pin.growing ? (pin.continuation ? narrow : 0) : wide;
         double right = pin.growing ? wide : (continues ? narrow : 0);
-        ink.add(new Hairpin(start, stop, y, left, right, circle, pin.style.width(), pin.style.stroke(), pin.style.wavy()));
+        ink.add(new Hairpin(start, stop, y, left, right, circle, pin.style.width(), pin.style.stroke(), pin.style.wavy(), pin.style.argb()));
         ranges.add(new Range(start, stop, y - extent, y + extent));
     }
 }

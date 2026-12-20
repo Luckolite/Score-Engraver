@@ -210,6 +210,11 @@ final class HorizontalLayout {
         var underlay = new Underlay.Builder();
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
+        var ruleWidths = Barlines.inlineWidths(score.form(), bar);
+        ruleWidths.forEach((time, width) -> {
+            widths.put(time, width + Barlines.INLINE_CLEARANCE);
+            columns.computeIfAbsent(new Column(time, 0), key -> new ColumnMetrics());
+        });
         Map<Column, Double> pauses = null;
         var prefix = Signatures.Boundary.at(score, bar, false);
         double stretch = 1, minimumWidth = 0, minimumScale = 0;
@@ -224,7 +229,8 @@ final class HorizontalLayout {
                 before = before.combine(Break.SYSTEM);
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
-                widths.merge(time, inline(measure, time).width() * size, Math::max);
+                double ruleWidth = ruleWidths.containsKey(time) ? ruleWidths.get(time) + Barlines.INLINE_CLEARANCE : 0;
+                widths.merge(time, inline(measure, time).width() * size + ruleWidth, Math::max);
                 columns.computeIfAbsent(new Column(time, 0), key -> new ColumnMetrics());
             }
             // Reserve attack spacing for aligned chord names and centered diagrams or figures.
@@ -538,6 +544,7 @@ final class HorizontalLayout {
 
     private static final double MIN_AUTO_SCALE = .83;
     private static final double MIN_WRITTEN_SCALE = .68;
+    private static final double MIN_ATTACK_SPACE = 2;
     private static final double LEDGER_BIAS = 3;
     private static final double GRACE_GAP = 2.05;
     private static final double FIRST_ATTACK = 1.6;
@@ -691,7 +698,14 @@ final class HorizontalLayout {
         var splitGroups = new int[count + 1];
         var trailers = new Signatures.Boundary[count + 1];
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
+        int writtenEnd = count, writtenColumns = 0;
+        double writtenMinimum = 0;
         for (int first = count - 1; first >= 0; first--) {
+            if (first + 1 < count && grids.get(first + 1).before.forced()) {
+                writtenEnd = first + 1;
+                writtenColumns = 0;
+                writtenMinimum = 0;
+            }
             if (rests.interior(first)) continue;
             var opening = systemOpening(first, grids.get(first));
             double header = opening.width();
@@ -707,6 +721,13 @@ final class HorizontalLayout {
             if (score.names().above(first, Math.max(insets.left() - labelShift, indent))) indent = 0;
             double left = paper.left() + Math.max(insets.left(), labelShift + indent);
             double capacity = width - left - paper.right() - insets.right() - header;
+            // A written line can clear every individual head yet be too dense
+            // to read. Keep the longest readable prefix on its original system.
+            // Leave ordinary automatic wrapping and indivisible bars alone.
+            writtenColumns += single.offsets.size();
+            writtenMinimum += single.width.fixed + single.width.reserve;
+            boolean denseLine = (first == 0 ? writtenEnd < count : single.before.forced())
+                    && writtenMinimum <= capacity && writtenColumns * MIN_ATTACK_SPACE > capacity;
             // A measure cannot split across lines. On a very narrow staff let chord names
             // use more than one row, while keeping lyric, diagram and figure clearance.
             if (chordBars.get(first) && single.words != null) {
@@ -771,8 +792,9 @@ final class HorizontalLayout {
                 // A single bar cannot break any further. Protect its head
                 // clearance even if no extra breathing room remains.
                 boolean indivisible = i == first && scale < minimumScale;
+                boolean prefix = denseLine && !written && available >= MIN_ATTACK_SPACE * columns;
                 boolean compact = underlay == null && scale < Math.max(MIN_AUTO_SCALE, minimumScale) && flexible > 0
-                        && room >= (written || indivisible ? 0 : breathingRoom);
+                        && room >= (written || indivisible || prefix ? 0 : breathingRoom);
                 if (i > first && !compact && scale < (written ? MIN_WRITTEN_SCALE : MIN_AUTO_SCALE)) {
                     if (scale < MIN_WRITTEN_SCALE && fixed + reserve > capacity) break;
                     continue;
@@ -797,6 +819,7 @@ final class HorizontalLayout {
                     }
                 }
                 double cost = 1 + penalty + costs[end];
+                if (compact && written && i > first && available < MIN_ATTACK_SPACE * columns) cost += 2;
                 // First minimize violations of explicit keeps. A run too wide for one
                 // system can still split at its best feasible boundary.
                 int splits = splitKeeps[end];
@@ -805,7 +828,7 @@ final class HorizontalLayout {
                 // Keep authored constraints first, then minimize lost connections.
                 int lost = splitGroups[end] + (groups.crosses(end) ? 1 : 0);
                 if (splits < splitKeeps[first] || splits == splitKeeps[first]
-                        && (lost < splitGroups[first] || lost == splitGroups[first] && cost <= costs[first])) {
+                        && (lost < splitGroups[first] || lost == splitGroups[first] && (prefix || cost <= costs[first]))) {
                     splitGroups[first] = lost;
                     splitKeeps[first] = splits;
                     costs[first] = cost;

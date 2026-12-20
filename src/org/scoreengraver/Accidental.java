@@ -3,11 +3,25 @@ package org.scoreengraver;
 import java.util.List;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
+import org.scoreengraver.Score.Offset;
 
 /** A written pitch sign. Automatic signs can be recomputed when notes change staves. */
-public record Accidental(String name, Display display, double centOffset) {
+public record Accidental(String name, Display display, double centOffset, double magnification, Offset offset) {
+    public Accidental(String name, Display display, double centOffset, double magnification) {
+        this(name, display, centOffset, magnification, Offset.ZERO);
+    }
+
+    public Accidental(String name, Display display, double centOffset) {
+        this(name, display, centOffset, 1);
+    }
+
     public Accidental(String name, Display display) {
         this(name, display, 0);
+    }
+
+    public Accidental {
+        if (!(magnification > 0 && magnification <= 4) || !Double.isFinite(centOffset) || offset == null)
+            throw new IllegalArgumentException("Invalid accidental size or alteration");
     }
 
     public enum Display { AUTO, PLAIN, ROUND, SQUARE, HIDDEN }
@@ -17,44 +31,77 @@ public record Accidental(String name, Display display, double centOffset) {
         return name.isEmpty() ? NONE : new Accidental(name, Display.PLAIN);
     }
 
-    static Accidental musicXml(Element note) {
+    static Accidental musicXml(Element note, NoteSize.Appearance appearance) {
         for (var item : children(note, "accidental")) {
-            String name = item.getTextContent().strip();
-            if (name.equals("other")) {
-                var micro = Microtone.named(item.getAttribute("smufl"));
-                if (micro != null) name = micro.name();
-            }
-            String round = item.getAttribute("parentheses"), square = item.getAttribute("bracket");
-            if ("yes".equals(square)) return new Accidental(name, Display.SQUARE);
-            if ("yes".equals(round)) return new Accidental(name, Display.ROUND);
-            if (square.isEmpty() && "yes".equals(item.getAttribute("editorial")))
-                return new Accidental(name, Display.SQUARE);
-            if (round.isEmpty() && "yes".equals(item.getAttribute("cautionary")))
-                return new Accidental(name, Display.ROUND);
-            return explicit(name);
+            String name = xmlName(item);
+            double scale = appearance.accidentalMagnification(item.getAttribute("size"));
+            scale = Math.min(4, scale * MarkAppearance.fontScale(item, scale));
+            return name.isEmpty() ? NONE : new Accidental(name, xmlDisplay(item), 0, scale, NoteOffsets.relative(item));
         }
         return NONE;
+    }
+
+    static Display xmlDisplay(Element item) {
+        String round = item.getAttribute("parentheses"), square = item.getAttribute("bracket");
+        if ("yes".equals(square)) return Display.SQUARE;
+        if ("yes".equals(round)) return Display.ROUND;
+        if (square.isEmpty() && "yes".equals(item.getAttribute("editorial"))) return Display.SQUARE;
+        if (round.isEmpty() && "yes".equals(item.getAttribute("cautionary"))) return Display.ROUND;
+        return Display.PLAIN;
+    }
+
+    /** Resolve an exact engraving glyph without deriving the performed pitch. */
+    static String xmlName(Element item) {
+        String glyph = item.getAttribute("smufl");
+        if (glyph.isBlank()) return item.getTextContent().strip();
+        var micro = Microtone.named(glyph);
+        if (micro != null) return micro.name();
+        String standard = standardName(glyph);
+        return standard.isEmpty() ? item.getTextContent().strip() : standard;
+    }
+
+    private static String standardName(String glyph) {
+        return switch (glyph) {
+            case "accidentalFlat", "flat" -> "flat";
+            case "accidentalNatural", "natural" -> "natural";
+            case "accidentalSharp", "sharp" -> "sharp";
+            case "accidentalDoubleSharp", "double sharp" -> "double-sharp";
+            case "accidentalSharpSharp" -> "sharp-sharp";
+            case "accidentalDoubleFlat", "double flat" -> "flat-flat";
+            case "accidentalNaturalFlat" -> "natural-flat";
+            case "accidentalNaturalSharp" -> "natural-sharp";
+            case "accidentalTripleSharp" -> "triple-sharp";
+            case "accidentalTripleFlat" -> "triple-flat";
+            default -> "";
+        };
+    }
+
+    static String nativeName(String subtype) {
+        var micro = Microtone.named(subtype);
+        return micro == null ? standardName(subtype) : micro.name();
     }
 
     // Native microtonal signs adjust the pitch independently of the TPC
     // spelling used to track ordinary accidentals within a measure.
     static int nativeAlteration(String subtype) {
-        return switch (subtype) {
-            case "accidentalFlat", "flat" -> -2;
-            case "accidentalSharp", "sharp" -> 2;
-            case "accidentalDoubleFlat", "double flat" -> -4;
-            case "accidentalDoubleSharp", "double sharp" -> 4;
-            case "accidentalNatural", "natural" -> 0;
+        return switch (standardName(subtype)) {
+            case "triple-flat" -> -6;
+            case "flat-flat" -> -4;
+            case "flat", "natural-flat" -> -2;
+            case "natural" -> 0;
+            case "sharp", "natural-sharp" -> 2;
+            case "double-sharp", "sharp-sharp" -> 4;
+            case "triple-sharp" -> 6;
             default -> Integer.MIN_VALUE;
         };
     }
 
-    static Accidental nativeNote(Element note) {
+    static Accidental nativeNote(Element note, double cueScale) {
         for (var item : children(note, "Accidental")) {
             String subtype = text(item, "subtype");
             var micro = Microtone.named(subtype);
             int pitch = nativeAlteration(subtype);
-            String name = pitch == Integer.MIN_VALUE ? "" : Accidentals.sign(pitch);
+            String name = standardName(subtype);
             Display display = switch (text(item, "bracket")) {
                 case "1", "parenthesis" -> Display.ROUND;
                 case "2", "bracket" -> Display.SQUARE;
@@ -64,9 +111,16 @@ public record Accidental(String name, Display display, double centOffset) {
                 };
             };
             if ("0".equals(text(item, "visible"))) display = Display.HIDDEN;
-            if (micro == null) return new Accidental(name, display);
+            double scale = number(item, "small", 0) != 0 ? cueScale : 1;
+            Offset offset = NativeNotes.offset(item);
+            if (micro == null) {
+                if (display == Display.AUTO && pitch != Integer.MIN_VALUE
+                        && (!name.equals(Accidentals.sign(pitch)) || !offset.equals(Offset.ZERO)))
+                    display = Display.PLAIN;
+                return new Accidental(name, display, 0, scale, offset);
+            }
             if (display == Display.AUTO) display = Display.PLAIN;
-            return new Accidental(micro.name(), display, decimal(note, "centOffset", micro.cents()));
+            return new Accidental(micro.name(), display, decimal(note, "centOffset", micro.cents()), scale, offset);
         }
         return NONE;
     }
@@ -118,7 +172,7 @@ public record Accidental(String name, Display display, double centOffset) {
         };
     }
 
-    double width() { return advance(code()) + 2 * enclosure(); }
+    double width() { return magnification * (advance(code()) + 2 * enclosure()); }
 
     void draw(List<Scene.Ink> ink, double x, double y, double size) {
         draw(ink, x, y, size, NoteColors.BLACK);
@@ -127,6 +181,9 @@ public record Accidental(String name, Display display, double centOffset) {
     void draw(List<Scene.Ink> ink, double x, double y, double size, int argb) {
         int code = code();
         if (code == 0 || display == Display.HIDDEN) return;
+        x += offset.x();
+        y += offset.y();
+        size *= magnification;
         double inset = enclosure();
         int left = display == Display.ROUND ? 0xe26a : 0xe26c;
         if (inset > 0) ink.add(new Scene.Glyph(left, x, y, size, true, size, argb));

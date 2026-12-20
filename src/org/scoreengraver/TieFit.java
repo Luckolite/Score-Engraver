@@ -11,7 +11,7 @@ record TieFit(double top, double spacing, int lines) {
 
     // A laissez vibrer tie leaves a single head and tapers into empty space.
     static Curve ring(SystemLine line, Score.Bar staff, Anchor from, int direction, boolean automatic) {
-        var rules = new TieFit(line.top() + staff.ruleInset(), staff.tab() ? 1.5 : 1, staff.lines());
+        var rules = new TieFit(line.top() + staff.ruleInset(), staff.ruleSpacing(), staff.lines());
         double high = from.y(), low = from.y(), last = from.headX();
         var note = staff.events().get(from.index());
         for (Anchor a : line.notes()) {
@@ -29,8 +29,19 @@ record TieFit(double top, double spacing, int lines) {
             if (from.y() == low) direction = -1;
         }
         boolean outer = from.y() == (direction > 0 ? high : low);
+        TabNumber tab = staff.tab() ? tabNumber(line, from) : null;
+        if (tab != null && outer) {
+            double start = tab.x() + .1;
+            double end = Math.min(line.right() - .2, start + RING_LENGTH);
+            double pitch = tab.centerY() - direction * (tab.halfHeight() - .2);
+            if (end > start) {
+                Curve mark = rules.arch(start, end, pitch, pitch, direction);
+                if (!blocked(line, mark)) return ringMark(mark);
+            }
+        }
         double x = outer && direction != from.stem() ? from.headX() + .18 : last + .8;
         double y = from.y() - (outer ? direction * .4 : 0);
+        if (tab != null) x = Math.max(x, tab.x() + tab.halfWidth() + .08);
         double release = high == low ? x : last + .8;
         if (note.printedDots() > 0) {
             for (Ink item : line.obstacles()) {
@@ -47,6 +58,10 @@ record TieFit(double top, double spacing, int lines) {
         Curve arc = rules.arch(x, right, y, y, direction);
         if (blocked(line, arc) && right - x > 1.2)
             arc = rules.arch(x + .6, right, from.y(), from.y(), direction);
+        return ringMark(arc);
+    }
+
+    private static Curve ringMark(Curve arc) {
         return new Curve(CurveKind.LET_RING, arc.x(), arc.y(), arc.endX(), arc.endY(),
                 arc.leftLift(), arc.rightLift(), arc.thickness());
     }
@@ -80,11 +95,18 @@ record TieFit(double top, double spacing, int lines) {
 
     static Curve fit(SystemLine line, Score.Bar staff, Anchor from, Anchor to, double height,
                      int direction, boolean automatic) {
-        var rules = new TieFit(line.top() + staff.ruleInset(), staff.tab() ? 1.5 : 1, staff.lines());
+        var rules = new TieFit(line.top() + staff.ruleInset(), staff.ruleSpacing(), staff.lines());
         double x = from == null ? line.tieLeft() : from.headX() + .68;
         double right = to == null ? line.right() : to.headX() - .68;
         if (right <= x) return null;
         double start = line.top() + height, end = to == null ? start : to.y();
+        if (staff.tab()) {
+            Curve above = tabTie(line, rules, from, to, start, end, direction, automatic);
+            if (above != null) return above;
+            TabNumber a = tabNumber(line, from), b = tabNumber(line, to);
+            if (a != null) x = Math.max(x, Math.min(a.x() + a.halfWidth() + .08, right - .65));
+            if (b != null) right = Math.min(right, Math.max(x + .65, b.x() - b.halfWidth() - .08));
+        }
         boolean wideArrival = false;
         // A written dot belongs inside the left attachment. Stop before
         // courtesy accidentals at the destination, including after a break.
@@ -158,6 +180,35 @@ record TieFit(double top, double spacing, int lines) {
         return natural;
     }
 
+    private static TabNumber tabNumber(SystemLine line, Anchor anchor) {
+        if (anchor == null) return null;
+        for (Ink ink : line.obstacles()) {
+            if (ink instanceof TabNumber tab && Math.abs(tab.x() - anchor.headX()) < .001
+                    && Math.abs(tab.y() - anchor.y()) < .001) return tab;
+        }
+        return null;
+    }
+
+    // Numerals and letters are taller than pitched heads. Place the tips beyond
+    // their vertical extent, so a double-digit fret can retain an unbroken tie.
+    private static Curve tabTie(SystemLine line, TieFit rules, Anchor from, Anchor to, double start,
+                                double end, int direction, boolean automatic) {
+        TabNumber a = tabNumber(line, from), b = tabNumber(line, to);
+        if (a == null && b == null || a == null && from != null || b == null && to != null) return null;
+        double x = a == null ? line.tieLeft() : a.x() + .1;
+        double right = b == null ? line.right() : b.x() - .2;
+        if (right - x < .65) return null;
+        for (int side = direction, attempt = 0; attempt < (automatic ? 2 : 1); attempt++, side = -side) {
+            var source = a == null ? b : a;
+            var target = b == null ? a : b;
+            double y = start + source.centerY() - source.y() - side * (source.halfHeight() - .2);
+            double stop = end + target.centerY() - target.y() - side * (target.halfHeight() - .2);
+            Curve tie = rules.arch(x, right, y, stop, side);
+            if (!blocked(line, tie)) return tie;
+        }
+        return null;
+    }
+
     private static boolean exposed(SystemLine line, Anchor tip, int direction) {
         for (Anchor note : line.notes()) {
             if (tip == note || tip.x() != note.x()) continue;
@@ -215,6 +266,14 @@ record TieFit(double top, double spacing, int lines) {
                     if (dy > Math.min(0, beam.thickness()) - .24 && dy < Math.max(0, beam.thickness()) + .24)
                         return true;
                 }
+            } else if (op instanceof TabNumber tab) {
+                double first = Math.max(tie.x(), tab.x() - tab.halfWidth());
+                double last = Math.min(tie.endX(), tab.x() + tab.halfWidth());
+                if (first > last) continue;
+                for (int i = 0; i <= 8; i++) {
+                    double x = first + (last - first) * i / 8;
+                    if (Math.abs(tie.yAtX(x) - tab.centerY()) < tab.halfHeight() + .08) return true;
+                }
             } else if (op instanceof Glyph g && g.x() < tie.endX() && g.x() + 2 > tie.x()) {
                 boolean dot = g.code() == 0xe1e7;
                 double radius = (dot ? .2 : Notehead.radius(g.code())) * g.scale();
@@ -222,8 +281,11 @@ record TieFit(double top, double spacing, int lines) {
                 double center = g.x() + radius;
                 double x = Math.max(tie.x(), Math.min(tie.endX(), center));
                 double u = (x - center) / radius;
-                double depth = (dot ? .2 : .5) * g.scale() * Math.sqrt(Math.max(0, 1 - u * u));
-                if (Math.abs(tie.yAtX(x) - g.y()) < depth + .12) return true;
+                double delta = tie.yAtX(x) - g.y();
+                double reach = Notehead.verticalReach(g.code(), delta < 0 ? -1 : 1);
+                double extent = dot ? .2 * g.scale() : reach == .5 ? .5 * g.scale() : reach * g.verticalScale();
+                double depth = extent * Math.sqrt(Math.max(0, 1 - u * u));
+                if (Math.abs(delta) < depth + .12) return true;
             }
         }
         return false;

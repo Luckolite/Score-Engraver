@@ -13,7 +13,7 @@ final class VoiceMarks {
     private VoiceMarks() {}
 
     private record Positioned(Chord chord, Chord.Head head, Event note, double x, double y, boolean separate) {}
-    private record Sign(double y, String name) {}
+    private record Sign(double y, String name, Offset offset) {}
     private record Dot(double x, double y) {}
 
     // Keep the second spelling beside its own head. Use the chord's existing
@@ -34,7 +34,7 @@ final class VoiceMarks {
         for (var head : chord.heads()) {
             if (head.accidental() == 0) continue;
             var note = bar.events().get(head.index());
-            left = Math.min(left, note.style().placement().headX() + chord.left() + head.accidental());
+            left = Math.min(left, note.style().placement().headX() + chord.left() + head.accidental() + note.sign().offset().x());
         }
         return right + .28 - left;
     }
@@ -65,17 +65,19 @@ final class VoiceMarks {
 
         var signs = new HashSet<Sign>();
         var lanes = new Accidentals.Columns();
+        double accidentalOffsetReserve = 0;
         var offsets = new HashMap<Integer, Double>();
         // Prefer a written enclosure when voices share the same sign.
         notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().width())
                 .thenComparingDouble(n -> -n.x));
         for (var n : notes) {
             if (n.separate || n.note.accidental().isEmpty()) continue;
-            var sign = new Sign(n.y, n.note.accidental());
+            var sign = new Sign(n.y, n.note.accidental(), n.note.sign().offset());
             // The glyph origin is relative to its own chord. All voices use
             // a common left edge, including a displaced second in a chord.
             double origin = n.x - n.head.offset() + n.chord.left();
-            double dx = signs.add(sign) ? left + lanes.place(n.y, n.note.sign(), Chord.signClearance(n.note, n.y, bar)) - origin : 0;
+            double dx = signs.add(sign) ? left + lanes.place(n.y + n.note.sign().offset().y(), n.note.sign(), Chord.signClearance(n.note, n.y, bar)) - origin : 0;
+            if (dx != 0) accidentalOffsetReserve = Math.max(accidentalOffsetReserve, -n.note.sign().offset().x());
             offsets.put(n.head.index(), dx);
         }
 
@@ -112,7 +114,7 @@ final class VoiceMarks {
                 heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
                         h.dotShift() + dx, y, h.shared()));
             }
-            chords.set(index, chord.withMarks(heads, lanes.width() - left, after));
+            chords.set(index, chord.withMarks(heads, lanes.width() - left + accidentalOffsetReserve, after));
         }
     }
 

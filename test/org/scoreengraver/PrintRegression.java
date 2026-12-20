@@ -36,6 +36,29 @@ public final class PrintRegression {
 
     public static void main(String[] args) throws IOException {
         byte[] font = Files.readAllBytes(Path.of(args[0]));
+        var raster = new Scene.Raster(10, 10, 2, 2, RasterTest.sample());
+        var imageScene = new Scene(20, 20, List.of(raster, raster), List.of());
+        byte[] imagePdf = Pdf.render(List.of(new Pagination.Page(0, 0, imageScene)), font, 25.4 / 12);
+        String imageDocument = new String(imagePdf, StandardCharsets.ISO_8859_1);
+        check(imageDocument.split("/Subtype /Image").length == 3 && imageDocument.contains("/SMask"));
+
+        var red = new Score.TextStyle(false, false, 2).withColor(0xffff0000);
+        var blue = red.withColor(0x800000ff);
+        var colored = new StyledText("Red Blue", List.of(new StyledText.Run("Red ", red),
+                new StyledText.Run("Blue", blue)));
+        var colorScene = new Scene(120, 160, List.of(new Caption(Credits.Role.LYRIC,
+                colored, 20, 30, 2, Align.LEFT),
+                new Curve(Score.CurveKind.SLUR, 15, 35, 25, 35, -2, -2, .2).withColor(0xff008800)), List.of());
+        try {
+            var drawing = new PdfDrawing(java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT,
+                    new java.io.ByteArrayInputStream(font)));
+            String operators = drawing.page(colorScene, 1);
+            check(operators.contains("1 0 0 rg") && operators.contains("0 0 1 rg")
+                    && operators.contains("0 0.53333 0 rg") && drawing.colors().contains("/A128"));
+        } catch (java.awt.FontFormatException e) {
+            throw new IOException(e);
+        }
+
         var scene = new Scene(120, 160, List.of(
                 new Glyph(0xe0a4, 15, 34, 1.08, false, .98), new Glyph(0xe0a4, 26, 35, .65),
                 new Caption(Credits.Role.LYRIC, new StyledText("Daylight", List.of(

@@ -19,7 +19,9 @@ public final class MusicXml {
         return read(Xml.parse(input));
     }
 
-    static Score read(Element root) throws SAXException {
+    static Score read(Element root) throws SAXException { return read(root, RasterSources.NONE); }
+
+    static Score read(Element root, RasterSources.Resolver images) throws SAXException {
         if (root.getTagName().equals("score-timewise")) root = Timewise.partwise(root);
         else if (!root.getTagName().equals("score-partwise")) throw new SAXException("Expected MusicXML score");
         var beamSupport = children(root, "identification").stream()
@@ -72,6 +74,15 @@ public final class MusicXml {
                             graceIndex = 0;
                         }
                         case "barline" -> {
+                            if ("middle".equals(e.getAttribute("location"))) {
+                                var rule = FormReader.rule(text(e, "bar-style"));
+                                boolean forward = children(e, "repeat").stream().anyMatch(r -> "forward".equals(r.getAttribute("direction")));
+                                boolean backward = children(e, "repeat").stream().anyMatch(r -> "backward".equals(r.getAttribute("direction")));
+                                if (rule != null || forward || backward)
+                                    for (int staff = 0; staff < group.size(); staff++)
+                                        form.inline(group.get(0).bars.size(), new Form.InlineRule(result.size() + staff, cursor,
+                                                rule == null ? Form.Rule.NONE : rule, forward, backward));
+                            }
                             Mark mark = switch (e.getAttribute("location")) {
                                 case "left" -> Mark.LEFT_FERMATA;
                                 case "middle" -> Mark.FERMATA;
@@ -96,7 +107,7 @@ public final class MusicXml {
                         case "harmony" -> Harmony.musicXml(e, cursor, divisions,
                                 group.get(number(e, "staff", 1) - 1).directions);
                         case "direction" -> Directions.musicXml(e, cursor, divisions,
-                                group.get(number(e, "staff", 1) - 1).directions);
+                                group.get(number(e, "staff", 1) - 1).directions, images);
                         case "note" -> {
                             boolean grace = has(e, "grace"), chord = has(e, "chord");
                             Time duration = grace ? Time.ZERO : divisions.duration(e, 1);
@@ -108,7 +119,7 @@ public final class MusicXml {
                             String voice = text(e, "voice");
                             boolean explicit = beamSupport.orElse(false) || !grace && written.contains(voice);
                             Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs, divisions.value(),
-                                    measure == measures.get(measures.size() - 1), lyricFonts, appearance.size(e));
+                                    measure == measures.get(measures.size() - 1), lyricFonts, appearance);
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
                             if (figures != null && !chord && !grace) {
@@ -149,7 +160,7 @@ public final class MusicXml {
         var grouping = groups.finish(root);
         var paper = Paper.musicXml(root);
         return new Score(result, grouping.symbols(), grouping.joins(), paper,
-                form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper), Numbering.musicXml(root),
+                form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper), Numbering.musicXml(root, images),
                 groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
                 layout.finish(), grouping.mensurstriche());
     }
@@ -282,7 +293,7 @@ public final class MusicXml {
         if (kind == null) return false;
         boolean start = kind == CurveKind.LET_RING || item.getAttribute("type").equals("start");
         if (!start && !item.getAttribute("type").equals("stop")) return true;
-        if ("no".equals(item.getAttribute("print-object"))) return true;
+        if ("no".equals(item.getAttribute("print-object")) && kind != CurveKind.TIE && kind != CurveKind.LET_RING) return true;
         String number = item.getAttribute("number");
         int direction = MusicXmlSlurs.direction(item);
         SlideStyle slide = SlideStyle.PLAIN;
@@ -306,7 +317,9 @@ public final class MusicXml {
         endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
                 direction, slide, technique, null, start && (kind == CurveKind.TIE || kind == CurveKind.LET_RING)
                         ? StrokePattern.musicXml(item) : StrokePattern.SOLID, kind.connectsHeads() ? part : 0,
-                kind == CurveKind.TIE ? SlurPlacement.musicXml(item, divisions) : SlurPlacement.NONE));
+                kind == CurveKind.TIE ? SlurPlacement.musicXml(item, divisions) : SlurPlacement.NONE,
+                kind == CurveKind.TIE || kind == CurveKind.LET_RING ? CurveAppearance.musicXml(item, CurveAppearance.DEFAULT)
+                        : CurveAppearance.DEFAULT));
         return true;
     }
 
@@ -334,7 +347,7 @@ public final class MusicXml {
 
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
                               boolean explicitBeams, int part, MusicXmlSlurs slurs, double divisions, boolean finalBar,
-                              LyricFonts.MusicXml lyricFonts, NoteSize size) {
+                              LyricFonts.MusicXml lyricFonts, NoteSize.Appearance appearance) {
         Integer step = null;
         double alter = 0;
         boolean unpitched = has(e, "unpitched");
@@ -357,7 +370,7 @@ public final class MusicXml {
             case "below" -> DotSide.BELOW;
             default -> DotSide.AUTO;
         };
-        Placement placement = Placement.DEFAULT.note(Offset.ZERO, List.of(), HeadSide.AUTO, dotSide);
+        Placement placement = NoteOffsets.musicXml(e, dotSide);
         if (step == null) {
             Integer position = displayStep(children(e, "rest").get(0));
             if (position != null) placement = placement.withRestStep(position);
@@ -416,7 +429,7 @@ public final class MusicXml {
                 if (group.getTagName().equals("other-notation")) {
                     if (group.getAttribute("type").equals("single") && !"no".equals(group.getAttribute("print-object"))) {
                         String name = Articulations.explicit(group.getAttribute("smufl"), group.getAttribute("placement"));
-                        if (name != null) marks.add(name);
+                        if (name != null) marks.add(MarkAppearance.musicXml(name, group));
                     }
                     continue;
                 }
@@ -436,13 +449,14 @@ public final class MusicXml {
                     if (name.equals("breath-mark") || name.equals("caesura") || name.equals("accidental-mark")
                             || name.equals("trill-mark") || name.equals("wavy-line")) continue;
                     if (name.equals("detached-legato")) {
-                        marks.add(Articulations.placed("staccato", side));
+                        marks.add(MarkAppearance.musicXml(Articulations.placed("staccato", side), mark));
                         name = "tenuto";
                     } else if (name.equals("other-ornament") || name.equals("other-articulation")) {
                         name = Articulations.explicit(mark.getAttribute("smufl"), side);
                         if (name == null) continue;
                         side = "";
                     } else name = Articulations.musicXml(mark);
+                    if (!name.startsWith("jazz/")) name = MarkAppearance.musicXml(name, mark);
                     if (group.getTagName().equals("ornaments")) name = OrnamentSigns.following(mark).attach(name);
                     marks.add(Articulations.placed(name, side));
                 }
@@ -450,11 +464,11 @@ public final class MusicXml {
         var beamTags = children(e, "beam");
         List<String> beams = beamTags.stream().map(Node::getTextContent).toList();
         BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
-        return new Event(onset, duration, voice, step, alter, Accidental.musicXml(e),
+        return new Event(onset, duration, voice, step, alter, Accidental.musicXml(e, appearance),
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
-                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, size, HeadParentheses.musicXml(e),
-                        BeamShape.musicXml(beamTags), NoteColors.musicXml(e), HeadType.musicXml(e, value, writtenType)));
+                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, appearance.size(e), HeadParentheses.musicXml(e),
+                        BeamShape.musicXml(beamTags), NoteColors.musicXml(e), HeadType.musicXml(e, value, writtenType), writtenType));
     }
 }

@@ -33,7 +33,7 @@ final class NativeNotes {
         return new Pitch(7 * (Math.floorDiv(c + 6, 12) - 1) + degree, alter, spelling);
     }
 
-    private static Offset offset(Element parent) {
+    static Offset offset(Element parent) {
         // Legacy MSCX stored the same staff-space displacement as pos.
         Element legacy = null;
         for (var node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
@@ -97,7 +97,7 @@ final class NativeNotes {
     }
 
     static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit, Notehead scheme,
-                               HeadType headType, Placement placement, int dotCount, Tremolo tremolo,
+                               HeadType headType, HeadType writtenType, Placement placement, int dotCount, Tremolo tremolo,
                                List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
                                HeadParentheses group, BeamShape beamShape) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
@@ -132,7 +132,7 @@ final class NativeNotes {
                 first && visible(chord) && visible(note) ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
                 NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group), beamShape,
-                NoteColors.nativeScore(chord, note), headType);
+                NoteColors.nativeScore(chord, note), headType, writtenType);
     }
 
     // Native files can specify both properties. The later one determines
@@ -151,7 +151,7 @@ final class NativeNotes {
         return !"0".equals(text(item, "visible"));
     }
 
-    static List<String> marks(Element chord) {
+    static List<String> marks(Element chord, boolean tablature) {
         List<String> result = new ArrayList<>();
         for (Element item : children(chord, null)) {
             if (item.getTagName().equals("Note")) {
@@ -161,7 +161,7 @@ final class NativeNotes {
                         String side = text(symbol, "placement");
                         if (side.isBlank()) side = text(symbol, "direction");
                         String mark = Articulations.explicit(text(symbol, "name"), side);
-                        if (mark != null) result.add(mark);
+                        if (mark != null) result.add(MarkAppearance.write(mark, NoteColors.nativeColor(symbol, NoteColors.BLACK)));
                     }
                 continue;
             }
@@ -173,7 +173,10 @@ final class NativeNotes {
             if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;
             if (!visible(item)) continue;
             String mark = Articulations.nativeMark(text(item, "subtype"));
-            if (mark != null) result.add(Articulations.placed(mark, text(item, "direction")));
+            // Native TAB uses the direction to orient the glyph, while its
+            // articulation row stays above the staff unless placed explicitly.
+            String side = tablature ? text(item, "placement") : text(item, "direction");
+            if (mark != null) result.add(MarkAppearance.write(Articulations.placed(mark, side), NoteColors.nativeColor(item, NoteColors.BLACK)));
         }
         return result;
     }

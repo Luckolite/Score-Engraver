@@ -24,6 +24,6 @@ enum OctaveGlyph {
 
     static double width(String label) {
         var glyph = find(label);
-        return glyph == null ? label.length() : glyph.width;
+        return glyph == null ? TextMetrics.ems(label) * Score.TextStyle.standard(Score.Mark.OCTAVE).size() : glyph.width;
     }
 }

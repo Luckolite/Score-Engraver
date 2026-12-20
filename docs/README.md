@@ -36,9 +36,13 @@ page-local playback anchors. Pass a custom `Paper` to override the print geometr
 Oversized systems require a larger page or a smaller staff size.
 
 The default numbering uses the start of each system and alternating page
-corners after page one. Automatic page numbers require at least three staff
+corners after page one. MusicXML can change the measure-numbering cadence by measure.
+Native interval and system numbering retain authored font, alignment, position and side.
+Automatic page numbers require at least three staff
 spaces of top margin. MusicXML credits typed as `header`, `footer` or `page number`
-appear on the specified page. Their text runs keep individual typefaces,
+appear on the specified page. Later-page attribution and unclassified credits are
+retained as well; explicit page coordinates and relative offsets are respected.
+Their text runs keep individual typefaces,
 weights and relative sizes when the line scales to fit. MuseScore templates can use separate first-page
 visibility and odd/even left, center and right fields.
 
@@ -445,7 +449,8 @@ and `Svg.render(scene, font)`.
   each verse sets its clearance. MusicXML lyric-font defaults can select a
   verse by number or name. Native scores supply odd and even verse styles.
   Font family, size, weight, italics and text decorations follow the run
-  styles. Color overrides remain unsupported.
+  styles. MusicXML lyric and text colors and native per-item colors are retained
+  in SVG and PDF, including alpha and inline color changes.
 * When MuseScore requests counted rests without storing display measures,
   RestGroups finds runs of full-measure silence and applies the minimum
   length and manual rest breaks. Explicit rest groups take priority.
@@ -475,7 +480,9 @@ and `Svg.render(scene, font)`.
 * TabStyle keeps MuseScore string order, line distance, fret alphabet,
   line masking and rest visibility with each bar through reflow. The printed
   label leaves the numeric fret and playback pitch intact. Rhythm stems can sit above or below the staff,
-  start at the frets or stay hidden.
+  start at the frets or stay hidden. Modern, French and Italian duration symbols
+  retain repeated-value rules, dots, long values and their separate staffless rhythm rows.
+  Native four- and six-string serif TAB clefs retain their distinct glyph shapes.
 * InstrumentDirection builds harp and accordion diagrams and places
   performance signs. Native text can mix music symbols with words.
   Written harp pedal changes keep the named pedals on their original rows.
@@ -483,7 +490,8 @@ and `Svg.render(scene, font)`.
   beaters and playing positions, with text for unsupported combinations.
   ExtendedTechniques registers additional bowing, guitar, harp, percussion,
   wind, keyboard, vocal and accordion symbols. Note-attached symbols keep
-  the event they belong to when two voices share an onset.
+  the event they belong to when two voices share an onset. Technical and instrument glyphs retain
+  authored colors and sizes, including composite signs.
 * SystemLayout applies the opening rule settings to the visible staves on
   each system. A single staff defaults to an open left edge.
 * HorizontalLayout reserves space for chord names before breaking systems.
@@ -607,6 +615,8 @@ and `Svg.render(scene, font)`.
   system can switch sides. Tie weights follow their own MusicXML tip
   and middle widths or native end, middle and dotted settings. Longer
   ties rise gradually to maintain rounded shoulders.
+* Slurs and ties retain authored color, including transparency, across systems.
+  Hidden native curves are omitted while their endpoints remain paired.
 * StrokePattern carries [dotted and dashed slurs and ties](../examples/threads.musicxml)
   through system breaks. Both SVG and PDF draw the fitted centerline with
   round dots or square-ended dashes. MusicXML dash and space lengths use
@@ -736,7 +746,8 @@ and `Svg.render(scene, font)`.
   destination staff after staff moves.
   A tie into a new bar carries the pitch without repeating an automatic sign.
   The next attack restates the alteration or cancels it with a natural.
-  Explicit reminders retain their parentheses or brackets. Chord spacing
+  Explicit reminders retain their parentheses or brackets. Custom color, size and offsets
+  are preserved separately from spelling and tuning; avoiding a collision reserves the necessary width. Chord spacing
   accounts for the enclosure, ledger lines and wide whole-note heads.
   The [microtone example](../examples/microtones.musicxml) combines
   arrow accidentals, quarter tones, Turkish comma signs and Persian koron
@@ -767,7 +778,11 @@ and `Svg.render(scene, font)`.
   their order. Frame margins use millimetres and gaps use staff spaces.
   Fixed frames reserve at least their requested height. Auto-sized frames
   fit the text and use the saved height as a spacing preference. Inline
-  images remain unsupported.
+  raster images in native frames and timed image directions accept PNG or JPEG
+  assets beside the score, inside a compressed score or as inline image data.
+  Images retain authored sizes and offsets, with SVG embedding and PDF image masks.
+  MusicXML credit images follow their page number and page-relative coordinates. External
+  URLs and paths outside the score directory are not loaded.
 * [Staff groups](../examples/staff-groups.musicxml) use braces, hooked brackets,
   square brackets or straight lines. Nested symbols reserve room beside the
   instrument names. MusicXML `group-barline` values of `yes` and `no` control
@@ -924,12 +939,13 @@ and `Svg.render(scene, font)`.
   Long, unframed single-line directions near the right edge wrap at word boundaries
   to keep the first line close to its beat. A wrapped Scene.Label retains its
   original content and stores the display rows and line spacing separately.
+  Dynamics, hairpins, pedal and instruction lines, trill extensions and octave shifts retain authored colors.
+  Native octave lines retain explicit start and continuation labels, stroke widths, dash styles, hooks, music symbol size, line visibility and the final horizontal anchor offset.
   Expressions reserves space for the entire block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
   and leaves the narrow end open at a break. Octave shifts use SMuFL signs
   for 8, 15 and 22 above or below the staff. MuseScore's ottavaNumbersOnly
-  style and each sign's numbersOnly override control suffixes. Continuations
-  omit the label. Each line fits whole dashes between its ends, so the
+  style and each sign's numbersOnly override control suffixes. Continuations omit the label by default and can retain authored native continuation text. Each dashed line fits whole dashes between its ends, so the
   final dash meets the closing hook. Octave lines ending on
   a downbeat close before the barline and any courtesy clef. System
   numbers reserve space above the staff for overlapping rehearsal marks.
@@ -1002,6 +1018,14 @@ file differs on any page. Aggregate counts can still agree when a different
 page turn moves symbols between pages. Importers can also disagree about
 the contents of the source. One MusicXML file has 33 written slides, of
 which the MuseScore reference retains 29. Score Engraver retains all 33.
+
+Use `java -cp build org.scoreengraver.ReferenceMatrix first=build/first.tsv second=build/second.tsv`
+to compare multiple reference renderers and Score Engraver on the intersection of
+their input paths. The pairwise matrix uses only the five symbol categories
+shared by the reference formats (noteheads, slur and tie fragments, dynamics
+and hairpin fragments). It reports page counts and both per-page and aggregate
+agreement. These counts are a narrower measure than the full reference check
+and do not establish visual equivalence.
 
 Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-8
 list of input paths, one per line. This checks parsing, event anchors, bounds and

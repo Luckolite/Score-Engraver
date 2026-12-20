@@ -9,7 +9,7 @@ import static org.scoreengraver.Score.*;
 
 /** Read part-scoped slur marks, including intermediate cubic segments. */
 final class MusicXmlSlurs {
-    private record Appearance(String voice, int direction, StrokePattern stroke) {}
+    private record Appearance(String voice, int direction, StrokePattern stroke, CurveAppearance ink) {}
     private final Map<Integer, ArrayDeque<Appearance>> active = new HashMap<>();
 
     static int direction(Element mark) {
@@ -38,45 +38,46 @@ final class MusicXmlSlurs {
     }
 
     void read(Element mark, String voice, int part, double divisions, List<Endpoint> result) {
-        if ("no".equals(mark.getAttribute("print-object"))) return;
         String type = mark.getAttribute("type");
         String raw = mark.getAttribute("number");
         int number = raw.isBlank() ? 1 : Integer.parseInt(raw);
         int direction = direction(mark);
         StrokePattern stroke = StrokePattern.musicXml(mark);
+        CurveAppearance ink = CurveAppearance.musicXml(mark, CurveAppearance.DEFAULT);
         if (type.equals("continue")) {
             Appearance previous = take(number, voice);
             if (previous != null) {
                 if (direction == 0) direction = previous.direction;
                 if (!mark.hasAttribute("line-type")) stroke = previous.stroke;
+                ink = CurveAppearance.musicXml(mark, previous.ink);
             }
             var incoming = SlurPlacement.musicXml(mark, true, false, direction, divisions);
             var outgoing = SlurPlacement.musicXml(mark, true, true, direction, divisions);
             // A plain continuation does not create a new control point.
             if (geometry(mark)) {
-                result.add(endpoint(false, number, direction, stroke, part, incoming));
-                result.add(endpoint(true, number, direction, stroke, part, outgoing));
+                result.add(endpoint(false, number, direction, stroke, part, incoming, ink));
+                result.add(endpoint(true, number, direction, stroke, part, outgoing, ink));
             }
-            active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke));
+            active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke, ink));
         } else if (type.equals("start")) {
-            active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke));
-            result.add(endpoint(true, number, direction, stroke, part, SlurPlacement.musicXml(mark, divisions)));
+            active.computeIfAbsent(number, k -> new ArrayDeque<>()).push(new Appearance(voice, direction, stroke, ink));
+            result.add(endpoint(true, number, direction, stroke, part, SlurPlacement.musicXml(mark, divisions), ink));
         } else if (type.equals("stop")) {
             take(number, voice);
-            result.add(endpoint(false, number, direction, stroke, part, SlurPlacement.musicXml(mark, divisions)));
+            result.add(endpoint(false, number, direction, stroke, part, SlurPlacement.musicXml(mark, divisions), ink));
         }
     }
 
     private static boolean geometry(Element mark) {
         for (String attribute : List.of("default-x", "default-y", "relative-x", "relative-y",
-                "bezier-x", "bezier-y", "bezier-x2", "bezier-y2", "bezier-offset", "bezier-offset2", "line-type", "placement", "orientation"))
+                "bezier-x", "bezier-y", "bezier-x2", "bezier-y2", "bezier-offset", "bezier-offset2", "line-type", "placement", "orientation", "color", "print-object"))
             if (mark.hasAttribute(attribute)) return true;
         return false;
     }
 
     private static Endpoint endpoint(boolean start, int number, int direction, StrokePattern stroke,
-                                     int part, SlurPlacement placement) {
+                                     int part, SlurPlacement placement, CurveAppearance ink) {
         return new Endpoint(CurveKind.SLUR, start, number, direction, SlideStyle.PLAIN, "", null,
-                stroke, part, placement);
+                stroke, part, placement, ink);
     }
 }

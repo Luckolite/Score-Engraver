@@ -87,7 +87,7 @@ final class Curves {
                 for (Endpoint end : event.style().endpoints()) {
                     if (routed.contains(end)) continue;
                     if (end.kind() == CurveKind.LET_RING) {
-                        if (!event.visible() || event.step() == null) continue;
+                        if (!event.visible() || event.step() == null || !end.appearance().visible()) continue;
                         Point head = new Point(bar, i);
                         int direction = end.direction() != 0 || !voices.active() ? end.direction() : voices.direction(event, 0);
                         spans.add(new Span(head, head, end, end, direction));
@@ -109,6 +109,7 @@ final class Curves {
                         starts.push(new Start(point, direction, end));
                     } else if (!starts.isEmpty()) {
                         Start start = takeStart(starts, event);
+                        if (!start.mark.appearance().visible()) continue;
                         var span = new Span(start.point, point, start.mark, end, start.direction);
                         if (end.kind() == CurveKind.BEND) {
                             var source = bars.get(start.point.bar).events().get(start.point.event);
@@ -217,7 +218,7 @@ final class Curves {
                             closing ? boundaryTip(line, span.to, end - 1, curve.endX(), curve.endY())
                                     : tip(to, span.stop.slurPlacement(), line, first, end));
                 var weights = curve.kind() == CurveKind.SLUR ? layout.slurs() : layout.ties();
-                curve = weights.apply(curve, 1);
+                curve = weights.apply(curve, 1).withColor(span.mark.appearance().argb());
                 ink.add(curve);
                 line.obstacles.add(curve);
                 if (from != null && span.mark.kind().legato()) {

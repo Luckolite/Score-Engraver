@@ -31,7 +31,7 @@ final class Accidentals {
 
     /** Signs arrive in vertical order. Reuse horizontal space once earlier signs clear. */
     static final class Columns {
-        private record Slot(double y, double near, double far, Microtone micro) {}
+        private record Slot(double y, double near, double far, Microtone micro, double magnification) {}
         private final List<Slot> active = new ArrayList<>();
         private double width;
 
@@ -40,25 +40,29 @@ final class Accidentals {
             // available gap may fit a natural but not a parenthesized double flat.
             // Arrows project farther than ordinary accidentals. Retain a
             // lane until even the tallest following arrow has passed it.
-            active.removeIf(slot -> Math.abs(y - slot.y) >= 5);
+            double magnification = sign.magnification();
+            active.removeIf(slot -> Math.abs(y - slot.y) >= 5 * Math.max(1, Math.max(magnification, slot.magnification)));
             var micro = Microtone.glyph(sign.code());
             double near = clearance, size = .18 + sign.width();
             int i = 0;
             while (i < active.size() && near + size > active.get(i).near + 1e-9) {
                 Slot slot = active.get(i++);
                 double gap = Math.abs(y - slot.y);
-                if (gap >= 3) {
-                    if (micro == null && slot.micro == null) continue;
-                    Microtone upper = y < slot.y ? micro : slot.micro;
-                    Microtone lower = y < slot.y ? slot.micro : micro;
-                    if (gap >= (upper == null ? 1.4 : upper.descent())
-                            + (lower == null ? 1.76 : lower.ascent()) + .1) continue;
+                if (gap >= 3 || magnification != 1 || slot.magnification != 1) {
+                    if (micro == null && slot.micro == null && magnification == 1 && slot.magnification == 1) continue;
+                    boolean above = y < slot.y;
+                    Microtone upper = above ? micro : slot.micro;
+                    Microtone lower = above ? slot.micro : micro;
+                    double upperSize = above ? magnification : slot.magnification;
+                    double lowerSize = above ? slot.magnification : magnification;
+                    if (gap >= upperSize * (upper == null ? 1.4 : upper.descent())
+                            + lowerSize * (lower == null ? 1.76 : lower.ascent()) + .1) continue;
                 }
                 near = Math.max(near, slot.far);
             }
             while (i > 0 && active.get(i - 1).near > near) i--;
             double far = near + size;
-            active.add(i, new Slot(y, near, far, micro));
+            active.add(i, new Slot(y, near, far, micro, magnification));
             width = Math.max(width, far + .22);
             return -.7 - far;
         }

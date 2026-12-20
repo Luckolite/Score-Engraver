@@ -7,10 +7,97 @@ import static org.scoreengraver.Score.*;
 import static org.scoreengraver.TestScores.*;
 
 final class SignatureLayoutTest {
+    private static void inlineBarlines() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+        String bar = "<measure>" + note.repeat(2) + "%s" + note.repeat(2) + "</measure>";
+        String[] styles = {"regular", "dashed", "dotted", "light-light", "light-heavy", "heavy-light",
+                "heavy-heavy", "heavy", "short", "tick", "none"};
+        for (String style : styles) {
+            var score = parse(bar.formatted("<barline location='middle'><bar-style>" + style + "</bar-style></barline>"));
+            var scene = Layout.engrave(score.withLastSystemFillLimit(1), 110);
+            var lines = inlineRuleLines(scene);
+            int count = switch (style) {
+                case "none" -> 0;
+                case "light-light", "light-heavy", "heavy-light", "heavy-heavy" -> 2;
+                default -> 1;
+            };
+            check(lines.size() == count && score.form().at(1) == Form.Rule.FINAL,
+                    "middle barline retains end rule: " + style);
+            if (style.equals("dashed") || style.equals("dotted")) check(!lines.get(0).stroke().equals(StrokePattern.SOLID), "inline patterned rule");
+            if (style.equals("short") || style.equals("tick"))
+                check(lines.get(0).endY() - lines.get(0).y() < 4, "inline short or tick geometry");
+            check(scene.anchors().size() == 4 && score.staves().get(0).get(0).events().get(2).onset().equals(new Time(2, 1)),
+                    "inline rule preserves source timing");
+        }
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String nativeBar = "<museScore version='4.70'><Score><Staff id='1'><Measure><voice>"
+                + chord.repeat(2) + "<BarLine><subtype>%s</subtype></BarLine>" + chord.repeat(2)
+                + "<BarLine><subtype>double</subtype></BarLine></voice></Measure></Staff></Score></museScore>";
+        for (String type : new String[]{"normal", "broken", "double", "start-repeat", "end-repeat", "end-start-repeat"}) {
+            var score = nativeScore(nativeBar.formatted(type));
+            var scene = Layout.engrave(score.withLastSystemFillLimit(1), 110);
+            var lines = inlineRuleLines(scene);
+            int count = switch (type) {
+                case "end-start-repeat" -> 3;
+                case "double", "start-repeat", "end-repeat" -> 2;
+                default -> 1;
+            };
+            check(lines.size() == count && score.form().at(1) == Form.Rule.DOUBLE,
+                    "native middle rule distinguished from ending: " + type);
+            long dots = Scene.leaves(scene.ink()).filter(item -> item instanceof Scene.Glyph g && g.code() == 0xe044).count();
+            check(dots == (type.equals("end-start-repeat") ? 4 : type.contains("repeat") ? 2 : 0), "inline repeat dots");
+        }
+        for (String placement : new String[]{"upright", "inverted"}) {
+            String mark = "<barline location='middle'><bar-style>regular</bar-style><fermata type='" + placement
+                    + "'>normal</fermata></barline>";
+            var holdScene = Layout.engrave(parse(bar.formatted(mark)).withLastSystemFillLimit(1), 110);
+            var middle = inlineRuleLines(holdScene).get(0);
+            int code = placement.equals("upright") ? 0xe4c0 : 0xe4c1;
+            var hold = Scene.leaves(holdScene.ink()).filter(item -> item instanceof Scene.Glyph g && g.code() == code)
+                    .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+            check(Math.abs(hold.x() + Fermata.NORMAL.width / 2 - middle.x()) < 1e-6,
+                    "middle-barline fermata shares the timed rule anchor");
+        }
+        var nativeHold = Layout.engrave(nativeScore(nativeBar.formatted("normal")
+                .replaceFirst("<BarLine>", "<Fermata><subtype>fermataAbove</subtype></Fermata><BarLine>"))
+                .withLastSystemFillLimit(1), 110);
+        var nativeRule = inlineRuleLines(nativeHold).get(0);
+        var nativeFermata = Scene.leaves(nativeHold.ink()).filter(item -> item instanceof Scene.Glyph g && g.code() == 0xe4c0)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(Math.abs(nativeFermata.x() + Fermata.NORMAL.width / 2 - nativeRule.x()) < 1e-6,
+                "native middle fermata shares timed rule anchor");
+        String key = "<attributes><key><fifths>2</fifths></key></attributes>";
+        var change = Layout.engrave(parse(bar.formatted("<barline location='middle'><bar-style>regular</bar-style></barline>" + key))
+                .withLastSystemFillLimit(1), 110);
+        var rule = inlineRuleLines(change).get(0);
+        var keys = Scene.leaves(change.ink()).filter(item -> item instanceof Scene.Glyph g && g.code() == 0xe262)
+                .map(Scene.Glyph.class::cast).toList();
+        check(keys.size() == 2 && keys.stream().allMatch(g -> g.x() > rule.x() && g.x() < change.anchors().get(2).x()),
+                "inline signature follows the middle barline");
+        String twoStaves = "<measure><attributes><staves>2</staves></attributes>"
+                + note.repeat(2) + "<barline location='middle'><bar-style>regular</bar-style></barline>" + note.repeat(2)
+                + "<backup><duration>4</duration></backup>" + note.replace("</note>", "<staff>2</staff></note>").repeat(4) + "</measure>";
+        var joined = parse(twoStaves);
+        check(joined.form().inlineRules().get(0).size() == 2, "middle rule applies to every staff of the MusicXML part");
+        var joinedScene = Layout.engrave(joined.withLastSystemFillLimit(1), 110);
+        double upper = joinedScene.anchors().get(0).top(), lower = joinedScene.anchors().get(4).top();
+        var joinedLines = inlineRuleLines(joinedScene);
+        check(joinedLines.size() == 2 && joinedLines.get(0).y() == upper && joinedLines.get(0).endY() == lower
+                && joinedLines.get(1).y() == lower && joinedLines.get(0).x() == joinedLines.get(1).x(),
+                "middle rule joins both staves of a part");
+    }
+
+    private static List<Scene.Line> inlineRuleLines(Scene scene) {
+        double left = scene.anchors().get(1).x(), right = scene.anchors().get(2).x();
+        return Scene.leaves(scene.ink()).filter(item -> item instanceof Scene.Line l
+                && l.x() == l.endX() && !l.stem() && l.x() > left && l.x() < right).map(Scene.Line.class::cast).toList();
+    }
+
     static void run() throws Exception {
         openingKeySpace();
         inheritedSigns();
         doubleRules();
+        inlineBarlines();
         staffSigns();
         staffBarlines();
         partBarlines();

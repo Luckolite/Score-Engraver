@@ -43,7 +43,7 @@ public record KeyStep(int degree, double alteration, int glyph, Integer octave, 
                     throw new IllegalArgumentException("Missing key alteration");
                 double pitch = Double.parseDouble(items.get(i).getTextContent().strip());
                 String sign = i + 1 < items.size() && "key-accidental".equals(items.get(i + 1).getTagName())
-                        ? items.get(++i).getTextContent().strip() : "";
+                        ? Accidental.xmlName(items.get(++i)) : "";
                 marks.add(mark(degree, pitch, sign, null, 0));
             } else if ("key-octave".equals(item.getTagName()) && !"yes".equals(item.getAttribute("cancel"))) {
                 int index = Integer.parseInt(item.getAttribute("number")) - 1;
@@ -79,8 +79,8 @@ public record KeyStep(int degree, double alteration, int glyph, Integer octave, 
                 double altered = pitch + base[degree] / 2.0;
                 base[degree] = 0;
                 if (altered != 0 || pitch == 0) {
-                    boolean preserve = micro != null && (altered == pitch || 2 * altered != (int) (2 * altered));
-                    marks.add(mark(degree, altered, preserve ? micro.name() : "", null,
+                    boolean preserve = altered == pitch || micro != null && 2 * altered != (int) (2 * altered);
+                    marks.add(mark(degree, altered, preserve ? Accidental.nativeName(id) : "", null,
                             shift.isEmpty() ? 0 : Integer.parseInt(shift)));
                 }
             }

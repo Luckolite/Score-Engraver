@@ -15,7 +15,7 @@ public final class SpanAudit {
     private enum Kind { BEND, SLUR, TIE, LET_RING, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL, FIGURE }
     private record Key(Kind kind, String voice, String number, Integer pitch) {}
     private record Inflection(String voice, Time onset, int grace, String mark) {}
-    private record Start(int system, int bar, int event) {}
+    private record Start(int system, int bar, int event, boolean visible) {}
 
     private final Map<Kind, Integer> totals = new EnumMap<>(Kind.class);
     private int dangling;
@@ -75,13 +75,14 @@ public final class SpanAudit {
                                 case GLISSANDO, SLIDE -> Kind.SLIDE;
                             };
                             if (kind == Kind.LET_RING) {
-                                if (event.visible() && event.step() != null) expected.get(row).merge(kind, 1, Integer::sum);
+                                if (event.visible() && event.step() != null && end.appearance().visible())
+                                    expected.get(row).merge(kind, 1, Integer::sum);
                                 continue;
                             }
                             String voice = (end.kind() == CurveKind.SLUR || end.kind().connectsHeads()) ? "" : event.voice();
                             var key = new Key(kind, voice, end.kind() + "/" + end.number(),
                                     kind == Kind.TIE ? event.step() : null);
-                            var start = record(open, expected, key, end.start(), row, i, index, input);
+                            var start = record(open, expected, key, end.start(), row, i, index, input, end.appearance().visible());
                             if (kind == Kind.SLUR && start != null) {
                                 if (start.system < row && i == system.first() && event.onset().equals(Time.ZERO)
                                         && end.slurPlacement().musicXml().waypoint())
@@ -135,6 +136,7 @@ public final class SpanAudit {
             }
             for (var entry : open.entrySet()) {
                 for (Start start : entry.getValue()) {
+                    if (!start.visible) continue;
                     if (entry.getKey().kind != Kind.TIE || start.bar != staff.size() - 1)
                         throw new AssertionError("Input " + input + " unclosed " + entry.getKey());
                     dangling++;
@@ -182,14 +184,20 @@ public final class SpanAudit {
 
     private static Start record(Map<Key, ArrayDeque<Start>> open, List<EnumMap<Kind, Integer>> expected,
                                 Key key, boolean start, int row, int bar, int event, int input) {
+        return record(open, expected, key, start, row, bar, event, input, true);
+    }
+
+    private static Start record(Map<Key, ArrayDeque<Start>> open, List<EnumMap<Kind, Integer>> expected,
+                                Key key, boolean start, int row, int bar, int event, int input, boolean visible) {
         var stack = open.computeIfAbsent(key, k -> new ArrayDeque<>());
         if (start) {
-            stack.push(new Start(row, bar, event));
+            stack.push(new Start(row, bar, event, visible));
             return null;
         }
         if (stack.isEmpty() || stack.peek().system > row)
             throw new AssertionError("Input " + input + " unmatched " + key + " at measure " + (bar + 1));
         Start first = stack.pop();
+        if (!first.visible) return null;
         for (int i = first.system; i <= row; i++)
             expected.get(i).merge(key.kind, 1, Integer::sum);
         return first;

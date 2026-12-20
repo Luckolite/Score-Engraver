@@ -238,6 +238,45 @@ final class RhythmLayoutTest {
             check(Svg.render(shifted, new byte[0]).contains("&#" + (abbreviated ? 0xe514 : 0xe51d) + ";"),
                     "octave sign uses its music glyph");
         }
+        String styledShift = nativeShift.formatted("""
+                <lineStyle>solid</lineStyle><lineWidth>0.28</lineWidth>
+                <endHookType>1</endHookType><endHookHeight>-2.1</endHookHeight>
+                <beginText><text>lower</text></beginText>
+                """);
+        var authored = Layout.engrave(nativeScore(styledShift), 80);
+        var octaveLine = authored.ink().stream().filter(Scene.Ottava.class::isInstance)
+                .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+        check(octaveLine.label().equals("lower") && octaveLine.style().line().stroke().solid()
+                && Math.abs(octaveLine.style().line().width() - .28) < 1e-8
+                && Math.abs(octaveLine.style().line().end().up() - 2.1) < 1e-8, "custom octave label and stroke");
+        var large = Layout.engrave(nativeScore(styledShift.replace("<ottavaNumbersOnly>",
+                "<ottavaMusicalSymbolSize>15</ottavaMusicalSymbolSize><ottavaNumbersOnly>")), 80);
+        check(large.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.style().glyphScale() == 1.5),
+                "native octave music symbol size");
+        var bare = Layout.engrave(nativeScore(styledShift.replace(
+                "<Style><ottavaNumbersOnly>1</ottavaNumbersOnly></Style>", "")), 80);
+        check(bare.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.style().glyphScale() == 1.25),
+                "native octave size without an authored style");
+        var offset = Layout.engrave(nativeScore(styledShift.replace("<endHookHeight>-2.1</endHookHeight>",
+                "<endHookHeight>-2.1</endHookHeight><Segment><off2 x='-1.2' y='0'/></Segment>")), 80);
+        var shortened = offset.ink().stream().filter(Scene.Ottava.class::isInstance)
+                .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+        check(Math.abs(octaveLine.endX() - shortened.endX() - 1.2) < 1e-8, "authored octave endpoint offset");
+        var hiddenLine = Layout.engrave(nativeScore(styledShift.replace("<lineWidth>", "<lineVisible>0</lineVisible><lineWidth>")), 80);
+        check(hiddenLine.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o
+                && !o.style().visible() && o.label().equals("lower")), "octave line visibility independent of label");
+        var continuation = nativeShift.formatted("""
+                <beginText><text><sym>quindicesima</sym></text></beginText>
+                <continueText><text><sym>quindicesimaBassa</sym></text></continueText>
+                """).replace("<Spanner type=\"Ottava\"><prev/></Spanner>",
+                "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>"
+                        + "<Chord><durationType>quarter</durationType><Note><pitch>48</pitch></Note></Chord>"
+                        + "<Spanner type=\"Ottava\"><prev/></Spanner>");
+        var fragments = Scene.leaves(Layout.engrave(nativeScore(continuation), 80).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(fragments.size() == 2 && fragments.get(0).label().equals("15") && !fragments.get(0).end()
+                && fragments.get(1).label().equals("15mb") && fragments.get(1).end()
+                && fragments.get(0).style().line().end().equals(DirectionLine.End.NONE), "authored octave continuation");
         for (double length : new double[] {.4, 1.2, 4.69, 17.84, 101.2}) {
             var pattern = StrokePattern.octave(length);
             if (length < 1.3) check(pattern.solid(), "short octave stroke stays visible");

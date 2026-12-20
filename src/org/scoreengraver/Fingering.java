@@ -46,6 +46,10 @@ final class Fingering {
         String side = mark.getAttribute("placement");
         boolean lower = side.equals("below");
         if ("yes".equals(mark.getAttribute("alternate"))) value = "(" + value + ")";
+        var style = TextMetrics.musicXmlStyle(mark, 1.65);
+        var position = LabelPlacement.musicXml(mark);
+        boolean explicit = style.hasExplicitAppearance() || mark.hasAttribute("font-size")
+                || mark.hasAttribute("font-weight") || mark.hasAttribute("font-style");
         if ("yes".equals(mark.getAttribute("substitution"))) {
             // Substitutions refer to the previous finger on this note, never
             // one on a different chord member or a grace at the same beat.
@@ -54,13 +58,38 @@ final class Fingering {
                 if (before.mark() != Mark.FINGERING || before.style().enclosure().visible()
                         || !side.isBlank() && before.below() != lower) continue;
                 lower = before.below();
-                value = before.value() + (lower ? "‿" : "⁀") + value;
-                out.set(i, new Direction(time, Mark.FINGERING, value, lower));
+                String arc = lower ? "‿" : "⁀";
+                var anchor = before.placement().equals(LabelPlacement.AUTO) ? position : before.placement();
+                if (explicit || !before.content().runs().isEmpty()) {
+                    var words = new StyledText.Builder();
+                    if (before.content().runs().isEmpty()) words.append(before.value(), before.style().withSize(1.65));
+                    else for (var run : before.content().runs()) words.append(run.text(), run.style());
+                    words.append(arc + value, style);
+                    out.set(i, positioned(new Direction(time, Mark.FINGERING, words.buildLine(), lower, style, -1, null), anchor));
+                } else out.set(i, positioned(new Direction(time, Mark.FINGERING, before.value() + arc + value, lower), anchor));
                 return;
             }
             value = "-" + value;
         }
-        out.add(new Direction(time, Mark.FINGERING, value, lower));
+        if (explicit) {
+            var content = new StyledText(value, List.of(new StyledText.Run(value, style)));
+            out.add(positioned(new Direction(time, Mark.FINGERING, content, lower, style, -1, null), position));
+        } else out.add(positioned(new Direction(time, Mark.FINGERING, value, lower), position));
+    }
+
+    static void nativeItem(Element item, Time time, String placement, List<Direction> out) {
+        var base = TextStyle.standard(Mark.FINGERING);
+        var style = NativeText.font(item, "", base, false);
+        var content = NativeText.read(item, "text", style, base);
+        if (content.value().isBlank()) return;
+        boolean lower = placement.equals("below") || placement.equals("down");
+        var position = LabelPlacement.nativeItem(item);
+        if (content.runs().isEmpty()) out.add(positioned(new Direction(time, Mark.FINGERING, content.value(), lower), position));
+        else out.add(positioned(new Direction(time, Mark.FINGERING, content, lower, style, -1, null), position));
+    }
+
+    private static Direction positioned(Direction d, LabelPlacement position) {
+        return position.equals(LabelPlacement.AUTO) ? d : d.positioned(position);
     }
 
     // Optical bounds in thousandths of an em, measured from the glyph origin.
@@ -193,25 +222,32 @@ final class Fingering {
         return null;
     }
 
-    static void place(List<Ink> ink, MarkRows rows, Direction d, double center) {
-        double x, y;
-        if (d.style().enclosure().visible()) {
+    static void place(List<Ink> ink, MarkRows rows, Direction d, double center, double measureStart, double right) {
+        double width, ascent, descent, padding = 0, radius = 0;
+        if (d.style().enclosure().visible() || !d.content().runs().isEmpty() || d.style().hasExplicitAppearance()) {
             var frame = TextFrame.measure(d.content(), d.style());
-            double radius = d.style().enclosure().stroke() / 2;
-            x = center - frame.width() / 2;
-            y = rows.reserve(x - radius, x + frame.width() + radius, 0, d.below(),
-                    radius + frame.ascent(), radius + frame.height() - frame.ascent());
+            width = frame.width();
+            radius = d.style().enclosure().stroke() / 2;
+            ascent = radius + frame.ascent();
+            descent = radius + frame.height() - frame.ascent();
         } else {
             Run run = measure(d);
             if (run == null) {
-                double width = .92 * d.value().length();
-                x = center - width / 2;
-                y = rows.reserve(x, x + width, 0, d.below(), 1.25, .23);
+                width = .92 * d.value().length();
+                ascent = 1.25;
+                descent = .23;
             } else {
-                x = center - run.width / 2;
-                y = rows.reserve(x, x + run.width, .25, d.below(), run.ascent, run.descent);
+                width = run.width;
+                ascent = run.ascent;
+                descent = run.descent;
+                padding = .25;
             }
         }
+        double x = center - width / 2;
+        var position = d.placement();
+        if (!position.equals(LabelPlacement.AUTO))
+            x = Math.max(1, Math.min(position.left(x, center, measureStart, width, Align.CENTER), right - width));
+        double y = rows.reserve(x - radius, x + width + radius, padding, d.below(), ascent, descent, position);
         ink.add(new Label(Mark.FINGERING, d.content(), x, y, d.style()));
     }
 

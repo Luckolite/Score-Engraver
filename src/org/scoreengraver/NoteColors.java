@@ -25,7 +25,7 @@ public record NoteColors(int head, int stem, int flag, int accidental, List<Inte
         return dots;
     }
 
-    private static int color(Element element, int fallback) {
+    static int color(Element element, int fallback) {
         String value = element.getAttribute("color");
         if ((value.length() != 7 && value.length() != 9) || value.charAt(0) != '#') return fallback;
         int result = value.length() == 7 ? 255 : 0;
@@ -59,17 +59,19 @@ public record NoteColors(int head, int stem, int flag, int accidental, List<Inte
         return value;
     }
 
-    private static int nativeColor(Element item) {
+    private static int nativeColor(Element item) { return nativeColor(item, BLACK); }
+
+    static int nativeColor(Element item, int fallback) {
         for (var node = item.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (!(node instanceof Element color) || !color.getTagName().equals("color")) continue;
             try {
                 return channel(color, "a", 255) << 24 | channel(color, "r", 0) << 16
                         | channel(color, "g", 0) << 8 | channel(color, "b", 0);
             } catch (NumberFormatException malformed) {
-                return BLACK;
+                return fallback;
             }
         }
-        return BLACK;
+        return fallback;
     }
 
     static NoteColors nativeScore(Element chord, Element note) {

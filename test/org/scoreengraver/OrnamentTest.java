@@ -21,7 +21,108 @@ final class OrnamentTest {
                 .filter(g -> Articulations.symbol(g.code()) != null).toList();
     }
 
+    private static void markColors() throws Exception {
+        String note = """
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>
+                <type>quarter</type><notations><articulations><detached-legato color="#804080C0" placement="above"/>
+                <accent color="#FF0000" placement="above"/></articulations>
+                <ornaments><turn color="#124567"/><accidental-mark color="#104020">flat</accidental-mark></ornaments>
+                <accidental-mark placement="below" color="#123456">natural</accidental-mark>
+                </notations></note>
+                """;
+        var scene = engrave(note, 80);
+        var colors = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> g.argb() != NoteColors.BLACK).toList();
+        if (!colors.stream().map(Glyph::code).toList().equals(List.of(0xe4a2, 0xe4a4, 0xe4a0, 0xe567, 0xe260, 0xe261))
+                || !colors.stream().map(Glyph::argb).toList().equals(List.of(0x804080c0, 0x804080c0, 0xffff0000,
+                        0xff124567, 0xff104020, 0xff123456)))
+            throw new AssertionError("Authored mark colors " + colors);
+        var uncolored = engrave(note.replaceAll(" color=\"#[0-9A-F]+\"", ""), 80);
+        var unstyled = Scene.leaves(uncolored.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        var styled = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        for (int i = 0; i < styled.size(); i++)
+            if (unstyled.get(i).x() != styled.get(i).x() || unstyled.get(i).y() != styled.get(i).y())
+                throw new AssertionError("Color modified mark geometry");
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Articulation><subtype>articAccentAbove</subtype><direction>up</direction><color r="255" g="0" b="0"/></Articulation>
+                <Ornament><subtype>ornamentTurn</subtype><color r="18" g="69" b="103"/></Ornament>
+                <Note><pitch>69</pitch><Symbol><name>articTenutoAbove</name><color r="1" g="2" b="3"/></Symbol></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeColor = Scene.leaves(Layout.engrave(nativeScore, 80).ink()).filter(Glyph.class::isInstance)
+                .map(Glyph.class::cast).filter(g -> g.argb() != NoteColors.BLACK).toList();
+        if (!nativeColor.stream().map(Glyph::argb).toList().equals(List.of(0xff010203, 0xffff0000, 0xff124567)))
+            throw new AssertionError("Native mark colors " + nativeColor);
+    }
+
+    private static void markSizes() throws Exception {
+        String source = """
+                <score-partwise><defaults><scaling><millimeters>7</millimeters><tenths>40</tenths></scaling></defaults>
+                <part><measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><staccato font-size="xx-large" placement="above"/>
+                <tenuto font-size="9.921259842519685" placement="above"/></articulations>
+                <ornaments><turn font-size="x-large"/><accidental-mark font-size="xx-large">sharp</accidental-mark></ornaments>
+                </notations></note></measure></part></score-partwise>
+                """;
+        var scene = Layout.engrave(MusicXml.read(input(source)), 80);
+        var sizes = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> List.of(0xe4a2, 0xe4a4, 0xe567, 0xe262).contains(g.code())).toList();
+        double[] expected = {2, .5, 1.5, 1.3};
+        if (sizes.size() != expected.length) throw new AssertionError("Styled mark count " + sizes);
+        for (int i = 0; i < sizes.size(); i++) {
+            if (Math.abs(sizes.get(i).scale() - expected[i]) > 1e-9)
+                throw new AssertionError("Authored mark magnification " + sizes);
+            if (i > 0 && sizes.get(i).y() + sizes.get(i).reach(1)
+                    >= sizes.get(i-1).y() - sizes.get(i-1).reach(-1))
+                throw new AssertionError("Scaled mark overlap " + sizes);
+        }
+    }
+
+    private static void markEnclosures() throws Exception {
+        String note = """
+                <note><pitch><step>C</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration>
+                <type>quarter</type><accidental font-size="x-small">sharp</accidental>
+                <notations><ornaments><turn/><accidental-mark bracket="yes" color="#102030">flat</accidental-mark></ornaments>
+                <accidental-mark placement="below" parentheses="yes">double-sharp</accidental-mark></notations></note>
+                """;
+        var scene = engrave(note, 100);
+        var glyphs = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(Glyph::noteAccidental).toList();
+        var expected = List.of(0xe262, 0xe26c, 0xe260, 0xe26d, 0xe26a, 0xe263, 0xe26b);
+        if (!glyphs.stream().map(Glyph::code).toList().equals(expected) || glyphs.get(0).scale() != .75)
+            throw new AssertionError("Enclosed auxiliary signs and note accidental size " + glyphs);
+        for (int i = 1; i < 4; i++)
+            if (glyphs.get(i).argb() != 0xff102030)
+                throw new AssertionError("Accidental bracket color");
+    }
+
+    private static void standaloneTrill() throws Exception {
+        var xml = engrave("""
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><ornaments><other-ornament smufl="ornamentTrill" color="#104080" font-size="large"/>
+                </ornaments></notations></note>
+                """, 90);
+        var trill = marks(xml);
+        if (trill.size() != 1 || trill.get(0).code() != 0xe566 || trill.get(0).argb() != 0xff104080
+                || Math.abs(trill.get(0).scale() - 1.2) > 1e-9)
+            throw new AssertionError("Explicit standalone trill " + trill);
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Ornament><subtype>ornamentTrill</subtype><color r="16" g="64" b="128"/></Ornament>
+                <Note><pitch>69</pitch></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeTrill = Scene.leaves(Layout.engrave(nativeScore, 90).ink()).filter(Glyph.class::isInstance)
+                .map(Glyph.class::cast).filter(g -> g.code() == 0xe566).toList();
+        if (nativeTrill.size() != 1 || nativeTrill.get(0).argb() != 0xff104080)
+            throw new AssertionError("Native standalone trill color or duplicate " + nativeTrill);
+    }
+
     static void run() throws Exception {
+        markColors();
+        markSizes();
+        markEnclosures();
+        standaloneTrill();
         String[] signs = {"shake", "schleifer", "haydn", "mordent long='yes'",
                 "inverted-mordent long='yes' approach='above'", "inverted-mordent long='yes' approach='below'",
                 "inverted-mordent long='yes' departure='above'", "inverted-mordent long='yes' departure='below'",

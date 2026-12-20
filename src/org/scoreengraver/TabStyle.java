@@ -6,7 +6,48 @@ import static org.scoreengraver.Xml.*;
 /** Native tablature presentation. String and fret numbers retain their musical meaning. */
 public record TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
                        boolean numbers, boolean showRests, boolean stemsDown,
-                       boolean stemsThrough, boolean stemless, Minim minim, FretFont font) {
+                       boolean stemsThrough, boolean stemless, Minim minim, FretFont font, Durations durations) {
+    public enum Repeat { CHANGE, SYSTEM, MEASURE, ALWAYS }
+
+    /** Rhythm signs above the strings are independent of the ordinary stems. */
+    public enum DurationFace { MODERN, FRENCH, ITALIAN }
+
+    public record Durations(double size, double offset, Repeat repeat, DurationFace face) {
+        public Durations(double size, double offset, Repeat repeat) {
+            this(size, offset, repeat, DurationFace.MODERN);
+        }
+        static final Durations NONE = new Durations(0, 0, Repeat.CHANGE);
+
+        public Durations {
+            java.util.Objects.requireNonNull(repeat);
+            java.util.Objects.requireNonNull(face);
+            if (!Double.isFinite(size) || size < 0 || !Double.isFinite(offset))
+                throw new IllegalArgumentException("Invalid tablature duration signs");
+        }
+
+        static Durations nativeScore(Element type) {
+            if (number(type, "durations", 0) == 0) return NONE;
+            return new Durations(decimal(type, "durationFontSize", 9), decimal(type, "durationFontY", 0),
+                    switch (number(type, "symbolRepeat", 0)) {
+                        case 1 -> Repeat.SYSTEM;
+                        case 2 -> Repeat.MEASURE;
+                        case 3 -> Repeat.ALWAYS;
+                        default -> Repeat.CHANGE;
+                    }, switch (text(type, "durationFontName")) {
+                        case "MuseScore Tab French" -> DurationFace.FRENCH;
+                        case "MuseScore Tab Italian" -> DurationFace.ITALIAN;
+                        default -> DurationFace.MODERN;
+                    });
+        }
+    }
+
+    public TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
+                    boolean numbers, boolean showRests, boolean stemsDown,
+                    boolean stemsThrough, boolean stemless, Minim minim, FretFont font) {
+        this(distance, reversed, onLines, linesThrough, numbers, showRests, stemsDown, stemsThrough, stemless,
+                minim, font, Durations.NONE);
+    }
+
     public record FretFont(double size, double offset, boolean bold, boolean italic, double padding) {
         public FretFont(double size, double offset, boolean bold, boolean italic) {
             this(size, offset, bold, italic, .1);
@@ -70,6 +111,7 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
     public TabStyle {
         java.util.Objects.requireNonNull(minim);
         java.util.Objects.requireNonNull(font);
+        java.util.Objects.requireNonNull(durations);
         if (!Double.isFinite(distance) || distance <= 0)
             throw new IllegalArgumentException("Invalid tablature line distance");
     }
@@ -83,7 +125,7 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
                     case 1 -> Minim.SHORT;
                     case 2 -> Minim.SLASHED;
                     default -> Minim.NONE;
-                }, FretFont.nativeScore(type, styles));
+                }, FretFont.nativeScore(type, styles), Durations.nativeScore(type));
     }
 
     // Native stemsDown controls detached stems. Through-stems follow
@@ -95,8 +137,12 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
     }
 
     double stemStart(double top, double bottom, double high, double low, int sign) {
+        return stemStart(top, bottom, high, low, sign, stemsThrough);
+    }
+
+    double stemStart(double top, double bottom, double high, double low, int sign, boolean through) {
         double edge = sign < 0 ? bottom : top;
-        if (!stemsThrough) {
+        if (!through) {
             if (!onLines && sign > 0) edge -= distance / 2;
             return edge - sign;
         }
@@ -105,7 +151,11 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
     }
 
     double reach(double base, int sign, double edge) {
-        if (!stemsThrough) return 3;
+        return reach(base, sign, edge, stemsThrough);
+    }
+
+    double reach(double base, int sign, double edge, boolean through) {
+        if (!through) return 3;
         // The tip follows the string row even when letters sit above the rule.
         double row = base + sign * .7 * distance + (onLines ? 0 : distance / 2);
         double inward = sign * (row - edge);

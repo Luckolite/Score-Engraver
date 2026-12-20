@@ -9,10 +9,75 @@ import static org.scoreengraver.TestScores.*;
 final class CurveLayoutTest {
     static void run() throws Exception {
         xmlCurveCoordinates();
+        curveAppearance();
         nativeWeights();
         manualPlacement();
         tieClearance();
         slurClearance();
+        tallHeadClearance();
+    }
+
+    private static void curveAppearance() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>"
+                + "<type>whole</type><notations>%s</notations></note>";
+        var score = parse("<measure>"
+                + note.formatted("<slur type='start' number='1' color='#C32148'/>"
+                        + "<slur type='start' number='2' print-object='no'/>"
+                        + "<tied type='start' color='#800000FF'/>")
+                + "</measure><measure><print new-system='yes'/>"
+                + note.formatted("<slur type='stop' number='1'/><slur type='stop' number='2'/><tied type='stop'/>")
+                + "</measure>");
+        var pages = Layout.pages(score, score.paper());
+        var curves = pages.stream().flatMap(page -> Scene.leaves(page.scene().ink()))
+                .filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(curves.stream().filter(c -> c.kind() == CurveKind.SLUR).count() == 2
+                && curves.stream().filter(c -> c.kind() == CurveKind.SLUR).allMatch(c -> c.argb() == 0xffc32148),
+                "Slur color across systems and hidden slur");
+        check(curves.stream().filter(c -> c.kind() == CurveKind.TIE).count() == 2
+                && curves.stream().filter(c -> c.kind() == CurveKind.TIE).allMatch(c -> c.argb() == 0x800000ff),
+                "Tie color across systems");
+
+        String nativeXml = """
+                <museScore><Score><Staff id="1"><Measure><voice><Chord><durationType>half</durationType>
+                <Spanner type="Slur"><Slur><lineType>2</lineType><color r="17" g="136" b="0"/>%s</Slur>
+                <next><location><fractions>1/2</fractions></location></next></Spanner>
+                <Note><pitch>62</pitch></Note></Chord><Chord><durationType>half</durationType>
+                <Spanner type="Slur"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+                <Note><pitch>65</pitch></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        var scene = Layout.engrave(nativeScore(nativeXml.formatted("")), 90);
+        var nativeCurve = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(nativeCurve.argb() == 0xff118800 && !nativeCurve.stroke().solid(), "Native colored dashed slur");
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("fill='#118800'") && svg.contains("stroke-dasharray"), "SVG colored dashed curve");
+        var hidden = Layout.engrave(nativeScore(nativeXml.formatted("<visible>0</visible>")), 90);
+        check(Scene.leaves(hidden.ink()).noneMatch(Scene.Curve.class::isInstance), "Native hidden slur");
+    }
+
+    private static void tallHeadClearance() throws Exception {
+        for (String side : List.of("above", "below")) {
+            int sign = side.equals("above") ? -1 : 1;
+            String stem = sign < 0 ? "down" : "up";
+            for (String shape : List.of("noteheadRoundBlackLarge", "noteheadLargeArrowUpBlack",
+                    "noteheadLargeArrowDownBlack", "noteheadSlashHorizontalEnds", "noteheadHeavyXHat")) {
+                String outer = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                        + "<type>quarter</type><stem>" + stem + "</stem>";
+                String center = "<note><pitch><step>C</step><octave>" + (sign < 0 ? "5" : "4")
+                        + "</octave></pitch><duration>1</duration><type>quarter</type><stem>" + stem
+                        + "</stem><notehead smufl='" + shape + "'>other</notehead></note>";
+                var score = parse("<measure>" + outer + "<notations><slur type='start' placement='" + side
+                        + "'/></notations></note>" + center + outer
+                        + "<notations><slur type='stop'/></notations></note></measure>");
+                var scene = Layout.engrave(score, 90);
+                var curve = scene.ink().stream().filter(op -> op instanceof Scene.Curve c && c.kind() == CurveKind.SLUR)
+                        .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+                var note = scene.anchors().get(1);
+                double reach = Notehead.verticalReach(Notehead.parse(shape).glyph(4), sign);
+                check(sign * (curve.yAtX(note.headX()) - note.y()) >= reach + .15,
+                        "Slur clearance around tall notehead " + shape + " " + side);
+            }
+        }
     }
 
     private static void nativeWeights() throws Exception {
