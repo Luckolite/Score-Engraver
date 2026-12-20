@@ -94,9 +94,9 @@ final class Harmony {
         add(result, time, value, below, diagram, List.of());
     }
 
-    static void musicXml(Element item, Time cursor, int divisions, List<Direction> result) {
+    static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
         if ("no".equals(item.getAttribute("print-object"))) return;
-        Time time = cursor.plus(new Time(number(item, "offset", 0), divisions));
+        Time time = divisions.at(item, cursor);
         // Each root starts a separate harmony-chord group with its own degrees and bass.
         var groups = new StringBuilder();
         var columns = new ArrayList<DegreeStack>();

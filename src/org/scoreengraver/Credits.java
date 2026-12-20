@@ -101,6 +101,19 @@ public final class Credits {
         return lines();
     }
 
+    static StyledText words(List<Element> runs, double points) {
+        var text = new StyledText.Builder();
+        for (Element run : runs) {
+            var style = new TextStyle("bold".equals(run.getAttribute("font-weight")),
+                    "italic".equals(run.getAttribute("font-style")),
+                    TextMetrics.points(run.getAttribute("font-size"), points))
+                    .withFamilies(TextFonts.parse(run.getAttribute("font-family")))
+                    .withDecoration(TextDecoration.musicXml(run));
+            text.append(run.getTextContent(), style);
+        }
+        return text.build(new TextStyle(false, false, points));
+    }
+
     static List<Entry> musicXml(Element root) {
         return musicXml(root, Paper.musicXml(root));
     }
@@ -114,16 +127,8 @@ public final class Credits {
             if (runs.isEmpty()) continue;
             Role role = role(text(credit, "credit-type"));
             if (role == null) continue;
-            var text = new StyledText.Builder();
             double size = TextMetrics.points(runs.get(0).getAttribute("font-size"), points(role));
-            for (Element run : runs) {
-                var style = new TextStyle("bold".equals(run.getAttribute("font-weight")),
-                        "italic".equals(run.getAttribute("font-style")),
-                        TextMetrics.points(run.getAttribute("font-size"), size)).withFamilies(TextFonts.parse(run.getAttribute("font-family")))
-                        .withDecoration(TextDecoration.musicXml(run));
-                text.append(run.getTextContent(), style);
-            }
-            printed.add(role, text.build(new TextStyle(false, false, size)), size,
+            printed.add(role, words(runs, size), size,
                     role == Role.RIGHTS ? null : Position.read(runs.get(0), paper));
         }
         var fallback = new Credits();

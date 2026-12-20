@@ -10,9 +10,9 @@ import static org.scoreengraver.Xml.*;
 final class Directions {
     private Directions() {}
 
-    static void musicXml(Element direction, Time cursor, int divisions, List<Direction> result) {
+    static void musicXml(Element direction, Time cursor, Divisions divisions, List<Direction> result) {
         if ("no".equals(direction.getAttribute("print-object"))) return;
-        Time time = cursor.plus(new Time(number(direction, "offset", 0), divisions));
+        Time time = divisions.at(direction, cursor);
         String placement = direction.getAttribute("placement");
         int first = result.size();
         for (Element type : children(direction, "direction-type")) {

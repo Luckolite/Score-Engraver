@@ -1442,6 +1442,7 @@ public final class Regression {
         restPlacement();
         DrumMapTest.main(new String[0]);
         HarmonyTest.main(new String[0]);
+        DivisionsTest.main(new String[0]);
         technique();
         chordMarks();
         gestures();
@@ -2041,6 +2042,7 @@ public final class Regression {
         NotePrintTest.run();
         StringTechniqueTest.run();
         OrnamentTest.run();
+        ChordLineTest.run();
     }
 
     private static void compositeMeter() throws Exception {

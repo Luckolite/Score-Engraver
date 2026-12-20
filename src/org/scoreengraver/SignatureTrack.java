@@ -22,6 +22,7 @@ final class SignatureTrack {
     private final TreeMap<Time, Change> pending = new TreeMap<>();
     private Signature current = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
 
+    boolean firstTabOnly;
     Courtesy defaults = Courtesy.ALL;
     private Courtesy carried = Courtesy.ALL;
 
@@ -30,7 +31,9 @@ final class SignatureTrack {
         return pending.computeIfAbsent(time, key -> new Change());
     }
 
-    void clef(Time time, Clef value) { change(time).clef = value; }
+    void clef(Time time, Clef value) {
+        change(time).clef = firstTabOnly && value.glyph() == 0xe06d ? value.firstOnly() : value;
+    }
     void key(Time time, KeySignature value) { change(time).key = value; }
     void meter(Time time, Meter value) { change(time).meter = value; }
 

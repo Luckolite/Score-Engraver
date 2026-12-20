@@ -38,7 +38,8 @@ Oversized systems require a larger page or a smaller staff size.
 The default numbering uses the start of each system and alternating page
 corners after page one. Automatic page numbers require at least three staff
 spaces of top margin. MusicXML credits typed as `header`, `footer` or `page number`
-appear on the specified page. MuseScore templates can use separate first-page
+appear on the specified page. Their text runs keep individual typefaces,
+weights and relative sizes when the line scales to fit. MuseScore templates can use separate first-page
 visibility and odd/even left, center and right fields.
 
 | MuseScore field | Printed value |
@@ -277,6 +278,9 @@ and `Svg.render(scene, font)`.
 
 * ScoreFiles dispatches plain and compressed MusicXML and MuseScore files.
   MusicXml and MuseScore share one score model with rational quarter-note time.
+  Divisions converts decimal MusicXML durations and offsets to fractions,
+  including changes of resolution within a measure. The reduced numerator
+  and denominator must fit in signed 64-bit integers.
 * FormReader merges repeated staff markings into shared barlines and alternate
   endings. Barlines draws paired rules, repeat dots and ending fragments across
   systems and page turns. These symbols describe the printed score. Playback
@@ -483,6 +487,9 @@ and `Svg.render(scene, font)`.
   two Henze variants and the curlew. Holds follow their note or rest, or
   centre over a barline excluding repeat dots. Matching holds at the same
   position on one side of a chord share a single printed sign.
+* ChordLine draws [jazz inflections](../examples/inflections.musicxml).
+  Scoops and plops approach the note. Doits and falloffs leave it.
+  Horizontal spacing accounts for the requested line length.
 * Articulations fits marks after the measure’s voices have drawn their
   stems and beams. Simultaneous voices place articulations on the stem
   side unless the score specifies a side. Supported ornaments include
@@ -553,6 +560,9 @@ and `Svg.render(scene, font)`.
   and alternate choices. These groups retain their label in the scene but
   print as outlines without a PDF text layer. Standalone string numbers
   appear in circles. A string paired with a fret supplies tablature instead.
+  TAB clefs appear on the first system by default. Use print-object="yes"
+  on the MusicXML clef or set hideTabClefAfterFirst to 0 in MuseScore
+  to repeat the clef on later systems.
   MusicXML notation groups with print-object="no" leave sibling groups
   and note durations intact. The print-dot and print-leger attributes
   control dots and ledger lines independently of the notehead. Hiding

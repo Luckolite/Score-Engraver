@@ -41,6 +41,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Rehearsal marks](examples/rehearsals.musicxml)** — Frame rehearsal letters and staff instructions with all 15 MusicXML enclosure choices. Keep MuseScore frame overrides and unboxed labels.
 - **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, triplet brackets, ties and arrows without adding playback events.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
+- **[Jazz inflections](examples/inflections.musicxml)** — Shape scoops, plops, doits and falloffs with straight, curved or wavy lines.
 - **Playing technique** — Show fingerings, [ornament accidentals](examples/ornament-accidentals.musicxml), bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
 - **Multi-measure rests** — Draw a counted rest while retaining playback positions for each silent bar.
 - **Repeats and endings** — Draw one-, two- and four-bar repeat signs and numbered endings across line and page breaks. Place [segno, coda and return instructions](examples/navigation.musicxml) at their barlines.

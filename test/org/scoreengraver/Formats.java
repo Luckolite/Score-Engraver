@@ -150,7 +150,8 @@ final class Formats {
 
         Files.writeString(file, """
                 <score-partwise>
-                <credit page="2"><credit-type>header</credit-type><credit-words>Study $P</credit-words></credit>
+                <credit page="2"><credit-type>header</credit-type><credit-words font-weight="bold" font-size="12">Study </credit-words>
+                  <credit-words font-style="italic" font-size="9">$P</credit-words></credit>
                 <credit page="2"><credit-type>page number</credit-type>
                   <credit-words valign="bottom" justify="right">iv</credit-words></credit>
                 <part><measure><note><rest/><duration>1</duration></note></measure>
@@ -160,6 +161,12 @@ final class Formats {
         pages = Layout.pages(ScoreFiles.read(file), Paper.A4);
         require(margins(pages.get(0).scene()).isEmpty());
         require(margins(pages.get(1).scene()).equals(java.util.List.of("Study $P", "iv")));
+        var header = pages.get(1).scene().ink().stream().filter(Scene.Caption.class::isInstance)
+                .map(Scene.Caption.class::cast).filter(c -> c.text().equals("Study $P")).findFirst().orElseThrow();
+        var runs = header.content().runs();
+        require(runs.size() == 2 && runs.get(0).style().bold() && runs.get(1).style().italic());
+        require(Math.abs(runs.get(1).style().size() / runs.get(0).style().size() - .75) < 1e-8);
+        require(header.size() < Paper.A4.top());
     }
 
     private static void nestedRhythm(Path file) throws Exception {

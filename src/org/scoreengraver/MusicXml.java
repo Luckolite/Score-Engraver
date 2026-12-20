@@ -40,7 +40,7 @@ public final class MusicXml {
             var placement = new PartPlacement();
             var octaves = new OctavePlacement();
             var slurs = new MusicXmlSlurs();
-            int divisions = 1;
+            Divisions divisions = Divisions.DEFAULT;
             var measures = children(part, "measure");
             for (Element measure : measures) {
                 var links = new BeamLinks();
@@ -56,7 +56,7 @@ public final class MusicXml {
                                 before = Break.SYSTEM;
                         }
                         case "attributes" -> {
-                            divisions = number(e, "divisions", divisions);
+                            divisions = divisions.update(e);
                             int count = number(e, "staves", group.size());
                             if (count < 1 || count > 128) throw new SAXException("Invalid staff count");
                             while (group.size() < count) group.add(new Staff());
@@ -65,7 +65,7 @@ public final class MusicXml {
                         }
                         case "backup", "forward" -> {
                             int sign = e.getTagName().equals("backup") ? -1 : 1;
-                            cursor = cursor.plus(new Time(sign * (long) number(e, "duration", 0), divisions));
+                            cursor = cursor.plus(divisions.duration(e, sign));
                             if (cursor.numerator() < 0) throw new SAXException("Backup before measure");
                             graceIndex = 0;
                         }
@@ -93,7 +93,7 @@ public final class MusicXml {
                                 group.get(number(e, "staff", 1) - 1).directions);
                         case "note" -> {
                             boolean grace = has(e, "grace"), chord = has(e, "chord");
-                            Time duration = new Time(grace ? 0 : number(e, "duration", 0), divisions);
+                            Time duration = grace ? Time.ZERO : divisions.duration(e, 1);
                             if (!chord) {
                                 onset = cursor;
                                 cursor = cursor.plus(duration);
@@ -101,7 +101,7 @@ public final class MusicXml {
                             }
                             String voice = text(e, "voice");
                             boolean explicit = beamSupport.orElse(false) || !grace && written.contains(voice);
-                            Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs, divisions,
+                            Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs, divisions.value(),
                                     measure == measures.get(measures.size() - 1), lyricFonts, appearance.size(e));
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
@@ -177,7 +177,10 @@ public final class MusicXml {
                         };
                         Clef clef = Clef.of(sign, number(item, "line", defaultLine),
                                 number(item, "clef-octave-change", 0));
-                        track.clef(time, "no".equals(item.getAttribute("print-object")) ? clef.hide() : clef);
+                        String print = item.getAttribute("print-object");
+                        if ("no".equals(print)) clef = clef.hide();
+                        else if (sign.equals("TAB") && print.isEmpty()) clef = clef.firstOnly();
+                        track.clef(time, clef);
                     }
                 }
             }
@@ -243,7 +246,7 @@ public final class MusicXml {
     }
 
     private static boolean endpoint(Element item, List<Endpoint> endpoints, int part, String voice, MusicXmlSlurs slurs,
-                                    int divisions, boolean release) {
+                                    double divisions, boolean release) {
         if (item.getTagName().equals("slur")) {
             slurs.read(item, voice, part, divisions, endpoints);
             return true;
@@ -307,7 +310,7 @@ public final class MusicXml {
     }
 
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
-                              boolean explicitBeams, int part, MusicXmlSlurs slurs, int divisions, boolean finalBar,
+                              boolean explicitBeams, int part, MusicXmlSlurs slurs, double divisions, boolean finalBar,
                               LyricFonts.MusicXml lyricFonts, NoteSize size) {
         Integer step = null;
         double alter = 0;

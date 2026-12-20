@@ -39,11 +39,20 @@ final class Xml {
         return groups;
     }
 
-    static boolean has(Element e, String tag) { return !children(e, tag).isEmpty(); }
+    // Most values occur once. Avoid building a list or scanning siblings after the first match.
+    private static Element first(Element parent, String tag) {
+        for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling())
+            if (node instanceof Element child && (tag == null || tag.equals(child.getTagName()))) return child;
+        return null;
+    }
 
-    static String text(Element e, String tag) {
-        List<Element> nodes = children(e, tag);
-        return nodes.isEmpty() ? "" : nodes.get(0).getTextContent().trim();
+    static boolean has(Element e, String tag) { return first(e, tag) != null; }
+
+    static String text(Element e, String tag) { return text(e, tag, ""); }
+
+    static String text(Element e, String tag, String absent) {
+        Element child = first(e, tag);
+        return child == null ? absent : child.getTextContent().trim();
     }
 
     static int number(Element e, String tag, int fallback) {

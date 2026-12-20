@@ -108,7 +108,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private boolean clef() {
-        return !current.clef().hidden() && (system || previous == null || !current.clef().equals(previous.clef()));
+        Clef clef = current.clef();
+        return !clef.hidden() && (previous == null || system && clef.repeat() || !clef.equals(previous.clef()));
     }
     private boolean meter() {
         return !current.meter().hidden() && (previous == null || !current.meter().equals(previous.meter()));

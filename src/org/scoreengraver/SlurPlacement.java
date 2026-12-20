@@ -61,11 +61,11 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         java.util.Objects.requireNonNull(musicXml);
     }
 
-    static SlurPlacement musicXml(Element mark, int divisions) {
+    static SlurPlacement musicXml(Element mark, double divisions) {
         return musicXml(mark, false, false, 0, divisions);
     }
 
-    static SlurPlacement musicXml(Element mark, boolean continuation, boolean outgoing, int direction, int divisions) {
+    static SlurPlacement musicXml(Element mark, boolean continuation, boolean outgoing, int direction, double divisions) {
         Double x = tenths(mark, "default-x"), y = tenths(mark, "default-y");
         Double dx = tenths(mark, "relative-x"), dy = tenths(mark, "relative-y");
         String suffix = continuation && outgoing ? "2" : "";

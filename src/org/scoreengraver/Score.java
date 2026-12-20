@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.math.BigInteger;
 import java.util.Collections;
 import java.util.List;
 import java.util.NavigableMap;
@@ -113,18 +114,43 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             denominator /= a;
         }
 
+        static Time reduced(BigInteger numerator, BigInteger denominator) {
+            BigInteger gcd = numerator.gcd(denominator);
+            return new Time(numerator.divide(gcd).longValueExact(), denominator.divide(gcd).longValueExact());
+        }
+
         Time scaled(int factor, int divisor) {
-            return new Time(Math.multiplyExact(numerator, factor), Math.multiplyExact(denominator, divisor));
+            try {
+                return new Time(Math.multiplyExact(numerator, factor), Math.multiplyExact(denominator, divisor));
+            } catch (ArithmeticException overflow) {
+                return reduced(BigInteger.valueOf(numerator).multiply(BigInteger.valueOf(factor)),
+                        BigInteger.valueOf(denominator).multiply(BigInteger.valueOf(divisor)));
+            }
         }
 
         public Time plus(Time t) {
-            return new Time(Math.addExact(Math.multiplyExact(numerator, t.denominator),
-                    Math.multiplyExact(t.numerator, denominator)), Math.multiplyExact(denominator, t.denominator));
+            if (t.numerator == 0) return this;
+            if (numerator == 0) return t;
+            try {
+                if (denominator == t.denominator) return new Time(Math.addExact(numerator, t.numerator), denominator);
+                return new Time(Math.addExact(Math.multiplyExact(numerator, t.denominator),
+                        Math.multiplyExact(t.numerator, denominator)), Math.multiplyExact(denominator, t.denominator));
+            } catch (ArithmeticException overflow) {
+                BigInteger a = BigInteger.valueOf(denominator), b = BigInteger.valueOf(t.denominator);
+                return reduced(BigInteger.valueOf(numerator).multiply(b)
+                        .add(BigInteger.valueOf(t.numerator).multiply(a)), a.multiply(b));
+            }
         }
 
         @Override public int compareTo(Time t) {
-            return Long.compare(Math.multiplyExact(numerator, t.denominator),
-                    Math.multiplyExact(t.numerator, denominator));
+            if (denominator == t.denominator) return Long.compare(numerator, t.numerator);
+            try {
+                return Long.compare(Math.multiplyExact(numerator, t.denominator),
+                        Math.multiplyExact(t.numerator, denominator));
+            } catch (ArithmeticException overflow) {
+                return BigInteger.valueOf(numerator).multiply(BigInteger.valueOf(t.denominator))
+                        .compareTo(BigInteger.valueOf(t.numerator).multiply(BigInteger.valueOf(denominator)));
+            }
         }
 
         public double quarters() { return (double) numerator / denominator; }
@@ -266,9 +292,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Clef(int bottomStep, int glyph, int line, boolean hidden) {
+    public record Clef(int bottomStep, int glyph, int line, boolean hidden, boolean repeat) {
         public Clef(int bottomStep, int glyph, int line) { this(bottomStep, glyph, line, false); }
-        Clef hide() { return hidden ? this : new Clef(bottomStep, glyph, line, true); }
+        public Clef(int bottomStep, int glyph, int line, boolean hidden) { this(bottomStep, glyph, line, hidden, true); }
+        Clef hide() { return hidden ? this : new Clef(bottomStep, glyph, line, true, repeat); }
+        Clef firstOnly() { return new Clef(bottomStep, glyph, line, hidden, false); }
         boolean percussion() { return glyph == 0xe069; }
         static Clef of(String sign, int line, int octave) {
             if (sign.equals("none")) return of("G", 2, 0).hide();
@@ -473,7 +501,9 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         boolean connectsHeads() { return this == SLIDE || this == GLISSANDO; }
     }
     public enum SlideLine { SOLID, WAVY, DASHED, DOTTED }
-    public record SlideStyle(SlideLine line, String label) {
+    public record SlideStyle(SlideLine line, String label, Shape shape) {
+        public enum Shape { GLISSANDO, STRAIGHT, APPROACH, RELEASE }
+        public SlideStyle(SlideLine line, String label) { this(line, label, Shape.GLISSANDO); }
         static final SlideStyle PLAIN = new SlideStyle(SlideLine.SOLID, "");
         boolean wavy() { return line == SlideLine.WAVY; }
     }

@@ -11,9 +11,9 @@ import static org.scoreengraver.Xml.*;
 
 /** Native running text and page-specific MusicXML credits, resolved after page turns. */
 public final class PageText {
-    private record Field(boolean footer, Align align, String text, double points, boolean number) {
+    private record Field(boolean footer, Align align, StyledText content, double points, boolean number) {
         Field(boolean footer, Align align, String text, double points) {
-            this(footer, align, text, points, false);
+            this(footer, align, new StyledText(text), points, false);
         }
     }
     private record Band(boolean first, List<Field> odd, List<Field> even) {
@@ -77,10 +77,9 @@ public final class PageText {
                     && first.getAttribute("valign").equals("bottom");
             Align align = Credits.alignment(first, type.equals("page number")
                     ? (page % 2 == 0 ? Align.LEFT : Align.RIGHT) : Align.CENTER);
-            var value = new StringBuilder();
-            for (Element run : runs) value.append(run.getTextContent());
+            double points = TextMetrics.points(first.getAttribute("font-size"), 9);
             pages.computeIfAbsent(page, k -> new ArrayList<>()).add(
-                    new Field(bottom, align, value.toString(), TextMetrics.points(first.getAttribute("font-size"), 9),
+                    new Field(bottom, align, Credits.words(runs, points), points,
                             type.equals("page number")));
         }
         pages.replaceAll((page, fields) -> List.copyOf(fields));
@@ -90,7 +89,7 @@ public final class PageText {
     boolean suppliesRights() {
         if (footer == null || metadata.getOrDefault("copyright", "").isBlank()) return false;
         return java.util.stream.Stream.concat(footer.odd.stream(), footer.even.stream())
-                .anyMatch(f -> f.text.contains("$C") || f.text.contains("$c") || f.text.contains("$:copyright:"));
+                .anyMatch(f -> f.content.value().contains("$C") || f.content.value().contains("$c") || f.content.value().contains("$:copyright:"));
     }
 
     private String expand(String text, int page, int total) {
@@ -123,10 +122,11 @@ public final class PageText {
         var columns = new java.util.EnumMap<Align, List<Field>>(Align.class);
         for (Field f : fields) {
             if (below != f.footer) continue;
-            String text = header == null && footer == null ? f.text : expand(f.text, page, total);
-            for (String line : text.split("\\R"))
-                if (!line.isBlank()) columns.computeIfAbsent(f.align, k -> new ArrayList<>())
-                        .add(new Field(below, f.align, line.strip(), f.points));
+            StyledText content = header == null && footer == null ? f.content
+                    : new StyledText(expand(f.content.value(), page, total));
+            for (var line : content.lines())
+                if (!line.value().isBlank()) columns.computeIfAbsent(f.align, k -> new ArrayList<>())
+                        .add(new Field(below, f.align, line.strip(), f.points, f.number));
         }
         double width = paper.width() - paper.left() - paper.right();
         double margin = below ? paper.bottom() : paper.top();
@@ -143,9 +143,11 @@ public final class PageText {
             double step = margin / lines.size();
             double y = below ? paper.height() - margin : 0;
             for (Field f : lines) {
-                double size = Math.min(step * .65, Math.min(span / TextMetrics.ems(f.text),
-                        f.points * 25.4 / (72 * paper.spaceMm())));
-                ink.add(new Caption(below ? Credits.Role.FOOTER : Credits.Role.PAGE, f.text,
+                double points = f.content.height(f.points);
+                double scale = Math.min(25.4 / (72 * paper.spaceMm()),
+                        Math.min(step * .65 / points, span / f.content.width(f.points)));
+                double size = points * scale;
+                ink.add(new Caption(below ? Credits.Role.FOOTER : Credits.Role.PAGE, f.content.scaled(scale),
                         x, y + step / 2 + size * .32, size, align));
                 y += step;
             }

@@ -249,6 +249,10 @@ abstract class Drawing {
     }
 
     private void slide(Slide s) {
+        if (s.style().shape() == Score.SlideStyle.Shape.APPROACH || s.style().shape() == Score.SlideStyle.Shape.RELEASE) {
+            ChordLine.draw(this, s);
+            return;
+        }
         if (s.style().wavy()) {
             wave("Glissando", s.x(), s.y(), s.endX(), s.endY(), .96, .68);
         } else if (s.style().line() == Score.SlideLine.DASHED || s.style().line() == Score.SlideLine.DOTTED) {

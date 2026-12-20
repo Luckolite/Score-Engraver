@@ -60,6 +60,13 @@ public record StyledText(String value, List<Run> runs) {
         }).toList());
     }
 
+    StyledText strip() {
+        String trimmed = value.strip();
+        if (trimmed.isEmpty()) return new StyledText("");
+        int start = value.length() - value.stripLeading().length();
+        return slice(start, start + trimmed.length());
+    }
+
     private StyledText slice(int start, int end) {
         if (start == 0 && end == value.length()) return this;
         if (runs.isEmpty()) return new StyledText(value.substring(start, end));

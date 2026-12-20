@@ -37,7 +37,7 @@ final class MusicXmlSlurs {
         return starts.pop();
     }
 
-    void read(Element mark, String voice, int part, int divisions, List<Endpoint> result) {
+    void read(Element mark, String voice, int part, double divisions, List<Endpoint> result) {
         if ("no".equals(mark.getAttribute("print-object"))) return;
         String type = mark.getAttribute("type");
         String raw = mark.getAttribute("number");

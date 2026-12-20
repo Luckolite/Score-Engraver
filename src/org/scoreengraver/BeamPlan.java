@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.math.BigInteger;
 import java.util.HashMap;
 import java.util.Map;
 import static org.scoreengraver.Score.*;
@@ -143,6 +144,12 @@ final class BeamPlan {
     }
 
     private static long beat(Time time, int unit, int pulse) {
-        return Math.multiplyExact(time.numerator(), unit) / Math.multiplyExact(time.denominator(), 4L * pulse);
+        try {
+            return Math.multiplyExact(time.numerator(), unit) / Math.multiplyExact(time.denominator(), 4L * pulse);
+        } catch (ArithmeticException overflow) {
+            return BigInteger.valueOf(time.numerator()).multiply(BigInteger.valueOf(unit))
+                    .divide(BigInteger.valueOf(time.denominator()).multiply(BigInteger.valueOf(4L * pulse)))
+                    .longValueExact();
+        }
     }
 }

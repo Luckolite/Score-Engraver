@@ -30,6 +30,8 @@ final class MuseScore {
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         int keyNaturals = children(styles, "Style").stream().mapToInt(s -> number(s, "keySigNaturals", 0))
                 .findFirst().orElse(0);
+        boolean firstTabOnly = children(styles, "Style").stream()
+                .noneMatch(s -> number(s, "hideTabClefAfterFirst", 1) == 0);
         var courtesy = new Courtesy(true, true, true);
         for (Element s : children(styles, "Style"))
             courtesy = new Courtesy(number(s, "genCourtesyClef", 1) != 0, number(s, "genCourtesyKeysig", 1) != 0,
@@ -64,6 +66,7 @@ final class MuseScore {
             if (root.getAttribute("version").startsWith("2."))
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
+            state.track.firstTabOnly = firstTabOnly;
             state.concert = concert;
             state.keyNaturals = keyNaturals;
             state.changes = changes.get(staff);
@@ -521,6 +524,11 @@ final class MuseScore {
     private static List<String> marks(Element chord) {
         List<String> result = new ArrayList<>();
         for (Element item : children(chord, null)) {
+            if (item.getTagName().equals("ChordLine") && visible(item)) {
+                String mark = ChordLine.nativeMark(item);
+                if (mark != null) result.add(mark);
+                continue;
+            }
             if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;
             if (!visible(item)) continue;
             String type = text(item, "subtype").replace("Above", "").replace("Below", "");

@@ -19,7 +19,7 @@ public final class Reference {
         if (ink instanceof Diagram d) return d.name().isBlank() ? "" : "Harmony";
         if (ink instanceof Arpeggio) return "Arpeggio";
         if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) return "GuitarBendSegment";
-        if (ink instanceof Slide) return "GlissandoSegment";
+        if (ink instanceof Slide s) return s.style().shape() == Score.SlideStyle.Shape.GLISSANDO ? "GlissandoSegment" : "ChordLine";
         if (ink instanceof Curve c) return switch (c.kind()) {
             case TIE -> "TieSegment";
             case LET_RING -> "LaissezVibSegment";
@@ -295,7 +295,7 @@ public final class Reference {
         String[] symbols = tagged ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "Parenthesis", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest"};
+                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest"};
         for (String key : symbols) {
             String name = tagged ? switch (key) {
                 case "Note" -> "NoteHead";

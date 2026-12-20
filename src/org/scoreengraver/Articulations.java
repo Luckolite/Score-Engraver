@@ -63,6 +63,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     static String musicXml(Element mark) {
         String tag = mark.getTagName();
         return switch (tag) {
+            case "scoop", "plop", "doit", "falloff" -> ChordLine.musicXml(mark);
             case "turn", "delayed-turn" -> "yes".equals(mark.getAttribute("slash"))
                     ? tag.replace("turn", "slashed-turn") : tag;
             case "mordent", "inverted-mordent" -> {
@@ -193,6 +194,11 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         int automatic = polyphonic(chords) ? -chord.direction() : chord.direction();
         double above = Math.min(top, high) - 1, below = Math.max(top + 4, low) + 1;
         for (String mark : marks) {
+            var inflection = ChordLine.read(mark);
+            if (inflection != null) {
+                inflection.place(ink, chord, x, high, low);
+                continue;
+            }
             int split = mark.indexOf(':');
             String name = mark.substring(split + 1);
             int separator = name.indexOf('|');

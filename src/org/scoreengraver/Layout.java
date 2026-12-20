@@ -254,6 +254,12 @@ public final class Layout {
                     if (note.printedDots() > 0) metrics.dotted = true;
                     if (!note.visible()) continue;
                     if (note.style().roll() != null) rolled.add(column);
+                    if (!measure.tab()) for (String mark : note.marks()) {
+                        var line = ChordLine.read(mark);
+                        if (line == null) continue;
+                        if (line.incoming()) metrics.reserveBefore(line.reserve(chord) * size);
+                        else metrics.reserveAfter(line.reserve(chord) * size);
+                    }
                     if (note.style().bend() != null)
                         metrics.reserveAfter((chord.after() + BendLayout.reserve(note, measure.tab())) * size);
                     for (Endpoint endpoint : note.style().endpoints()) {
