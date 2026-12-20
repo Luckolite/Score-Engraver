@@ -32,6 +32,7 @@ final class InstrumentDirection {
     static {
         Percussion.register(SYMBOLS);
         Fingering.register(SYMBOLS);
+        DynamicGlyph.register(SYMBOLS);
         StringTechnique.SIGNS.forEach((name, s) -> SYMBOLS.put(name,
                 new Symbol(s.code(), s.width(), s.ascent() + s.descent(), s.descent(), s.left())));
         ranks("RH3", 0xe8a0, "Piccolo Clarinet UpperTremolo8 LowerTremolo8 Bassoon Oboe Violin ImitationMusette "
@@ -71,6 +72,8 @@ final class InstrumentDirection {
 
     // Keep inline signs meaningful when copying a cue from the PDF.
     static String caption(int code) {
+        var dynamic = DynamicGlyph.code(code);
+        if (dynamic != null) return dynamic.text;
         String finger = Fingering.caption(code);
         if (finger != null) return finger;
         return switch (NAMES.get(code)) {

@@ -99,7 +99,8 @@ final class DiagramReader {
                                 decimal(style, "fretDotSpatiumSize", Geometry.DEFAULT.dotDiameter()),
                                 decimal(style, "fretNutThickness", Geometry.DEFAULT.nutWidth()),
                                 decimal(style, "barreLineWidth", Geometry.DEFAULT.barreLineWidth()),
-                                number(style, "barreAppearanceSlur", 0) != 0),
+                                number(style, "barreAppearanceSlur", 0) != 0,
+                                number(style, "fretStyleExtended", 0) != 0),
                         switch (text(style, "chordAlignmentToFretboard")) {
                             case "left" -> Scene.Align.LEFT;
                             case "right" -> Scene.Align.RIGHT;

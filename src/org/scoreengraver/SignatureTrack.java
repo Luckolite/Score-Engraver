@@ -53,7 +53,7 @@ final class SignatureTrack {
     }
     void key(Time time, KeySignature value) {
         change(time).key = printKey || value.hidden() ? value : new KeySignature(value.fifths(), value.naturals(),
-                value.cancelled(), value.steps(), true, value.octaves());
+                value.cancelled(), value.steps(), true, value.octaves(), value.spacing());
     }
     void meterStyle(MeterStyle style) {
         if (style != MeterStyle.DEFAULT) meter(Time.ZERO, current.meter(), style);

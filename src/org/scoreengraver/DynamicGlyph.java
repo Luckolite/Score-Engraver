@@ -55,5 +55,45 @@ enum DynamicGlyph {
     }
 
     static DynamicGlyph find(String text) { return SYMBOLS.get(text); }
+
+    static void register(Map<String, InstrumentDirection.Symbol> target) {
+        for (DynamicGlyph glyph : values()) {
+            String suffix = switch (glyph) {
+                case P -> "Piano";
+                case M -> "Mezzo";
+                case F -> "Forte";
+                case R -> "Rinforzando";
+                case S -> "Sforzando";
+                case N -> "Niente";
+                case FP -> "FortePiano";
+                case FZ -> "Forzando";
+                case SF -> "Sforzando1";
+                case SFP -> "SforzandoPiano";
+                case SFPP -> "SforzandoPianissimo";
+                case SFZ -> "Sforzato";
+                case SFZP -> "SforzatoPiano";
+                case SFFZ -> "SforzatoFF";
+                case RF -> "Rinforzando1";
+                case RFZ -> "Rinforzando2";
+                default -> glyph.name();
+            };
+            target.put("dynamic" + suffix, new InstrumentDirection.Symbol(glyph.code, glyph.width(),
+                    glyph.ascent + glyph.descent, glyph.descent, glyph.left));
+        }
+    }
+
+    private static final DynamicGlyph[] ORDER = values();
+
+    static DynamicGlyph code(int value) {
+        int index = value - P.code;
+        return index >= 0 && index < ORDER.length ? ORDER[index] : null;
+    }
+
+    static String named(String name, String fallback) {
+        var symbol = InstrumentDirection.find(name);
+        var dynamic = symbol == null ? null : code(symbol.code());
+        return dynamic == null ? fallback : dynamic.text;
+    }
+
     double width() { return right - left; }
 }

@@ -150,6 +150,7 @@ java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/
 | --- | --- |
 | `--staves=source` | Default. Use MuseScore’s score-wide style or MusicXML’s written staff visibility |
 | `--staves=all` | Print every staff |
+| `--staves=fit` | Collapse silent staves only on written pages that overflow |
 | `--staves=keep-first` | Print every staff on the first system, then hide empty staves |
 | `--staves=hide-empty` | Hide empty staves from the first system onward |
 
@@ -158,6 +159,14 @@ The layout keeps at least one staff on every system. Notes, directions,
 lyrics, continuing curves and mid-measure signature changes keep a staff
 visible. Rest anchors remain available for playback. The policy applies
 to individual staves, including each hand of a piano part.
+
+For PDF or paged SVG, `--staves=fit` measures each written page after
+ordinary spacing adjustments. When a page still exceeds its margins, the
+engraver tries that page again without silent staves. It protects the
+opening system, braced staves and explicit staff visibility settings.
+With no written page turns it keeps all rows except explicit cutaways
+and hidden staves. Use `StaffVisibility.FIT` in Java. Combine this option
+with `--fit-staff-mm` to try smaller sizes if a page still overflows.
 
 MusicXML `staff-details print-object="no"` can suppress a staff for a
 system. With `print-spacing="no"` the row collapses. With spacing enabled
@@ -1096,7 +1105,7 @@ Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 Three duet editions need additional page turns with silent staves visible.
 They span five, five and six pages here and six pages each in MuseScore.
-With `--staves=keep-first`, they span three, three and five pages. This
+With either `--staves=fit` or `--staves=keep-first`, they span three, three and five pages. This
 matches all written page starts without extra turns in 167 of 168 scores.
 All 497 requested page breaks remain in place. One edition needs two extra turns.
 Adding `--fit-staff-mm=6.5` brings that edition from 7.15 to 6.7 mm and

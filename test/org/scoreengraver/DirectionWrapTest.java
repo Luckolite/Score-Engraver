@@ -5,7 +5,8 @@ import java.util.List;
 import static org.scoreengraver.Score.*;
 
 final class DirectionWrapTest {
-    static void run() {
+    static void run() throws Exception {
+        customDynamics();
         staggeredCues();
         var marks = new Expressions();
         var ink = new ArrayList<Scene.Ink>();
@@ -98,5 +99,43 @@ final class DirectionWrapTest {
 
     private static void require(boolean ok) {
         if (!ok) throw new AssertionError("Direction wrapping");
+    }
+
+    private static void customDynamics() throws Exception {
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                <StaffText><text>sub. <sym>dynamicPP</sym></text></StaffText>
+                <Dynamic><subtype>other-dynamics</subtype><text><sym>dynamicForte</sym> subito</text></Dynamic>
+                <Chord><durationType>quarter</durationType><Note><pitch>64</pitch></Note></Chord>
+                <Dynamic><subtype>other-dynamics</subtype><text><sym>dynamicSforzato</sym></text></Dynamic>
+                <Dynamic><subtype>other-dynamics</subtype></Dynamic>
+                <Dynamic><visible>0</visible><subtype>other-dynamics</subtype><text>hidden</text></Dynamic>
+                <Chord><durationType>quarter</durationType><Note><pitch>66</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>""");
+        var directions = nativeScore.staves().get(0).get(0).directions();
+        require(directions.stream().map(Direction::value).toList().equals(List.of("sub. \ue52b", "\ue522 subito", "sfz")));
+        require(directions.get(1).below() && directions.get(1).mark() == Mark.DYNAMIC);
+        String svg = Svg.render(Layout.engrave(nativeScore, 90), new byte[0]);
+        for (var glyph : List.of(DynamicGlyph.PP, DynamicGlyph.F, DynamicGlyph.SFZ))
+            require(svg.contains("&#" + glyph.code + ";"));
+        for (var glyph : DynamicGlyph.values())
+            require(Metronome.unicode(Character.toString(glyph.code)).equals(glyph.text));
+        var score = TestScores.parse("""
+                <measure><direction><direction-type><dynamics>
+                <other-dynamics smufl="dynamicFortePiano"/>
+                <other-dynamics smufl="unknown">echo</other-dynamics>
+                </dynamics></direction-type></direction>
+                <note><rest/><duration>1</duration><type>quarter</type></note></measure>""");
+        require(score.staves().get(0).get(0).directions().stream().map(Direction::value).toList().equals(List.of("fp", "echo")));
+        for (boolean below : new boolean[]{false, true}) {
+            var marks = new Expressions();
+            var ink = new ArrayList<Scene.Ink>();
+            for (int i = 0; i < 20; i++) marks.add(new Direction(Time.ZERO, Mark.DYNAMIC, "mf", below), 6 + 2.6 * i);
+            marks.finish(ink, 0, 0, 75, 20, 4, 80);
+            var labels = ink.stream().map(Scene.Label.class::cast).toList();
+            require(labels.size() == 20 && labels.stream().map(Scene.Label::y).distinct().count() == 2);
+            double gap = labels.get(1).y() - labels.get(0).y();
+            require(below ? gap > 2.7 : gap < -2.7);
+        }
     }
 }

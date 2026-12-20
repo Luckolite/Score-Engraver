@@ -115,10 +115,12 @@ public final class HarmonyTest {
         denseChart();
         diagramLegend();
         diagramShapes();
+        shapeDimensions();
         barreStyles();
         diagramAlignment();
         diagramSpacing();
         frameDimensions();
+        extendedBoard();
         nativeDiagramStyle();
         nativeNumbers();
         nativeSides("", List.of("V7"));
@@ -238,6 +240,21 @@ public final class HarmonyTest {
             throw new AssertionError("Right-hand fret legend and magnification");
     }
 
+    private static void extendedBoard() throws Exception {
+        String input = """
+                <Score><Style><fretStyleExtended>1</fretStyleExtended><fretFretSpacing>1.3</fretFretSpacing>
+                  <fretOrientation>%d</fretOrientation><fretMag>1.5</fretMag>
+                </Style><FretDiagram><fretOffset>4</fretOffset></FretDiagram></Score>
+                """;
+        for (int direction = 0; direction <= 1; direction++) {
+            var root = Xml.parse(new ByteArrayInputStream(input.formatted(direction).getBytes(StandardCharsets.UTF_8)));
+            var frame = DiagramReader.nativeItem(Xml.children(root, "FretDiagram").get(0), DiagramReader.Defaults.read(root));
+            double length = direction == 0 ? frame.gridHeight() : frame.gridWidth();
+            if (Math.abs(length - 4.5 * 1.3 * 1.5) > 1e-6 || Math.abs(frame.fretCenter(4) - 3.5 * 1.3) > 1e-6)
+                throw new AssertionError("Extended strings must not move fret centers");
+        }
+    }
+
     private static void frameDimensions() throws Exception {
         String xml = """
                 <frame %s><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
@@ -327,6 +344,38 @@ public final class HarmonyTest {
                     || !svg.contains("FretSquare"))
                 throw new AssertionError("Barre appearance and implied stops");
         }
+    }
+
+    private static void shapeDimensions() throws Exception {
+        String input = """
+                <Score><Style><fretStringSpacing>1.1</fretStringSpacing><fretDotSpatiumSize>0.35</fretDotSpatiumSize></Style>
+                  <FretDiagram><fretDiagram>
+                    <string no="0"><marker>circle</marker></string>
+                    <string no="1"><dot fret="2">cross</dot></string>
+                    <string no="2"><dot fret="1">square</dot></string>
+                    <string no="3"><dot fret="3">triangle</dot></string>
+                  </fretDiagram></FretDiagram>
+                </Score>
+                """;
+        var root = Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)));
+        var frame = DiagramReader.nativeItem(Xml.children(root, "FretDiagram").get(0), DiagramReader.Defaults.read(root));
+        var scene = new Scene(20, 20, List.of(new Scene.Diagram(10, 1, "", frame)), List.of());
+        var svg = Xml.parse(new ByteArrayInputStream(Svg.render(scene, new byte[0]).getBytes(StandardCharsets.UTF_8)));
+        int stops = 0;
+        for (var path : Xml.children(svg, "path")) {
+            String tag = path.getAttribute("class");
+            if (!List.of("FretSquare", "FretTriangle", "FretCross").contains(tag)) continue;
+            stops++;
+            var points = path.getAttribute("d").split("[MLZ ]+");
+            var xs = new java.util.DoubleSummaryStatistics();
+            for (int i = 1; i < points.length; i += 2) xs.accept(Double.parseDouble(points[i]));
+            double pen = Double.parseDouble(path.getAttribute("stroke-width"));
+            if (Math.abs(xs.getMax() - xs.getMin() - .35) > 1e-6
+                    || Math.abs(pen - (tag.equals("FretCross") ? .144 : .096)) > 1e-6)
+                throw new AssertionError("Shape dimensions: " + tag);
+        }
+        if (stops != 3 || Math.abs(frame.markerRadius() - .44) > 1e-6)
+            throw new AssertionError("Fret shape and marker scaling");
     }
 
     private static void diagramShapes() throws Exception {

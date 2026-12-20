@@ -25,11 +25,16 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     /** Board measurements in staff spaces, before applying local magnification. */
     public record Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth,
-                           double barreLineWidth, boolean barreSlur) {
+                           double barreLineWidth, boolean barreSlur, boolean extended) {
         static final Geometry DEFAULT = new Geometry(.78, .91, .58, .27);
 
         public Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth) {
             this(stringGap, fretGap, dotDiameter, nutWidth, .85, false);
+        }
+
+        public Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth,
+                        double barreLineWidth, boolean barreSlur) {
+            this(stringGap, fretGap, dotDiameter, nutWidth, barreLineWidth, barreSlur, false);
         }
 
         public Geometry {
@@ -105,12 +110,18 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     double topRule() { return nut && firstFret == 1 ? Math.max(.08, geometry.nutWidth) : .08; }
     double nutInset() { return (topRule() - .08) / 2; }
     double stringSpan() { return geometry.stringGap * (markers.size() - 1); }
-    double fretSpan() { return nutInset() + rows * geometry.fretGap; }
+    // Extended diagrams carry strings half a cell past the final fret rule.
+    double fretSpan() { return nutInset() + (rows + (geometry.extended ? .5 : 0)) * geometry.fretGap; }
     double fretCenter(int row) { return nutInset() + (row - .5) * geometry.fretGap; }
-    double markerRadius() { return Math.max(.1, .4 * geometry.stringGap - .05); }
+    double markerRadius() {
+        // Keep neighboring outlines apart on tightly spaced boards.
+        double gap = geometry.stringGap;
+        return Math.max(.25 * gap, Math.min(.4 * gap, (gap - .12) / 2));
+    }
     double markerOffset() {
-        double gap = geometry.barreSlur && barres.stream().anyMatch(b -> b.fret == 1) ? .62 : .19;
-        return Math.max(.65, topRule() / 2 + markerRadius() + gap);
+        double gap = geometry.barreSlur && barres.stream().anyMatch(b -> b.fret == 1) ? .62 : .20;
+        double offset = topRule() / 2 + markerRadius() + gap;
+        return legend.unplayed.isBlank() || legend.unplayed.equalsIgnoreCase("x") ? offset : Math.max(.65, offset);
     }
     double gridWidth() { return scale * (horizontal ? fretSpan() : stringSpan()); }
     double gridHeight() { return scale * (horizontal ? stringSpan() : fretSpan()); }

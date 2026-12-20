@@ -144,6 +144,31 @@ public final class Pagination {
         return freed > 0 ? new StaffAdjustment(freed / gaps, 0) : null;
     }
 
+    private record WrittenPage(int end, int gaps, double excess) {}
+
+    private static WrittenPage measure(List<SystemBox> systems, int first, double capacity) {
+        int i = first;
+        int gaps = systems.get(i).visibleStaves - 1;
+        double used = systems.get(i++).height();
+        while (i < systems.size() && !systems.get(i).pageBreak) {
+            SystemBox row = systems.get(i++);
+            gaps += row.visibleStaves;
+            used += row.height() + row.minimumGap;
+        }
+        return new WrittenPage(i, gaps, used - capacity);
+    }
+
+    static java.util.BitSet overfull(List<SystemBox> systems, Paper paper) {
+        var compact = new java.util.BitSet();
+        if (systems.stream().skip(1).noneMatch(SystemBox::pageBreak)) return compact;
+        for (int i = 0, page = 0; i < systems.size(); page++) {
+            var written = measure(systems, i, paper.side(page % 2).capacity());
+            if (written.excess > 0) compact.set(i, written.end);
+            i = written.end;
+        }
+        return compact;
+    }
+
     // A written page can be just too tall even at the tightest system gaps.
     // Share the shortfall between staves and systems, using a second layout
     // pass only where the ink envelopes could plausibly absorb the difference.
@@ -152,14 +177,10 @@ public final class Pagination {
         double[] result = null;
         for (int i = 0, page = 0; i < systems.size(); page++) {
             int start = i;
-            int gaps = systems.get(i).visibleStaves - 1;
-            double used = systems.get(i++).height();
-            while (i < systems.size() && !systems.get(i).pageBreak) {
-                SystemBox row = systems.get(i++);
-                gaps += row.visibleStaves;
-                used += row.height() + row.minimumGap;
-            }
-            double excess = used - paper.side(page % 2).capacity();
+            var written = measure(systems, i, paper.side(page % 2).capacity());
+            i = written.end;
+            double excess = written.excess;
+            int gaps = written.gaps;
             if (gaps <= 0 || excess <= 0 || excess > 1.5 * gaps) continue;
             // Some staves hit a clearance floor before absorbing their share.
             // In a single correction pass, assign the residual to system gaps.

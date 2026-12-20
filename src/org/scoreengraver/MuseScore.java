@@ -30,6 +30,7 @@ final class MuseScore {
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         int keyNaturals = children(styles, "Style").stream().mapToInt(s -> number(s, "keySigNaturals", 0))
                 .findFirst().orElse(0);
+        var keySpacing = KeySignature.Spacing.nativeScore(styles);
         boolean firstTabOnly = children(styles, "Style").stream()
                 .noneMatch(s -> number(s, "hideTabClefAfterFirst", 1) == 0);
         var courtesy = new Courtesy(true, true, true);
@@ -73,6 +74,7 @@ final class MuseScore {
             state.track.meterStyle(meterStyle);
             state.concert = concert;
             state.keyNaturals = keyNaturals;
+            state.keySpacing = keySpacing;
             state.changes = changes.get(staff);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
@@ -156,6 +158,7 @@ final class MuseScore {
         private final java.util.Set<String> ottavas = new java.util.HashSet<>();
         private int barIndex;
         private int keyNaturals;
+        private KeySignature.Spacing keySpacing = KeySignature.Spacing.DEFAULT;
 
         private final Harmony.Defaults harmonyDefaults;
         private final Directions.NativeStyle directionStyle;
@@ -371,7 +374,7 @@ final class MuseScore {
                     int key = number(item, "concertKey", number(item, "accidental", 0));
                     // Saved written signatures can differ even after a change to a unison instrument.
                     int written = concert ? key : number(item, "actualKey", key);
-                    track.key(cursor, KeySignature.nativeScore(written, keyNaturals, item));
+                    track.key(cursor, KeySignature.nativeScore(written, keyNaturals, item, keySpacing));
                 }
             }
         }

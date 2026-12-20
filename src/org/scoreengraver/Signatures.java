@@ -253,15 +253,15 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private double keyWidth() {
         if (!key()) return 0;
+        int count = Math.abs(current.fifths());
         double signs = current.key().steps().isEmpty() && current.key().octaves().isEmpty()
-                ? KEY_SLOT * Math.abs(current.fifths()) : drawFifths(null, 0, 0);
+                ? KEY_SLOT * count + Math.max(0, count - 1) * current.key().spacing().adjustment()
+                : drawFifths(null, 0, 0);
         return naturalWidth() + signs;
     }
 
     private double naturalWidth() {
         if (previous == null) return 0;
-        if (previous.key().steps().isEmpty() && previous.key().octaves().isEmpty() && current.key().octaves().isEmpty())
-            return KEY_SLOT * cancellations();
         return drawNaturals(null, 0, 0);
     }
     private double meterWidth() {
@@ -298,8 +298,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             };
         } else if (current.fifths() != 0 && cancellations() == 0) {
             boolean sharp = current.fifths() > 0;
-            meterLeft = keyLeft + (Math.abs(current.fifths()) - 1) * (sharp ? 1.1 : 1.11)
-                    + (sharp ? 1.92 : 1.76);
+            double stride = (sharp ? 1.1 : 1.11) + current.key().spacing().adjustment();
+            meterLeft = keyLeft + (Math.abs(current.fifths()) - 1) * stride + (sharp ? 1.92 : 1.76);
         } else meterLeft = keyLeft + keyWidth() + .75;
         meterLeft += spacing.timeShift(hasClef, keyWidth() > 0);
         MeterLayout.draw(ink, current.meter(), meterLeft - .6, top + height / 2);
@@ -345,13 +345,39 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         }
         int old = explicit == null ? previous.fifths() : explicit;
         int first = Math.abs(old) - count;
+        var spacing = current.key().spacing();
+        if (current.fifths() != 0 && current.key().trailing(previous.fifths())) {
+            // When naturals follow a reduced signature, the two groups share
+            // a wider gap. A rising interval lets the second sign nest.
+            int last = Math.abs(current.fifths()) - 1;
+            double left = traditionalHeight(current.fifths(), last, current.key().octave(last + 1, false));
+            double right = traditionalHeight(old, first, current.key().octave(1, true));
+            double adjustment = (current.fifths() > 0 ? .48 : .30) + 2 * spacing.adjustment();
+            if (left - right >= 1.5 && left < 5 && right > -1)
+                adjustment -= Math.min(.55, 2 * spacing.accidental());
+            else adjustment = Math.max(-.1, adjustment);
+            x += adjustment;
+        }
+        double priorY = Double.NaN;
         for (int i = first; i < Math.abs(old); i++) {
             Integer octave = current.key().octave(i - first + 1, true);
             if (octave == null && old == previous.fifths()) octave = previous.key().octave(i + 1, false);
-            x += drawSign(ink, 0xe261, x, top, traditionalHeight(old, i, octave));
-            x += KEY_SLOT;
+            double y = traditionalHeight(old, i, octave);
+            if (i > first) {
+                // A rising fifth leaves room for the stems to interlock.
+                // Limit the overlap for tightly spaced natural signs.
+                double kern = priorY - y >= 2 && y > -1 && priorY < 5 ? .55 : 0;
+                x += Math.max(.33, Accidental.advance(0xe261) + spacing.natural() - kern);
+            }
+            x += drawSign(ink, 0xe261, x, top, y);
+            priorY = y;
         }
-        return x;
+        if (current.fifths() != 0 && !beforeBarline() && !current.key().trailing(previous.fifths())) {
+            double next = traditionalHeight(current.fifths(), 0, current.key().octave(1, false));
+            boolean nestSharp = current.fifths() > 0 && priorY - next >= 2 && priorY < 5 && next > -1;
+            return x + Accidental.advance(0xe261) + Math.max(0, 2 * spacing.accidental() - (nestSharp ? .18 : 0));
+        }
+        return x + KEY_SLOT;
     }
 
     private double drawFifths(List<Ink> ink, double x, double top) {
@@ -359,6 +385,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         int code = sharp ? 0xe262 : 0xe260;
         double step = Accidental.advance(code) + (sharp ? .1 : .2);
         for (int i = 0; i < Math.abs(current.fifths()); i++) {
+            if (i > 0) x += current.key().spacing().adjustment();
             Integer octave = current.key().octave(i + 1, false);
             x += drawSign(ink, code, x, top, traditionalHeight(current.fifths(), i, octave));
             x += step;

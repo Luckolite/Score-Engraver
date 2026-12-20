@@ -8,7 +8,32 @@ import static org.scoreengraver.Xml.*;
 
 /** Tonal key and the notation requested when entering it. */
 public record KeySignature(int fifths, Naturals naturals, Integer cancelled, List<KeyStep> steps, boolean hidden,
-                           List<Octave> octaves) {
+                           List<Octave> octaves, Spacing spacing) {
+    public KeySignature(int fifths, Naturals naturals, Integer cancelled, List<KeyStep> steps, boolean hidden,
+                        List<Octave> octaves) {
+        this(fifths, naturals, cancelled, steps, hidden, octaves, Spacing.DEFAULT);
+    }
+
+    public record Spacing(double accidental, double natural) {
+        static final Spacing DEFAULT = new Spacing(.3, .4);
+
+        public Spacing {
+            if (!(accidental >= 0 && natural >= 0 && Double.isFinite(accidental + natural)))
+                throw new IllegalArgumentException("Invalid key spacing");
+        }
+
+        static Spacing nativeScore(Element root) {
+            for (var style : children(root, "Style")) {
+                double a = decimal(style, "keysigAccidentalDistance", DEFAULT.accidental);
+                double n = decimal(style, "keysigNaturalDistance", DEFAULT.natural);
+                if (a >= 0 && n >= 0 && Double.isFinite(a + n)) return new Spacing(a, n);
+            }
+            return DEFAULT;
+        }
+
+        double adjustment() { return accidental - DEFAULT.accidental; }
+    }
+
     /** One-based position in the current or cancelling signature, in printed order. */
     public record Octave(int number, int octave, boolean cancel) {
         public Octave {
@@ -47,6 +72,7 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
         steps = List.copyOf(steps);
         octaves = List.copyOf(octaves);
         Objects.requireNonNull(naturals);
+        Objects.requireNonNull(spacing);
         if (fifths < -7 || fifths > 7 || cancelled != null && (cancelled < -7 || cancelled > 7))
             throw new IllegalArgumentException("Unsupported key signature");
     }
@@ -56,6 +82,10 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
     }
 
     static KeySignature nativeScore(int fifths, int style, Element item) {
+        return nativeScore(fifths, style, item, Spacing.DEFAULT);
+    }
+
+    static KeySignature nativeScore(int fifths, int style, Element item, Spacing spacing) {
         var mode = switch (style) {
             case 1 -> Naturals.BEFORE;
             case 2 -> Naturals.AFTER;
@@ -63,8 +93,8 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
         };
         boolean hidden = item != null && "0".equals(text(item, "visible"));
         if (item != null && has(item, "CustDef"))
-            return new KeySignature(0, mode, null, KeyStep.nativeScore(item, fifths), hidden);
-        return new KeySignature(fifths, mode, null, List.of(), hidden);
+            return new KeySignature(0, mode, null, KeyStep.nativeScore(item, fifths), hidden, List.of(), spacing);
+        return new KeySignature(fifths, mode, null, List.of(), hidden, List.of(), spacing);
     }
 
     static KeySignature musicXml(Element key) {

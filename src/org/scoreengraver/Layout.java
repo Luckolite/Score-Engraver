@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import static org.scoreengraver.HorizontalLayout.*;
 import static org.scoreengraver.Score.*;
@@ -50,15 +51,22 @@ public final class Layout {
     }
 
     static Prepared prepare(Score score, Paper paper) {
+        Prepared full = prepare(score, paper, null);
+        if (score.visibility() != StaffVisibility.FIT || score.staves().size() == 1) return full;
+        BitSet compact = Pagination.overfull(full.boxes(), paper);
+        return compact.isEmpty() ? full : prepare(score, paper, compact);
+    }
+
+    private static Prepared prepare(Score score, Paper paper, BitSet compact) {
         Layout layout = new Layout(score, 10, paper.systemArea());
-        Scene scene = layout.systems(paper.width(), true, null, null);
+        Scene scene = layout.systems(paper.width(), true, null, null, compact);
         var adjustments = Pagination.staffAdjustments(layout.boxes, paper, score.systemLayout(), layout.staffDistance - 4);
         double[] compression = null;
         for (int pass = 0; pass < 2; pass++) {
             compression = Pagination.compression(layout.boxes, paper, compression);
             if (compression == null && (pass > 0 || adjustments == null)) break;
             layout = new Layout(score, 10, paper.systemArea());
-            scene = layout.systems(paper.width(), true, compression, adjustments);
+            scene = layout.systems(paper.width(), true, compression, adjustments, compact);
         }
         return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering(), score.systemLayout());
     }
@@ -73,7 +81,7 @@ public final class Layout {
     }
 
     public static Scene engrave(Score score, double width) {
-        return new Layout(score, 16, Paper.A4).systems(width, false, null, null);
+        return new Layout(score, 16, Paper.A4).systems(width, false, null, null, null);
     }
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span,
@@ -152,7 +160,8 @@ public final class Layout {
         return lyrics.draw(ink, extent, left, right);
     }
 
-    private Scene systems(double width, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments) {
+    private Scene systems(double width, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments,
+                          BitSet compact) {
         if (!Double.isFinite(width) || width < 30) throw new StaffFit.NoRoom("Page too narrow");
         var horizontal = new HorizontalLayout(score, paper, rests, arpeggios, labelShift);
         var grids = horizontal.measure();
@@ -186,7 +195,9 @@ public final class Layout {
             double left = plan.left(), header = plan.header();
             double scale = horizontal.justify(grids, first, end, plan, header, lyrics, shared);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
-            var required = new java.util.BitSet(count);
+            if (compact != null && first > 0 && compact.get(boxes.size()))
+                score.visibility().collapse(score, first, end, curves, expressions, lyrics, visible);
+            var required = new BitSet(count);
             bridges.show(required, first, end);
             visible.or(required);
             var sections = new StaffSections(score, first, end, visible, required);
@@ -194,7 +205,7 @@ public final class Layout {
             int openingCount = opening.cardinality();
             boolean openingRule = score.systemLayout().openingRules().show(openingCount);
             var occupied = (java.util.BitSet) visible.clone();
-            boolean authored = score.visibility() == StaffVisibility.AUTHORED;
+            boolean authored = StaffSections.authored(score);
             if (authored) {
                 for (int staff = 0; staff < count; staff++) {
                     if (score.systemLayout().display(staff, first, end) == SystemLayout.StaffDisplay.CUTAWAY)

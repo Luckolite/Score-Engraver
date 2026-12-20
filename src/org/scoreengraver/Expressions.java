@@ -14,18 +14,24 @@ import static org.scoreengraver.Score.Mark.*;
 final class Expressions {
     static final double HEADER_PADDING = 2;
     private record Dynamic(double at, double left, double right, double baseline) {
-        static Dynamic place(Located item, List<Ink> ink, List<Range> ranges,
+        static Dynamic place(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
                              double left, double right, double top, double height) {
             Direction d = item.direction;
             var glyph = DynamicGlyph.find(d.value());
-            double width = glyph == null ? TextMetrics.ems(d.value()) * 2.2 : glyph.width();
+            var first = glyph == null && !d.value().isEmpty() ? InstrumentDirection.glyph(d.value().charAt(0)) : null;
+            double inset = first == null ? 0 : Math.max(0, -first.left()) * Metronome.SIZE / 4;
+            double width = glyph == null ? TextMetrics.ems(d.value()) * 2.2
+                    + InstrumentDirection.extraWidth(d.value(), 2.2) + inset : glyph.width();
             // Keep the onset for matching wedges, but inset the printed sign from a joined rule.
             double x = Math.max(left - 1, Math.min(right - width, Math.max(item.minimumX, item.x - width / 2)));
-            double edge = edge(ranges, x, x + width, d.below(), top, height);
-            double ascent = glyph == null ? 1.65 : glyph.ascent;
-            double descent = glyph == null ? .65 : glyph.descent;
+            double edge = edge(ranges, x, x + width, d.below(), top, height, rows);
+            double ascent = glyph == null ? Math.max(1.65, Metronome.ascent(d.value())) : glyph.ascent;
+            double descent = glyph == null ? Math.max(.65, InstrumentDirection.descent(d.value())) : glyph.descent;
+            double gap = d.below() ? Math.max(.4, 2.05 - ascent) : Math.max(.4, 1 - descent);
+            edge = cueEdge(ranges, rows, x, x + width, d.below(), edge, ascent + descent, gap);
             double y = d.below() ? edge + Math.max(2.05, ascent + .4) : edge - Math.max(1, descent + .4);
-            ink.add(new Label(DYNAMIC, d.content(), glyph == null ? x : x - glyph.left, y, d.style()));
+            ink.add(new Label(DYNAMIC, d.content(), glyph == null ? x + inset : x - glyph.left, y, d.style()));
+            rows.set(ranges.size());
             ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + descent));
             return new Dynamic(item.x, x, x + width, y);
         }
@@ -158,7 +164,7 @@ final class Expressions {
             if (!figures.continues()) figures = null;
         }
         Dynamic above = null, below = null;
-        BitSet cueRows = null;
+        BitSet cueRows = null, dynamicRows = null;
         open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true, null));
         for (int index = 0; index < items.size(); index++) {
             Located item = items.get(index);
@@ -168,7 +174,8 @@ final class Expressions {
             if (dynamic != null && dynamic.at != item.x) dynamic = null;
             switch (d.mark()) {
                 case DYNAMIC -> {
-                    var sign = Dynamic.place(item, ink, ranges, left, right, top, height);
+                    if (dynamicRows == null) dynamicRows = new BitSet();
+                    var sign = Dynamic.place(item, ink, ranges, dynamicRows, left, right, top, height);
                     if (d.below()) below = sign;
                     else above = sign;
                 }

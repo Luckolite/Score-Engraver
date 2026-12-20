@@ -150,7 +150,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 ## Benchmarks
 
 A local replay checked **184 scores** and **155,587 event anchors**. All 4,399 written system breaks matched.
-At default settings, three scores needed extra page turns. Combining [staff fitting](docs/README.md#staff-height) with `--staves=keep-first` preserved all 497 written turns without adding any.
+At default settings, three scores needed extra page turns. Combining [staff fitting](docs/README.md#staff-height) with `--staves=fit` preserved all 497 written turns without adding any. This mode looks for silent staves only on pages that overflow.
 
 <details>
 <summary>See all results, differences and comparison limits</summary>
@@ -160,8 +160,8 @@ At default settings, three scores needed extra page turns. Combining [staff fitt
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
 | Written system breaks | 181/181 scores matched | All 4,399 breaks at their original measures, with no added systems |
 | Written page turns | 165/168 scores matched | All 497 turns preserved, with 7 additional turns across 3 scores |
-| Written turns with [fitted staff height](docs/README.md#staff-height) | 168/168 scores matched | All 497 turns with `--staves=keep-first --fit-staff-mm=6.5` |
-| Written turns with [empty staves hidden](docs/README.md#empty-staves) | 167/168 scores matched | All 497 turns preserved, with 2 additional turns in 1 score using `--staves=keep-first` |
+| Written turns with [fitted staff height](docs/README.md#staff-height) | 168/168 scores matched | All 497 turns with `--staves=fit --fit-staff-mm=6.5` |
+| Written turns with [empty staves hidden](docs/README.md#empty-staves) | 167/168 scores matched | All 497 turns preserved, with 2 additional turns in 1 score using `--staves=fit` |
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
 | Slur geometry | 4,390/4,390 passed | Arch height, curvature and clearance from noteheads, stems and beams |
 | Tie geometry | 4,509/4,509 passed | Same curve checks plus proximity to dots, accidentals and staff lines |

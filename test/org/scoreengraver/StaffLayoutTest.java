@@ -222,6 +222,24 @@ final class StaffLayoutTest {
         var compact = score.withStaffVisibility(StaffVisibility.HIDE_EMPTY);
         check(Layout.prepare(full, full.paper()).boxes().stream().allMatch(row -> row.visibleStaves() == 2),
                 "restore all silent staves despite native style");
+        String page = bar.replace(">line<", ">page<");
+        var fitting = Main.applyStaves(nativeScore("<museScore><Score><Staff id='1'>"
+                + bar.formatted(rest) + page.formatted(rest) + bar.formatted(rest)
+                + "</Staff><Staff id='2'>" + bar.formatted(note) + page.formatted(note) + bar.formatted(note)
+                + "</Staff></Score></museScore>"), "--staves=fit");
+        var tight = new Paper(100, 42, 4, 4, 4, 4, 1.75);
+        var fitted = Layout.prepare(fitting, tight);
+        check(fitted.boxes().stream().map(Pagination.SystemBox::visibleStaves).toList()
+                .equals(java.util.List.of(2, 1, 2)), "only collapse rests on an overfull written page");
+        check(fitted.pages().size() == 2 && fitted.scene().anchors().size() == 6, "fit without losing rest anchors");
+        check(Layout.prepare(fitting, Paper.A4).boxes().stream().allMatch(row -> row.visibleStaves() == 2),
+                "leave roomy pages intact");
+        check(Layout.prepare(full.withStaffVisibility(StaffVisibility.FIT), tight).boxes().stream()
+                .allMatch(row -> row.visibleStaves() == 2), "automatic turns alone never collapse empty staves");
+        var piano = new Score(fitting.staves(), java.util.List.of(new Group(0, 1, Join.BRACE)), java.util.Set.of(),
+                tight, fitting.form(), fitting.credits(), fitting.numbering(), fitting.names(), StaffVisibility.FIT);
+        check(Layout.prepare(piano, tight).boxes().stream().allMatch(row -> row.visibleStaves() == 2),
+                "keep both hands of a braced grand staff");
         var reduced = Layout.prepare(compact, compact.paper());
         check(reduced.boxes().stream().allMatch(row -> row.visibleStaves() == 1)
                 && reduced.scene().anchors().size() == 6, "hide silent staves including opening");

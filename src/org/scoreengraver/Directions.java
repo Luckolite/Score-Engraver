@@ -29,7 +29,8 @@ final class Directions {
                     case "dynamics" -> {
                         for (Element symbol : children(item, null)) {
                             String value = symbol.getTagName().equals("other-dynamics")
-                                    ? symbol.getTextContent() : symbol.getTagName();
+                                    ? DynamicGlyph.named(symbol.getAttribute("smufl"), symbol.getTextContent())
+                                    : symbol.getTagName();
                             add(result, time, DYNAMIC, value, placement);
                         }
                     }
@@ -202,7 +203,21 @@ final class Directions {
                     add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
                 else StringTechnique.nativeItem(item, time, result);
             }
-            case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
+            case "Dynamic" -> {
+                String subtype = text(item, "subtype");
+                if (has(item, "text")) {
+                    var style = TextStyle.standard(DYNAMIC);
+                    var words = NativeText.read(item, style);
+                    if (!words.value().isEmpty()) {
+                        var glyph = words.value().length() == 1 ? DynamicGlyph.code(words.value().charAt(0)) : null;
+                        if (glyph != null) add(result, time, DYNAMIC, glyph.text, placement);
+                        else addWords(result, time, DYNAMIC, words, placement, style);
+                        return;
+                    }
+                }
+                if (!subtype.equals("other-dynamics") && !subtype.equals("other"))
+                    add(result, time, DYNAMIC, subtype, placement);
+            }
             case "InstrumentChange" -> {
                 TextStyle base = TextStyle.standard(INSTRUMENT_CHANGE);
                 addWords(result, time, INSTRUMENT_CHANGE, NativeText.read(item, base), placement, base);

@@ -17,6 +17,7 @@ final class KeySignatureTest {
         customKeys();
         keyOctaves();
         clefRegisters();
+        signSpacing();
         expect(nativeScene(0, -1), FLAT);
         expect(nativeScene(1, -1), NATURAL, NATURAL, FLAT);
         expect(nativeScene(2, -1), FLAT, NATURAL, NATURAL);
@@ -36,6 +37,27 @@ final class KeySignatureTest {
             Scene split = xmlScene(side, true);
             if (keys(split).stream().filter(g -> g.code() == NATURAL).count() != 2)
                 throw new AssertionError("Courtesy naturals must appear exactly once");
+        }
+    }
+
+    private static void signSpacing() throws Exception {
+        String xml = """
+                <museScore><Score><Style><keySigNaturals>2</keySigNaturals>
+                <keysigAccidentalDistance>%s</keysigAccidentalDistance><keysigNaturalDistance>%s</keysigNaturalDistance>
+                </Style><Staff id="1"><Measure><voice><KeySig><concertKey>7</concertKey></KeySig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure>
+                <Measure><voice><KeySig><concertKey>2</concertKey></KeySig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        for (double gap : List.of(.3, .8)) for (double natural : List.of(0., .4, .9)) {
+            var score = MuseScore.read(Xml.parse(stream(xml.formatted(gap, natural))), null);
+            var signs = keys(Layout.engrave(score, 140));
+            // Two sharps, then five naturals. The second rising fifth is compact.
+            if (signs.size() != 14 || Math.abs(signs.get(1).x() - signs.get(0).x() - (.8 + gap)) > .01
+                    || Math.abs(signs.get(9).x() - signs.get(8).x() - (.43 + 2 * gap)) > .01
+                    || Math.abs(signs.get(10).x() - signs.get(9).x() - (.68 + natural)) > .01
+                    || Math.abs(signs.get(12).x() - signs.get(11).x() - Math.max(.33, .13 + natural)) > .01)
+                throw new AssertionError("Key spacing must follow the sign pair and staff interval");
         }
     }
 

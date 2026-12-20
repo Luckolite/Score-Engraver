@@ -21,6 +21,7 @@ public final class Main {
     static Score applyStaves(Score score, String option) {
         return switch (option) {
             case "--staves=source" -> score;
+            case "--staves=fit" -> score.withStaffVisibility(StaffVisibility.FIT);
             case "--staves=all" -> score.withStaffVisibility(StaffVisibility.ALL);
             case "--staves=hide-empty" -> score.withStaffVisibility(StaffVisibility.HIDE_EMPTY);
             case "--staves=keep-first" -> score.withStaffVisibility(StaffVisibility.KEEP_FIRST_SYSTEM);
@@ -30,7 +31,7 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3)
-            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--staff-mm=height|--fit-staff-mm=minimum] [--staves=source|all|hide-empty|keep-first] [--reflow=source|pages|all] [--reset-stretch] [--turns=source|rests] [--fill=mode] [--last-system=source|justify|ragged]");
+            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--staff-mm=height|--fit-staff-mm=minimum] [--staves=source|all|hide-empty|keep-first|fit] [--reflow=source|pages|all] [--reset-stretch] [--turns=source|rests] [--fill=mode] [--last-system=source|justify|ragged]");
         boolean paged = false, resetStretch = false;
         Reflow reflow = Reflow.SOURCE;
         Pagination.Turns turns = Pagination.Turns.SOURCE;
@@ -69,6 +70,8 @@ public final class Main {
         var score = reflow.apply(input, resetStretch);
         byte[] font = Files.readAllBytes(Path.of(args[1]));
         boolean pdf = args[2].toLowerCase(java.util.Locale.ROOT).endsWith(".pdf");
+        if (!paged && !pdf && score.visibility() == StaffVisibility.FIT)
+            throw new IllegalArgumentException("Fitting empty staves requires PDF output or --pages");
         if (!paged && !pdf && turns != Pagination.Turns.SOURCE)
             throw new IllegalArgumentException("Page turns require PDF output or --pages");
         if (!paged && !pdf && fill != Pagination.Fill.SOURCE)

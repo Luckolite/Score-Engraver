@@ -39,7 +39,8 @@ final class StaffSections {
     }
 
     static boolean authored(Score score) {
-        return score.visibility() == StaffVisibility.AUTHORED && !score.systemLayout().staffDisplay().isEmpty();
+        return !score.systemLayout().staffDisplay().isEmpty()
+                && (score.visibility() == StaffVisibility.AUTHORED || score.visibility() == StaffVisibility.FIT);
     }
 
     static boolean reentry(Score score, int staff, int bar) {

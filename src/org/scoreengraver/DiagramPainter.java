@@ -60,18 +60,17 @@ final class DiagramPainter {
             double y = row == 0 ? top : top + frame.nutInset() + row * frame.geometry().fretGap();
             pen.segment(left - .04, y, right + .04, y, row == 0 ? frame.topRule() : .08);
         }
-        double markerY = top - frame.markerOffset();
+        double markerY = top - frame.markerOffset(), radius = frame.markerRadius();
         for (int i = 0; i < frame.markers().size(); i++) {
             double x = left + i * frame.geometry().stringGap(), y = markerY;
             pen.segment(x, top, x, bottom, .08);
-            double radius = frame.markerRadius();
             switch (frame.markers().get(i)) {
                 case OPEN -> capsule(pen, x, x, y, radius, false);
                 case MUTED -> {
                     String mark = frame.legend().unplayed();
                     if (mark.equalsIgnoreCase("x")) {
-                        pen.segment(x - radius, y - radius, x + radius, y + radius, .1);
-                        pen.segment(x - radius, y + radius, x + radius, y - radius, .1);
+                        pen.segment(x - radius, y - radius, x + radius, y + radius, Math.min(radius, .096));
+                        pen.segment(x - radius, y + radius, x + radius, y - radius, Math.min(radius, .096));
                     } else if (!mark.isBlank()) {
                         double room = Math.min(.69, .9 * frame.geometry().stringGap());
                         double size = Math.min(1.05, room / TextMetrics.ems(mark));
@@ -86,31 +85,37 @@ final class DiagramPainter {
             double x = left + d.string() * frame.geometry().stringGap();
             double y = top + frame.fretCenter(d.fret());
             double r = frame.geometry().dotDiameter() / 2;
+            // Non-round stops use the same diameter as circles. Cap the pen
+            // weight only when the dot itself becomes too small to read.
+            double weight = Math.min(.096, r * .6);
             switch (d.shape()) {
                 case ROUND -> capsule(pen, x, x, y, r, true);
                 case CROSS -> {
-                    pen.begin("FretCross", .48 * r, false, false);
-                    pen.move(x - .8 * r, y - .8 * r);
-                    pen.line(x + .8 * r, y + .8 * r);
-                    pen.move(x - .8 * r, y + .8 * r);
-                    pen.line(x + .8 * r, y - .8 * r);
+                    pen.begin("FretCross", weight * 1.5, false, false);
+                    pen.move(x - r, y - r);
+                    pen.line(x + r, y + r);
+                    pen.move(x - r, y + r);
+                    pen.line(x + r, y - r);
                     pen.end();
                 }
                 case SQUARE -> {
-                    pen.begin("FretSquare", .38 * r, false, false);
-                    pen.move(x - .83 * r, y - .83 * r);
-                    pen.line(x + .83 * r, y - .83 * r);
-                    pen.line(x + .83 * r, y + .83 * r);
-                    pen.line(x - .83 * r, y + .83 * r);
+                    pen.begin("FretSquare", weight, false, false);
+                    pen.move(x - r, y - r);
+                    pen.line(x + r, y - r);
+                    pen.line(x + r, y + r);
+                    pen.line(x - r, y + r);
                     pen.close();
                     pen.end();
                 }
                 case TRIANGLE -> {
-                    pen.begin("FretTriangle", .38 * r, false, false);
+                    pen.begin("FretTriangle", weight, false, false);
+                    // Separate sides avoid a miter through the fret rule.
+                    pen.move(x - r, y + r);
+                    pen.line(x, y - r);
                     pen.move(x, y - r);
-                    pen.line(x + .96 * r, y + .8 * r);
-                    pen.line(x - .96 * r, y + .8 * r);
-                    pen.close();
+                    pen.line(x + r, y + r);
+                    pen.move(x + r, y + r);
+                    pen.line(x - r, y + r);
                     pen.end();
                 }
             }
@@ -159,7 +164,7 @@ final class DiagramPainter {
     // A barre is a dot extended horizontally between two string centers.
     private static void capsule(Drawing pen, double left, double right, double y, double r, boolean fill) {
         double k = .55228475 * r;
-        pen.begin("FretDiagram", fill ? 0 : .09, fill, false);
+        pen.begin("FretDiagram", fill ? 0 : Math.min(r, .096), fill, false);
         pen.move(left, y - r);
         if (right > left) pen.line(right, y - r);
         pen.cubic(right + k, y - r, right + r, y - k, right + r, y);
