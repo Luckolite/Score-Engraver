@@ -401,12 +401,14 @@ public final class MusicXml {
                     marks.add(Articulations.placed(name, side));
                 }
             }
-        List<String> beams = children(e, "beam").stream().map(Node::getTextContent).toList();
+        var beamTags = children(e, "beam");
+        List<String> beams = beamTags.stream().map(Node::getTextContent).toList();
         BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
         return new Event(onset, duration, voice, step, alter, Accidental.musicXml(e),
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
-                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, size, HeadParentheses.musicXml(e)));
+                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, size, HeadParentheses.musicXml(e),
+                        BeamShape.musicXml(beamTags)));
     }
 }

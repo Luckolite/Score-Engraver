@@ -219,6 +219,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double start = first.axis();
         double slope = last.x == first.x ? 0 : Math.max(-.22, Math.min(.22,
                 (last.edge(sign) - first.edge(sign)) * .5 / (last.x - first.x)));
+        BeamShape shape = first.note.style().beamShape();
+        if (shape.flat()) slope = 0;
         boolean pair = TremoloLayout.alternating(group);
         if (pair && last.x != first.x) {
             // Alternating strokes stay nearly level even across large leaps.
@@ -227,17 +229,25 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         }
         double baseline = sign * Double.POSITIVE_INFINITY;
         double beamSize = first.size;
+        for (Stem s : group) beamSize = Math.max(beamSize, s.size);
         for (Stem s : group) {
-            beamSize = Math.max(beamSize, s.size);
             double length = Math.max(stemLength(s, group.size() > 1, top),
                     TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
+            if (!pair && group.size() > 1 && shape.expanded())
+                length = Math.max(length, 2.35 * s.size + shape.clearance(levels(s), beamSize));
             double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
         if (!pair && group.size() > 1) {
+            var heights = shape.heights();
+            double left = start - first.width() / 2, right = last.axis() + last.width() / 2;
+            if (heights != null && right > left) {
+                slope = (heights.end() - heights.start()) / (right - left);
+                baseline = top + heights.start() + slope * (start - left) - sign * .25 * beamSize;
+            }
             int strips = ink.size();
             drawBeams(ink, group, sign, start, slope, baseline, beamSize);
-            if (!signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
+            if (heights == null && !signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
         }
         // Bury the stem tips in the primary strip so sloping beams have clean corners.
         double inset = group.size() > 1 && !pair ? sign * .25 * beamSize : 0;
@@ -268,6 +278,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
 
     static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline, double beamSize) {
         int depth = group.stream().mapToInt(Notation::levels).max().orElseThrow();
+        Stem first = group.get(0), lastStem = group.get(group.size() - 1);
+        BeamShape shape = first.note.style().beamShape();
+        double left = first.axis() - first.width() / 2, right = lastStem.axis() + lastStem.width() / 2;
         for (int level = 0; level < depth; level++) {
             for (int i = 0; i < group.size(); i++) {
                 Stem s = group.get(i);
@@ -290,8 +303,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 x += (type.equals("backward hook") ? .5 : -.5) * s.width();
                 double y = baseline + slope * (x - start);
                 int side = level == 0 ? sign : s.direction;
-                double edge = y + (side == sign ? 0 : sign * .5 * beamSize) + side * level * .78 * beamSize;
-                ink.add(new Beam(x, edge, end, edge + slope * (end - x), side * .5 * beamSize));
+                double gap = side * level * BeamShape.GAP * beamSize;
+                double base = y + (side == sign ? 0 : sign * .5 * beamSize);
+                double edge = base + gap * shape.growthAt(x, left, right);
+                double tip = base + gap * shape.growthAt(end, left, right) + slope * (end - x);
+                ink.add(new Beam(x, edge, end, tip, side * .5 * beamSize));
             }
         }
     }

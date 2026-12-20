@@ -24,7 +24,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks, including [unequal staff sizes](examples/mixed-cross.musicxml).
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
-- **[Pitch and rhythm](examples/changes.musicxml)** — Place chords, rests, accidentals, [cue notes](examples/cue-notes.musicxml), grace notes and beams around changes in clef, key and meter, including [mixed denominators](examples/composite-meter.musicxml).
+- **[Pitch and rhythm](examples/changes.musicxml)** — Place chords, rests, accidentals, [cue notes](examples/cue-notes.musicxml), grace notes and [feathered beams](examples/feathered-beams.musicxml) around changes in clef, key and meter, including [mixed denominators](examples/composite-meter.musicxml).
 - **[Accidentals](examples/accidentals.musicxml)** — Keep reminders in parentheses or brackets, space stacked signs beside chords and follow ties across barlines.
 - **[Unisons in two voices](examples/unisons.musicxml)** — Share a head for matching notes and separate conflicting spellings such as F and F♯ at the same beat.
 - **[Quarter tones](examples/microtones.musicxml)** — Engrave quarter-tone and three-quarter-tone sharps and flats in MusicXML and MuseScore scores.

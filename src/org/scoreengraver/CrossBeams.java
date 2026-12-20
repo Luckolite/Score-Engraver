@@ -13,9 +13,9 @@ final class CrossBeams {
     private record Key(int bar, Score.BeamLink link) {}
     private record Placed(int staff, double top, Stem stem) {}
 
-    private static double limit(Stem stem, double beamSize) {
+    private static double limit(Stem stem, double beamSize, BeamShape shape) {
         int side = stem.direction();
-        return stem.edge(side) - side * (2.35 * stem.size() + .78 * (Notation.levels(stem) - 1) * beamSize);
+        return stem.edge(side) - side * (2.35 * stem.size() + shape.clearance(Notation.levels(stem), beamSize));
     }
 
     private final Map<Key, List<Placed>> groups = new LinkedHashMap<>();
@@ -45,11 +45,12 @@ final class CrossBeams {
         }
         stems.sort(Comparator.comparingDouble(Stem::x));
         double start = stems.get(0).axis();
-        double slope = fitSlope(stems);
+        BeamShape shape = stems.get(0).note().style().beamShape();
+        double slope = shape.flat() ? 0 : fitSlope(stems);
         double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
         double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
         for (Stem s : stems) {
-            double intercept = limit(s, beamSize) - slope * (s.axis() - start);
+            double intercept = limit(s, beamSize, shape) - slope * (s.axis() - start);
             if (s.direction() < 0) above = Math.max(above, intercept);
             else below = Math.min(below, intercept);
         }

@@ -1322,6 +1322,7 @@ public final class Regression {
         SlashTest.run();
         CueTest.run();
         HeadParenthesesTest.run();
+        BeamShapeTest.run();
         phraseBreaks();
         keepMeasures();
         letRing();

@@ -206,6 +206,7 @@ final class MuseScore {
         void voice(Element layer, String id, String length, List<Event> events) throws SAXException {
             Time cursor = Time.ZERO;
             int graceIndex = 0;
+            Element pendingBeam = null;
             Map<Element, List<String>> beams = recording ? Map.of() : LegacyBeams.read(layer);
             for (Element item : children(layer, null)) {
                 switch (item.getTagName()) {
@@ -224,6 +225,7 @@ final class MuseScore {
                     case "location" -> {
                         if (has(item, "fractions")) cursor = cursor.plus(fraction(text(item, "fractions")));
                     }
+                    case "Beam" -> pendingBeam = item;
                     case "Tuplet" -> tuplets.begin(item, cursor, id);
                     case "endTuplet" -> tuplets.end(cursor, id);
                     case "Chord", "Rest", "MeasureRepeat", "RepeatMeasure" -> {
@@ -261,6 +263,15 @@ final class MuseScore {
                         String voice = has(item, "track")
                                 ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         int direction = direction(text(item, "StemDirection"));
+                        BeamShape shape = BeamShape.AUTO;
+                        if (pendingBeam != null) {
+                            if (!pendingBeam.hasAttribute("id") || pendingBeam.getAttribute("id").equals(text(item, "Beam"))) {
+                                shape = BeamShape.nativeBeam(pendingBeam);
+                                int groupDirection = direction(text(pendingBeam, "StemDirection"));
+                                if (groupDirection != 0) direction = groupDirection;
+                            }
+                            pendingBeam = null;
+                        }
                         if (!item.getTagName().equals("Chord")) {
                             Placement placed = notePlacement(item, Placement.DEFAULT, dots);
                             NoteSize size = NoteSize.nativeSize(item, null, cueScale);
@@ -296,7 +307,7 @@ final class MuseScore {
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
                                         style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts,
-                                                cueScale, parens.get(noteIndex++))));
+                                                cueScale, parens.get(noteIndex++), shape)));
                                 first = false;
                             }
                         }
@@ -434,7 +445,7 @@ final class MuseScore {
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
                                Placement placement, int dotCount, Tremolo tremolo,
                                List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
-                               HeadParentheses group) throws SAXException {
+                               HeadParentheses group, BeamShape beamShape) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
         Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
         placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
@@ -468,7 +479,7 @@ final class MuseScore {
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
-                NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group));
+                NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group), beamShape);
     }
 
     static int direction(String value) {

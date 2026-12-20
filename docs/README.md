@@ -418,6 +418,11 @@ and `Svg.render(scene, font)`.
   MuseScore `dotPosition` and MusicXML dot placement choose the space above
   or below a staff line. A dot on a space note stays in that space.
   Adjacent voices retain their horizontal order with minimum head clearance.
+* [Feathered beams](../examples/feathered-beams.musicxml) interpolate the gap
+  along the full primary strip, including across breaks and hooks. MusicXML
+  `fan` and native `growLeft` and `growRight` change printed geometry only.
+  Native groups also honor stem direction and `noSlope`. On a single staff
+  the centre of a manually positioned beam follows the saved fragment heights.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
   In 4/4, an attack sustained across beat three can complete a group of
   eighth notes on either side. Notation collects articulations across the
