@@ -1320,6 +1320,7 @@ public final class Regression {
         turnWindows();
         MeasureRepeatTest.run();
         SlashTest.run();
+        CueTest.run();
         phraseBreaks();
         keepMeasures();
         letRing();

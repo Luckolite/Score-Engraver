@@ -165,10 +165,12 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices) {
         List<Event> notes = bar.events();
         Event first = notes.get(indices.get(0));
-        double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
+        double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY, size = 0;
         for (int i : indices) {
             Event e = notes.get(i);
             if (!e.visible()) continue;
+            // The largest visible member determines the shared shaft and beam size.
+            size = Math.max(size, e.chordScale());
             if (!Double.isFinite(high)) first = e;
             // The stroke belongs to the chord even if only an inner MusicXML note carries it.
             else if (first.style().tremolo() == null && e.style().tremolo() != null)
@@ -183,7 +185,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         int preferred = voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
         int direction = member.direction();
-        double size = first.grace() ? .68 : 1;
+        if (size == 0) size = first.chordScale();
         // Start at the stem base and alternate sides for each run of seconds.
         if (indices.size() > 1)
             indices.sort(Comparator.comparingDouble(i -> -direction * height(bar, notes.get(i))));
@@ -222,6 +224,11 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                     ? (opposite ? 1.24 + 2 * extraRadius(note) : 0)
                     : stemOffset(base) + (opposite ? 1 : -1) * stemOffset(note);
             offset *= direction * size;
+            if (note.value() != 1 && note.headScale() != size) {
+                // Keep the outer edge of an individually reduced head on the common stem.
+                offset += direction * (opposite ? -1 : 1) * (size - note.headScale())
+                        * note.style().head().printedRadius(note.value());
+            }
             left = Math.min(left, offset);
             right = Math.max(right, offset);
             double sign = bar.tab() || note.style().placement().fixedLine() != null || note.accidental().isEmpty()

@@ -37,6 +37,7 @@ final class MuseScore {
         var spacers = new StaffSpacers.Reader();
         var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
         var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
+        double cueScale = spacing(styles, "smallNoteMag", .1, 2, NoteSize.DEFAULT_CUE);
         double smallStaff = .7;
         for (Element s : children(styles, "Style")) smallStaff = decimal(s, "smallStaffMag", smallStaff);
         int division = number(score, "Division", 480);
@@ -57,6 +58,7 @@ final class MuseScore {
         for (Element staff : sources) {
             var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal, spanners, lyricFonts);
             state.division = division;
+            state.cueScale = cueScale;
             if (root.getAttribute("version").startsWith("2."))
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
@@ -166,6 +168,7 @@ final class MuseScore {
 
         final SignatureTrack track = new SignatureTrack();
         int staffLines, division;
+        double cueScale;
         Time measureStart = Time.ZERO;
         final Tuplets tuplets = new Tuplets();
         final List<Direction> directions = new ArrayList<>();
@@ -260,9 +263,10 @@ final class MuseScore {
                         int direction = direction(text(item, "StemDirection"));
                         if (!item.getTagName().equals("Chord")) {
                             Placement placed = notePlacement(item, Placement.DEFAULT, dots);
-                            Style rest = placed == Placement.DEFAULT ? Style.DEFAULT
+                            NoteSize size = NoteSize.nativeSize(item, null, cueScale);
+                            Style rest = placed == Placement.DEFAULT && size == NoteSize.NORMAL ? Style.DEFAULT
                                     : new Style(BeamMode.AUTO, false, List.of(), null, List.of(), null,
-                                            null, Notehead.NORMAL, false, placed);
+                                            null, Notehead.NORMAL, false, placed, null, null, size);
                             events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,
                                     direction, false, 0, visible(item), List.of(), List.of(), rest));
                         } else {
@@ -289,7 +293,7 @@ final class MuseScore {
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
-                                        style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts)));
+                                        style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts, cueScale)));
                                 first = false;
                             }
                         }
@@ -426,7 +430,7 @@ final class MuseScore {
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
                                Placement placement, int dotCount, Tremolo tremolo,
-                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts) throws SAXException {
+                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
         Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
         placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
@@ -459,7 +463,8 @@ final class MuseScore {
         Notehead head = hit != null && (name.isEmpty() || name.equals("auto") || name.equals("custom")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
-                roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note));
+                roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
+                NoteSize.nativeSize(chord, note, cueScale));
     }
 
     static int direction(String value) {

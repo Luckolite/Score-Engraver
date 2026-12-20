@@ -517,6 +517,10 @@ and `Svg.render(scene, font)`.
   beam groups. A MusicXML slash passage displays one slash per chord with
   optional stems. Native fixed lines position the head independently of
   pitch. Both paths preserve event durations and keep rests visible.
+  [Cue notes](../examples/cue-notes.musicxml) retain their written duration.
+  MusicXML cue notes and cue-sized types use the score's appearance percentage
+  (70% by default). Native small chords, rests and individual heads honor
+  `smallNoteMag`. A mixed chord shares one stem at the larger size.
   Stems attach to the head edges, with space reserved for projecting strokes.
   The slur fitter and geometry
   checks use the same head widths as the renderer. With Bravura, the

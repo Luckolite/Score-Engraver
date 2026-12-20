@@ -10,11 +10,12 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves, double factor) {
-    record Stem(double x, double high, double low, int direction, double size, Event note, boolean division, Event baseNote, boolean displacedRight) {
+    record Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
+                Event baseNote, double baseSize, boolean displacedRight) {
         double width() { return Chord.STEM_WIDTH * size; }
         double edge(int sign) { return sign > 0 ? high : low; }
         double base() {
-            return edge(-direction) + baseNote.style().head().stemBase(direction) * size;
+            return edge(-direction) + baseNote.style().head().stemBase(direction) * baseSize;
         }
         double axis() { return x + direction * Chord.stemOffset(baseNote) * size; }
         static double axis(double x, int direction, double size) { return x + direction * Chord.STEM_OFFSET * size; }
@@ -81,7 +82,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         ink.add(new Line(x, base, x, base + 1.75, Chord.STEM_WIDTH, true));
                         continue;
                     }
-                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e), e, false);
+                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e), e, 1, false);
                     group.add(rhythm);
                 }
                 continue;
@@ -97,8 +98,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (placement.stemless()) continue;
             if (e.value() == 1 && e.style().tremolo() == null && group.isEmpty()) continue;
             Offset stemOffset = placement.stem();
+            Event base = chord.stemNote(measure);
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
-                    direction, size, e, Tuplets.division(measure, e), chord.stemNote(measure), chord.right() > 0);
+                    direction, size, e, Tuplets.division(measure, e), base, base.headScale(), chord.right() > 0);
             if (e.style().bridge() == null) group.add(stem);
             else cross.add(bar, staff, top, stem, factor);
         }
@@ -110,11 +112,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     private void head(Event note, Chord chord, Chord.Head h, double origin, double y, List<Integer> stack) {
-        double x = origin + h.offset(), size = chord.size();
+        double x = origin + h.offset(), size = note.headScale();
         int value = note.value();
         if (note.step() == null) {
             if (value <= 2 && (y < top || y > top + 4))
-                ink.add(new Line(x - .92, y, x + .92, y, .16));
+                ink.add(new Line(x - .92 * size, y, x + .92 * size, y, .16 * size));
             ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - (.55 + Chord.restBearing(note)) * size, y, size));
         } else {
             Notehead shape = note.style().head();
@@ -190,7 +192,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         // A slash touches the stem a full space away from the centre.
         if (stem.baseNote.style().head() == Notehead.SLASH) length = Math.max(length, 3.5);
         // Keep the base attached to the note. The flag follows the adjusted tip.
-        return Math.max(.5 * stem.size, length * stem.size + stem.note.style().placement().stemExtension());
+        double scaled = length * stem.size;
+        if (stem.size < 1 && !stem.note.grace()) scaled = Math.max(scaled, -outward);
+        return Math.max(.5 * stem.size, scaled + stem.note.style().placement().stemExtension());
     }
 
     static void flush(List<Ink> ink, List<Stem> group, double top) {

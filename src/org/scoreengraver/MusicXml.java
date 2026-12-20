@@ -28,6 +28,7 @@ public final class MusicXml {
                 .map(s -> "yes".equals(s.getAttribute("type"))).findFirst();
         var layout = new SystemLayout.Reader(root);
         var lyricFonts = new LyricFonts.MusicXml(root);
+        var appearance = NoteSize.Appearance.read(root);
         StaffGroups groups = new StaffGroups();
         FormReader form = new FormReader();
         List<List<Bar>> result = new ArrayList<>();
@@ -100,7 +101,7 @@ public final class MusicXml {
                             String voice = text(e, "voice");
                             boolean explicit = beamSupport.orElse(false) || !grace && written.contains(voice);
                             Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs, divisions,
-                                    measure == measures.get(measures.size() - 1), lyricFonts);
+                                    measure == measures.get(measures.size() - 1), lyricFonts, appearance.size(e));
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
                             // Display steps are relative to the bottom rule. Normalize reduced
@@ -304,7 +305,7 @@ public final class MusicXml {
 
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
                               boolean explicitBeams, int part, MusicXmlSlurs slurs, int divisions, boolean finalBar,
-                              LyricFonts.MusicXml lyricFonts) {
+                              LyricFonts.MusicXml lyricFonts, NoteSize size) {
         Integer step = null;
         double alter = 0;
         boolean unpitched = has(e, "unpitched");
@@ -406,6 +407,6 @@ public final class MusicXml {
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
-                        Notehead.fromNote(e), unpitched, placement, tremolo, bend));
+                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, size));
     }
 }

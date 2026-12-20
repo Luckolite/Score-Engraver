@@ -540,7 +540,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public record Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                         Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
-                        Tremolo tremolo, Bend bend) {
+                        Tremolo tremolo, Bend bend, NoteSize size) {
+        public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
+                     Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement,
+                     Tremolo tremolo, Bend bend) {
+            this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, tremolo, bend, NoteSize.NORMAL);
+        }
         public Style(BeamMode mode, boolean slash, List<Endpoint> endpoints, Fret fret, List<Lyric> lyrics,
                      Roll roll, BeamLink bridge, Notehead head, boolean unpitched, Placement placement, Tremolo tremolo) {
             this(mode, slash, endpoints, fret, lyrics, roll, bridge, head, unpitched, placement, tremolo, null);
@@ -565,6 +570,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
         static final Style DEFAULT = new Style(BeamMode.AUTO, false, List.of(), null, List.of());
         public Style {
+            java.util.Objects.requireNonNull(size);
             // A chain note may encode the outgoing tie before the incoming one.
             // Close existing spans before opening any new spans with the same key.
             endpoints = endpoints.size() < 2 ? List.copyOf(endpoints)
@@ -602,10 +608,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         public String accidental() { return sign.display() == Accidental.Display.HIDDEN ? "" : sign.name(); }
 
+        private double scale() { return grace ? .68 : 1; }
+        double chordScale() { return scale() * style.size.chord(); }
+        double headScale() { return scale() * style.size.head(); }
+
         Event asSlash(boolean withStem, int line, boolean inner) {
             var placed = style.placement.withRhythm(!withStem, line);
             var visual = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, null,
-                    null, Notehead.SLASH, style.unpitched, placed, style.tremolo, style.bend);
+                    null, Notehead.SLASH, style.unpitched, placed, style.tremolo, style.bend, style.size);
             return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, -1, grace,
                     graceIndex, visible && !inner, beams, marks, visual);
         }
@@ -620,7 +630,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         private Event withStrokes(BeamLink bridge, int side, Tremolo tremolo) {
             Style linked = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
-                    bridge, style.head, style.unpitched, style.placement, tremolo, style.bend);
+                    bridge, style.head, style.unpitched, style.placement, tremolo, style.bend, style.size);
             return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, side, grace,
                     graceIndex, visible, beams, marks, linked);
         }
