@@ -133,7 +133,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
-    public record Extension(Kind kind, Action action, String number) {
+    public record Extension(Kind kind, Action action, String number, PedalSign sign) {
+        public enum PedalSign { DEFAULT, NONE, PED, P, SOST, S, LIFT }
+        public Extension(Kind kind, Action action, String number) {
+            this(kind, action, number, PedalSign.DEFAULT);
+        }
         public enum Kind {
             PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE, TRILL, WAVE, DASHES, SOLID;
 
@@ -146,7 +150,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                 };
             }
         }
-        public enum Action { START, CHANGE, END, SINGLE }
+        public enum Action {
+            START, RESUME, CHANGE, END, DISCONTINUE, SINGLE;
+
+            boolean closes() { return this == END || this == DISCONTINUE; }
+        }
         public Extension {
             if (number == null || number.isBlank()) number = "1";
         }

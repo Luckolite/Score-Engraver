@@ -808,7 +808,7 @@ public final class Layout {
                         break;
                     }
                 }
-            } else if (d.eventIndex() >= 0 && d.extension() != null && d.extension().action() == Extension.Action.END) {
+            } else if (d.eventIndex() >= 0 && d.extension() != null && d.extension().action().closes()) {
                 // A MusicXML wavy-line stop includes the note it is attached to.
                 var event = bar.events().get(d.eventIndex());
                 at = (origin + grid.position(event.onset().plus(event.duration()), scale, span)) / factor;
@@ -837,7 +837,7 @@ public final class Layout {
             for (Direction d : bars.get(end).directions())
                 if (d.time().equals(Time.ZERO) && (d.mark() == Mark.STOP || d.mark() == Mark.OCTAVE_END
                         || d.eventIndex() < 0 && d.extension() != null
-                        && d.extension().action() == Extension.Action.END))
+                        && d.extension().action().closes()))
                     marks.add(d, right - .45);
         }
         var extent = marks.finish(ink, inkStart, left, right, top, start.height(), width);

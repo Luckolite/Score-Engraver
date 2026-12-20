@@ -11,6 +11,12 @@ import static org.scoreengraver.Score.Extension.Kind.*;
 
 /** Pair numbered endpoints on one staff, retaining open lines between systems. */
 final class ExtensionLines {
+    // Use one baseline for adjacent signs, hooks and release stars. Reserve
+    // enough height for the tallest symbol even on line-only fragments.
+    private static final double PEDAL_DEPTH = 2.2;
+
+    private enum Ending { OPEN, CLOSED, STAR }
+
     private record Key(Extension.Kind family, String number) {}
     private record Span(Direction opening, double x, boolean first, List<Double> changes) {
         Span(Direction opening, double x, boolean first) { this(opening, x, first, new ArrayList<>()); }
@@ -23,87 +29,140 @@ final class ExtensionLines {
     void draw(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
               double top, double height) {
         open.replaceAll((key, span) -> new Span(span.opening, left, false));
+        drawGroup(items, ink, ranges, left, right, top, height, false);
+        if (open.keySet().stream().noneMatch(key -> key.family == PEDAL)
+                && items.stream().map(item -> item.direction().extension())
+                        .noneMatch(e -> e != null && e.kind().family() == PEDAL)) return;
+        double upper = edge(ranges, left, right, false, top, height);
+        double lower = edge(ranges, left, right, true, top, height);
+        drawGroup(items, ink, ranges, left, right, upper, lower - upper, true);
+    }
+
+    private void drawGroup(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
+                           double top, double height, boolean pedals) {
         for (Located item : items) {
             Direction d = item.direction();
             Extension e = d.extension();
-            if (e == null) continue;
+            if (e == null || (e.kind().family() == PEDAL) != pedals) continue;
             var key = new Key(e.kind().family(), e.number());
             double x = Math.max(left, Math.min(right, item.x()));
             switch (e.action()) {
-                case SINGLE -> symbol(e.kind(), x, d.below(), ink, ranges, left, right, top, height);
-                case START -> {
-                    if (e.kind() == PEDAL_SIGNS) symbol(PEDAL, x, d.below(), ink, ranges, left, right, top, height);
-                    double prefix = d.value().isBlank() ? symbolWidth(e.kind()) : d.content().width(d.style().size());
+                case SINGLE -> symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height);
+                case START, RESUME -> {
+                    if (e.kind() == PEDAL_SIGNS) symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height);
+                    double prefix = d.value().isBlank() ? Symbol.of(e).width : d.content().width(d.style().size());
                     double start = Math.max(left, Math.min(x - .55, right - prefix - .8));
-                    open.put(key, new Span(d, start, true));
+                    open.put(key, new Span(d, start, e.action() == Extension.Action.START));
                 }
                 case CHANGE -> {
                     Span span = open.get(key);
                     if (span != null) span.changes.add(x);
                 }
-                case END -> {
+                case END, DISCONTINUE -> {
                     Span span = open.remove(key);
                     if (span == null) continue;
-                    if (span.opening.extension().kind() == PEDAL_SIGNS)
-                        symbol(RELEASE, x, span.opening.below(), ink, ranges, left, right, top, height);
-                    else fragment(span, x, true, ink, ranges, top, height);
+                    boolean signs = span.opening.extension().kind() == PEDAL_SIGNS;
+                    boolean stop = e.action() == Extension.Action.END;
+                    boolean lift = stop && (e.sign() == Extension.PedalSign.LIFT
+                            || signs && e.sign() == Extension.PedalSign.DEFAULT);
+                    if (signs) {
+                        if (lift) symbol(Symbol.LIFT, x, span.opening.below(), ink, ranges, left, right, top, height);
+                    } else {
+                        Ending ending = lift ? Ending.STAR : stop ? Ending.CLOSED : Ending.OPEN;
+                        fragment(span, x, ending, right, ink, ranges, top, height);
+                    }
                 }
             }
         }
-        for (Span span : open.values())
-            if (span.opening.extension().kind() != PEDAL_SIGNS)
-                fragment(span, right, false, ink, ranges, top, height);
+        for (Span span : open.values()) {
+            var kind = span.opening.extension().kind();
+            if ((kind.family() == PEDAL) == pedals && kind != PEDAL_SIGNS)
+                fragment(span, right, Ending.OPEN, right, ink, ranges, top, height);
+        }
     }
 
-    private static void symbol(Extension.Kind kind, double x, boolean below, List<Ink> ink, List<Range> ranges,
+    /** Printed widths and vertical clearance in staff spaces at the selected scale. */
+    private enum Symbol {
+        NONE(0, 0), PED(0xe650, 3.6), P(0xe651, 1.76),
+        SOST(0xe659, 3.9), S(0xe65a, 1.48), LIFT(0xe655, 1.6),
+        TRILL_MARK(0xe566, 2.1);
+
+        final int code;
+        final double width;
+
+        Symbol(int code, double width) {
+            this.code = code;
+            this.width = width;
+        }
+
+        double depth() {
+            return this == TRILL_MARK ? 1.7 : PEDAL_DEPTH;
+        }
+
+        static Symbol of(Extension e) {
+            return switch (e.kind()) {
+                case TRILL -> TRILL_MARK;
+                case RELEASE -> LIFT;
+                case PEDAL, PEDAL_SIGNS -> switch (e.sign()) {
+                    case PED, DEFAULT -> PED;
+                    case SOST -> SOST;
+                    case P -> P;
+                    case S -> S;
+                    case LIFT -> LIFT;
+                    case NONE -> NONE;
+                };
+                default -> NONE;
+            };
+        }
+
+        void draw(List<Ink> ink, double x, double bottom) {
+            ink.add(new Glyph(code, x, bottom, this == TRILL_MARK ? 1 : .88));
+        }
+    }
+
+    private static void symbol(Symbol mark, double x, boolean below, List<Ink> ink, List<Range> ranges,
                                double left, double right, double top, double height) {
-        double width = symbolWidth(kind);
+        double width = mark.width;
         x = Math.max(left, Math.min(x - width / 2, right - width));
         double limit = edge(ranges, x, x + width, below, top, height);
-        double depth = kind == TRILL ? 1.7 : 2.1;
-        double bottom = below ? limit + .7 + depth : limit - .7;
-        glyph(ink, kind, x, bottom);
-        ranges.add(new Range(x, x + width, bottom - depth, bottom));
+        double bottom = below ? limit + .7 + mark.depth() : limit - .7;
+        mark.draw(ink, x, bottom);
+        ranges.add(new Range(x, x + width, bottom - mark.depth(), bottom));
     }
 
-    private static void glyph(List<Ink> ink, Extension.Kind kind, double x, double bottom) {
-        int glyph = kind == PEDAL ? 0xe650 : kind == RELEASE ? 0xe655 : 0xe566;
-        ink.add(new Glyph(glyph, x, bottom, kind == TRILL ? 1 : .88));
-    }
-
-    private static double symbolWidth(Extension.Kind kind) {
-        return switch (kind) {
-            case TRILL -> 2.1;
-            case PEDAL -> 3.6;
-            case RELEASE -> 1.6;
-            default -> 0;
-        };
-    }
-
-    private static void fragment(Span span, double end, boolean last, List<Ink> ink, List<Range> ranges,
-                                 double top, double height) {
+    private static void fragment(Span span, double end, Ending ending, double right,
+                                 List<Ink> ink, List<Range> ranges, double top, double height) {
+        boolean lift = ending == Ending.STAR;
         var d = span.opening;
         var kind = d.extension().kind();
         boolean text = span.first && !d.value().isBlank();
         double size = text ? d.content().height(d.style().size()) : 0;
-        double prefix = !span.first ? 0 : text ? d.content().width(d.style().size()) : symbolWidth(kind);
-        double extent = Math.max(span.x + prefix, end);
+        Symbol mark = Symbol.of(d.extension());
+        double prefix = !span.first ? 0 : text ? d.content().width(d.style().size()) : mark.width;
+        // A star replaces the closing hook. Keep its centre on the release
+        // beat unless the system edge would clip it.
+        double liftX = Math.min(end - Symbol.LIFT.width / 2, right - Symbol.LIFT.width);
+        double lineEnd = lift ? liftX - .35 : end;
+        double extent = Math.max(span.x + prefix, lift ? liftX + Symbol.LIFT.width : end);
         if (extent <= span.x) return;
-        double depth = text ? 1.25 * size : prefix > 0 ? (kind == TRILL ? 1.7 : 2.1)
-                : kind.family() == PEDAL ? 1.35 : .65;
+        double depth = kind.family() == PEDAL ? PEDAL_DEPTH : text ? 1.25 * size : prefix > 0 ? mark.depth() : .65;
         double edge = edge(ranges, span.x, extent, d.below(), top, height);
         double bottom = d.below() ? edge + .7 + depth : edge - .7;
         double y = bottom - depth / 2;
         if (prefix > 0) {
             if (text) ink.add(new Label(Mark.EXTENSION, d.content(), span.x, bottom - size * .25, d.style()));
-            else glyph(ink, kind, span.x, bottom);
+            else mark.draw(ink, span.x, bottom);
         }
         double start = span.x + (prefix == 0 ? 0 : prefix + .35);
-        if (end > start) {
-            if (kind.family() == PEDAL) y = d.below() ? bottom : bottom - depth;
-            var offsets = span.changes.stream().filter(x -> x > start && x < end).map(x -> x - start).toList();
-            ink.add(new ExtensionLine(kind, start, end, y, d.below(), span.first, last, offsets));
-        }
         ranges.add(new Range(span.x, extent, bottom - depth, bottom));
+        if (lift) {
+            if (liftX < start) symbol(Symbol.LIFT, end, d.below(), ink, ranges, span.x, right, top, height);
+            else Symbol.LIFT.draw(ink, liftX, bottom);
+        }
+        if (lineEnd > start) {
+            if (kind.family() == PEDAL) y = d.below() ? bottom : bottom - depth;
+            var offsets = span.changes.stream().filter(x -> x > start && x < lineEnd).map(x -> x - start).toList();
+            ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, ending == Ending.CLOSED, offsets));
+        }
     }
 }

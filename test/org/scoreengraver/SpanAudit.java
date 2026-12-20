@@ -87,7 +87,7 @@ public final class SpanAudit {
                                 signs.add(e.number());
                                 continue;
                             }
-                            boolean start = e.action() == Extension.Action.START;
+                            boolean start = !e.action().closes();
                             Kind kind = extensionKind(e.kind());
                             if (kind == Kind.PEDAL && !start && signs.remove(e.number())) continue;
                             boolean previous = !start && d.eventIndex() < 0 && i == system.first()

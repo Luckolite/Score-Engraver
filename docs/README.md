@@ -700,8 +700,11 @@ and `Svg.render(scene, font)`.
   ExtensionLines tracks numbered MusicXML spans per staff. It reserves space
   around the music, prints the label once and carries the line through system
   and page breaks. A wavy-line stop includes the attached note. Native spans
-  of the same kind on a staff must be nonoverlapping. Custom hooks, alternate
-  pedal symbols and playback effects are outside this support.
+  of the same kind on a staff must be nonoverlapping.
+  [Pedal Study](../examples/pedal-study.musicxml) shows MusicXML damper and
+  sostenuto signs in full and abbreviated forms. A release star can replace
+  the closing hook. Discontinue and resume leave the line open without a
+  lift or downstroke. Custom hooks and playback effects remain unsupported.
   [See the four-measure example](../examples/echoes.musicxml).
 * Directions imports timed expressions, staff text and system text. NativeText
   shares MuseScore inline formatting with lyrics. Adjacent MusicXML words
@@ -826,8 +829,8 @@ ending at the next downbeat close on the preceding system. The library
 check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
 fragments, plus one let-ring arc. No final-bar ties remained open.
 The audit also checks pedal, trill and text line fragments.
-The private library had none of these three types. Four additional test
-inputs covered eight pedal, two trill and eight text line fragments.
+The private library had none of these three types. Five additional test
+inputs covered eleven pedal, two trill and eight text line fragments.
 Counts alone cannot verify the shape or location of each span.
 
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur

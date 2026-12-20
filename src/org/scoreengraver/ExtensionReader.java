@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.List;
 import org.w3c.dom.Element;
+import org.scoreengraver.Score.Extension.PedalSign;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Score.Extension.Action.*;
 import static org.scoreengraver.Score.Extension.Kind.*;
@@ -13,10 +14,13 @@ final class ExtensionReader {
 
     private static void add(List<Direction> out, Time time, Extension.Kind kind, Extension.Action action,
                             String number, boolean below, Direction label) {
+        add(out, time, new Extension(kind, action, number), below, label);
+    }
+
+    private static void add(List<Direction> out, Time time, Extension extension, boolean below, Direction label) {
         var content = label == null ? new StyledText("") : label.content();
         var style = label == null ? TextStyle.standard(Mark.WORDS) : label.style();
-        out.add(new Direction(time, Mark.EXTENSION, content, below, style, -1, null,
-                new Extension(kind, action, number)));
+        out.add(new Direction(time, Mark.EXTENSION, content, below, style, -1, null, extension));
     }
 
     static void musicXml(Element item, Time time, String placement, List<Direction> out, int first) {
@@ -36,11 +40,22 @@ final class ExtensionReader {
         boolean sign = item.hasAttribute("sign") ? item.getAttribute("sign").equals("yes") : !line;
         boolean below = !placement.equals("above");
         switch (type) {
-            case "start", "resume" -> {
-                if (line) add(out, time, sign ? PEDAL : PEDAL_HOOK, START, number, below, null);
-                else if (sign) add(out, time, PEDAL_SIGNS, START, number, below, null);
+            case "start", "sostenuto" -> {
+                if (!line && !sign) return;
+                boolean abbreviated = item.getAttribute("abbreviated").equals("yes");
+                PedalSign mark = !sign ? PedalSign.NONE : type.equals("sostenuto")
+                        ? abbreviated ? PedalSign.S : PedalSign.SOST
+                        : abbreviated ? PedalSign.P : PedalSign.PED;
+                var kind = !line ? PEDAL_SIGNS : sign ? PEDAL : PEDAL_HOOK;
+                add(out, time, new Extension(kind, START, number, mark), below, null);
             }
-            case "stop", "discontinue" -> add(out, time, PEDAL, END, number, below, null);
+            case "resume" -> add(out, time, PEDAL_HOOK, RESUME, number, below, null);
+            case "discontinue" -> add(out, time, PEDAL, DISCONTINUE, number, below, null);
+            case "stop" -> {
+                var mark = !item.hasAttribute("sign") && !item.hasAttribute("line") ? PedalSign.DEFAULT
+                        : sign ? PedalSign.LIFT : PedalSign.NONE;
+                add(out, time, new Extension(PEDAL, END, number, mark), below, null);
+            }
             case "change" -> add(out, time, PEDAL, CHANGE, number, below, null);
         }
     }

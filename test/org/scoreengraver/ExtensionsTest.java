@@ -20,7 +20,45 @@ final class ExtensionsTest {
         return scene.ink().stream().filter(i -> i instanceof Glyph g && g.code() == code).count();
     }
 
+    private static void pedalStudy(Path file) throws Exception {
+        Path study = Path.of("examples/pedal-study.musicxml");
+        var scene = Layout.engrave(ScoreFiles.read(study), 120);
+        var pedals = lines(scene);
+        require(pedals.size() == 3);
+        var suspended = pedals.get(0);
+        var resumed = pedals.get(1);
+        var signed = pedals.get(2);
+        require(suspended.start() && !suspended.end() && suspended.changes().size() == 1);
+        require(!resumed.start() && resumed.end() && resumed.kind() == PEDAL_HOOK);
+        require(signed.start() && !signed.end() && signed.y() == resumed.y());
+        for (int code : new int[] {0xe650, 0xe651, 0xe659, 0xe65a})
+            require(symbols(scene, code) == 1);
+        require(symbols(scene, 0xe655) == 3);
+        require(scene.ink().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> g.code() == 0xe655).allMatch(g -> g.y() == signed.y()));
+
+        // A discontinued line can also end on the next page's downbeat.
+        String bar = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        Files.writeString(file, """
+                <score-partwise><part><measure>
+                  <direction><direction-type><pedal type="start" line="yes"/></direction-type></direction>
+                  %s
+                </measure><measure><print new-page="yes"/>
+                  <direction><direction-type><pedal type="discontinue" line="yes"/></direction-type></direction>
+                  <direction><direction-type><pedal type="resume" line="yes"/></direction-type></direction>
+                  %s
+                  <direction><direction-type><pedal type="stop" line="yes"/></direction-type></direction>
+                </measure></part></score-partwise>
+                """.formatted(bar, bar));
+        var pages = Layout.pages(ScoreFiles.read(file), 120, 100);
+        require(pages.size() == 2 && lines(pages.get(0).scene()).size() == 1);
+        require(!lines(pages.get(0).scene()).get(0).end());
+        var afterBreak = lines(pages.get(1).scene());
+        require(afterBreak.size() == 1 && !afterBreak.get(0).start() && afterBreak.get(0).end());
+    }
+
     static void run(Path file) throws Exception {
+        pedalStudy(file);
         String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><type>half</type>";
         String plain = note + "</note>";
         String start = note + """
