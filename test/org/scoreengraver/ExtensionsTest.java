@@ -57,7 +57,53 @@ final class ExtensionsTest {
         require(afterBreak.size() == 1 && !afterBreak.get(0).start() && afterBreak.get(0).end());
     }
 
+    private static void brackets(Path file) throws Exception {
+        var source = Files.readString(Path.of("examples/bracket-lines.musicxml"));
+        Files.writeString(file, source.replace("new-system", "new-page"));
+        var pages = Layout.pages(ScoreFiles.read(file), 120, 100);
+        require(pages.size() == 2);
+        var first = lines(pages.get(0).scene());
+        var second = lines(pages.get(1).scene());
+        require(first.size() == 3 && second.size() == 2);
+        var plain = first.get(0).line();
+        require(plain.start().down() == 1.5 && plain.end().arrow() && plain.stroke().solid());
+        var dots = first.get(1).line();
+        require(dots.stroke().equals(StrokePattern.DOTTED) && dots.end().up() == .8 && dots.end().down() == .8);
+        var opening = first.get(2);
+        var closing = second.get(0);
+        require(opening.below() && opening.start() && !opening.end() && opening.line().start().up() == 1);
+        require(opening.line().end().equals(DirectionLine.End.NONE));
+        require(closing.below() && !closing.start() && closing.end() && closing.line().end().up() == 1);
+        require(closing.line().start().equals(DirectionLine.End.NONE));
+        var stroke = closing.line().stroke();
+        require(stroke.ink() == .9 && stroke.gap() == .5 && stroke.equals(opening.line().stroke()));
+        double length = closing.endX() - closing.x();
+        var fitted = stroke.fitted(length);
+        double periods = (length - fitted.ink()) / (fitted.ink() + fitted.gap());
+        require(Math.abs(periods - Math.rint(periods)) < 1e-8);
+        var wave = second.get(1).line();
+        require(wave.wavy() && wave.start().arrow() && wave.end().arrow());
+        String svg = Svg.render(pages.get(1).scene(), new byte[0]);
+        require(svg.split("class='LineArrow'").length == 3 && !svg.contains("poco a poco"));
+
+        // Brackets and ordinary dashes have separate numbering domains.
+        String overlapping = """
+                <score-partwise><part><measure>
+                  <direction><direction-type><bracket type="start" line-end="down"/></direction-type></direction>
+                  <direction><direction-type><dashes type="start" dash-length="7" space-length="4"/></direction-type></direction>
+                  <note><rest/><duration>4</duration><type>whole</type></note>
+                  <direction><direction-type><bracket type="stop" line-end="up"/></direction-type></direction>
+                  <direction><direction-type><dashes type="stop"/></direction-type></direction>
+                </measure></part></score-partwise>
+                """;
+        Files.writeString(file, overlapping);
+        var pair = lines(Layout.engrave(ScoreFiles.read(file), 80));
+        require(pair.size() == 2 && pair.get(0).kind() == BRACKET && pair.get(1).kind() == DASHES);
+        require(pair.get(1).line().stroke().ink() == .7 && pair.get(1).line().stroke().gap() == .4);
+    }
+
     static void run(Path file) throws Exception {
+        brackets(file);
         pedalStudy(file);
         String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><type>half</type>";
         String plain = note + "</note>";

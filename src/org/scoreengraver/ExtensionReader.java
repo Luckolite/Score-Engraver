@@ -25,7 +25,7 @@ final class ExtensionReader {
 
     static void musicXml(Element item, Time time, String placement, List<Direction> out, int first) {
         String type = item.getAttribute("type"), number = item.getAttribute("number");
-        if (item.getTagName().equals("dashes")) {
+        if (item.getTagName().equals("dashes") || item.getTagName().equals("bracket")) {
             if (!type.equals("start") && !type.equals("stop")) return;
             Direction label = null;
             if (type.equals("start") && out.size() > first) {
@@ -33,7 +33,11 @@ final class ExtensionReader {
                 if (last.mark() == Mark.WORDS || last.mark() == Mark.EXPRESSION)
                     label = out.remove(out.size() - 1);
             }
-            add(out, time, DASHES, type.equals("start") ? START : END, number, placement.equals("below"), label);
+            boolean opening = type.equals("start");
+            var kind = item.getTagName().equals("bracket") ? BRACKET : DASHES;
+            var span = new Extension(kind, opening ? START : END, number, PedalSign.DEFAULT,
+                    DirectionLine.read(item, opening));
+            add(out, time, span, placement.equals("below"), label);
             return;
         }
         boolean line = item.getAttribute("line").equals("yes");

@@ -21,11 +21,16 @@ public record StrokePattern(double ink, double gap, Cap cap) {
 
     /** Fit whole dashes to both ends of an octave line, including its hook. */
     static StrokePattern octave(double length) {
-        // An odd number of alternating equal strokes and spaces ends in ink.
-        long gaps = Math.max(0, Math.round((length / .66 - 1) / 2));
-        if (gaps == 0) return SOLID;
-        double unit = length / (2 * gaps + 1);
-        return new StrokePattern(unit, unit, Cap.BUTT);
+        return new StrokePattern(.66, .66, Cap.BUTT).fitted(length);
+    }
+
+    /** Fit a complete final dash against a hook, preserving the requested ink-to-gap ratio. */
+    StrokePattern fitted(double length) {
+        if (solid()) return this;
+        long periods = Math.round((length - ink) / (ink + gap));
+        if (periods < 1) return SOLID;
+        double scale = length / (periods * (ink + gap) + ink);
+        return new StrokePattern(ink * scale, gap * scale, cap);
     }
 
     static StrokePattern nativeLine(Element detail) {
@@ -46,7 +51,12 @@ public record StrokePattern(double ink, double gap, Cap cap) {
         };
     }
 
-    private static double length(Element mark, String name, double fallback) {
+    static StrokePattern textLine(Element mark) {
+        return new StrokePattern(length(mark, "dash-length", TEXT.ink),
+                length(mark, "space-length", TEXT.gap), TEXT.cap);
+    }
+
+    static double length(Element mark, String name, double fallback) {
         String value = mark.getAttribute(name);
         if (value.isBlank()) return fallback;
         try {

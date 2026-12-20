@@ -148,11 +148,22 @@ abstract class Drawing {
         double x = e.x(), endX = e.endX(), y = e.y();
         switch (e.kind()) {
             case TRILL, WAVE -> wave("Trill", x, y, endX, y, .96, .72);
-            case DASHES, SOLID -> {
-                begin("TextLine", .12, false, e.kind() == Score.Extension.Kind.DASHES);
-                move(x, y);
-                line(endX, y);
-                end();
+            case DASHES, SOLID, BRACKET -> {
+                DirectionLine style = e.line();
+                double arrow = Math.min(.85, (endX - x) / 2);
+                double from = style.start().arrow() ? x + arrow * .65 : x;
+                double to = style.end().arrow() ? endX - arrow * .65 : endX;
+                if (style.wavy()) wave("TextLine", from, y, to, y, 1.15, .72);
+                else {
+                    var stroke = style.end().equals(DirectionLine.End.NONE)
+                            ? style.stroke() : style.stroke().fitted(to - from);
+                    begin("TextLine", .12, false, stroke);
+                    move(from, y);
+                    line(to, y);
+                    end();
+                }
+                lineEnd(style.start(), x, y, arrow);
+                lineEnd(style.end(), endX, y, -arrow);
             }
             case PEDAL, PEDAL_HOOK -> {
                 double hook = y + (e.below() ? -1.15 : 1.15);
@@ -176,6 +187,20 @@ abstract class Drawing {
                 end();
             }
             case RELEASE, PEDAL_SIGNS -> throw new IllegalArgumentException("Expected a line, not a sign");
+        }
+    }
+
+    private void lineEnd(DirectionLine.End tip, double x, double y, double inward) {
+        if (tip.arrow()) {
+            begin("LineArrow", 0, true, false);
+            move(x, y);
+            line(x + inward, y - tip.up());
+            line(x + inward * .72, y);
+            line(x + inward, y + tip.down());
+            close();
+            end();
+        } else if (tip.up() + tip.down() > 0) {
+            segment(x, y - tip.up(), x, y + tip.down(), .12);
         }
     }
 

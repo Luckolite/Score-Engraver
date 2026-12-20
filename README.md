@@ -31,6 +31,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
 - **[Phrasing and dynamics](examples/phrases.musicxml)** — Fit tapered slurs around notes and beams, [between voices](examples/voices.musicxml) or [across piano staves](examples/hands.musicxml). Preserve [dotted and dashed curves](examples/threads.musicxml) and authored curve shapes from [MuseScore](examples/manual-slur.mscx) or [MusicXML](examples/xml-slur-coordinates.musicxml). Carry ties, hairpins and octave lines across systems.
+- **[Direction brackets](examples/bracket-lines.musicxml)** — Carry overlapping instructions across systems with hooks, arrows and solid, dotted, dashed or wavy lines.
 - **[Pedal Study](examples/pedal-study.musicxml)** — Follow damper and sostenuto signs, retakes, release stars and interrupted lines.
 - **[Pedals, trills and text lines](examples/echoes.musicxml)** — Draw pedal changes, extend trills over their final note and continue instructions across page turns.
 - **[Metronome marks](examples/tempo.musicxml)** — Print dotted beats, parenthesized tempos and changes of pulse with a note value on each side of the equals sign.

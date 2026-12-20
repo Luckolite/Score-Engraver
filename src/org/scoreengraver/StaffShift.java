@@ -45,7 +45,7 @@ final class StaffShift {
                     t.label(), t.leftHook(), t.rightHook(), t.rise());
         if (op instanceof ExtensionLine e)
             return new ExtensionLine(e.kind(), e.x() + dx, e.endX() + dx, e.y() + dy,
-                    e.below(), e.start(), e.end(), e.changes());
+                    e.below(), e.start(), e.end(), e.changes(), e.line());
         if (op instanceof Ottava o)
             return new Ottava(o.label(), o.x() + dx, o.endX() + dx, o.y() + dy, o.below(), o.end());
         if (op instanceof Hairpin h) return new Hairpin(h.x() + dx, h.endX() + dx, h.y() + dy, h.leftGap(), h.rightGap());

@@ -44,7 +44,7 @@ public final class Reference {
         };
         if (ink instanceof ExtensionLine line) return switch (line.kind()) {
             case PEDAL, PEDAL_HOOK -> "PedalSegment";
-            case SOLID, DASHES -> "TextLineSegment";
+            case DASHES, SOLID, BRACKET -> "TextLineSegment";
             default -> ""; // Trill waves are repeated glyph paths in MuseScore. SpanAudit checks the line.
         };
         if (ink instanceof Ottava) return "OttavaSegment";

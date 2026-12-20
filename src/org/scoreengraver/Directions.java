@@ -65,7 +65,7 @@ final class Directions {
                             result.add(new Direction(time, OCTAVE, size + suffix, lower));
                         }
                     }
-                    case "pedal", "dashes" -> ExtensionReader.musicXml(item, time, placement, result, first);
+                    case "pedal", "dashes", "bracket" -> ExtensionReader.musicXml(item, time, placement, result, first);
                     case "wedge" -> {
                         Mark mark = switch (item.getAttribute("type")) {
                             case "crescendo" -> CRESCENDO;

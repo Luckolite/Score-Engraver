@@ -147,7 +147,7 @@ public final class SpanAudit {
         return switch (kind) {
             case PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE -> Kind.PEDAL;
             case TRILL, WAVE -> Kind.TRILL;
-            case DASHES, SOLID -> Kind.TEXT;
+            case DASHES, SOLID, BRACKET -> Kind.TEXT;
         };
     }
 

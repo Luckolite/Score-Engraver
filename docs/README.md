@@ -695,7 +695,13 @@ and `Svg.render(scene, font)`.
 * Notation shortens outward stems and reserves room for flags and inner beams.
 * ExtensionReader pairs MusicXML trill marks with wavy lines, connects words
   to dashes within a direction and reads pedal signs, brackets and changes.
-  It also reads modern MuseScore Pedal, Trill and TextLine spanners. Adjacent
+  [Direction brackets](../examples/bracket-lines.musicxml) use a separate
+  numbering sequence from dashes. Their start and stop independently select
+  up, down, both, arrow or no end mark. DirectionLine keeps the opening
+  stroke across systems and allows custom hook lengths and dash spacing.
+  The final dash fits against the closing mark. Explicit changes of style
+  on a MusicXML continuation are ignored.
+  ExtensionReader also reads modern MuseScore Pedal, Trill and TextLine spanners. Adjacent
   slanted pedal hooks at one beat become a single change notch.
   ExtensionLines tracks numbered MusicXML spans per staff. It reserves space
   around the music, prints the label once and carries the line through system
@@ -704,7 +710,7 @@ and `Svg.render(scene, font)`.
   [Pedal Study](../examples/pedal-study.musicxml) shows MusicXML damper and
   sostenuto signs in full and abbreviated forms. A release star can replace
   the closing hook. Discontinue and resume leave the line open without a
-  lift or downstroke. Custom hooks and playback effects remain unsupported.
+  lift or downstroke. Custom pedal hooks and playback effects remain unsupported.
   [See the four-measure example](../examples/echoes.musicxml).
 * Directions imports timed expressions, staff text and system text. NativeText
   shares MuseScore inline formatting with lyrics. Adjacent MusicXML words
@@ -829,8 +835,8 @@ ending at the next downbeat close on the preceding system. The library
 check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
 fragments, plus one let-ring arc. No final-bar ties remained open.
 The audit also checks pedal, trill and text line fragments.
-The private library had none of these three types. Five additional test
-inputs covered eleven pedal, two trill and eight text line fragments.
+The private library had none of these three types. Six additional test
+inputs covered eleven pedal, two trill and thirteen text line fragments.
 Counts alone cannot verify the shape or location of each span.
 
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur

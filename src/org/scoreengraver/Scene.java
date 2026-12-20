@@ -104,7 +104,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     }
     /** One system fragment. Pedal change offsets are relative to its left end. */
     public record ExtensionLine(Score.Extension.Kind kind, double x, double endX, double y, boolean below,
-                                boolean start, boolean end, List<Double> changes) implements Ink {
+                                boolean start, boolean end, List<Double> changes, DirectionLine line) implements Ink {
+        public ExtensionLine(Score.Extension.Kind kind, double x, double endX, double y, boolean below,
+                             boolean start, boolean end, List<Double> changes) {
+            this(kind, x, endX, y, below, start, end, changes, DirectionLine.standard(kind));
+        }
         public ExtensionLine { changes = List.copyOf(changes); }
     }
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}

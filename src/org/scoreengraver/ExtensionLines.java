@@ -15,8 +15,6 @@ final class ExtensionLines {
     // enough height for the tallest symbol even on line-only fragments.
     private static final double PEDAL_DEPTH = 2.2;
 
-    private enum Ending { OPEN, CLOSED, STAR }
-
     private record Key(Extension.Kind family, String number) {}
     private record Span(Direction opening, double x, boolean first, List<Double> changes) {
         Span(Direction opening, double x, boolean first) { this(opening, x, first, new ArrayList<>()); }
@@ -62,22 +60,16 @@ final class ExtensionLines {
                     Span span = open.remove(key);
                     if (span == null) continue;
                     boolean signs = span.opening.extension().kind() == PEDAL_SIGNS;
-                    boolean stop = e.action() == Extension.Action.END;
-                    boolean lift = stop && (e.sign() == Extension.PedalSign.LIFT
-                            || signs && e.sign() == Extension.PedalSign.DEFAULT);
-                    if (signs) {
-                        if (lift) symbol(Symbol.LIFT, x, span.opening.below(), ink, ranges, left, right, top, height);
-                    } else {
-                        Ending ending = lift ? Ending.STAR : stop ? Ending.CLOSED : Ending.OPEN;
-                        fragment(span, x, ending, right, ink, ranges, top, height);
-                    }
+                    if (!signs) fragment(span, x, e, right, ink, ranges, top, height);
+                    else if (e.action() == Extension.Action.END && e.sign() != Extension.PedalSign.NONE)
+                        symbol(Symbol.LIFT, x, span.opening.below(), ink, ranges, left, right, top, height);
                 }
             }
         }
         for (Span span : open.values()) {
             var kind = span.opening.extension().kind();
             if ((kind.family() == PEDAL) == pedals && kind != PEDAL_SIGNS)
-                fragment(span, right, Ending.OPEN, right, ink, ranges, top, height);
+                fragment(span, right, null, right, ink, ranges, top, height);
         }
     }
 
@@ -130,11 +122,14 @@ final class ExtensionLines {
         ranges.add(new Range(x, x + width, bottom - mark.depth(), bottom));
     }
 
-    private static void fragment(Span span, double end, Ending ending, double right,
+    private static void fragment(Span span, double end, Extension closing, double right,
                                  List<Ink> ink, List<Range> ranges, double top, double height) {
-        boolean lift = ending == Ending.STAR;
+        boolean closed = closing != null && closing.action() == Extension.Action.END;
+        boolean lift = closed && closing.sign() == Extension.PedalSign.LIFT;
         var d = span.opening;
         var kind = d.extension().kind();
+        DirectionLine line = d.extension().line();
+        if (kind == BRACKET) line = line.fragment(span.first, closed ? closing.line() : null);
         boolean text = span.first && !d.value().isBlank();
         double size = text ? d.content().height(d.style().size()) : 0;
         Symbol mark = Symbol.of(d.extension());
@@ -147,14 +142,16 @@ final class ExtensionLines {
         if (extent <= span.x) return;
         double depth = kind.family() == PEDAL ? PEDAL_DEPTH : text ? 1.25 * size : prefix > 0 ? mark.depth() : .65;
         double edge = edge(ranges, span.x, extent, d.below(), top, height);
-        double bottom = d.below() ? edge + .7 + depth : edge - .7;
-        double y = bottom - depth / 2;
+        double above = Math.max(depth / 2, line.above() + .06);
+        double below = Math.max(depth / 2, line.below() + .06);
+        double y = d.below() ? edge + .7 + above : edge - .7 - below;
+        double bottom = y + depth / 2;
         if (prefix > 0) {
             if (text) ink.add(new Label(Mark.EXTENSION, d.content(), span.x, bottom - size * .25, d.style()));
             else mark.draw(ink, span.x, bottom);
         }
         double start = span.x + (prefix == 0 ? 0 : prefix + .35);
-        ranges.add(new Range(span.x, extent, bottom - depth, bottom));
+        ranges.add(new Range(span.x, extent, y - above, y + below));
         if (lift) {
             if (liftX < start) symbol(Symbol.LIFT, end, d.below(), ink, ranges, span.x, right, top, height);
             else Symbol.LIFT.draw(ink, liftX, bottom);
@@ -162,7 +159,7 @@ final class ExtensionLines {
         if (lineEnd > start) {
             if (kind.family() == PEDAL) y = d.below() ? bottom : bottom - depth;
             var offsets = span.changes.stream().filter(x -> x > start && x < lineEnd).map(x -> x - start).toList();
-            ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, ending == Ending.CLOSED, offsets));
+            ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, closed && !lift, offsets, line));
         }
     }
 }
