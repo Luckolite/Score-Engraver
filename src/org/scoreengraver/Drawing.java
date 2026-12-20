@@ -95,7 +95,7 @@ abstract class Drawing {
                     oy = span * scale;
                 }
                 double left = c.x() + dx, right = c.endX() - c.rightArm();
-                begin(c.kind().name(), slur ? .06 : .045, true, false);
+                begin(c.kind().name(), slur ? .05 : .045, true, false);
                 move(c.x(), c.y());
                 cubic(left + ox, c.leftY() - oy, right + ox, c.rightY() - oy, c.endX(), c.endY());
                 cubic(right - ox, c.rightY() + oy, left - ox, c.leftY() + oy, c.x(), c.y());

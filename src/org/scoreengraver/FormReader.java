@@ -27,8 +27,8 @@ final class FormReader {
     private final Map<Integer, Ending> endings = new TreeMap<>();
     private record Start(int bar, String label) {}
 
-    Form finish(int count) {
-        return finish(count, true, false, BarlineStyle.DEFAULT);
+    Form finish(int count, BarlineStyle strokes) {
+        return finish(count, true, false, strokes);
     }
 
     private Form finish(int count, boolean keyWarnings, boolean meterWarnings, BarlineStyle strokes) {

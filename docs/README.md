@@ -534,7 +534,9 @@ and `Svg.render(scene, font)`.
   MuseScore `userLen` moves a free tip and its flag together. A shared beam
   determines its own stem tips. A beam group moves as a unit to clear
   accidentals and inline clefs, retaining its slope and strip spacing.
-* Ledger lines on the same row join across simultaneous voices. Adjacent
+* MusicXML appearance defaults set staff, ledger, light and heavy barline
+  widths. Native scores also specify how far ledger lines extend beyond
+  each notehead. Ledger lines on the same row join across simultaneous voices. Adjacent
   attacks shorten the overhang on each side of a crowded gap. A following
   ledger can also give space to an upward flag, including on a grace note.
 * Tremolo stores the stroke count separately from note duration. BeamPlan
@@ -575,7 +577,10 @@ and `Svg.render(scene, font)`.
   clear noteheads, stems, beams, articulations and nested spans. Longer phrases
   use proportionally shorter control arms to keep the endpoints rounded.
   The slur widens perpendicular to the line between tips so steep slurs
-  retain their weight. On steep stem-side slurs the fitter can move a tip
+  retain their weight. Solid slurs taper to 0.05 staff spaces at the
+  tips. Their midpoint grows from 0.20 at a span of one space to 0.29
+  at four spaces and stays at that weight on longer phrases.
+  On steep stem-side slurs the fitter can move a tip
   nearer its stem end and recalculate both shoulders against the obstacles.
   Once the tips clear a beam, a second fit checks whether the stems still
   require extra height. A crest near a staff line can move together with

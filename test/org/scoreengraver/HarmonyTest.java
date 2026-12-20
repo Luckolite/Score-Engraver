@@ -149,6 +149,13 @@ public final class HarmonyTest {
     }
 
     private static void chartFamilies() throws Exception {
+        var serif = HarmonyFonts.BASE.withFamilies(List.of("serif"));
+        var sans = HarmonyFonts.BASE.withFamilies(List.of("sans-serif"));
+        if (HarmonyLayout.width("♭III7", List.of(), serif) < HarmonyLayout.width("♭III7", List.of(), sans) + .7
+                || HarmonyLayout.width("V7/V", List.of(), serif) < HarmonyLayout.width("V7/V", List.of(), sans) + .6
+                || HarmonyLayout.width("Am7", List.of(), serif) < HarmonyLayout.width("Am7", List.of(), sans) + .2)
+            throw new AssertionError("Keep serif chord runs clear of extensions and slash bass");
+
         String source = """
                 <score-partwise><part><measure>
                   <harmony font-family="Courier New, invalid;fill:red, monospace">

@@ -63,13 +63,16 @@ final class HarmonyLayout {
         ArrayList<Frame> frames;
         double width;
 
-        final double weight;
-        final boolean fixed, fixedFallback;
+        final double weight, slashAdvance;
+        final boolean fixed, fixedFallback, serif;
 
         Line(boolean painting, TextStyle style) {
             runs = painting ? new ArrayList<>(6) : null;
             weight = style.bold() ? 1.1 : 1;
             fixed = !style.families().isEmpty() && style.families().get(0).equals("monospace");
+            serif = !fixed && !style.families().isEmpty() && !style.families().contains("sans-serif")
+                    && !style.families().contains("system-ui");
+            slashAdvance = style.families().isEmpty() ? .29 : serif ? .48 : .35;
             fixedFallback = !fixed && style.families().contains("monospace");
         }
 
@@ -77,9 +80,15 @@ final class HarmonyLayout {
             if (text == null || text.isEmpty()) return;
             if (runs != null) runs.add(new Run(text, type, width, lift));
             for (int i = 0; i < text.length(); i++) {
-                double ems = fixed ? .65 : advance(text.charAt(i));
-                width += (fixedFallback ? Math.max(.65, ems) : ems) * type.size() * weight;
+                width += ems(text.charAt(i)) * type.size() * weight;
             }
+        }
+
+        private double ems(char c) {
+            if (fixed) return .65;
+            if (c == '/') return fixedFallback ? .65 : slashAdvance;
+            double width = serif ? serifAdvance(c) : advance(c);
+            return fixedFallback ? Math.max(.65, width) : width;
         }
 
         private void slash() {
@@ -200,6 +209,21 @@ final class HarmonyLayout {
             case '°' -> .42;
             case '+' -> .6;
             default -> .57;
+        };
+    }
+
+    // Wider capitals and diagonal strokes in serif faces can reach the next
+    // raised extension, particularly after a repeated Roman numeral or slash.
+    private static double serifAdvance(int c) {
+        return switch (c) {
+            case 'v' -> .55;
+            case 'A' -> .74;
+            case 'D', 'V' -> .8;
+            case 'M' -> .99;
+            case 'm' -> .92;
+            case 'i', 'j' -> .34;
+            case 'I' -> .41;
+            default -> advance(c);
         };
     }
 

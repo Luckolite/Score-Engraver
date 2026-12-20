@@ -14,16 +14,19 @@ final class LedgerLines {
         segments.add(new Segment(column, left, right, y, size));
     }
 
-    void draw(List<Ink> ink, int start) {
+    void draw(List<Ink> ink, int start) { draw(ink, start, SystemLayout.StaffLines.DEFAULT); }
+
+    void draw(List<Ink> ink, int start, SystemLayout.StaffLines style) {
         if (segments.isEmpty()) return;
         segments.sort(Comparator.comparingDouble(Segment::y).thenComparingDouble(Segment::left));
         int end = ink.size();
+        double trim = Math.max(0, style.extension() - .08);
         Segment previous = null;
         double left = 0, right = 0;
         for (Segment s : segments) {
             double next = s.left;
             // Keep a short overhang past the notehead even at the tightest spacing.
-            double limit = s.left + .25 * s.size;
+            double limit = s.left + trim * s.size;
             for (int i = start; i < end; i++) {
                 if (!(ink.get(i) instanceof Glyph g) || g.x() >= s.left) continue;
                 double width;
@@ -40,15 +43,15 @@ final class LedgerLines {
                 }
                 if (previous.y == s.y && next < right + .14) {
                     double cut = (right + next) / 2;
-                    right = Math.max(right - .25 * previous.size, cut - .07);
+                    right = Math.max(right - trim * previous.size, cut - .07);
                     next = Math.min(limit, cut + .07);
                 }
-                ink.add(new Line(left, previous.y, right, previous.y, .16));
+                ink.add(new Line(left, previous.y, right, previous.y, style.ledger()));
             }
             previous = s;
             left = next;
             right = s.right;
         }
-        ink.add(new Line(left, previous.y, right, previous.y, .16));
+        ink.add(new Line(left, previous.y, right, previous.y, style.ledger()));
     }
 }

@@ -92,7 +92,8 @@ public final class Layout {
             MeasureRepeats.draw(ink, anchors, bar, staff, i, top, origin / factor, span / factor,
                     barlines.center(i + 1, false) / factor);
         } else {
-            new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor, joins).draw(bar, grid.chords().get(staff),
+            new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor, joins, score.systemLayout().lines())
+                    .draw(bar, grid.chords().get(staff),
                     (origin + span / 2) / factor, (origin + span) / factor,
                     event -> (origin + grid.offsets().get(new Column(event)).at(scale)) / factor);
         }
@@ -280,7 +281,7 @@ public final class Layout {
                     int sectionInk = ink.size(), sectionAnchor = anchors.size();
                     for (int i = 0; i < start.lines(); i++) {
                         double line = top + start.ruleInset() + i * start.ruleSpacing();
-                        ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, .11));
+                        ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, score.systemLayout().lines().staff()));
                     }
                     if (section == first) signs.draw(staff, ink, left / factor, top, openingRule,
                             openingCount > 1, lateClef / factor);

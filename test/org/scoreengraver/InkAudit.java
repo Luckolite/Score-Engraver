@@ -59,6 +59,7 @@ public final class InkAudit {
     private final Map<Integer, Shape> outlines = new HashMap<>();
     private final Map<String, Integer> counts = new TreeMap<>();
     private int contacts, collisions;
+    private double ledgerWidth;
 
     private InkAudit(Path file) throws Exception {
         font = Font.createFont(Font.TRUETYPE_FONT, file.toFile()).deriveFont(4000f);
@@ -92,7 +93,8 @@ public final class InkAudit {
             path.closePath();
             return new Symbol("beam", b, path);
         }
-        if (ink instanceof Line l && l.y() == l.endY() && l.thickness() >= .13 && l.thickness() <= .17
+        if (ink instanceof Line l && l.y() == l.endY()
+                && (l.thickness() >= .13 && l.thickness() <= .17 || Math.abs(l.thickness() - ledgerWidth) < 1e-6)
                 && l.endX() > l.x() && l.endX() - l.x() < 6)
             return new Symbol("ledger", l, new Rectangle2D.Double(l.x(), l.y() - l.thickness() / 2,
                     l.endX() - l.x(), l.thickness()));
@@ -150,6 +152,7 @@ public final class InkAudit {
         for (String file : Files.readAllLines(Path.of(args[1]))) {
             if (file.isBlank()) continue;
             var score = reflow.apply(ScoreFiles.read(Path.of(file)), false);
+            audit.ledgerWidth = score.systemLayout().lines().ledger();
             count++;
             int page = 0;
             for (var printed : Layout.pages(score, score.paper())) audit.check(printed.scene(), count, ++page);

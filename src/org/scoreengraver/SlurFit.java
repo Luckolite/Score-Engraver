@@ -7,7 +7,7 @@ import org.scoreengraver.Curves.SystemLine;
 /** Fit the two shoulders independently. In local coordinates, positive height is outwards. */
 final class SlurFit {
     private final int sign;
-    private final double x, endX, natural, limit, armRatio, thickness;
+    private final double x, endX, natural, limit, armRatio;
     private boolean fixedTips;
     private double start, end, left, right, cost;
 
@@ -20,7 +20,7 @@ final class SlurFit {
         if (fit.x >= fit.endX) return null;
         if (!grace) fit.relaxShoulders(line, from, to);
         return new Curve(CurveKind.SLUR, fit.x, fit.sign * fit.start, fit.endX, fit.sign * fit.end,
-                fit.sign * fit.left, fit.sign * fit.right, fit.thickness);
+                fit.sign * fit.left, fit.sign * fit.right, fit.thickness());
     }
 
     private SlurFit(SystemLine line, Anchor from, Anchor to, int direction, boolean grace) {
@@ -33,7 +33,6 @@ final class SlurFit {
         endX = besideFlag ? to.headX() : to == null ? line.right() : tipX(to, direction, -1);
         double length = endX - x;
         armRatio = Curve.slurArmRatio(length);
-        thickness = .18 + .055 * Math.max(0, Math.min(1, (length - 1) / 5));
         // Leave grace pairs light and let ordinary phrases open gradually.
         double rise = .34 + .37 * Math.sqrt(Math.max(0, length)) - .025 * Math.max(0, 7 - length);
         natural = Math.min(.38 * length, Math.min(3, rise));
@@ -57,6 +56,13 @@ final class SlurFit {
         }
         clearStaffRule(line, false);
         cost += 2 * (start + end - original) + left + right - 2 * natural;
+    }
+
+    private double thickness() {
+        // A cubic reaches 3/4 of the control-point separation at its centre.
+        // With a .05 outline this gives .20 at one space and .29 at four.
+        double span = Math.hypot(endX - x, end - start);
+        return .16 + .04 * Math.min(4, span);
     }
 
     private void relaxShoulders(SystemLine line, Anchor from, Anchor to) {
@@ -183,7 +189,7 @@ final class SlurFit {
 
     // A near-horizontal crest disappears against a staff line.
     private void clearStaffRule(SystemLine line, boolean refitting) {
-        Curve arch = new Curve(CurveKind.SLUR, x, start, endX, end, left, right, thickness);
+        Curve arch = new Curve(CurveKind.SLUR, x, start, endX, end, left, right, thickness());
         double peak = Math.max(start, end), t = 0;
         for (int i = 1; i < 24; i++) {
             double at = i / 24.0, y = arch.yAt(at);

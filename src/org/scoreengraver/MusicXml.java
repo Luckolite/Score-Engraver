@@ -148,7 +148,7 @@ public final class MusicXml {
         var grouping = groups.finish(root);
         var paper = Paper.musicXml(root);
         return new Score(result, grouping.symbols(), grouping.joins(), paper,
-                form.finish(result.isEmpty() ? 0 : result.get(0).size()), Credits.musicXml(root, paper), Numbering.musicXml(root),
+                form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper), Numbering.musicXml(root),
                 groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
                 layout.finish(), grouping.mensurstriche());
     }

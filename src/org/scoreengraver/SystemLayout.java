@@ -11,7 +11,33 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            Map<Integer, List<Frame>> frames,
                            Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
                            Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
-                           StaffSpacers spacers, OpeningRules openingRules) {
+                           StaffSpacers spacers, OpeningRules openingRules, StaffLines lines) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, StaffLines.DEFAULT);
+    }
+
+    /** Width of staff rules and ledgers, and the extension beyond each head edge. */
+    public record StaffLines(double staff, double ledger, double extension) {
+        static final StaffLines DEFAULT = new StaffLines(.11, .16, .33);
+
+        public StaffLines {
+            if (!(staff > 0 && ledger > 0 && extension >= 0) || !Double.isFinite(staff + ledger + extension))
+                throw new IllegalArgumentException("Invalid staff line style");
+        }
+
+        static StaffLines nativeScore(Element styles) {
+            for (Element style : children(styles, "Style"))
+                return new StaffLines(decimal(style, "staffLineWidth", DEFAULT.staff),
+                        decimal(style, "ledgerLineWidth", DEFAULT.ledger),
+                        decimal(style, "ledgerLineLength", DEFAULT.extension));
+            return DEFAULT;
+        }
+    }
+
     /** Left bearings and spaces between the clef, key and time signature. */
     public record HeaderSpacing(double clef, double key, double time, double clefKey, double clefTime, double keyTime) {
         static final HeaderSpacing DEFAULT = new HeaderSpacing(.75, .5, .63, .75, 1, 1);
@@ -136,6 +162,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     }
 
     public SystemLayout {
+        java.util.Objects.requireNonNull(lines);
         java.util.Objects.requireNonNull(spacers);
         java.util.Objects.requireNonNull(openingRules);
         systems = Map.copyOf(systems);
@@ -237,9 +264,34 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             return tenths / 10;
         }
 
+        private StaffLines lines = StaffLines.DEFAULT;
+        private BarlineStyle strokes = BarlineStyle.DEFAULT;
+
         Reader(Element root) {
-            for (Element defaults : children(root, "defaults")) read(defaults, DEFAULT, 0, null);
+            for (Element defaults : children(root, "defaults")) {
+                read(defaults, DEFAULT, 0, null);
+                for (Element appearance : children(defaults, "appearance")) readWidths(appearance);
+            }
         }
+
+        private void readWidths(Element appearance) {
+            double staff = lines.staff(), ledger = lines.ledger();
+            double light = strokes.light(), heavy = strokes.heavy();
+            for (Element item : children(appearance, "line-width")) {
+                double width = Double.parseDouble(item.getTextContent().strip()) / 10;
+                if (!Double.isFinite(width) || width <= 0) continue;
+                switch (item.getAttribute("type")) {
+                    case "staff" -> staff = width;
+                    case "leger", "ledger" -> ledger = width;
+                    case "light barline" -> light = width;
+                    case "heavy barline" -> heavy = width;
+                }
+            }
+            lines = new StaffLines(staff, ledger, lines.extension());
+            strokes = new BarlineStyle(light, heavy, light, strokes.pairGap(), strokes.endGap(), strokes.dotGap());
+        }
+
+        BarlineStyle strokes() { return strokes; }
 
         void read(Element source, int measure, int firstStaff, PartPlacement placement) {
             if (placement != null && ("yes".equals(source.getAttribute("new-system"))
@@ -271,7 +323,8 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
         SystemLayout finish() {
             return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty() && sizes.isEmpty()
-                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes);
+                    && lines.equals(StaffLines.DEFAULT)
+                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes, StaffSpacers.EMPTY, OpeningRules.DEFAULT, lines);
         }
     }
 }

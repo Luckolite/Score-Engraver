@@ -243,6 +243,9 @@ final class CurveLayoutTest {
             var arc = SlurFit.fit(line, a, b, 1, false, false);
             double angle = Math.toDegrees(Math.atan2(Math.abs(arc.leftLift()), arc.arm()));
             check(angle >= 22 && angle <= 58, "rounded slur shoulders");
+            double middle = .05 + .75 * arc.thickness();
+            check(span == 2 ? middle > .19 && middle < .25 : Math.abs(middle - .29) < 1e-6,
+                    "short slurs taper gently and longer phrases keep a consistent weight");
             for (int i = 1; i < 100; i++) {
                 double t = i / 100.0;
                 check(Math.abs(arc.yAtX(arc.xAt(t)) - arc.yAt(t)) < 1e-7, "slur clearance inversion");

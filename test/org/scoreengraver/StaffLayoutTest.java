@@ -11,6 +11,7 @@ final class StaffLayoutTest {
     static void run() throws Exception {
         openingRules();
         strokeWidths();
+        staffWidths();
         staffSpacing();
         staffGroups();
         staffSpacers();
@@ -26,6 +27,31 @@ final class StaffLayoutTest {
                 .mapToDouble(op -> ((Scene.Line) op).x()).min().orElseThrow();
         return ink.stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()
                 && l.x() == left && l.thickness() == .18 && !l.stem()).count();
+    }
+
+    private static void staffWidths() throws Exception {
+        var xml = MusicXml.read(new ByteArrayInputStream(("<score-partwise version='4.0'><defaults><appearance>"
+                + "<line-width type='staff'>1.5</line-width><line-width type='leger'>2.3</line-width>"
+                + "<line-width type='light barline'>2.6</line-width><line-width type='heavy barline'>7</line-width>"
+                + "</appearance></defaults><part-list><score-part id='P1'><part-name>Solo</part-name></score-part>"
+                + "</part-list><part id='P1'><measure number='1'><attributes><divisions>1</divisions></attributes><note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note></measure></part></score-partwise>").getBytes(StandardCharsets.UTF_8)));
+        var nativeSource = nativeScore("""
+                <museScore><Score><Style><staffLineWidth>0.15</staffLineWidth><ledgerLineWidth>0.23</ledgerLineWidth>
+                <ledgerLineLength>0.61</ledgerLineLength><barWidth>0.26</barWidth><endBarWidth>0.7</endBarWidth></Style>
+                <Staff id="1"><Measure><voice><Chord><durationType>quarter</durationType>
+                <Note><pitch>60</pitch><tpc>14</tpc></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        for (var source : List.of(xml, nativeSource)) {
+            var lines = Layout.engrave(source, 90).ink().stream().filter(op -> op instanceof Scene.Line l && !l.stem())
+                    .map(Scene.Line.class::cast).toList();
+            check(lines.stream().filter(l -> l.thickness() == .15).count() == 5, "authored staff line width");
+            var ledger = lines.stream().filter(l -> Math.abs(l.thickness() - .23) < 1e-6).findFirst().orElseThrow();
+            double reach = Notehead.NORMAL.printedRadius(4) + (source == xml ? .33 : .61);
+            check(Math.abs(ledger.endX() - ledger.x() - 2 * reach) < 1e-6, "ledger extension beyond a notehead");
+            check(lines.stream().anyMatch(l -> l.thickness() == .26) && lines.stream().anyMatch(l -> l.thickness() == .7),
+                    "authored light and heavy rule widths");
+        }
     }
 
     private static void strokeWidths() throws Exception {
