@@ -641,11 +641,18 @@ public final class Layout {
                         // Narrow pairs can use this padding up to the ink clearance floor.
                         clearance = Math.max(spacing.clearance(), Math.min(clearance, gap - 2 * Expressions.HEADER_PADDING));
                     }
-                    if (gap != null) {
-                        var prior = score.staves().get(above).get(first);
-                        top = bottoms[above] - prior.ruleInset() * score.systemLayout().staffSize(above, first)
-                                + gap - start.ruleInset() * factor;
+                    var prior = score.staves().get(above).get(first);
+                    double inset = start.ruleInset() * factor + prior.ruleInset() * score.systemLayout().staffSize(above, first);
+                    var spacers = score.systemLayout().spacers();
+                    if (!spacers.isEmpty()) {
+                        double base = gap == null ? top - bottoms[above] + inset : gap;
+                        var adjusted = spacers.gap(above, staff, first, end, base);
+                        if (adjusted != null) {
+                            gap = adjusted;
+                            clearance = Math.max(.5, Math.min(clearance, gap - 2 * Expressions.HEADER_PADDING));
+                        }
                     }
+                    if (gap != null) top = bottoms[above] + gap - inset;
                 }
                 top /= factor;
                 int anchorStart = anchors.size();

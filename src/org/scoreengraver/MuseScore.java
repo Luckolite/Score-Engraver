@@ -33,6 +33,7 @@ final class MuseScore {
                     number(s, "genCourtesyTimesig", 1) != 0);
         var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
         var sources = children(score, "Staff");
+        var spacers = new StaffSpacers.Reader();
         var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
         var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
         double smallStaff = .7;
@@ -62,6 +63,7 @@ final class MuseScore {
             state.changes = changes.get(staff);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
+                spacers.staff(staves.size(), definition);
                 String initial = text(definition, "defaultClef");
                 if (!initial.isEmpty()) state.track.clef(Time.ZERO, clef(initial));
                 boolean percussion = initial.startsWith("PERC");
@@ -101,6 +103,7 @@ final class MuseScore {
                     form.rest(bars.size() - 1, number(measure, "multiMeasureRest", 0));
                     continue;
                 }
+                spacers.measure(staves.size(), bars.size(), measure);
                 form.nativeMeasure(measure, bars.size());
                 bars.add(state.bar(measure));
             }
@@ -108,7 +111,7 @@ final class MuseScore {
             staves.add(bars);
         }
         moves.apply(staves);
-        var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes);
+        var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build());
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles), Credits.nativeScore(score, layout.framesAt(0)),

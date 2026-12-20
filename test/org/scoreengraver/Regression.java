@@ -117,6 +117,41 @@ public final class Regression {
         }
     }
 
+    private static void staffSpacers() throws Exception {
+        String rest = "<voice><Rest><durationType>measure</durationType></Rest></voice>";
+        String line = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
+        String xml = """
+                <museScore><Score><Style><enableVerticalSpread>0</enableVerticalSpread>
+                <staffDistance>8</staffDistance></Style>
+                <Part><Staff id="1"/></Part><Part><Staff id="2"><distOffset>1</distOffset></Staff></Part>
+                <Staff id="1">
+                <Measure>REST</Measure>
+                <Measure><vspacerDown>12</vspacerDown>REST LINE</Measure>
+                <Measure><vspacerFixed>5</vspacerFixed>REST LINE</Measure>
+                <Measure>REST LINE</Measure>
+                <Measure>REST</Measure></Staff>
+                <Staff id="2">
+                <Measure>REST</Measure><Measure>REST</Measure><Measure>REST</Measure>
+                <Measure><vspacerUp>11</vspacerUp>REST</Measure>
+                <Measure><vspacerUp>4</vspacerUp>REST</Measure></Staff>
+                </Score></museScore>
+                """.replace("REST", rest).replace("LINE", line);
+        var tight = nativeScore(xml.replace(">5</vspacerFixed>", ">2</vspacerFixed>"));
+        var pairAtLimit = Layout.prepare(tight, tight.paper()).scene().anchors().stream()
+                .filter(a -> a.bar() == 2).toList();
+        check(pairAtLimit.get(1).top() - pairAtLimit.get(0).top() >= 8, "protect both clefs in a tight fixed gap");
+        for (int offset : new int[]{1, -1}) {
+            var score = nativeScore(xml.replace(">1</distOffset>", ">" + offset + "</distOffset>"));
+            var anchors = Layout.prepare(score, score.paper()).scene().anchors();
+            int[] gaps = {12, 12, 5, 11, 8 + offset};
+            for (int i = 0; i < gaps.length; i++) {
+                int bar = i;
+                var pair = anchors.stream().filter(a -> a.bar() == bar).toList();
+                check(pair.get(1).top() - pair.get(0).top() == 4 + gaps[i], "staff spacer in measure " + i);
+            }
+        }
+    }
+
     private static void verticalSpacing() throws Exception {
         String rest = "<Rest><durationType>measure</durationType></Rest>";
         String note = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
@@ -1151,6 +1186,7 @@ public final class Regression {
         keepMeasures();
         pageSpacing();
         staffSpacing();
+        staffSpacers();
         writtenSpacing();
         finalSystemSpacing();
         automaticSystems();

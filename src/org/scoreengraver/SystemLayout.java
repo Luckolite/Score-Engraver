@@ -10,7 +10,15 @@ import static org.scoreengraver.Xml.*;
 public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                            Map<Integer, List<Frame>> frames,
                            Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
-                           Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes) {
+                           Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                           StaffSpacers spacers) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, StaffSpacers.EMPTY);
+    }
+
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay) {
@@ -61,6 +69,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     }
 
     public SystemLayout {
+        java.util.Objects.requireNonNull(spacers);
         systems = Map.copyOf(systems);
         gaps = Map.copyOf(gaps);
         if (frames.isEmpty()) frames = Map.of();

@@ -563,7 +563,10 @@ and `Svg.render(scene, font)`.
 * MuseScore page layout reads `staffDistance` and `akkoladeDistance` for
   ordinary and braced pairs. Vertical spread bounds these preferences with
   `minStaffSpread`, `maxStaffSpread` and `maxAkkoladeDistance`. Ink clearance
-  can widen a pair beyond its preferred gap. When space is tight, the planner
+  can widen a pair beyond its preferred gap. Native `distOffset` shifts the
+  default gap above a staff. The largest `vspacerDown` or `vspacerUp` within a
+  system sets a minimum. A `vspacerFixed` replaces the preferred gap, subject
+  to clearance for headers and music. When space is tight, the planner
   can reduce the upper and lower staff borders to preserve system spacing.
 * Layout shares horizontal positions across staves and balances system widths.
   Where a warning time signature is visible, automatic breaks favor starting
