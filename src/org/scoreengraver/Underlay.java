@@ -43,8 +43,10 @@ final class Underlay {
             add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false), lyric.halfWidth() * factor, extend);
         }
 
-        void diagram(Column column, int staff, Direction direction, double factor) {
-            add(column, new Row(staff, null, direction.below()), direction.diagram().halfWidth(direction.value(), direction.stacks()) * factor, false);
+        void harmony(Column column, int staff, Direction direction, double factor) {
+            double half = direction.diagram() == null ? FiguredBass.halfWidth(direction.value())
+                    : direction.diagram().halfWidth(direction.value(), direction.stacks());
+            add(column, new Row(staff, null, direction.below()), half * factor, false);
         }
 
         private void add(Column column, Row row, double half, boolean extend) {

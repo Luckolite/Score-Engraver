@@ -1,12 +1,21 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** Tonal key and the notation requested when entering it. */
-public record KeySignature(int fifths, Naturals naturals, Integer cancelled, List<KeyStep> steps, boolean hidden) {
+public record KeySignature(int fifths, Naturals naturals, Integer cancelled, List<KeyStep> steps, boolean hidden,
+                           List<Octave> octaves) {
+    /** One-based position in the current or cancelling signature, in printed order. */
+    public record Octave(int number, int octave, boolean cancel) {
+        public Octave {
+            if (number < 1 || octave < 0 || octave > 9) throw new IllegalArgumentException("Invalid key octave");
+        }
+    }
+
     public enum Naturals { DEFAULT, BEFORE, AFTER, BEFORE_BARLINE }
 
     public KeySignature(int fifths) { this(fifths, Naturals.DEFAULT, null); }
@@ -19,6 +28,16 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
         this(fifths, naturals, cancelled, steps, false);
     }
 
+    public KeySignature(int fifths, Naturals naturals, Integer cancelled, List<KeyStep> steps, boolean hidden) {
+        this(fifths, naturals, cancelled, steps, hidden, List.of());
+    }
+
+    Integer octave(int number, boolean cancel) {
+        for (Octave position : octaves)
+            if (position.number == number && position.cancel == cancel) return position.octave;
+        return null;
+    }
+
     // Visibility and cancellation policy do not reset accidental state.
     boolean sameKey(KeySignature other) {
         return this == other || other != null && fifths == other.fifths && steps.equals(other.steps);
@@ -26,6 +45,7 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
 
     public KeySignature {
         steps = List.copyOf(steps);
+        octaves = List.copyOf(octaves);
         Objects.requireNonNull(naturals);
         if (fifths < -7 || fifths > 7 || cancelled != null && (cancelled < -7 || cancelled > 7))
             throw new IllegalArgumentException("Unsupported key signature");
@@ -51,15 +71,20 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
         boolean hidden = "no".equals(key.getAttribute("print-object"));
         if (has(key, "key-step")) return new KeySignature(0, Naturals.DEFAULT, null, KeyStep.musicXml(key), hidden);
         int fifths = number(key, "fifths", 0);
+        var octaves = new ArrayList<Octave>();
+        for (Element item : children(key, "key-octave"))
+            octaves.add(new Octave(Integer.parseInt(item.getAttribute("number")),
+                    Integer.parseInt(item.getTextContent().strip()), "yes".equals(item.getAttribute("cancel"))));
         for (Element cancel : children(key, "cancel")) {
             var mode = switch (cancel.getAttribute("location")) {
                 case "right" -> Naturals.AFTER;
                 case "before-barline" -> Naturals.BEFORE_BARLINE;
                 default -> Naturals.BEFORE;
             };
-            return new KeySignature(fifths, mode, Integer.parseInt(cancel.getTextContent().strip()), List.of(), hidden);
+            return new KeySignature(fifths, mode, Integer.parseInt(cancel.getTextContent().strip()),
+                    List.of(), hidden, octaves);
         }
-        return new KeySignature(fifths, Naturals.DEFAULT, null, List.of(), hidden);
+        return new KeySignature(fifths, Naturals.DEFAULT, null, List.of(), hidden, octaves);
     }
 
     int cancellationCount(int previous) {

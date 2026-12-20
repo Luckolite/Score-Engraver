@@ -57,23 +57,26 @@ public final class BreakAudit {
         }
     }
 
-    private static Score.Bar release(Score.Bar bar) {
-        if (!bar.before().forced()) return bar;
-        return new Score.Bar(bar.signatures(), Score.Break.AUTO, bar.tabLines(), bar.events(), bar.directions(),
-                bar.tuplets(), bar.lines(), bar.stretch(), bar.courtesy());
-    }
-
     private static void reflow(Path paths) throws Exception {
         var comparison = new Turns();
         int scores = 0, systems = 0, pages = 0, splits = 0, anchors = 0;
         for (String path : Files.readAllLines(paths)) {
             if (path.isBlank()) continue;
             var s = ScoreFiles.read(Path.of(path));
-            var staves = s.staves().stream().map(st -> st.stream().map(BreakAudit::release).toList()).toList();
-            var score = new Score(staves, s.groups(), s.joinedBarlines(), s.paper(), s.form(), s.credits(),
-                    s.numbering(), s.names(), s.visibility(), s.spacingRatio(), s.lastSystemFillLimit(), s.systemLayout(), s.mensurstriche());
+            var score = Reflow.ALL.apply(s, false);
+            for (int i = 0; i < s.staves().size(); i++) {
+                var staff = s.staves().get(i);
+                var adjusted = score.staves().get(i);
+                for (int bar = 0; bar < staff.size(); bar++) {
+                    var a = staff.get(bar);
+                    var b = adjusted.get(bar);
+                    if (!a.events().equals(b.events()) || !a.directions().equals(b.directions())
+                            || !a.tuplets().equals(b.tuplets()) || !a.signatures().equals(b.signatures()))
+                        throw new AssertionError("Reflow changed music at bar " + bar);
+                }
+            }
             var prepared = Layout.prepare(score, score.paper());
-            var crossings = new CrossSlurs(score).crossings(staves.get(0).size());
+            var crossings = new CrossSlurs(score).crossings(score.staves().get(0).size());
             for (var row : prepared.boxes()) splits += crossings[row.first()];
             systems += prepared.boxes().size();
             var original = prepared.pages();

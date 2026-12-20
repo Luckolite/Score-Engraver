@@ -15,6 +15,7 @@ final class KeySignatureTest {
 
     static void run() throws Exception {
         customKeys();
+        keyOctaves();
         expect(nativeScene(0, -1), FLAT);
         expect(nativeScene(1, -1), NATURAL, NATURAL, FLAT);
         expect(nativeScene(2, -1), FLAT, NATURAL, NATURAL);
@@ -35,6 +36,38 @@ final class KeySignatureTest {
             if (keys(split).stream().filter(g -> g.code() == NATURAL).count() != 2)
                 throw new AssertionError("Courtesy naturals must appear exactly once");
         }
+    }
+
+    private static void keyOctaves() throws Exception {
+        String rest = "<note><rest measure='yes'/><duration>4</duration><type>whole</type></note>";
+        String upper = "<key-octave number='1'>5</key-octave>";
+        String score = "<score-partwise><part><measure><attributes><key><fifths>-2</fifths>" + upper
+                + "</key></attributes>" + rest + "</measure><measure><attributes><key>"
+                + "<cancel>-2</cancel><fifths>1</fifths><key-octave number='1' cancel='yes'>4</key-octave>"
+                + "</key></attributes>" + rest + "</measure><measure><attributes><key>"
+                + "<key-step>B</key-step><key-alter>-1</key-alter>" + upper + "</key></attributes>"
+                + rest + "</measure><measure><attributes><key><fifths>0</fifths></key></attributes>"
+                + rest + "</measure></part></score-partwise>";
+        Scene scene = Layout.engrave(MusicXml.read(Xml.parse(stream(score))), 140);
+        List<Glyph> marks = keys(scene);
+        if (!marks.stream().map(Glyph::code).toList().equals(List.of(FLAT, FLAT, NATURAL, NATURAL, SHARP, FLAT, NATURAL))
+                || Math.abs(marks.get(2).y() - marks.get(0).y() - 3.5) > .001
+                || Math.abs(marks.get(5).y() - marks.get(0).y()) > .001
+                || Math.abs(marks.get(6).y() - marks.get(0).y()) > .001)
+            throw new AssertionError("Explicit octave, cancellation or custom reset " + marks);
+        var ledgers = scene.ink().stream().filter(Line.class::isInstance).map(Line.class::cast)
+                .filter(l -> l.thickness() == .16 && l.y() == l.endY()).toList();
+        if (ledgers.size() != 3) throw new AssertionError("Expected three key ledgers");
+        for (int i : List.of(0, 5, 6)) {
+            Glyph mark = marks.get(i);
+            if (ledgers.stream().noneMatch(l -> InkAudit.keyLedger(l, mark)))
+                throw new AssertionError("Missing ledger for key sign " + mark);
+        }
+        Glyph first = marks.get(0);
+        Glyph neighbor = new Glyph(first.code(), first.x() + 1.1, first.y(), first.scale());
+        Glyph note = new Glyph(first.code(), first.x(), first.y(), first.scale(), true);
+        if (InkAudit.keyLedger(ledgers.get(0), neighbor) || InkAudit.keyLedger(ledgers.get(0), note))
+            throw new AssertionError("An unrelated accidental escaped the ledger collision check");
     }
 
     private static void customKeys() throws Exception {

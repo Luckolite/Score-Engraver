@@ -221,10 +221,10 @@ public final class Layout {
                     // The widest simultaneous mark reserves space once across the ensemble.
                     pauses.merge(Column.afterPause(measure, d), Breath.from(d).width * size, Math::max);
                 }
-                if (d.diagram() == null) continue;
+                if (d.diagram() == null && d.mark() != Mark.FIGURED_BASS) continue;
                 Column column = new Column(d.time(), 0);
                 columns.computeIfAbsent(column, key -> new ColumnMetrics());
-                underlay.diagram(column, staff, d, size);
+                underlay.harmony(column, staff, d, size);
             }
             if (measure.repeat() != null) {
                 minimumWidth = Math.max(minimumWidth, 4.5 * size);

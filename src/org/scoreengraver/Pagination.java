@@ -318,7 +318,7 @@ public final class Pagination {
                         else if (i > 0 && i != j) penalty += Math.max(0, spare - .5);
                     }
                     if (j + 1 < n && !systems.get(j + 1).pageBreak)
-                        penalty += windows.penalty(box.end);
+                        penalty -= windows.reward(box.end);
                     double cost = 1 + penalty + best[other][j + 1];
                     if (Double.isFinite(cost) && cost <= best[side][i]) {
                         best[side][i] = cost;

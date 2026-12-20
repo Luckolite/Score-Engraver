@@ -9,9 +9,10 @@ final class TurnWindows {
 
     double quarters(int boundary) { return silence.length == 0 ? 0 : silence[boundary]; }
 
-    double penalty(int boundary) {
-        // Two quarters of shared silence earn the full preference.
-        return this == NONE ? 0 : .15 * Math.max(0, 1 - quarters(boundary) / 2);
+    double reward(int boundary) {
+        // Reward silence without charging for every turn. A per-turn fee
+        // compresses pages even when no usable pause is available.
+        return .15 * Math.min(1, quarters(boundary) / 2);
     }
 
     static TurnWindows measure(Score score) {

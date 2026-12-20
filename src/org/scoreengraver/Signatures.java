@@ -9,6 +9,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     static final double GAP = .5;
     // Keep a common planning width for aligned meters and courtesy changes.
     private static final double KEY_SLOT = 1.1;
+    static final double KEY_LEDGER_PAD = .3;
     private static final int[] SHARPS = {8, 5, 9, 6, 3, 7, 4};
     private static final int[] FLATS = {4, 7, 3, 6, 2, 5, 1};
 
@@ -57,7 +58,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 }
                 Signatures s = warning ? preview(bars, end) : opening(bars, end, false);
                 before = Math.max(before, s.clefWidth() * factor);
-                double leading = s.beforeBarline() ? KEY_SLOT * s.cancellations() : 0;
+                double leading = s.beforeBarline() ? s.naturalWidth() : 0;
                 if (leading > 0) naturals = Math.max(naturals, (leading + GAP) * factor);
                 keys = Math.max(keys, (s.keyWidth() - leading) * factor);
                 time = Math.max(time, s.meterWidth() * factor);
@@ -116,7 +117,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
     private boolean key() {
         return !tab && !current.clef().percussion() && !current.key().hidden()
-                && (system || previous == null || previous.key().hidden() || !current.key().sameKey(previous.key()));
+                && (system || previous == null || previous.key().hidden() || !current.key().sameKey(previous.key())
+                || !current.key().octaves().equals(previous.key().octaves()));
     }
 
     private int cancellations() {
@@ -167,9 +169,16 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private double keyWidth() {
         if (!key()) return 0;
-        double width = KEY_SLOT * (cancellations() + Math.abs(current.fifths()));
-        for (KeyStep mark : current.key().steps()) width += mark.width();
-        return width;
+        double signs = current.key().steps().isEmpty() && current.key().octaves().isEmpty()
+                ? KEY_SLOT * Math.abs(current.fifths()) : drawFifths(null, 0, 0);
+        return naturalWidth() + signs;
+    }
+
+    private double naturalWidth() {
+        if (previous == null) return 0;
+        if (previous.key().steps().isEmpty() && previous.key().octaves().isEmpty() && current.key().octaves().isEmpty())
+            return KEY_SLOT * cancellations();
+        return drawNaturals(null, 0, 0);
     }
     private double meterWidth() {
         return meter() ? MeterLayout.width(current.meter()) : 0;
@@ -209,14 +218,17 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (explicit == null && !previous.key().steps().isEmpty()) {
             for (KeyStep mark : previous.key().steps()) {
                 if (mark.quarterSteps() == 0) continue;
-                drawMark(ink, 0xe261, x, top, mark);
+                x += drawSign(ink, 0xe261, x, top, keyHeight(mark));
                 x += KEY_SLOT;
             }
             return x;
         }
         int old = explicit == null ? previous.fifths() : explicit;
-        for (int i = Math.abs(old) - count; i < Math.abs(old); i++) {
-            ink.add(new Glyph(0xe261, x, top + keyHeight(current.clef(), old, i), 1));
+        int first = Math.abs(old) - count;
+        for (int i = first; i < Math.abs(old); i++) {
+            Integer octave = current.key().octave(i - first + 1, true);
+            if (octave == null && old == previous.fifths()) octave = previous.key().octave(i + 1, false);
+            x += drawSign(ink, 0xe261, x, top, traditionalHeight(old, i, octave));
             x += KEY_SLOT;
         }
         return x;
@@ -227,24 +239,35 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         int code = sharp ? 0xe262 : 0xe260;
         double step = Accidental.advance(code) + (sharp ? .1 : .2);
         for (int i = 0; i < Math.abs(current.fifths()); i++) {
-            ink.add(new Glyph(code, x, top + keyHeight(current.clef(), current.fifths(), i), 1));
+            Integer octave = current.key().octave(i + 1, false);
+            x += drawSign(ink, code, x, top, traditionalHeight(current.fifths(), i, octave));
             x += step;
         }
         for (KeyStep mark : current.key().steps()) {
-            drawMark(ink, mark.glyph(), x, top, mark);
+            x += drawSign(ink, mark.glyph(), x, top, keyHeight(mark));
             x += mark.width();
         }
         return x;
     }
 
-    private void drawMark(List<Ink> ink, int glyph, double x, double top, KeyStep mark) {
-        double y = keyHeight(mark);
-        double end = x + Accidental.advance(glyph) + .3;
-        for (int line = -1; line >= y; line--)
-            ink.add(new Line(x - .3, top + line, end, top + line, .16));
-        for (int line = 5; line <= y; line++)
-            ink.add(new Line(x - .3, top + line, end, top + line, .16));
-        ink.add(new Glyph(glyph, x, top + y, 1));
+    private double traditionalHeight(int fifths, int index, Integer octave) {
+        if (octave == null) return keyHeight(current.clef(), fifths, index);
+        int degree = Math.floorMod(fifths > 0 ? 3 + 4 * index : 6 - 4 * index, 7);
+        return 4 - (octave * 7 + degree - current.clef().bottomStep()) * .5;
+    }
+
+    // Measurement and painting use the same bearings for out-of-staff signs.
+    private static double drawSign(List<Ink> ink, int glyph, double x, double top, double y) {
+        double pad = y <= -1 || y >= 5 ? KEY_LEDGER_PAD : 0;
+        if (ink != null) {
+            double end = x + Accidental.advance(glyph) + 2 * pad;
+            for (int line = -1; line >= y; line--)
+                ink.add(new Line(x, top + line, end, top + line, .16));
+            for (int line = 5; line <= y; line++)
+                ink.add(new Line(x, top + line, end, top + line, .16));
+            ink.add(new Glyph(glyph, x + pad, top + y, 1));
+        }
+        return 2 * pad;
     }
 
     private double keyHeight(KeyStep mark) {

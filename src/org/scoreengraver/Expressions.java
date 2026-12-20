@@ -154,6 +154,16 @@ final class Expressions {
                     if (d.below()) below = sign;
                     else above = sign;
                 }
+                case FIGURED_BASS -> {
+                    double half = FiguredBass.halfWidth(d.value());
+                    double x = Math.max(left + half, Math.min(item.x, right - half));
+                    double limit = edge(ranges, x - half, x + half, d.below(), top, height);
+                    double size = FiguredBass.height(d.value());
+                    double y = d.below() ? Math.max(limit, harmonyBottom) + .6
+                            : Math.min(limit, harmonyTop) - .6 - size;
+                    ink.add(new Label(FIGURED_BASS, d.content(), x, y + FiguredBass.ASCENT, d.style()));
+                    ranges.add(new Range(x - half, x + half, y, y + size));
+                }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
                 case BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {

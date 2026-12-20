@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <work><work-title>Continuo Study</work-title></work>
+  <part-list><score-part id="P1"><part-name>Continuo</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>F</sign><line>4</line></clef></attributes>
+      <figured-bass><figure><figure-number>6</figure-number></figure>
+        <figure><figure-number>4</figure-number></figure><duration>4</duration></figured-bass>
+      <figured-bass><figure><figure-number>5</figure-number></figure>
+        <figure><prefix>sharp</prefix><figure-number>3</figure-number></figure><duration>4</duration></figured-bass>
+      <note><grace/><pitch><step>F</step><octave>2</octave></pitch><type>eighth</type></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>8</duration><type>half</type></note>
+      <figured-bass parentheses="yes"><figure><figure-number>7</figure-number></figure>
+        <figure><figure-number>5</figure-number></figure><figure><prefix>natural</prefix></figure></figured-bass>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>8</duration><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <figured-bass><figure><figure-number>6</figure-number><suffix>slash</suffix></figure></figured-bass>
+      <note><pitch><step>D</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+      <figured-bass><figure><prefix>flat</prefix><figure-number>6</figure-number></figure>
+        <figure><figure-number>4</figure-number><suffix>plus</suffix></figure></figured-bass>
+      <note><pitch><step>E</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+      <figured-bass print-object="no"><figure><figure-number>2</figure-number></figure></figured-bass>
+      <note><pitch><step>F</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+      <figured-bass placement="above"><figure><figure-number>9</figure-number></figure>
+        <figure><figure-number>7</figure-number></figure></figured-bass>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+    </measure>
+    <measure number="3">
+      <figured-bass><figure><figure-number>10</figure-number></figure>
+        <figure><figure-number>8</figure-number></figure></figured-bass>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>16</duration><type>whole</type></note>
+    </measure>
+  </part>
+</score-partwise>

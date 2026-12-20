@@ -30,8 +30,9 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3)
-            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--staff-mm=height|--fit-staff-mm=minimum] [--staves=source|all|hide-empty|keep-first] [--turns=source|rests] [--fill=mode] [--last-system=source|justify|ragged]");
-        boolean paged = false;
+            throw new IllegalArgumentException("input-score Bravura.otf output.svg|output.pdf [--pages] [--staff-mm=height|--fit-staff-mm=minimum] [--staves=source|all|hide-empty|keep-first] [--reflow=source|pages|all] [--reset-stretch] [--turns=source|rests] [--fill=mode] [--last-system=source|justify|ragged]");
+        boolean paged = false, resetStretch = false;
+        Reflow reflow = Reflow.SOURCE;
         Pagination.Turns turns = Pagination.Turns.SOURCE;
         Double staffMm = null, minimumMm = null;
         String staves = "--staves=source";
@@ -40,6 +41,10 @@ public final class Main {
         for (int i = 3; i < args.length; i++) {
             switch (args[i]) {
                 case "--pages" -> paged = true;
+                case "--reflow=source" -> reflow = Reflow.SOURCE;
+                case "--reflow=pages" -> reflow = Reflow.PAGES;
+                case "--reflow=all" -> reflow = Reflow.ALL;
+                case "--reset-stretch" -> resetStretch = true;
                 case "--turns=source" -> turns = Pagination.Turns.SOURCE;
                 case "--turns=rests" -> turns = Pagination.Turns.RESTS;
                 case "--last-system=source" -> ending = LastSystem.SOURCE;
@@ -60,7 +65,8 @@ public final class Main {
                 }
             }
         }
-        var score = applyStaves(ending.apply(ScoreFiles.read(Path.of(args[0]))), staves);
+        var input = applyStaves(ending.apply(ScoreFiles.read(Path.of(args[0]))), staves);
+        var score = reflow.apply(input, resetStretch);
         byte[] font = Files.readAllBytes(Path.of(args[1]));
         boolean pdf = args[2].toLowerCase(java.util.Locale.ROOT).endsWith(".pdf");
         if (!paged && !pdf && turns != Pagination.Turns.SOURCE)

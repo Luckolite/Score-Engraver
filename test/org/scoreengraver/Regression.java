@@ -71,6 +71,23 @@ public final class Regression {
                 "unconstrained passage balances three bars per line");
         var kept = Layout.prepare(score, paper).boxes();
         check(kept.size() == 2 && kept.get(0).end() != 3, "reflow keeps the middle two bars together");
+        check(Reflow.ALL.apply(score, false).staves().get(0).get(3).before() == Break.KEEP,
+                "reflow respects keep-together requests");
+        String frame = "<VBox><Text><style>Title</style><text>Section B</text></Text></VBox>";
+        var source = nativeScore(xml.replace(keep, page).replace(plain + plain + "</Staff>",
+                plain + frame + plain + "</Staff>").replaceFirst("<Measure>",
+                "<Measure><userStretch>1.5</userStretch>"));
+        check(Reflow.SOURCE.apply(source, false) == source, "source mode leaves input alone");
+        var newPages = Reflow.PAGES.apply(source, false);
+        var newLines = Reflow.ALL.apply(source, true);
+        check(newPages.staves().get(0).get(3).before() == Break.SYSTEM
+                && newPages.staves().get(0).get(0).stretch() == 1.5, "page reflow keeps lines and stretch");
+        check(newLines.staves().get(0).get(3).before() == Break.AUTO
+                && newLines.staves().get(0).get(0).stretch() == 1, "line reflow and stretch reset");
+        check(source.staves().get(0).get(3).before() == Break.PAGE
+                && source.staves().get(0).get(0).stretch() == 1.5, "source breaks and stretch survive");
+        check(Layout.prepare(newLines, Paper.A4).boxes().stream().anyMatch(box -> box.first() == 5)
+                && !newLines.systemLayout().framesAt(5).isEmpty(), "section heading retains its system");
         var chain = nativeScore(xml.replace(plain, bar.formatted(keep)));
         check(Layout.prepare(chain, paper).boxes().size() == 2, "wide chain needs just one split");
         for (String both : List.of(keep + page, page + keep)) {
@@ -1217,7 +1234,7 @@ public final class Regression {
         String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
         String part = "<measure>" + pitch + rest + "</measure><measure>" + rest + pitch + "</measure>";
         var gap = TurnWindows.measure(parse(part));
-        check(gap.quarters(1) == 2 && gap.penalty(1) == 0, "join rests across the page turn");
+        check(gap.quarters(1) == 2 && gap.reward(1) == .15, "join rests across the page turn");
         var held = parse(part + "</part><part>" + part.replace(rest, pitch));
         check(TurnWindows.measure(held).quarters(1) == 0, "all staves must be free");
         check(TurnWindows.measure(parse(part.replace(rest, ""))).quarters(1) == 0, "no padding for pickups");
@@ -1247,6 +1264,8 @@ public final class Regression {
                 "avoid leaving a sparse final page after two full pages");
         String note = "<measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>";
         String pause = "<measure><note><rest/><duration>2</duration><type>half</type></note></measure>";
+        var unbroken = TurnWindows.measure(parse(note.repeat(12)));
+        check(unbroken.reward(1) == 0, "a playing turn must leave page balance unchanged");
         var windows = TurnWindows.measure(parse((note.repeat(3) + pause).repeat(3)));
         var quiet = Pagination.fit(scene, rows, roomy, numbering, SystemLayout.EMPTY, Pagination.Fill.SOURCE, windows);
         check(quiet.stream().map(Pagination.Page::end).toList().equals(List.of(4, 8, 12)),
@@ -1443,6 +1462,7 @@ public final class Regression {
         DrumMapTest.main(new String[0]);
         HarmonyTest.main(new String[0]);
         DivisionsTest.main(new String[0]);
+        FiguredBassTest.main(new String[0]);
         technique();
         chordMarks();
         gestures();

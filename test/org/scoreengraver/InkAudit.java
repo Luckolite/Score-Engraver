@@ -33,6 +33,8 @@ public final class InkAudit {
         }
 
         boolean attachesTo(Symbol other) {
+            if (kind.equals("ledger") && other.source instanceof Glyph sign)
+                return keyLedger((Line) source, sign);
             if (!(source instanceof Line stem) || !stem.stem() || !(other.source instanceof Glyph g)) return false;
             if (g.flag()) return Math.abs(bounds.getMinX() - g.x()) < .001 && Math.abs(stem.endY() - g.y()) < .001;
             // A head in a chord can meet the shaft anywhere along its length.
@@ -41,6 +43,15 @@ public final class InkAudit {
             return radius > 0 && (Math.abs(bounds.getMinX() - g.x()) < .001
                     || Math.abs(bounds.getMaxX() - g.x() - 2 * radius) < .001);
         }
+    }
+
+    // Only the sign that owns this line may cross it. Adjacent signs and
+    // ordinary note accidentals remain subject to the outline intersection test.
+    static boolean keyLedger(Line line, Glyph sign) {
+        if (sign.noteAccidental() || !sign.accidental()) return false;
+        double pad = Signatures.KEY_LEDGER_PAD * sign.scale();
+        double end = sign.x() + Accidental.advance(sign.code()) * sign.scale() + pad;
+        return Math.abs(line.x() - sign.x() + pad) < .001 && Math.abs(line.endX() - end) < .001;
     }
 
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);

@@ -173,11 +173,29 @@ Local slurs and direction extensions continue through the hidden interval
 as separate visible fragments. Cross-staff phrases keep their required
 staves visible. Mid-measure visibility changes remain unsupported.
 
+### Reflow
+
+By default, `--reflow=source` keeps the written system and page breaks.
+Use `--reflow=pages` to keep the system boundaries while choosing new page
+turns. Use `--reflow=all` to let the planner choose both. Keep-together
+instructions, staff size changes and inter-system frames still contribute
+to the layout. Page-specific credits remain tied to their original page numbers.
+
+Add `--reset-stretch` to clear manual measure stretch factors independently
+of the break policy. This can help when a measure was widened to fit a
+different paper size. In Java, `Reflow.ALL.apply(score, true)` returns a
+new score with automatic breaks and the stretch reset. Pass `false` to
+keep the original stretch factors.
+
+```sh
+java -cp build org.scoreengraver.Main input.mscz Bravura.otf build/part.pdf --reflow=all --turns=rests
+```
+
 ### Page turns
 
 Use `--turns=rests` to favor automatic page turns where all staves have time
 off. The planner adds the silence at the end of one measure to the silence
-at the start of the next. Two quarter notes earn the full preference.
+at the start of the next. Two quarter notes earn the full preference. Turns without silence leave the spacing score unchanged.
 Held notes and tie continuations count as playing. The estimate uses written
 durations and does not account for tempo, pedal or repeats.
 
@@ -542,6 +560,9 @@ and `Svg.render(scene, font)`.
   rests occupy separate rows. MusicXML rest display steps follow the current
   clef. Native rest offsets, legacy positions and dot offsets move the printed
   symbols while retaining their rhythmic anchors.
+* [Figured bass](../examples/continuo.musicxml) attaches to the next regular
+  note on its staff. Stacks can change during a sustained bass. Figures
+  accept accidentals, slashes and parentheses.
 * Harmony displays MusicXML chord kinds, symbols, degree modifications and
   inversions. An explicit bass takes precedence over an inferred bass.
   [Chord symbols](../examples/chord-symbols.musicxml) share spacing between
@@ -567,6 +588,9 @@ and `Svg.render(scene, font)`.
   and note durations intact. The print-dot and print-leger attributes
   control dots and ledger lines independently of the notehead. Hiding
   a dot preserves the written rhythm and beam grouping.
+* [Instrument techniques](../examples/techniques.musicxml) share note placement
+  with string signs. Top and left half-closed holes use a generic half-open
+  sign. Top and bottom half mutes use the left-half symbol.
 * [StringTechnique](../examples/string-techniques.musicxml) uses the music
   font for bowing, harmonics, thumb position, snap pizzicato and stopped
   notes. An open string and a harmonic on the same note can share a circle.
@@ -884,14 +908,14 @@ can be necessary when the music exceeds the available space.
 Append `--reflow` to remove forced system and page breaks in memory for
 a separate automatic layout test. It retains keep instructions and counts
 each paired curve once per system boundary it crosses. Across 184 private
-scores, automatic reflow produced 3,228 systems and 247 curve crossings
-on 519 pages, with 155,587 event anchors. The normal import preserves written breaks.
+scores, automatic reflow produced 3,224 systems and 287 curve crossings
+on 521 pages, with 155,587 event anchors. The normal import preserves written breaks.
 
 Both runs also compare automatic turns with at least a quarter note of
 shared silence. With written breaks retained, the rest preference improved
 the count from 0 to 1 out of 28 automatic turns. In the reflow test, it
-improved from 12 to 49 out of 335. Neither run changed any score’s page
-count when the preference was enabled.
+improved from 13 to 45. The original layout had 337 automatic turns.
+Neither run changed page counts when the rest preference was enabled.
 
 Run `java -cp build org.scoreengraver.SpanAudit build/paths.txt` to count
 fragments independently for each system. The check pairs imported endpoints

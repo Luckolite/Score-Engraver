@@ -41,6 +41,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Rehearsal marks](examples/rehearsals.musicxml)** — Frame rehearsal letters and staff instructions with all 15 MusicXML enclosure choices. Keep MuseScore frame overrides and unboxed labels.
 - **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, triplet brackets, ties and arrows without adding playback events.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
+- **[Instrument techniques](examples/techniques.musicxml)** — Read tonguing, brass mutes, wind fingerings, handbell signs and organ pedal marks.
 - **[Jazz inflections](examples/inflections.musicxml)** — Shape scoops, plops, doits and falloffs with straight, curved or wavy lines.
 - **Playing technique** — Show fingerings, [ornament accidentals](examples/ornament-accidentals.musicxml), bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
 - **Multi-measure rests** — Draw a counted rest while retaining playback positions for each silent bar.
@@ -56,6 +57,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **[Performance signs](examples/string-techniques.musicxml)** — Place harmonics, bow marks, snap pizzicato and thumb position above or below notes.
 - **[String techniques](examples/strings.musicxml)** — Draw MusicXML hammer-ons and pull-offs, open strings, bends, pre-bends and releases. Read native MuseScore bend points.
 - **[Guitar bends](examples/bends.mscx)** — Follow MuseScore bends through partial and full releases on tablature and standard staves.
+- **[Figured bass](examples/continuo.musicxml)** — Stack figures above or below the bass, including changes during held notes.
 - **[Functional harmony](examples/functional-harmony.musicxml)** — Read secondary dominants and stacked inversion figures alongside Roman numerals. Follow [number charts and local keys](examples/number-chart.musicxml).
 - **[Chord symbols](examples/chord-symbols.musicxml)** — Place chord names, extensions, [stacked degrees](examples/stacked-degrees.musicxml) and inversions above the music.
 - **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, fret numbers, fingerings and barres.
@@ -106,6 +108,8 @@ Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader. Proces
 | `Bravura.otf` | Music font for SVG embedding or PDF outlines |
 | `build/score.svg` | Output file or base name for numbered pages |
 | `--pages` | Export one SVG per page |
+| `--reflow=pages` or `--reflow=all` | Recalculate [page turns or the entire layout](docs/README.md#reflow) |
+| `--reset-stretch` | Ignore manual measure stretch values for this rendering |
 | `--last-system=mode` | Choose [final system width](docs/README.md#final-system-width) for SVG or PDF |
 | `--staff-mm=7` or `--fit-staff-mm=6.5` | Set [staff height](docs/README.md#staff-height) or fit written turns down to a minimum for PDF and paged SVG |
 | `--staves=mode` | Choose [which staves to show](docs/README.md#empty-staves) on each system |

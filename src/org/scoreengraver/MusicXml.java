@@ -44,6 +44,7 @@ public final class MusicXml {
             var measures = children(part, "measure");
             for (Element measure : measures) {
                 var links = new BeamLinks();
+                FiguredBass figures = null;
                 Time cursor = Time.ZERO, onset = cursor;
                 int graceIndex = 0;
                 Break before = Break.AUTO;
@@ -87,6 +88,10 @@ public final class MusicXml {
                                 }
                             }
                         }
+                        case "figured-bass" -> {
+                            if (figures == null) figures = new FiguredBass();
+                            figures.add(e, divisions);
+                        }
                         case "harmony" -> Harmony.musicXml(e, cursor, divisions,
                                 group.get(number(e, "staff", 1) - 1).directions);
                         case "direction" -> Directions.musicXml(e, cursor, divisions,
@@ -105,6 +110,10 @@ public final class MusicXml {
                                     measure == measures.get(measures.size() - 1), lyricFonts, appearance.size(e));
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
+                            if (figures != null && !chord && !grace) {
+                                figures.place(onset, staff.directions);
+                                figures = null;
+                            }
                             // Display steps are relative to the bottom rule. Normalize reduced
                             // percussion staves to the same centered grid as native drum maps.
                             if (event.style().unpitched() && staff.staffLines != 0 && staff.staffLines != 5

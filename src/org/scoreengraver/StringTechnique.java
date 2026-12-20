@@ -14,7 +14,7 @@ final class StringTechnique {
 
     // Ink boxes in staff spaces. Several bridge signs are centred on the
     // glyph origin, and vibrato extends below its baseline.
-    private record Sign(int code, double left, double width, double ascent, double descent) {
+    record Sign(int code, double left, double width, double ascent, double descent) {
         Sign(int code, double width, double ascent) { this(code, 0, width, ascent, 0); }
 
         void place(List<Ink> ink, List<Range> ranges, boolean lower, double center, double top, double height) {
@@ -64,12 +64,17 @@ final class StringTechnique {
         signs.put("brassMuteClosed", new Sign(0xe5e5, 1.09, 1.09));
         signs.put("brassMuteHalfClosed", new Sign(0xe5e6, 1.22, 1.22));
         signs.put("brassMuteOpen", new Sign(0xe5e7, 1.22, 1.22));
+        TechniqueSigns.register(signs);
         return Map.copyOf(signs);
     }
 
+    private static final boolean[] CODES = new boolean[0xe843 - 0xe5e1];
+    static {
+        for (Sign s : SIGNS.values()) CODES[s.code - 0xe5e1] = true;
+    }
+
     static boolean isSign(int code) {
-        return code >= 0xe610 && code <= 0xe62a || code >= 0xe630 && code <= 0xe633
-                || code >= 0xe5e5 && code <= 0xe5e7;
+        return code >= 0xe5e1 && code <= 0xe842 && CODES[code - 0xe5e1];
     }
 
     static void musicXml(Element item, Time time, List<Direction> out, int start) {
@@ -80,6 +85,22 @@ final class StringTechnique {
             out.add(new Direction(time, Mark.BOW, tag, lower));
             return;
         }
+        if (tag.equals("tap") && !item.getTextContent().isBlank()) {
+            Fingering.musicXml(item, time, out, start);
+            return;
+        }
+        if ((tag.equals("heel") || tag.equals("toe")) && item.getAttribute("substitution").equals("yes")
+                && out.size() > start) {
+            Direction prior = out.get(out.size() - 1);
+            boolean heel = tag.equals("heel");
+            if (prior.mark() == Mark.STRING_TECHNIQUE
+                    && prior.value().equals(heel ? "keyboardPedalToe2" : "keyboardPedalHeel1")
+                    && (placement.isBlank() || lower == prior.below())) {
+                String pair = heel ? "keyboardPedalToeToHeel" : "keyboardPedalHeelToToe";
+                out.set(out.size() - 1, new Direction(time, Mark.STRING_TECHNIQUE, pair, prior.below()));
+                return;
+            }
+        }
         String name = item.getAttribute("smufl");
         if (!SIGNS.containsKey(name)) {
             name = switch (tag) {
@@ -88,7 +109,7 @@ final class StringTechnique {
                 case "open" -> "brassMuteOpen";
                 case "thumb-position" -> lower ? "stringsThumbPositionTurned" : "stringsThumbPosition";
                 case "snap-pizzicato" -> lower ? "pluckedSnapPizzicatoBelow" : "pluckedSnapPizzicatoAbove";
-                default -> "";
+                default -> TechniqueSigns.musicXml(item, lower);
             };
         }
         // One circle can describe both a harmonic and an open string.
@@ -103,6 +124,10 @@ final class StringTechnique {
                 out.add(new Direction(time, Mark.OPEN_STRING, "open", lower));
                 return;
             }
+        }
+        if (name.isEmpty() && tag.equals("other-technical") && !item.getTextContent().isBlank()) {
+            out.add(new Direction(time, Mark.WORDS, item.getTextContent().strip(), lower));
+            return;
         }
         add(name, placement, time, out);
     }
