@@ -75,14 +75,12 @@ enum NativeVibrato {
             boolean lower = placement.isBlank() ? below : placement.equals("below") || placement.equals("1");
             DirectionLine line = DirectionLine.PLAIN.withColor(NoteColors.nativeColor(span, NoteColors.BLACK));
             var extension = new Extension(pattern.kind, Extension.Action.START, number, Extension.PedalSign.DEFAULT, line);
-            Element segment = children(span, "Segment").stream().findFirst().orElse(null);
-            boolean automatic = segment == null || number(segment, "autoplace", 1) != 0;
             Offset offset = lower ? belowOffset : aboveOffset;
-            if (segment != null && (has(segment, "offset") || has(segment, "pos"))) offset = NativeNotes.offset(segment);
-            var position = new LabelPlacement(null, offset.y(), offset.x(), 0,
-                    null, LabelPlacement.Vertical.BASELINE, lower, automatic, distance);
+            var fallback = new LabelPlacement(null, offset.y(), offset.x(), 0,
+                    null, LabelPlacement.Vertical.BASELINE, lower, true, distance);
+            var positions = NativeLinePositions.extension(span, fallback, 0);
             out.add(new Direction(time, Mark.EXTENSION, new StyledText(""), lower, TextStyle.standard(Mark.WORDS),
-                    -1, null, extension).positioned(position));
+                    -1, null, extension.withNativePositions(positions)).positioned(positions.segment(0).position()));
         }
     }
 }

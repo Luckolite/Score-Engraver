@@ -53,7 +53,6 @@ final class VoicePlan {
         }
         var members = new HashMap<Integer, Integer>();
         for (Chord chord : chords) members.merge(chord.group(), 1, Integer::sum);
-        for (var column : rests.values()) if (column.size() > 1) separateRests(chords, column, bar.pitchedSpacing());
         for (var column : simultaneous.values()) {
             if (column.size() < 2) continue;
             // Respect the engraved left/right order before separating adjacent voices.
@@ -127,12 +126,20 @@ final class VoicePlan {
                         if (!note.visible() || shared.contains(head.index())) continue;
                         var placement = note.style().placement();
                         double y = head.y() + placement.headY() + chord.event().style().placement().chord().y();
-                        if (!flagOverlap(flag, y, .55 * note.headScale())) continue;
+                        if (!VoiceClearance.flagOverlap(flag, y, .55 * note.headScale())) continue;
                         double x = head.offset() + placement.headX() + chord.event().style().placement().chord().x();
-                        dx = Math.max(dx, flagRight(flag) + note.inkHeadRadius() * note.headScale() + .08 - x);
+                        dx = Math.max(dx, VoiceClearance.flagRight(flag) + note.inkHeadRadius() * note.headScale() + .08 - x);
                     }
                 }
-                if (separate.get(index)) dx = Math.max(dx, VoiceMarks.splitOffset(bar, chords, column, j));
+                if (separate.get(index)) {
+                    dx = Math.max(dx, VoiceMarks.splitOffset(bar, chords, column, j));
+                    for (int k = 0; k < j; k++) {
+                        Chord prior = chords.get(column.get(k));
+                        if (members.get(prior.group()) != 1) continue;
+                        Scene.Glyph flag = Notation.isolatedFlag(bar, prior);
+                        if (flag != null) dx = VoiceMarks.clearMovingSigns(bar, chord, flag, dx);
+                    }
+                }
                 if (members.get(chord.group()) == 1 && shared.isEmpty()) {
                     var flag = Notation.isolatedFlag(bar, chord);
                     if (flag != null) {
@@ -143,13 +150,14 @@ final class VoicePlan {
                                 int prior = column.get(k);
                                 var other = chords.get(prior);
                                 if (separate.get(prior)) dx = VoiceMarks.clearSplitSigns(bar, other, chord, flag, dx);
-                                dx = clearPriorHeads(bar, other, flag, dx);
+                                dx = VoiceClearance.clearPriorHeads(bar, other, flag, dx);
                                 if (members.get(other.group()) == 1)
-                                    dx = clearPriorShaft(bar, other, chord, flag, dx);
+                                    dx = VoiceClearance.clearPriorShaft(bar, other, chord, flag, dx);
                             }
                         } while (dx > previous);
                     }
                 }
+                if (shared.isEmpty()) dx = VoiceClearance.shafts(bar, chord, chords, column, j, members, separate, dx);
                 if (dx != 0 || !shared.isEmpty()) chords.set(index, chord.displace(dx, shared));
             }
             var flags = new ArrayList<Scene.Glyph>();
@@ -161,52 +169,49 @@ final class VoicePlan {
             }
             VoiceMarks.resolve(bar, chords, column, separate, flags);
         }
-    }
-
-    private static double clearPriorHeads(Bar bar, Chord chord, Scene.Glyph flag, double dx) {
-        for (Chord.Head head : chord.heads()) {
-            Event note = bar.events().get(head.index());
-            if (!note.visible()) continue;
-            var placement = note.style().placement();
-            double y = head.y() + placement.headY() + chord.event().style().placement().chord().y();
-            if (!flagOverlap(flag, y, .55 * note.headScale())) continue;
-            double x = chord.origin(0) + head.offset() + placement.headX();
-            double radius = note.inkHeadRadius() * note.headScale();
-            if (flag.x() + dx < x + radius && flagRight(flag) + dx > x - radius)
-                dx = x + radius + .08 - flag.x();
+        for (var entry : rests.entrySet()) {
+            var column = entry.getValue();
+            var attacks = simultaneous.getOrDefault(entry.getKey(), List.of());
+            for (int index : column) {
+                Chord rest = chords.get(index);
+                if (!positioned(rest.event()) && rest.event().value() != 1)
+                    chords.set(index, clearRestShafts(bar, rest, chords, attacks, members));
+            }
+            if (column.size() > 1) separateRests(chords, column, bar.pitchedSpacing());
         }
-        return dx;
     }
 
-    private static double clearPriorShaft(Bar bar, Chord other, Chord moving, Scene.Glyph flag, double dx) {
-        Scene.Line shaft = Notation.isolatedShaft(bar, other);
-        if (shaft == null) return dx;
-        double movingAxis = flag.x() + Chord.stemWidth(moving.stemNote(bar)) * moving.size() / 2 + dx;
-        if (other.direction() == moving.direction() && Math.abs(shaft.x() - movingAxis) < .001) return dx;
-        double left = shaft.x() - shaft.thickness() / 2, right = shaft.x() + shaft.thickness() / 2;
-        double top = Math.min(shaft.y(), shaft.endY()), bottom = Math.max(shaft.y(), shaft.endY());
-        if (bottom > flag.y() - flag.reach(-1) && top < flag.y() + flag.reach(1)
-                && flag.x() + dx < right && flagRight(flag) + dx > left) dx = right + .08 - flag.x();
-        for (Chord.Head head : moving.heads()) {
-            Event note = bar.events().get(head.index());
-            if (!note.visible()) continue;
-            var placement = note.style().placement();
-            double y = head.y() + placement.headY() + moving.event().style().placement().chord().y();
-            if (y + .55 * note.headScale() <= top || y - .55 * note.headScale() >= bottom) continue;
-            double x = moving.origin(0) + head.offset() + placement.headX();
-            double radius = note.inkHeadRadius() * note.headScale();
-            if (x + dx - radius < right && x + dx + radius > left) dx = right + radius + .08 - x;
-        }
-        return dx;
+    private static Chord clearRestShafts(Bar bar, Chord rest, List<Chord> chords, List<Integer> attacks,
+                                         Map<Integer, Integer> members) {
+        Event event = rest.event();
+        double spacing = bar.pitchedSpacing();
+        double origin = rest.origin(0) + event.style().placement().headX();
+        double left = origin - Chord.restOrigin(event) * rest.size();
+        double right = origin + DotStyle.restRight(event) * rest.size();
+        double offset = event.style().placement().chord().y() + event.style().placement().headY();
+        double y = rest.high() + offset;
+        double previous;
+        do {
+            previous = y;
+            for (int index : attacks) {
+                Chord chord = chords.get(index);
+                if (members.get(chord.group()) != 1) continue;
+                Scene.Line stem = Notation.isolatedShaft(bar, chord);
+                if (stem != null && left < stem.x() + stem.thickness() / 2 && right > stem.x() - stem.thickness() / 2)
+                    y = clearRest(rest, y, Math.min(stem.y(), stem.endY()), Math.max(stem.y(), stem.endY()), spacing);
+                Scene.Glyph flag = Notation.isolatedFlag(bar, chord);
+                if (flag != null && left < VoiceClearance.flagRight(flag) && right > flag.x())
+                    y = clearRest(rest, y, flag.y() - flag.reach(-1), flag.y() + flag.reach(1), spacing);
+            }
+        } while (y != previous);
+        return y == rest.high() + offset ? rest : rest.moveRest(y - offset, spacing);
     }
 
-    static boolean flagOverlap(Scene.Glyph flag, double y, double radius) {
-        return y + radius > flag.y() - flag.reach(-1) && y - radius < flag.y() + flag.reach(1);
-    }
-
-    static double flagRight(Scene.Glyph flag) {
-        double width = (flag.code() & 1) == 0 ? Chord.FLAG_WIDTH : 1.224;
-        return flag.x() + width * flag.scale();
+    private static double clearRest(Chord rest, double y, double top, double bottom, double spacing) {
+        double above = top - reach(rest, 1) - .1;
+        double below = bottom + reach(rest, -1) + .1;
+        if (y <= above || y >= below) return y;
+        return rest.direction() > 0 ? Math.floor(above / spacing) * spacing : Math.ceil(below / spacing) * spacing;
     }
 
     private static boolean positioned(Event e) {

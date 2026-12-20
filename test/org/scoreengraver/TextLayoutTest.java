@@ -17,6 +17,7 @@ final class TextLayoutTest {
         styledDirections();
         styledLyrics();
         lyricPlacement();
+        authoredLyricPlacement();
         localLyricClearance();
     }
 
@@ -326,6 +327,44 @@ final class TextLayoutTest {
             check(svg.contains("font:bold 2.0px serif'>Day</tspan>")
                     && svg.contains("font:italic 3.0px serif'>break &amp; dawn</tspan>"), "styled SVG runs");
         }
+    }
+
+    private static void authoredLyricPlacement() throws Exception {
+        String nativeChord = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff id="1">
+                <Measure><voice><Chord><durationType>quarter</durationType>%s
+                <Note><pitch>64</pitch><tpc>18</tpc></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        String below = "<Lyrics><placement>below</placement><text>Hello</text>%s</Lyrics>";
+        var defaultScore = nativeScore(nativeChord.formatted("", below.formatted("")));
+        var offsetScore = nativeScore(nativeChord.formatted("<lyricsPosBelow y='5'/>", below.formatted("")));
+        var fixedScore = nativeScore(nativeChord.formatted("<lyricsMinTopDistance>3</lyricsMinTopDistance>",
+                below.formatted("<offset x='0' y='1'/><autoplace>0</autoplace>")));
+        check(Math.abs(lyricBaselines(defaultScore).get("Hello") - 7.062) < .25
+                && Math.abs(lyricBaselines(offsetScore).get("Hello") - 9) < .05
+                && Math.abs(lyricBaselines(fixedScore).get("Hello") - 8) < .05,
+                "native lyric baseline, authored setting and fixed local clearance");
+        String lyrics = "<Lyrics><placement>above</placement><text>First</text></Lyrics>"
+                + "<Lyrics><no>1</no><placement>above</placement><text>Second</text></Lyrics>";
+        var verses = nativeScore(nativeChord.formatted("<lyricsLineHeight>.7</lyricsLineHeight>", lyrics));
+        var baselines = lyricBaselines(verses);
+        check(Math.abs(baselines.get("Second") - baselines.get("First") - 1.694) < .05,
+                "above-staff verses read from top to bottom with authored line height");
+        var xml = parse("""
+                <measure><note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration>
+                <type>quarter</type><lyric default-y="-90" relative-y="-10"><text>Hello</text></lyric></note></measure>
+                """);
+        check(Math.abs(lyricBaselines(xml).get("Hello") - 10) < .05,
+                "MusicXML absolute and relative lyric offsets");
+    }
+
+    private static java.util.Map<String, Double> lyricBaselines(Score score) {
+        var scene = Layout.engrave(score, 110);
+        var result = new java.util.HashMap<String, Double>();
+        double top = scene.anchors().get(0).top();
+        for (var ink : scene.ink()) if (ink instanceof Scene.Caption c && c.role() == Credits.Role.LYRIC)
+            result.put(c.text(), c.y() - top);
+        return result;
     }
 
     private static void localLyricClearance() throws Exception {

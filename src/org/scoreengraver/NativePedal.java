@@ -1,0 +1,171 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.w3c.dom.Element;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.Scene.*;
+import static org.scoreengraver.Xml.*;
+
+/** Native pedal typography, inherited notation styles and authored fragment positions. */
+final class NativePedal {
+    private NativePedal() {}
+
+    private static final String PED = "\ue650";
+    private static final String RELEASE = "\ue655";
+    private static final String REPEATED = "\ue676\ue650\ue677";
+    private static final StyledText EMPTY = new StyledText("");
+
+    record Style(DirectionLine.Defaults line, TextStyle font, StyledText begin, StyledText hookBegin,
+                 StyledText repeated, StyledText hookRepeated, StyledText ending, StyledText rosette,
+                 double scale, double distance, boolean below, Offset aboveOffset, Offset belowOffset) {
+        static Style read(Element styles) {
+            var line = DirectionLine.Defaults.PEDAL.read(styles, "pedal");
+            TextStyle font = TextStyle.standard(Mark.WORDS).withSize(2).withFamilies(List.of("Edwin"));
+            StyledText begin = new StyledText(PED), hookBegin = EMPTY, repeated = new StyledText(REPEATED),
+                    hookRepeated = EMPTY, ending = EMPTY, rosette = new StyledText(RELEASE);
+            double scale = 1, distance = .7;
+            boolean below = true;
+            Offset above = new Offset(0, -1), under = new Offset(0, 2.5);
+            for (Element style : children(styles, "Style")) {
+                font = NativeText.font(style, "pedalFont", font, false);
+                begin = inherited(style, "pedalText", font, begin);
+                hookBegin = inherited(style, "pedalHookText", font, hookBegin);
+                repeated = inherited(style, "pedalContinueText", font, repeated);
+                hookRepeated = inherited(style, "pedalContinueHookText", font, hookRepeated);
+                ending = inherited(style, "pedalEndText", font, ending);
+                rosette = inherited(style, "pedalRosetteEndText", font, rosette);
+                double value = has(style, "pedalMusicalSymbolsScale") ? decimal(style, "pedalMusicalSymbolsScale", scale)
+                        : decimal(style, "pedalMusicalSymbolSize", 10 * scale) / 10;
+                if (value > 0 && Double.isFinite(value)) scale = value;
+                value = decimal(style, "pedalMinDistance", distance);
+                if (value >= 0 && Double.isFinite(value)) distance = value;
+                below = number(style, "pedalPlacement", below ? 1 : 0) == 1;
+                above = NativeNotes.offset(style, "pedalPosAbove", above);
+                under = NativeNotes.offset(style, "pedalPosBelow", under);
+            }
+            return new Style(line, font, begin, hookBegin, repeated, hookRepeated, ending, rosette,
+                    scale, distance, below, above, under);
+        }
+
+        private static StyledText inherited(Element style, String name, TextStyle font, StyledText fallback) {
+            return has(style, name) ? NativeText.styleField(style, name, font) : fallback;
+        }
+
+        private StyledText label(Element item, String name, String fontPrefix, TextStyle opening, StyledText fallback) {
+            TextStyle local = NativeText.font(item, fontPrefix, font, false);
+            if (has(item, name)) return NativeText.read(item, name, local, opening);
+            if (fallback.value().isBlank() || !fallback.runs().isEmpty() || local.equals(opening)) return fallback;
+            return new StyledText(fallback.value(), List.of(new StyledText.Run(fallback.value(), local)));
+        }
+
+        void open(Element span, Time time, List<Direction> out, String number) {
+            String placement = text(span, "placement");
+            boolean lower = placement.isBlank() ? below : placement.equals("below") || placement.equals("1");
+            boolean hooked = number(span, "beginHookType", 0) != 0;
+            boolean visible = number(span, "lineVisible", 1) != 0;
+            Extension.Kind kind = !visible ? Extension.Kind.PEDAL_SIGNS : hooked ? Extension.Kind.PEDAL_HOOK : Extension.Kind.PEDAL;
+            DirectionLine stroke = line.line(span, lower, true, 0).withColor(NoteColors.nativeColor(span, font.argb()));
+            TextStyle openingFont = NativeText.font(span, "beginFont", font, false);
+            StyledText opening = label(span, "beginText", "beginFont", openingFont, hooked ? hookBegin : begin);
+            StyledText continuation = label(span, "continueText", "continueFont", openingFont, hooked ? hookRepeated : repeated);
+            StyledText end = label(span, "endText", "endFont", openingFont, visible ? ending : rosette);
+            var words = new Extension.LineText(continuation, end, visible);
+            var extension = new Extension(kind, Extension.Action.START, number, Extension.PedalSign.DEFAULT, stroke, words)
+                    .withAppearance(new Extension.SymbolAppearance(scale, 0));
+            Offset offset = lower ? belowOffset : aboveOffset;
+            var fallback = new LabelPlacement(null, offset.y(), offset.x(), 0, null,
+                    LabelPlacement.Vertical.BASELINE, lower, true, distance);
+            var positions = NativeLinePositions.extension(span, fallback, (lower ? -1 : 1) * stroke.width() / 2);
+            out.add(new Direction(time, Mark.EXTENSION, opening, lower, openingFont, -1, null, extension.withNativePositions(positions))
+                    .positioned(positions.segment(0).position()));
+        }
+    }
+
+    private record Part(String text, TextStyle style, InstrumentDirection.Symbol symbol,
+                        double width, double ascent, double descent, double sx, double sy, double baselineShift) {
+        static Part text(String value, TextStyle style) {
+            double size = style.size();
+            return new Part(value, style, null, TextMetrics.instrumentEms(value) * size * (style.bold() ? 1.1 : 1),
+                    TextMetrics.inkAscent(value) * size, Math.max(.04, TextMetrics.inkDescent(value)) * size, 0, 0, 0);
+        }
+
+        static Part music(InstrumentDirection.Symbol symbol, TextStyle style, double scale) {
+            // Native pedal captions use their full musical-symbol size. These
+            // bearings retain the narrower native Ped. and taller parentheses.
+            double horizontal = switch (symbol.code()) {
+                case 0xe650 -> 3.928 / 4.076;
+                case 0xe676, 0xe677 -> .923;
+                case 0xe655 -> 1.894 / 1.8;
+                default -> 1;
+            };
+            double vertical = switch (symbol.code()) {
+                case 0xe650 -> 2.222 / 2.252;
+                case 0xe676, 0xe677 -> 2.574 / 2.308;
+                case 0xe655 -> 1.894 / 1.8;
+                default -> 1;
+            };
+            double shift = switch (symbol.code()) {
+                case 0xe650 -> .063;
+                case 0xe676, 0xe677 -> .147;
+                case 0xe655 -> .055;
+                default -> 0;
+            };
+            horizontal *= scale;
+            vertical *= scale;
+            shift *= scale;
+            return new Part("", style, symbol, symbol.width() * horizontal,
+                    (symbol.height() - symbol.descent()) * vertical - shift,
+                    symbol.descent() * vertical + shift, horizontal, vertical, shift);
+        }
+
+        void draw(List<Ink> ink, double x, double baseline) {
+            if (symbol == null) ink.add(new Label(Mark.EXTENSION, text, x, baseline, style));
+            else ink.add(new Glyph(symbol.code(), x - symbol.left() * sx, baseline + baselineShift, sx, false, sy, style.argb()));
+        }
+    }
+
+    record Measured(List<Part> parts, double width, double ascent, double descent, double bearing, double gap) {
+        boolean empty() { return parts.isEmpty(); }
+
+        void draw(List<Ink> ink, double x, double baseline) {
+            double cursor = x + bearing;
+            for (Part part : parts) {
+                part.draw(ink, cursor, baseline);
+                cursor += part.width;
+            }
+        }
+    }
+
+    static Measured measure(StyledText content, TextStyle font, double scale) {
+        if (content.value().isBlank()) return new Measured(List.of(), 0, 0, 0, 0, 0);
+        var runs = content.runs().isEmpty() ? List.of(new StyledText.Run(content.value(), font)) : content.runs();
+        var parts = new ArrayList<Part>();
+        for (var run : runs) {
+            String value = run.text();
+            int at = 0;
+            while (at < value.length()) {
+                int code = value.codePointAt(at);
+                var symbol = InstrumentDirection.glyph(code);
+                if (symbol != null) {
+                    parts.add(Part.music(symbol, run.style(), scale));
+                    at += Character.charCount(code);
+                } else {
+                    int end = at + Character.charCount(code);
+                    while (end < value.length() && InstrumentDirection.glyph(value.codePointAt(end)) == null)
+                        end += Character.charCount(value.codePointAt(end));
+                    parts.add(Part.text(value.substring(at, end), run.style()));
+                    at = end;
+                }
+            }
+        }
+        double width = 0, ascent = 0, descent = 0;
+        for (Part part : parts) {
+            width += part.width;
+            ascent = Math.max(ascent, part.ascent);
+            descent = Math.max(descent, part.descent);
+        }
+        boolean pedal = content.value().equals(PED);
+        return new Measured(parts, width, ascent, descent, pedal ? -.5 * scale : 0, pedal ? 0 : .5);
+    }
+}

@@ -13,11 +13,11 @@ final class ExtensionsTest {
     }
 
     private static List<ExtensionLine> lines(Scene scene) {
-        return scene.ink().stream().filter(ExtensionLine.class::isInstance).map(ExtensionLine.class::cast).toList();
+        return Scene.leaves(scene.ink()).filter(ExtensionLine.class::isInstance).map(ExtensionLine.class::cast).toList();
     }
 
     private static long symbols(Scene scene, int code) {
-        return scene.ink().stream().filter(i -> i instanceof Glyph g && g.code() == code).count();
+        return Scene.leaves(scene.ink()).filter(i -> i instanceof Glyph g && g.code() == code).count();
     }
 
     private static void nativePedals(Path file) throws Exception {
@@ -34,7 +34,7 @@ final class ExtensionsTest {
 
         String chord = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
         String first = """
-                <Spanner type="Pedal"><Pedal><beginHookType>1</beginHookType></Pedal>
+                <Spanner type="Pedal"><Pedal><beginHookType>1</beginHookType><endHookType>1</endHookType></Pedal>
                   <next><location><fractions>1/2</fractions></location></next></Spanner>
                 """;
         String stop = """
@@ -52,10 +52,10 @@ final class ExtensionsTest {
                 require(spans.get(0).endX() < spans.get(1).endX() && spans.get(0).y() != spans.get(1).y());
                 require(spans.get(0).line().start().up() == 1.8 && spans.get(0).line().width() == .2);
             } else {
-                var starts = scene.ink().stream().filter(op -> op instanceof Glyph g && g.code() == 0xe566)
+                var starts = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && g.code() == 0xe566)
                         .map(Glyph.class::cast).toList();
                 require(starts.size() == 2 && starts.get(0).x() < starts.get(1).x() && starts.get(0).y() != starts.get(1).y());
-                require(scene.ink().stream().filter(op -> op instanceof Glyph g && g.code() == 0xeaa4)
+                require(Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && g.code() == 0xeaa4)
                         .map(Glyph.class::cast).map(Glyph::y).distinct().count() == 2);
             }
         }
@@ -193,8 +193,8 @@ final class ExtensionsTest {
         var solid = spans.get(0);
         var dots = spans.get(1);
         require(solid.line().start().up() == 1.5 && solid.line().end().arrow());
-        require(Math.abs(solid.endX() - first.anchors().get(2).x()) < 1e-6);
-        require(Math.abs(dots.endX() - first.anchors().get(3).x()) < 1e-6);
+        require(Math.abs(solid.endX() - first.anchors().get(2).x() + 1.65) < 1e-6);
+        require(Math.abs(dots.endX() - first.anchors().get(3).x() + 1.65) < 1e-6);
         require(dots.line().start().inset() == .5 && dots.line().stroke().cap() == StrokePattern.Cap.ROUND);
         require(dots.line().end().up() == .4 && dots.line().end().down() == .4);
         var before = spans.get(2).line();
@@ -210,7 +210,7 @@ final class ExtensionsTest {
         pages = Layout.pages(ScoreFiles.read(file), 120, 100);
         require(lines(pages.get(0).scene()).size() == 2);
         var last = pages.get(1).scene();
-        var labels = last.ink().stream().filter(Label.class::isInstance).map(Label.class::cast)
+        var labels = Scene.leaves(last.ink()).filter(Label.class::isInstance).map(Label.class::cast)
                 .filter(label -> label.mark() == Score.Mark.EXTENSION).toList();
         require(labels.size() == 2 && labels.get(0).content().value().equals("sempre")
                 && labels.get(1).content().value().equals("fine"));
@@ -221,7 +221,7 @@ final class ExtensionsTest {
         String longLabel = "sempre piu dolce e molto cantabile ".repeat(7).strip();
         Files.writeString(file, words.replace("sempre", longLabel).replace(">fine<", ">" + longLabel + "<"));
         last = Layout.pages(ScoreFiles.read(file), 120, 180).get(1).scene();
-        var wrapped = last.ink().stream().filter(Label.class::isInstance).map(Label.class::cast)
+        var wrapped = Scene.leaves(last.ink()).filter(Label.class::isInstance).map(Label.class::cast)
                 .filter(label -> label.mark() == Score.Mark.EXTENSION).toList();
         require(wrapped.size() == 2 && lines(last).size() == 1);
         for (var label : wrapped) {
@@ -232,6 +232,60 @@ final class ExtensionsTest {
         var a = wrapped.get(0);
         var b = wrapped.get(1);
         require(b.y() > a.y() + a.leading() * (a.rows().size() - 1));
+    }
+
+    private static void nativeLineAppearance(Path file) throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch></Note></Chord>";
+        String start = "<Spanner type='%s'><%s>%s</%s><next><location><fractions>3/4</fractions>"
+                + "</location></next></Spanner>";
+        String end = "<Spanner type='%s'><prev><location><fractions>-3/4</fractions></location></prev></Spanner>";
+        String prefix = "<museScore version='4.70'><Score><Staff><Measure><voice>";
+        String suffix = "</voice></Measure></Staff></Score></museScore>";
+        for (String type : List.of("TextLine", "Pedal")) {
+            String opening = start.formatted(type, type, "", type);
+            String source = prefix + opening + chord.repeat(3) + end.formatted(type) + chord + suffix;
+            Files.writeString(file, source);
+            var scene = Layout.engrave(ScoreFiles.read(file), 100);
+            var natural = lines(scene).get(0);
+            require(natural.line().end().equals(DirectionLine.End.NONE));
+            boolean pedal = type.equals("Pedal");
+            require(symbols(scene, 0xe650) == (pedal ? 1 : 0));
+            String position = "<Segment><offset x='.4' y='" + (pedal ? "4.4" : "-3.4")
+                    + "'/><off2 x='1.2' y='.5'/></Segment>";
+            Files.writeString(file, source.replace(opening, start.formatted(type, type, position, type)));
+            var positioned = Layout.engrave(ScoreFiles.read(file), 100);
+            var manual = lines(positioned).get(0);
+            require(Math.abs(manual.x() - natural.x() - .4) < 1e-6);
+            require(Math.abs(manual.endX() - natural.endX() - 1.6) < 1e-6);
+            require(pedal ? manual.y() > natural.y() : manual.y() < natural.y());
+            if (pedal) {
+                Files.writeString(file, source.replace(opening, start.formatted(type, type,
+                        "<lineVisible>0</lineVisible>", type)));
+                var signs = Layout.engrave(ScoreFiles.read(file), 100);
+                require(lines(signs).isEmpty() && symbols(signs, 0xe650) == 1 && symbols(signs, 0xe655) == 1);
+                Files.writeString(file, source.replace(opening, start.formatted(type, type,
+                        "<beginText></beginText>", type)));
+                var noLabel = Layout.engrave(ScoreFiles.read(file), 100);
+                require(lines(noLabel).size() == 1 && symbols(noLabel, 0xe650) == 0);
+                String across = prefix + start.formatted(type, type, "<lineVisible>0</lineVisible>", type)
+                        .replace("<fractions>3/4</fractions>", "<measures>1</measures><fractions>1/2</fractions>")
+                        + chord.repeat(4) + "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"
+                        + "<Measure><voice>" + chord.repeat(2) + end.formatted(type)
+                        .replace("<fractions>-3/4</fractions>", "<measures>-1</measures><fractions>-1/2</fractions>")
+                        + chord.repeat(2) + suffix;
+                Files.writeString(file, across);
+                var repeated = Layout.engrave(ScoreFiles.read(file), 100);
+                require(lines(repeated).isEmpty() && symbols(repeated, 0xe650) == 2 && symbols(repeated, 0xe655) == 1);
+                require(symbols(repeated, 0xe676) == 1 && symbols(repeated, 0xe677) == 1);
+            } else {
+                Files.writeString(file, source.replace(opening, start.formatted(type, type,
+                        "<beginText>dolce</beginText><beginFontSize>14</beginFontSize>", type)));
+                var label = Scene.leaves(Layout.engrave(ScoreFiles.read(file), 100).ink())
+                        .filter(i -> i instanceof Label l && l.mark() == Score.Mark.EXTENSION)
+                        .map(Label.class::cast).findFirst().orElseThrow();
+                require(label.content().value().equals("dolce") && Math.abs(label.style().size() - 2.8) < 1e-6);
+            }
+        }
     }
 
     private static void coloredExtensions() throws Exception {
@@ -263,6 +317,7 @@ final class ExtensionsTest {
 
     static void run(Path file) throws Exception {
         coloredExtensions();
+        nativeLineAppearance(file);
         nativeLines(file);
         brackets(file);
         pedalStudy(file);
@@ -325,7 +380,7 @@ final class ExtensionsTest {
                 <Spanner type="Trill"><Trill><subtype>trill</subtype></Trill></Spanner>
                 """ + chord + """
                 <Spanner type="Pedal"><prev/></Spanner>
-                <Spanner type="Pedal"><Pedal><beginHookType>2</beginHookType></Pedal></Spanner>
+                <Spanner type="Pedal"><Pedal><beginHookType>2</beginHookType><endHookType>1</endHookType></Pedal></Spanner>
                 """ + chord + """
                 <Spanner type="Trill"><prev/></Spanner><Spanner type="Pedal"><prev/></Spanner>
                 <Spanner type="Pedal"><Pedal><lineVisible>0</lineVisible></Pedal></Spanner>

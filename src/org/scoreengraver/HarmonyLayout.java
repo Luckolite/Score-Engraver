@@ -110,9 +110,16 @@ final class HarmonyLayout {
         final Profile profile;
         final List<HarmonyStructure.StyleRange> overrides;
         final HarmonyStructure.Typography typography;
+        final boolean musicalParentheses;
 
-        Line(boolean painting, TextStyle style, List<HarmonyStructure.StyleRange> overrides, HarmonyStructure.Typography typography) {
+        Line(boolean painting, TextStyle style, List<HarmonyStructure.StyleRange> overrides, HarmonyStructure.Typography typography,
+             boolean musicalParentheses) {
             this.typography = typography;
+            this.musicalParentheses = musicalParentheses;
+            if (typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
+                rise = .05;
+                drop = .05;
+            }
             runs = painting ? new ArrayList<>(6) : null;
             this.style = style;
             this.overrides = overrides;
@@ -164,6 +171,18 @@ final class HarmonyLayout {
 
         private void uniform(String text, Type type, double lift, HarmonyStructure.StyleRange range, boolean fallback) {
             if (text.isEmpty()) return;
+            if (musicalParentheses && range == null && (text.indexOf('(') >= 0 || text.indexOf(')') >= 0)) {
+                int start = 0;
+                for (int i = 0; i < text.length(); i++) {
+                    char mark = text.charAt(i);
+                    if (mark != '(' && mark != ')') continue;
+                    uniform(text.substring(start, i), type, lift, null, fallback);
+                    parenthesis(mark, type, lift);
+                    start = i + 1;
+                }
+                uniform(text.substring(start), type, lift, null, fallback);
+                return;
+            }
             TextStyle appearance = range == null ? null : range.style();
             double factor = appearance == null ? 1 : HarmonyFonts.scale(appearance) / HarmonyFonts.scale(style);
             double dx = offsetX(range), dy = offsetLift(range);
@@ -177,10 +196,25 @@ final class HarmonyLayout {
             if (runs != null) runs.add(new Run(text, type, start + dx + absoluteX(range), lift + absoluteLift(range),
                     appearance, origin(range), lift, width - start, 0));
             if (dx != 0) extend(start + dx, width + dx);
-            if (factor != 1 || dy != 0) {
+            if (typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
+                rise = Math.max(rise, lift + TextMetrics.inkAscent(text) * type.size() + .05);
+                drop = Math.max(drop, TextMetrics.inkDescent(text) * type.size() - lift + .05);
+            } else if (factor != 1 || dy != 0) {
                 rise = Math.max(rise, lift + .9 * type.size());
                 drop = Math.max(drop, .28 * type.size() - lift);
             }
+        }
+
+        private void parenthesis(char mark, Type type, double lift) {
+            var symbol = InstrumentDirection.find(mark == '(' ? "csymParensLeftTall" : "csymParensRightTall");
+            double scale = .77 * type.size() / symbol.height();
+            double origin = lift - .046 * type.size() + symbol.descent() * scale;
+            double advance = symbol.width() * scale;
+            if (runs != null) runs.add(new Run(Character.toString(symbol.code()), new Type(Face.MUSIC, 4 * scale, false, false),
+                    width - symbol.left() * scale, origin, null, null, lift, advance, symbol.left() * scale));
+            width += advance + .06;
+            rise = Math.max(rise, origin + (symbol.height() - symbol.descent()) * scale);
+            drop = Math.max(drop, symbol.descent() * scale - origin);
         }
 
         private boolean qualityGlyph(HarmonyStructure.StyleRange range, Type type, double lift, double dx, TextStyle appearance) {
@@ -249,7 +283,7 @@ final class HarmonyLayout {
                             origin(range), lift + dy, sign.width() * scale, sign.left() * scale));
                     if (dx != 0) extend(width + dx, width + dx + sign.width() * scale);
                     width += sign.width() * scale + .08;
-                    if (factor != 1 || dy != 0) {
+                    if (factor != 1 || dy != 0 || typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
                         rise = Math.max(rise, origin + sign.ascent() * scale);
                         drop = Math.max(drop, sign.descent() * scale - origin);
                     }
@@ -497,12 +531,13 @@ final class HarmonyLayout {
     }
 
     private static Line layout(String name, boolean painting, List<DegreeStack> stacks, TextStyle style) {
-        return layout(name, painting, stacks, style, List.of(), HarmonyStructure.Typography.STANDARD);
+        return layout(name, painting, stacks, style, List.of(), HarmonyStructure.Typography.STANDARD, false);
     }
 
     private static Line layout(String name, boolean painting, List<DegreeStack> stacks, TextStyle style,
-                               List<HarmonyStructure.StyleRange> overrides, HarmonyStructure.Typography typography) {
-        var line = new Line(painting, style, overrides, typography);
+                               List<HarmonyStructure.StyleRange> overrides, HarmonyStructure.Typography typography,
+                               boolean musicalParentheses) {
+        var line = new Line(painting, style, overrides, typography, musicalParentheses);
         int offset = 0;
         for (DegreeStack stack : stacks) {
             groups(line, name.substring(offset, stack.start()), offset);
@@ -536,19 +571,21 @@ final class HarmonyLayout {
     }
 
     private static Block leaf(String name, int from, int to, List<DegreeStack> stacks, boolean painting, TextStyle style,
-                              List<HarmonyStructure.StyleRange> styles, HarmonyStructure.Typography typography) {
+                              HarmonyStructure structure) {
         var local = new ArrayList<DegreeStack>();
         for (DegreeStack stack : stacks)
             if (stack.start() >= from && stack.end() <= to)
                 local.add(new DegreeStack(stack.start() - from, stack.end() - from, stack.degrees(), stack.frame()));
         double padding = DegreeStack.padding(local);
-        var line = layout(name.substring(from, to), painting, local, style, localStyles(styles, from, to), typography);
-        return Block.leaf(line, Math.max(ASCENT + padding, line.rise), Math.max(.65 + padding, line.drop));
+        var line = layout(name.substring(from, to), painting, local, style, localStyles(structure.styles(), from, to),
+                structure.typography(), structure.musicalParentheses());
+        return structure.typography() == HarmonyStructure.Typography.NATIVE_STANDARD ? Block.leaf(line, line.rise + padding, line.drop + padding)
+                : Block.leaf(line, Math.max(ASCENT + padding, line.rise), Math.max(.65 + padding, line.drop));
     }
 
     private static Block separator(String value, boolean bass, boolean painting, TextStyle style,
                                    List<HarmonyStructure.StyleRange> styles) {
-        var line = new Line(painting, style, styles, HarmonyStructure.Typography.STANDARD);
+        var line = new Line(painting, style, styles, HarmonyStructure.Typography.STANDARD, false);
         if (value.equals("/")) line.slash(0);
         else line.add(value, bass ? QUALITY : ROOT, 0, 0);
         double rise = value.isEmpty() ? 0 : styles.isEmpty() ? 1.45 : Math.max(1.45, line.rise);
@@ -569,12 +606,12 @@ final class HarmonyLayout {
         for (var group : structure.groups()) {
             Block next;
             if (group.arrangedBass() && group.separatorStart() > group.start()) {
-                var first = leaf(name, group.start(), group.separatorStart(), stacks, painting, style, structure.styles(), structure.typography());
-                var second = leaf(name, group.bassStart(), group.end(), stacks, painting, style, structure.styles(), structure.typography());
+                var first = leaf(name, group.start(), group.separatorStart(), stacks, painting, style, structure);
+                var second = leaf(name, group.bassStart(), group.end(), stacks, painting, style, structure);
                 String text = group.textSeparator() ? name.substring(group.separatorStart(), group.bassStart()) : null;
                 next = join(first, second, group.bassArrangement(), text, true, painting, style,
                         localStyles(structure.styles(), group.separatorStart(), group.bassStart()));
-            } else next = leaf(name, group.start(), group.end(), stacks, painting, style, structure.styles(), structure.typography());
+            } else next = leaf(name, group.start(), group.end(), stacks, painting, style, structure);
             if (aligned != null) aligned.add(next);
             else if (combined == null) combined = next;
             else {
@@ -735,7 +772,8 @@ final class HarmonyLayout {
             styles.add(new HarmonyStructure.StyleRange(range.start(), range.end(), range.style(), range.x(), range.lift(),
                     range.symbol(), origin));
         }
-        var resolved = new HarmonyStructure(structure.arrangement(), structure.groups(), styles, structure.typography());
+        var resolved = new HarmonyStructure(structure.arrangement(), structure.groups(), styles, structure.typography(), structure.baselines(),
+                structure.musicalParentheses());
         var placed = arranged(name, stacks, style, resolved, true);
         var bounds = new double[]{0, width, frame == null ? metrics.rise : frame.ascent(),
                 frame == null ? metrics.drop : frame.height() - frame.ascent()};

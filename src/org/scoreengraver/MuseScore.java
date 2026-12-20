@@ -483,7 +483,7 @@ final class MuseScore {
         private void annotation(Element item, Time cursor, String voice) throws SAXException {
             TabStyle.Visibility tabVisibility = track.tabVisibilityAt(cursor);
             if (item.getTagName().equals("Spanner") && spanners.directionLine(item,
-                    staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, directions, directionStyle, tabVisibility)) return;
+                    staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, directions, directionStyle, tabVisibility, track.tablatureAt(cursor))) return;
             if (!tabVisibility.shows(item)) return;
             switch (item.getTagName()) {
                 case "FiguredBass" -> NativeFigures.read(item, cursor, division, directions, figureDefaults);

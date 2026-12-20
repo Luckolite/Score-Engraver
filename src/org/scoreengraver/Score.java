@@ -196,7 +196,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
-                            LineText text, OrnamentSigns ornamentSigns, SymbolAppearance appearance) {
+                            LineText text, OrnamentSigns ornamentSigns, SymbolAppearance appearance, NativePositions nativePositions) {
+        public Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
+                         LineText text, OrnamentSigns ornamentSigns, SymbolAppearance appearance) {
+            this(kind, action, number, sign, line, text, ornamentSigns, appearance, NativePositions.NONE);
+        }
+
         public Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
                          LineText text, OrnamentSigns ornamentSigns) {
             this(kind, action, number, sign, line, text, ornamentSigns, SymbolAppearance.STANDARD);
@@ -211,14 +216,40 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
 
         Extension withAppearance(SymbolAppearance style) {
-            return style.equals(appearance) ? this : new Extension(kind, action, number, sign, line, text, ornamentSigns, style);
+            return style.equals(appearance) ? this : new Extension(kind, action, number, sign, line, text, ornamentSigns, style, nativePositions);
         }
         public Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line, LineText text) {
             this(kind, action, number, sign, line, text, OrnamentSigns.NONE);
         }
 
         Extension withSigns(OrnamentSigns signs) {
-            return signs.signs().isEmpty() ? this : new Extension(kind, action, number, sign, line, text, signs, appearance);
+            return signs.signs().isEmpty() ? this : new Extension(kind, action, number, sign, line, text, signs, appearance, nativePositions);
+        }
+
+        public record NativePosition(LabelPlacement position, double endOffsetX) {
+            public NativePosition {
+                java.util.Objects.requireNonNull(position);
+                if (!Double.isFinite(endOffsetX)) throw new IllegalArgumentException("Invalid extension end offset");
+            }
+        }
+
+        public record NativePositions(NativePosition fallback, NativePosition continuation, List<NativePosition> segments) {
+            static final NativePositions NONE = new NativePositions(null, null, List.of());
+
+            public NativePositions(NativePosition fallback, List<NativePosition> segments) {
+                this(fallback, fallback, segments);
+            }
+
+            public NativePositions { segments = List.copyOf(segments); }
+
+            NativePosition segment(int index) {
+                return index < segments.size() ? segments.get(index) : index == 0 ? fallback : continuation;
+            }
+        }
+
+        Extension withNativePositions(NativePositions positions) {
+            return positions.equals(nativePositions) ? this
+                    : new Extension(kind, action, number, sign, line, text, ornamentSigns, appearance, positions);
         }
 
         public record LineText(StyledText continuation, StyledText end, boolean visible) {
@@ -257,6 +288,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             boolean closes() { return this == END || this == DISCONTINUE; }
         }
         public Extension {
+            java.util.Objects.requireNonNull(nativePositions);
             if (number == null || number.isBlank()) number = "1";
         }
     }

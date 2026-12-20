@@ -16,6 +16,7 @@ final class StaffLayoutTest {
         staffWidths();
         individualRules();
         staffSpacing();
+        slopedSkylineContours();
         staffGroups();
         partNameGeometry();
         partNameDisplays();
@@ -293,6 +294,17 @@ final class StaffLayoutTest {
                 + "</barline><note><rest/><duration>4</duration><type>whole</type></note></measure>"), 100);
         check(openingRules(repeat.ink()) == 0 && repeat.ink().stream().filter(op -> op instanceof Scene.Glyph g
                 && g.code() == 0xe044).count() == 2, "opening repeat independent of solo rule");
+    }
+
+    private static void slopedSkylineContours() {
+        var below = new Skyline(100, 0, 4);
+        below.include(new Expressions.Range(20, 40, 4, 8.5, .2));
+        check(below.lower(20, 21) < 5.2 && below.lower(39, 40) > 8.2,
+                "sloped beam preserves the local lower clearance");
+        var above = new Skyline(100, 0, 4);
+        above.include(new Expressions.Range(20, 40, -5, -.5, -.2));
+        check(above.upper(20, 21) > -1.5 && above.upper(39, 40) < -4.5,
+                "sloped beam preserves the local upper clearance");
     }
 
     private static void staffSpacing() throws Exception {

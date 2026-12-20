@@ -94,19 +94,17 @@ enum NativeTrill {
                 extension = extension.withSigns(new OrnamentSigns(List.of(new OrnamentSigns.Sign(sign,
                         pattern == DOWN, NoteColors.nativeColor(item, NoteColors.BLACK)))));
             }
-            Element segment = children(span, "Segment").stream().findFirst().orElse(null);
-            boolean automatic = segment == null || number(segment, "autoplace", 1) != 0;
             Offset offset = lower ? belowOffset : aboveOffset;
-            if (segment != null && (has(segment, "offset") || has(segment, "pos"))) offset = NativeNotes.offset(segment);
-            double vertical = offset.y() + (!lower && pattern == UP ? 1.468 : !lower && pattern == DOWN ? .004 : 0);
-            var position = new LabelPlacement(null, vertical, offset.x(), 0, null,
-                    LabelPlacement.Vertical.BASELINE, lower, automatic, distance);
+            double correction = !lower && pattern == UP ? 1.468 : !lower && pattern == DOWN ? .004 : 0;
+            var fallback = new LabelPlacement(null, offset.y(), offset.x(), 0, null,
+                    LabelPlacement.Vertical.BASELINE, lower, true, distance);
+            var positions = NativeLinePositions.extension(span, fallback, correction, 0);
             out.add(new Direction(time, Mark.EXTENSION, new StyledText(""), lower, TextStyle.standard(Mark.WORDS),
-                    -1, null, extension).positioned(position));
+                    -1, null, extension.withNativePositions(positions)).positioned(positions.segment(0).position()));
         }
     }
 
-    static void draw(Direction direction, boolean first, boolean closed, double x, double stop, double right,
+    static void draw(Direction direction, LabelPlacement position, boolean first, double x, double stop, double right,
                      List<Ink> ink, List<Range> ranges, double top, double height) {
         NativeTrill pattern = kind(direction.extension().kind());
         var glyphs = new ArrayList<Glyph>();
@@ -118,29 +116,29 @@ enum NativeTrill {
             case DOWN -> DOWN_START;
             default -> null;
         };
-        if (first && opening != null) glyphs.add(opening.place(x, 0, color));
-        double waveX = x + (first ? switch (pattern) {
+        boolean prefix = first && opening != null;
+        if (prefix) glyphs.add(opening.place(x, 0, color));
+        double waveX = x + (prefix ? switch (pattern) {
             case TRILL_MARK -> 1.673;
             case UP -> .284;
             case DOWN -> .569;
             default -> 0;
-        } : 0);
+        } : zigzag ? -.172 : -.108);
         double bottom = switch (pattern) {
-            case UP -> -1.469;
-            case DOWN -> -.004;
+            case UP -> first ? -1.469 : 0;
+            case DOWN -> first ? -.004 : 0;
             default -> -.468;
         };
+        double limit = right + .25;
         if (zigzag) {
-            int count = Math.max(0, (int) Math.floor((stop - waveX - (closed ? ZIGZAG_END.width() : 0)) / .688));
-            for (int i = 0; i < count && waveX + i * .688 + ZIGZAG.width() <= right; i++)
+            int count = Math.max(0, (int) Math.floor((stop - waveX - ZIGZAG_END.width()) / .688));
+            for (int i = 0; i < count && waveX + i * .688 + ZIGZAG.width() <= limit; i++)
                 glyphs.add(ZIGZAG.place(waveX + i * .688, bottom, color));
-            if (closed) {
-                double terminal = waveX + (count == 0 ? 0 : (count - 1) * .688 + .853);
-                if (terminal + ZIGZAG_END.width() <= right) glyphs.add(ZIGZAG_END.place(terminal, bottom, color));
-            }
+            double terminal = waveX + (count == 0 ? 0 : (count - 1) * .688 + .853);
+            if (terminal + ZIGZAG_END.width() <= limit) glyphs.add(ZIGZAG_END.place(terminal, bottom, color));
         } else {
-            int count = Math.max(opening == null || !first ? 1 : 0, (int) Math.round((stop - waveX) / .88));
-            for (int i = 0; i < count && waveX + i * .88 + WAVE.width() <= right; i++)
+            int count = Math.max(prefix ? 0 : 1, (int) Math.round((stop - waveX) / .88));
+            for (int i = 0; i < count && waveX + i * .88 + WAVE.width() <= limit; i++)
                 glyphs.add(WAVE.place(waveX + i * .88, bottom, color));
         }
         if (glyphs.isEmpty()) return;
@@ -163,9 +161,9 @@ enum NativeTrill {
         if (above > 0) above += .15;
         if (below > 0) below += .15;
         double edge = edge(ranges, start, finish, direction.below(), top, height);
-        double gap = direction.placement().minimumDistance(.5) + (opening == null ? 0 : .055);
+        double gap = position.minimumDistance(.5) + (prefix || zigzag ? .055 : 0);
         double near = direction.below() ? edge + gap + above : edge - gap - below;
-        if (first) near = direction.placement().baseline(near, top, height, direction.below(), 0, 0);
+        near = position.baseline(near, top, height, direction.below(), 0, 0);
         double shift = direction.below() ? near - upper : near;
         for (Glyph g : glyphs) ink.add(g.placed(g.x(), g.y() + shift, 1));
         if (!signs.signs().isEmpty()) signs.draw(ink, center, upper + shift - .15, lower + shift + .15);

@@ -41,6 +41,94 @@ public final class HarmonyTest {
         return value.length() == 1 && value.charAt(0) >= 0xe870 && value.charAt(0) <= 0xe874;
     }
 
+    private static void nativeHarmonyClearance() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile>
+                  <minHarmonyDistance>%s</minHarmonyDistance></Style><Staff><Measure><voice>
+                  <Harmony>%s<offset x="0" y="-1"/><harmonyInfo><root>14</root><name>m</name></harmonyInfo></Harmony>
+                  <Chord><durationType>whole</durationType><Note><pitch>86</pitch><tpc>16</tpc></Note></Chord>
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        double[] gaps = {0, .5, 2, 5};
+        double[] baselines = new double[gaps.length];
+        for (int i = 0; i < gaps.length; i++) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(gaps[i], "")
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var direction = score.staves().get(0).get(0).directions().get(0);
+            if (Math.abs(direction.placement().minimumDistance(.5) - gaps[i]) > .001)
+                throw new AssertionError("Native minimum chord distance follows authored style");
+            var scene = Layout.engrave(score, 100);
+            baselines[i] = chordLabel(scene).y() - scene.anchors().get(0).top();
+        }
+        for (int i = 1; i < gaps.length; i++)
+            if (Math.abs(baselines[i] - baselines[0] + gaps[i]) > .001)
+                throw new AssertionError("Native minimum chord distance adjusts local vertical clearance exactly");
+        var local = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(.5, "<minDistance>2</minDistance>")
+                .getBytes(StandardCharsets.UTF_8))), null);
+        var localScene = Layout.engrave(local, 100);
+        if (Math.abs(chordLabel(localScene).y() - localScene.anchors().get(0).top() - baselines[2]) > .001)
+            throw new AssertionError("Native chord element can override the score style's minimum distance");
+        var manual = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(5, "<autoplace>0</autoplace>")
+                .getBytes(StandardCharsets.UTF_8))), null);
+        var manualScene = Layout.engrave(manual, 100);
+        if (Math.abs(chordLabel(manualScene).y() - manualScene.anchors().get(0).top() + 1) > .001)
+            throw new AssertionError("Manual chord position remains independent of automatic clearance");
+    }
+
+    private static void nativeManualHarmony() throws Exception {
+        String measure = """
+                <Measure><voice><Harmony>%s%s<offset x="0" y="%d"/>
+                  <harmonyInfo><root>14</root><name>m</name></harmonyInfo></Harmony>
+                  <Chord><durationType>whole</durationType><Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord>
+                </voice></Measure>
+                """;
+        for (String descriptor : List.of("", "<Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile></Style>")) {
+            for (boolean below : List.of(false, true)) {
+                var body = new StringBuilder();
+                String placement = below ? "<placement>below</placement>" : "";
+                int near = below ? 1 : -1, far = below ? 6 : -6;
+                int pitch = below ? 52 : 86;
+                for (boolean manual : List.of(false, true))
+                    for (int y : List.of(near, far))
+                        body.append(measure.formatted(placement, manual ? "<autoplace>0</autoplace>" : "", y, pitch, below ? 18 : 16));
+                String xml = "<museScore version='4.70'><Score>" + descriptor + "<Staff>" + body
+                        + "</Staff></Score></museScore>";
+                var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+                var staves = score.staves().get(0);
+                if (!staves.get(0).directions().get(0).placement().automatic()
+                        || staves.get(2).directions().get(0).placement().automatic())
+                    throw new AssertionError("Native Harmony retains per-element autoplace state");
+                var scene = Layout.engrave(score, 160);
+                var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                        .filter(l -> l.mark() == HARMONY).sorted(java.util.Comparator.comparingDouble(Scene.Label::x)).toList();
+                if (labels.size() != 4 || Math.abs(labels.get(0).y() - labels.get(1).y()) > .001)
+                    throw new AssertionError("Automatic native harmony follows the farthest authored baseline on the staff");
+                double edge = scene.anchors().get(0).top() + (below ? 4 : 0);
+                if (Math.abs(labels.get(2).y() - edge - near) > .001
+                        || Math.abs(labels.get(3).y() - edge - far) > .001)
+                    throw new AssertionError("Manual native Harmony retains the original staff-relative baseline");
+                double auto = labels.get(0).y() - edge;
+                if (below ? auto < far - .001 : auto > far + .001)
+                    throw new AssertionError("Automatic native Harmony may clear obstacles but may not move inside its farthest offset");
+                String unalignedStyle = "<Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile>"
+                        + "<verticallyAlignChordSymbols>0</verticallyAlignChordSymbols></Style>";
+                String unaligned = "<museScore version='4.70'><Score>" + unalignedStyle + "<Staff>" + body
+                        + "</Staff></Score></museScore>";
+                var individually = MuseScore.read(Xml.parse(new ByteArrayInputStream(
+                        unaligned.getBytes(StandardCharsets.UTF_8))), null);
+                if (individually.staves().get(0).get(0).directions().get(0).harmonyStructure().baselines()
+                        != HarmonyStructure.Baselines.INDEPENDENT)
+                    throw new AssertionError("Retain the native style's independent chord positioning policy");
+                var individualScene = Layout.engrave(individually, 160);
+                var individualLabels = Scene.leaves(individualScene.ink()).filter(Scene.Label.class::isInstance)
+                        .map(Scene.Label.class::cast).filter(l -> l.mark() == HARMONY)
+                        .sorted(java.util.Comparator.comparingDouble(Scene.Label::x)).toList();
+                if (!below && Math.abs(individualLabels.get(0).y() - individualLabels.get(1).y()) < .5)
+                    throw new AssertionError("Unaligned native harmony clears local notation independently");
+            }
+        }
+    }
+
     private static void authoredHarmonyPositions() throws Exception {
         String nativeScore = """
                 <museScore version="4.70"><Score>%s<Staff id="1"><Measure><voice>
@@ -147,6 +235,8 @@ public final class HarmonyTest {
 
     public static void main(String[] args) throws Exception {
         authoredHarmonyPositions();
+        nativeManualHarmony();
+        nativeHarmonyClearance();
         alternateHarmonyStyles();
         String c = "<root><root-step>C</root-step></root>";
         String sharp = "<root><root-step>C</root-step><root-alter>1</root-alter></root>";
@@ -243,9 +333,12 @@ public final class HarmonyTest {
         musicXmlComponentPositions();
         harmonyGroupAlignment();
         nativeJazzTypography();
+        nativeMusicalParentheses();
         nativeJazzSuffixes();
         explicitChordGlyphs();
         absoluteHarmonyComponents();
+        nativeChordSkyline();
+        localBeamChordSkyline();
         nativeFonts();
         nativeFrames();
         chartFonts();
@@ -521,6 +614,41 @@ public final class HarmonyTest {
         return positions;
     }
 
+    private static void nativeMusicalParentheses() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile>
+                  <harmonyParenUseSmuflSym>%d</harmonyParenUseSmuflSym></Style><Staff><Measure><voice>
+                  <Harmony><harmonyInfo><root>14</root><name>7(b9)</name></harmonyInfo></Harmony>
+                  <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        for (int enabled : List.of(0, 1)) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(enabled)
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var direction = score.staves().get(0).get(0).directions().get(0);
+            if (!direction.value().equals("C7(♭9)") || direction.harmonyStructure().musicalParentheses() != (enabled == 1))
+                throw new AssertionError("Native parenthesis style preserves semantic chord spelling");
+            var scene = Layout.engrave(score, 90);
+            var label = chordLabel(scene);
+            var svg = Xml.parse(new ByteArrayInputStream(Svg.render(scene, new byte[0]).getBytes(StandardCharsets.UTF_8)));
+            var texts = svg.getElementsByTagName("text");
+            int signs = 0;
+            for (int i = 0; i < texts.getLength(); i++) {
+                var text = (Element) texts.item(i);
+                String value = text.getTextContent();
+                if (value.equals(Character.toString(0xe875)) || value.equals(Character.toString(0xe876))) {
+                    signs++;
+                    double size = Double.parseDouble(text.getAttribute("font-size"));
+                    double height = size * 3.988 / 4;
+                    if (height < 1.6 || height > 1.7 || Math.abs(textPosition(text)[1] - label.y() - .1) > .02)
+                        throw new AssertionError("Tall music parentheses match native optical height and baseline");
+                }
+            }
+            if (signs != enabled * 2)
+                throw new AssertionError("Render each authored native chord parenthesis with its tall SMuFL counterpart");
+        }
+    }
+
     private static void nativeJazzTypography() throws Exception {
         String source = """
                 <museScore version="4.70"><Score><Style><chordStyle>jazz</chordStyle>%s</Style><Staff><Measure><voice>
@@ -535,7 +663,7 @@ public final class HarmonyTest {
                 "<chordDescriptionFile>chords_jazz.xml</chordDescriptionFile>").getBytes(StandardCharsets.UTF_8))), null);
         var controls = normal.staves().get(0).get(0).directions();
         var directions = jazz.staves().get(0).get(0).directions();
-        if (controls.stream().anyMatch(d -> d.harmonyStructure().typography() != HarmonyStructure.Typography.STANDARD)
+        if (controls.stream().anyMatch(d -> d.harmonyStructure().typography() != HarmonyStructure.Typography.STANDARD || d.harmonyStructure().arranged())
                 || directions.stream().anyMatch(d -> d.harmonyStructure().typography() != HarmonyStructure.Typography.JAZZ)
                 || !controls.stream().map(Score.Direction::value).toList().equals(directions.stream().map(Score.Direction::value).toList())
                 || !directions.get(0).style().families().equals(List.of("MuseJazz Text", "cursive", "Comic Sans MS", "sans-serif")))
@@ -706,6 +834,70 @@ public final class HarmonyTest {
         if (Math.abs(positions.get("G")[0] - beat.x() - 3.5) > .001
                 || Math.abs(positions.get("G")[1] - beat.top() + 5) > .001)
             throw new AssertionError("Absolute component positions survive vertical chord arrangement");
+    }
+
+    private static void localBeamChordSkyline() {
+        for (boolean below : List.of(false, true)) {
+            for (boolean reversed : List.of(false, true)) {
+                var ink = new java.util.ArrayList<Scene.Ink>();
+                double leftY = below ? 26 : 8, rightY = below ? 36 : 18;
+                if (reversed) {
+                    double swap = leftY;
+                    leftY = rightY;
+                    rightY = swap;
+                }
+                ink.add(new Scene.Beam(10, leftY, 30, rightY, .5));
+                double at = (below == reversed) ? 28 : 12;
+                var expressions = new Expressions();
+                expressions.add(new Score.Direction(Score.Time.ZERO, HARMONY, "C", below), at);
+                expressions.finish(ink, 0, 5, 40, 20, 4, 50);
+                var label = ink.stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                        .findFirst().orElseThrow();
+                if (below ? label.y() >= 31 : label.y() <= 14)
+                    throw new AssertionError("Harmony follows the overlapping part of a sloped beam, not its remote end");
+            }
+        }
+    }
+
+    private static void nativeChordSkyline() throws Exception {
+        var typography = HarmonyStructure.Typography.NATIVE_STANDARD;
+        var simple = HarmonyLayout.metrics("C", List.of(), HarmonyFonts.BASE, HarmonyStructure.nativeTypography("C", typography));
+        var major = HarmonyLayout.metrics("Cmaj7", List.of(), HarmonyFonts.BASE, HarmonyStructure.nativeTypography("Cmaj7", typography));
+        if (simple.rise() >= HarmonyLayout.ASCENT - .2 || simple.drop() >= .15
+                || major.drop() <= .3 || major.drop() >= .65)
+            throw new AssertionError("Baseline standard chord ink uses proportional-serif optical bounds");
+        String source = """
+                <museScore version="4.70"><Score><Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile></Style>
+                  <Staff><Measure><voice>
+                    <Harmony><harmonyInfo><root>14</root></harmonyInfo></Harmony>
+                    <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                    <Rest><durationType>quarter</durationType></Rest>
+                    %s<Chord><durationType>half</durationType><Note><pitch>%d</pitch><tpc>14</tpc></Note></Chord>
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        var low = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("", 60)
+                .getBytes(StandardCharsets.UTF_8))), null), 96);
+        var high = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("", 96)
+                .getBytes(StandardCharsets.UTF_8))), null), 96);
+        double lowY = chordLabel(low).y() - low.anchors().get(0).top();
+        double highY = chordLabel(high).y() - high.anchors().get(0).top();
+        if (Math.abs(lowY - highY) > .001)
+            throw new AssertionError("A remote note outside every chord does not enlarge the harmony skyline");
+        String second = "<Harmony><harmonyInfo><root>15</root></harmonyInfo></Harmony>";
+        var aligned = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(second, 96)
+                .getBytes(StandardCharsets.UTF_8))), null), 96);
+        var labels = Scene.leaves(aligned.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).toList();
+        if (labels.size() != 2 || Math.abs(labels.get(0).y() - labels.get(1).y()) > .001
+                || labels.get(0).y() - aligned.anchors().get(0).top() >= lowY)
+            throw new AssertionError("Chord-specific skyline still aligns auto-positioned labels at actual note obstacles");
+        var descenders = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(
+                "<Harmony><harmonyInfo><root>15</root><name>maj7</name></harmonyInfo></Harmony>", 60)
+                .getBytes(StandardCharsets.UTF_8))), null), 96);
+        labels = Scene.leaves(descenders.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).toList();
+        if (labels.size() != 2 || Math.abs(labels.get(0).y() - labels.get(1).y()) > .001)
+            throw new AssertionError("Standard chord baseline alignment remains exact across differing descenders");
     }
 
     private static void nativeQualities() throws Exception {

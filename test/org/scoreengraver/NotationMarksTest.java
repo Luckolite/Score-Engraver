@@ -19,6 +19,7 @@ final class NotationMarksTest {
         nativeFermataAppearance();
         gradualTempoSpans();
         nativeTrillLines();
+        nativeSegmentPositions();
         nativeArticulationAppearance();
         clusterArticulations();
         rollsAndSlides();
@@ -369,6 +370,116 @@ final class NotationMarksTest {
                 && marks.get(1).y() > voices.anchors().get(1).y() + 1.5, "clear upper stem and lower rest");
     }
 
+    private static Scene nativePositionedSpan(String type, String fields, String style) throws Exception {
+        String header = "<museScore version='4.70'><Score><Style>%s</Style><Staff id='1'><Measure><voice>";
+        String opening = "<Spanner type='%s'><%s>%s</%s><next><location><measures>1</measures><fractions>1/2</fractions></location></next></Spanner>";
+        String closing = "<Spanner type='%s'><prev><location><measures>-1</measures><fractions>-1/2</fractions></location></prev></Spanner>";
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String split = "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>";
+        String xml = header.formatted(style) + opening.formatted(type, type, fields, type) + note.repeat(4)
+                + split + note.repeat(2) + closing.formatted(type) + note.repeat(2) + "</voice></Measure></Staff></Score></museScore>";
+        return Layout.engrave(nativeScore(xml), 100);
+    }
+
+    private static List<Scene.ExtensionFragment> nativeFragments(Scene scene) {
+        return Scene.leaves(scene.ink(), false).filter(Scene.ExtensionFragment.class::isInstance)
+                .map(Scene.ExtensionFragment.class::cast).toList();
+    }
+
+    private static void nativeSegmentPositions() throws Exception {
+        String first = "<Segment><offset x='.4' y='-3.4'/><off2 x='1.2' y='.5'/></Segment>";
+        String second = "<Segment><offset x='.8' y='-4.1'/><off2 x='.6' y='-.25'/></Segment>";
+        String[] kinds = {"LetRing", "GradualTempoChange", "Trill", "Vibrato"};
+        for (String kind : kinds) {
+            String fields = kind.equals("LetRing") ? "<placement>above</placement>" : "";
+            Scene baseline = nativePositionedSpan(kind, fields, "");
+            Scene authored = nativePositionedSpan(kind, fields + first + second, "");
+            Scene one = nativePositionedSpan(kind, fields + first, "");
+            var base = nativeFragments(baseline);
+            var moved = nativeFragments(authored);
+            var partial = nativeFragments(one);
+            check(base.size() == 2 && moved.size() == 2 && partial.size() == 2, "native instruction fragments " + kind);
+            for (int i = 0; i < 2; i++) {
+                var original = base.get(i);
+                var adjusted = moved.get(i);
+                double dx = i == 0 ? .4 : .8, end = i == 0 ? 1.6 : 1.4;
+                double expectedY = i == 0 ? -3.4 : -4.1;
+                double top = authored.anchors().get(i * 4).top();
+                if (kind.equals("GradualTempoChange")) {
+                    var line = original.parts().stream().filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+                    var changed = adjusted.parts().stream().filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+                    check(Math.abs(changed.x() - line.x() - dx) < .001 && Math.abs(changed.endX() - line.endX() - end) < .001
+                            && Math.abs(changed.y() - top - expectedY) < .001, "independent native tempo fragment endpoints");
+                } else if (kind.equals("LetRing")) {
+                    var label = original.parts().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).findFirst().orElseThrow();
+                    var changed = adjusted.parts().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).findFirst().orElseThrow();
+                    check(changed.value().equals("let ring") && Math.abs(changed.x() - label.x() - dx) < .001
+                            && Math.abs(changed.y() - top - expectedY - .55) < .001, "native guitar repeated label position");
+                    check(adjusted.parts().stream().anyMatch(Scene.ExtensionLine.class::isInstance), "native short continuation can retain dashes");
+                } else {
+                    var glyph = original.parts().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+                    var changed = adjusted.parts().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+                    double bottom = expectedY - (kind.equals("Trill") && i == 1 ? .468 : 0);
+                    check(Math.abs(changed.x() - glyph.x() - dx) < .001
+                            && Math.abs(changed.y() + changed.reach(1) - top - bottom) < .001,
+                            "native repeated-symbol fragment position " + kind);
+                }
+            }
+            var source = base.get(1).parts();
+            var fallback = partial.get(1).parts();
+            double shift = one.anchors().get(4).top() - baseline.anchors().get(4).top();
+            check(source.size() == fallback.size(), "style fallback after the last authored segment " + kind);
+            for (int i = 0; i < source.size(); i++)
+                check(StaffShift.shift(source.get(i), 0, shift).equals(fallback.get(i)),
+                        "later unedited native segment restores its score style " + kind);
+        }
+        for (String kind : List.of("GradualTempoChange", "Trill", "Vibrato")) {
+            String prefix = kind.equals("GradualTempoChange") ? "tempoChange" : kind.toLowerCase(java.util.Locale.ROOT);
+            Scene standard = nativePositionedSpan(kind, "", "");
+            Scene global = nativePositionedSpan(kind, "", "<" + prefix + "PosAbove x='.4' y='-3.4'/>");
+            var original = nativeFragments(standard);
+            var changed = nativeFragments(global);
+            for (int i = 0; i < 2; i++) {
+                double top = global.anchors().get(i * 4).top();
+                if (kind.equals("GradualTempoChange")) {
+                    var a = (Scene.ExtensionLine) original.get(i).parts().get(0);
+                    var b = (Scene.ExtensionLine) changed.get(i).parts().get(0);
+                    check(Math.abs(b.x() - a.x() - .4) < .001 && Math.abs(b.endX() - a.endX() - .4) < .001
+                            && Math.abs(b.y() - top + 3.4) < .001, "global native tempo position on every system");
+                } else {
+                    var a = (Scene.Glyph) original.get(i).parts().get(0);
+                    var b = (Scene.Glyph) changed.get(i).parts().get(0);
+                    double bottom = -3.4 - (kind.equals("Trill") && i == 1 ? .468 : 0);
+                    check(Math.abs(b.x() - a.x() - .4) < .001
+                            && Math.abs(b.y() + b.reach(1) - top - bottom) < .001,
+                            "global native glyph span position on every system " + kind);
+                }
+            }
+        }
+        var custom = nativeFragments(nativePositionedSpan("LetRing", "<beginText>LOCAL</beginText>", ""));
+        var labels = custom.stream().map(fragment -> fragment.parts().stream().filter(Scene.Label.class::isInstance)
+                .map(Scene.Label.class::cast).findFirst().orElseThrow().value()).toList();
+        check(labels.equals(List.of("LOCAL", "let ring")), "native guitar uses its score-style continuation label");
+        var noRepeat = nativeFragments(nativePositionedSpan("LetRing", "<continueText></continueText>", ""));
+        check(noRepeat.get(1).parts().stream().noneMatch(Scene.Label.class::isInstance), "explicit empty continuation label");
+        for (String kind : List.of("PalmMute", "Rasgueado")) {
+            var repeat = nativeFragments(nativePositionedSpan(kind, "", ""));
+            check(repeat.stream().allMatch(fragment -> fragment.parts().stream().anyMatch(Scene.Label.class::isInstance)),
+                    "native guitar continuation text " + kind);
+        }
+        var tempo = nativeFragments(nativePositionedSpan("GradualTempoChange", "<beginText>rit.</beginText>", ""));
+        check(tempo.get(1).parts().stream().noneMatch(Scene.Label.class::isInstance), "native tempo label does not repeat by default");
+        check(nativeFragments(nativePositionedSpan("HarmonicMark", "<beginText>Harm.</beginText>", "")).isEmpty(),
+                "native harmonic text line is TAB-only");
+        Scene up = nativePositionedSpan("Trill", "<subtype>upprall</subtype>", "");
+        var trill = nativeFragments(up);
+        var continuation = (Scene.Glyph) trill.get(1).parts().get(0);
+        check(continuation.code() == 0xe59d && Math.abs(continuation.y() + continuation.reach(1) - up.anchors().get(4).top() + .555) < .001,
+                "up-prall continuation returns to the ordinary zigzag staff position");
+        check(trill.stream().allMatch(part -> part.parts().get(part.parts().size() - 1) instanceof Scene.Glyph g && g.code() == 0xe59e),
+                "native prall closes each printed zigzag fragment");
+    }
+
     private static void nativeTrillLines() throws Exception {
         String header = "<museScore version='4.70'><Score><Style>%s</Style><Staff id='1'><Measure><voice>";
         String note = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
@@ -382,7 +493,7 @@ final class NotationMarksTest {
         double[] bottoms = {-.555, -.968, -.554, -.555};
         for (int i = 0; i < names.length; i++) {
             var scene = Layout.engrave(nativeScore(header.formatted("") + opening.formatted(names[i], "") + body), 90);
-            var glyphs = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && NativeTrill.glyph(g.code()) != null)
+            var glyphs = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Glyph g && NativeTrill.glyph(g.code()) != null)
                     .map(Scene.Glyph.class::cast).toList();
             check(glyphs.size() == counts[i] && glyphs.get(0).code() == prefix[i], "native trill opening and wave count " + names[i]);
             var sign = glyphs.get(0);
@@ -397,26 +508,26 @@ final class NotationMarksTest {
             if (i >= 2) check(glyphs.get(glyphs.size() - 1).code() == 0xe59e, "native trill terminal stroke");
             var accidental = Layout.engrave(nativeScore(header.formatted("") + opening.formatted(names[i],
                     "<Accidental><subtype>accidentalSharp</subtype></Accidental>") + body), 90);
-            check(accidental.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe262
+            check(Scene.leaves(accidental.ink()).anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe262
                     && Math.abs(g.scale() - .6) < .001), "native trill auxiliary accidental");
         }
         var base = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill", "") + body), 90);
         var changed = Layout.engrave(nativeScore(header.formatted("<trillMinDistance>1.2</trillMinDistance>") + opening.formatted("trill", "") + body), 90);
-        var first = base.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
-        var gap = changed.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var first = Scene.leaves(base.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var gap = Scene.leaves(changed.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
         check(Math.abs((first.y() - base.anchors().get(0).top()) - (gap.y() - changed.anchors().get(0).top()) - .7) < .001,
                 "native trill authored skyline distance");
         var positioned = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill",
                 "<Segment><offset x='.3' y='-3'/></Segment><color r='20' g='80' b='160'/>") + body), 90);
-        var moved = positioned.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var moved = Scene.leaves(positioned.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
         check(Math.abs(moved.x() - first.x() - .3) < .001 && Math.abs(moved.y() + moved.reach(1) - positioned.anchors().get(0).top() + 3) < .001
                 && moved.argb() == 0xff1450a0, "native trill authored position and color");
         var hidden = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill", "<visible>0</visible>") + body), 90);
-        check(hidden.ink().stream().noneMatch(op -> op instanceof Scene.Glyph g && NativeTrill.glyph(g.code()) != null), "hidden trill line");
+        check(Scene.leaves(hidden.ink()).noneMatch(op -> op instanceof Scene.Glyph g && NativeTrill.glyph(g.code()) != null), "hidden trill line");
         String split = "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>";
         var continued = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill", "")
                 + note.repeat(4) + split + body), 90);
-        var waves = continued.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xeaa4)
+        var waves = Scene.leaves(continued.ink()).filter(op -> op instanceof Scene.Glyph g && g.code() == 0xeaa4)
                 .map(Scene.Glyph.class::cast).toList();
         check(waves.stream().map(Scene.Glyph::y).distinct().count() == 2, "trill continues across system break");
     }
@@ -429,21 +540,21 @@ final class NotationMarksTest {
         String body = note.repeat(3) + closing + note + "</voice></Measure></Staff></Score></museScore>";
         var score = nativeScore(header.formatted("") + opening.formatted("<tempoChangeType>ritardando</tempoChangeType>") + body);
         var scene = Layout.engrave(score, 90);
-        var line = scene.ink().stream().filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+        var line = Scene.leaves(scene.ink()).filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
         check(line.kind() == Extension.Kind.NATIVE_TEXT && line.line().width() == .15 && !line.below()
                 && Math.abs(line.y() - scene.anchors().get(0).top() + 2) < .001
                 && Math.abs(line.endX() - scene.anchors().get(3).headX() + 1.65) < .001, "native gradual tempo line");
-        check(scene.ink().stream().noneMatch(op -> op instanceof Scene.Label l && l.mark() == Mark.EXTENSION),
+        check(Scene.leaves(scene.ink()).noneMatch(op -> op instanceof Scene.Label l && l.mark() == Mark.EXTENSION),
                 "native tempo subtype alone does not invent a printed label");
         var authored = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("<beginText>rit. molto</beginText>") + body), 90);
-        var label = authored.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+        var label = Scene.leaves(authored.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
                 .filter(l -> l.mark() == Mark.EXTENSION).findFirst().orElseThrow();
         check(label.value().equals("rit. molto") && label.style().bold() && label.style().size() == 2.4
                 && Math.abs(label.y() - authored.anchors().get(0).top() + 2) < .001
-                && authored.ink().stream().noneMatch(Scene.ExtensionLine.class::isInstance), "short tempo instruction preserves its words");
+                && Scene.leaves(authored.ink()).noneMatch(Scene.ExtensionLine.class::isInstance), "short tempo instruction preserves its words");
         var changed = Layout.engrave(nativeScore(header.formatted("<tempoChangeLineWidth>0.25</tempoChangeLineWidth>"
                 + "<tempoChangePosAbove x='0.4' y='-3'/>") + opening.formatted("") + body), 90);
-        var modified = changed.ink().stream().filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+        var modified = Scene.leaves(changed.ink()).filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
         check(modified.line().width() == .25 && Math.abs(modified.y() - changed.anchors().get(0).top() + 3) < .001
                 && Math.abs(modified.x() - line.x() - .4) < .001 && Math.abs(modified.endX() - line.endX() - .4) < .001,
                 "authored native tempo line style and position");

@@ -107,7 +107,64 @@ final class CrossBeams {
         return extra;
     }
 
+    double obstacleClearance(int staff, double[] tops, StaffSections sections, double top, double needed,
+                             List<Ink> ink, int first, int rowStart) {
+        List<List<Placed>> relevant = new ArrayList<>();
+        for (var source : groups.entrySet()) {
+            var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
+            if (group.isEmpty() || group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff
+                    || group.stream().anyMatch(p -> p.stem.authoredTip() != null)) continue;
+            relevant.add(group);
+        }
+        if (relevant.isEmpty()) return needed;
+        List<BeamClearance> previous = obstacles(ink.subList(first, rowStart));
+        List<BeamClearance> current = obstacles(ink.subList(rowStart, ink.size()));
+        double shift = Math.max(0, needed);
+        double[] predicted = tops.clone();
+        for (var group : relevant) {
+            double initial = shift;
+            for (int attempt = 0; attempt < 64; attempt++) {
+                predicted[staff] = top + shift;
+                Fit fit = fit(group, predicted, staff + 1);
+                if (fit.above > fit.below) {
+                    shift += Math.ceil(16 * (fit.above - fit.below)) / 16;
+                    continue;
+                }
+                List<Stem> stems = fit.stems;
+                if (!Double.isFinite(fit.above) || !Double.isFinite(fit.below) || TremoloLayout.alternating(stems)) break;
+                double center = (fit.above + fit.below) / 2;
+                double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
+                BeamShape shape = stems.get(0).note().style().beamShape();
+                var strips = new ArrayList<Ink>();
+                Notation.drawBeams(strips, stems, 1, stems.get(0).axis(), fit.slope, center - shape.width(beamSize) / 2, beamSize);
+                var boxes = new ArrayList<>(previous);
+                for (BeamClearance box : current) boxes.add(box.moved(shift));
+                BeamClearance.fitWithin(strips, boxes, 0, fit.above - center, fit.below - center);
+                if (BeamClearance.clear(strips, boxes)) break;
+                shift += .0625;
+                if (shift - initial > 4) {
+                    shift = initial;
+                    break;
+                }
+            }
+        }
+        return Math.max(needed, shift);
+    }
+
+    private static List<BeamClearance> obstacles(List<Ink> ink) {
+        List<BeamClearance> obstacles = new ArrayList<>();
+        for (Ink op : ScaledObstacles.collect(ink)) {
+            if (op instanceof Glyph glyph) {
+                BeamClearance box = BeamClearance.bounds(glyph, true);
+                if (box != null) obstacles.add(box);
+            } else if (op instanceof Beam beam && beam.stroke() == Stroke.BEAM) obstacles.add(BeamClearance.beam(beam));
+        }
+        return obstacles;
+    }
+
     void draw(List<Ink> ink, double[] tops, StaffSections sections) {
+        if (groups.isEmpty()) return;
+        List<BeamClearance> obstacles = obstacles(ink);
         for (var source : groups.entrySet()) {
             var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
             if (group.isEmpty()) continue;
@@ -130,6 +187,10 @@ final class CrossBeams {
             BeamShape shape = stems.get(0).note().style().beamShape();
             Notation.drawBeams(ink, stems, 1, start, slope, center - shape.width(beamSize) / 2, beamSize);
             int end = ink.size();
+            if (fit.requested == null)
+                center += BeamClearance.fitWithin(ink, obstacles, first, fit.above - center, fit.below - center);
+            for (int i = first; i < end; i++)
+                if (ink.get(i) instanceof Beam beam && beam.stroke() == Stroke.BEAM) obstacles.add(BeamClearance.beam(beam));
             for (Stem s : stems) {
                 double x = s.axis(), tip = center + slope * (x - start);
                 // Secondary beams may run past the primary on the opposite

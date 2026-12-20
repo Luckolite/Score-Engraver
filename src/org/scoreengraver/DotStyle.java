@@ -44,7 +44,11 @@ public record DotStyle(boolean authored, double gap, double advance, double magn
 
     static double restRight(Event note) {
         // Bravura rest ink widths, paired with the renderer's rest origin.
-        double width = switch (note.restGlyph()) {
+        return restWidth(note.restGlyph()) - Chord.restOrigin(note);
+    }
+
+    static double restWidth(int glyph) {
+        return switch (glyph) {
             case 0xe4e0 -> 1.524;
             case 0xe4e1, 0xe4e2 -> .5;
             case 0xe4e3, 0xe4e4 -> 1.128;
@@ -59,7 +63,6 @@ public record DotStyle(boolean authored, double gap, double advance, double magn
             case 0xe4ed -> 2.672;
             default -> 1.1;
         };
-        return width - Chord.restOrigin(note);
     }
 
     double glyphScale(Event note) { return note.headScale() * magnification; }

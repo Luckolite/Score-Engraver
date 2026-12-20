@@ -169,6 +169,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | MuseScore slur shape | 3,986 paired curves | Mean absolute arch-height error 0.091 staff spaces across comparable curves on 684 pages. 132 curves in each output are unpaired |
 | Tie geometry | 4,509/4,509 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
 | MuseScore tie shape | 4,061 paired curves | Mean absolute arch-height error 0.046 staff spaces across comparable curves on 684 pages. 35 curves in each output are unpaired |
+| Polyphonic clearance | 280 generated scores and 184 library scores | Zero actionable collisions in the measured note, rest, stem and beam geometry, including a full automatic-reflow replay |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 732 pages |
 | Android renderer | 68/68 fixtures matched | 66 examples plus MSCZ and MXL archives; identical desktop scenes, native Canvas and PDF checks across 71 pages and 1,080 anchors on Android API 26 and 35 |
 | MuseScore across the library | 182/184 files matched | Total counts of checked symbols across 744 reference pages |
@@ -179,7 +180,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 138,118/138,118 matched | Counts by staff row, height and size class in 164 comparable files |
 | MuseScore horizontal placement | 0.2335% mean absolute difference, 0.1432% median | Measured as a fraction of staff width across 138,118 matched noteheads |
-| MuseScore staff placement | 0.471 staff spaces mean absolute difference, 0.212 median | 6,534 staff rows across 160 aligned scores |
+| MuseScore staff placement | 0.458 staff spaces mean absolute difference, 0.214 median | 6,534 staff rows across 160 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
 Two scores differ in overall symbol counts. MuseScore's MusicXML import
@@ -192,6 +193,9 @@ All 164 files with comparable staff rows matched every notehead by row,
 written height and size class. Page alignment and row counts matched in
 160 files. The remaining four have layout differences. Written system and
 page boundaries remain intact across the library.
+Eight comparison files have additional reference systems. Score Engraver retains
+the authored systems and all 3,305 measured event-anchor gaps are at least
+2.2 staff spaces.
 
 The row comparison excludes two tablature files and 18 files with different
 staff row counts. A separate [sequence check](docs/README.md#verification)

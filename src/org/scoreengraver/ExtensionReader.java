@@ -100,27 +100,15 @@ final class ExtensionReader {
         return !"no".equals(item.getAttribute("print-object"));
     }
 
+    static void hideNative(Extension.Kind family, Time time, List<Direction> out, String number) {
+        var empty = new StyledText("");
+        var hidden = new Extension.LineText(empty, empty, false);
+        add(out, time, new Extension(family, START, number, PedalSign.DEFAULT,
+                DirectionLine.standard(family), hidden), false, null);
+    }
+
     static void closeNative(Extension.Kind family, Time time, List<Direction> out, String number) {
         add(out, time, family, END, number, false, null);
     }
 
-    static void openNative(Extension.Kind family, Element span, Time time, List<Direction> out, String number,
-                           Directions.NativeStyle defaults) {
-        String placement = text(span, "placement");
-        boolean below = placement.isEmpty() ? family == PEDAL : placement.equals("below");
-        if (family == PEDAL) {
-            var kind = number(span, "lineVisible", 1) == 0 ? PEDAL_SIGNS
-                    : number(span, "beginHookType", 0) != 0 ? PEDAL_HOOK : PEDAL;
-            add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT,
-                    defaults.pedals().line(span, below, true)), below, null);
-            return;
-        }
-        var style = defaults.lines().line(span, below);
-        var kind = style.stroke().solid() ? SOLID : DASHES;
-        var base = TextStyle.standard(Mark.WORDS);
-        var label = new Direction(time, Mark.WORDS, NativeText.read(span, "beginText", base), below, base, -1, null);
-        var words = new Extension.LineText(NativeText.read(span, "continueText", base),
-                NativeText.read(span, "endText", base), number(span, "lineVisible", 1) != 0);
-        add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT, style, words), below, label);
-    }
 }

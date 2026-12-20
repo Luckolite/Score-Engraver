@@ -13,6 +13,7 @@ final class RhythmLayoutTest {
         tupletAppearance();
         nativeTupletStyles();
         crossStaffTuplets();
+        crossBeamsClearNeighboringHeads();
         nativeTupletGeometry();
         nativeTupletSymbols();
         beamedTupletNumberClearance();
@@ -22,6 +23,8 @@ final class RhythmLayoutTest {
         legacyOctavePosition();
         legacyOctaveSegments();
         nativeOctaveOffsets();
+        nativeOctaveClearance();
+        nativeOctaveBeamAndContinuation();
     }
 
     private static void nativeCrossBeams() throws Exception {
@@ -149,6 +152,36 @@ final class RhythmLayoutTest {
     private static Scene.TupletMark firstTuplet(Scene scene) {
         return scene.ink().stream().filter(Scene.TupletMark.class::isInstance)
                 .map(Scene.TupletMark.class::cast).findFirst().orElseThrow();
+    }
+
+    private static void crossBeamsClearNeighboringHeads() throws Exception {
+        String measure = "<measure><attributes><divisions>4</divisions><staves>2</staves>"
+                + "<clef number='1'><sign>G</sign><line>2</line></clef>"
+                + "<clef number='2'><sign>F</sign><line>4</line></clef></attributes>";
+        String note = "<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>%d</duration>"
+                + "<voice>%d</voice><type>%s</type><stem>%s</stem><staff>%d</staff>%s</note>";
+        String[] steps = {"C", "G", "D", "B", "G", "F", "G", "E"};
+        int[] octaves = {4, 3, 4, 3, 4, 4, 3, 4};
+        int[] staves = {1, 2, 1, 2, 1, 1, 2, 2};
+        for (int i = 0; i < steps.length; i++) {
+            String beam = i % 4 == 0 ? "begin" : i % 4 == 3 ? "end" : "continue";
+            measure += note.formatted(steps[i], octaves[i], 2, 1, "eighth", staves[i] == 1 ? "down" : "up",
+                    staves[i], "<beam>" + beam + "</beam>");
+        }
+        for (int voice = 2; voice <= 3; voice++) {
+            measure += "<backup><duration>16</duration></backup>";
+            String[] harmony = voice == 2 ? new String[]{"F", "B", "E", "F"} : new String[]{"C", "C", "B", "E"};
+            for (String pitch : harmony)
+                measure += note.formatted(pitch, pitch.equals("B") ? 3 : 4, 4, voice, "quarter", "down", 1, "");
+        }
+        Score score = parse(measure + "</measure>");
+        Scene scene = Layout.pages(score, score.paper()).get(0).scene();
+        var ink = ScaledObstacles.collect(scene.ink());
+        var beams = ink.stream().filter(op -> op instanceof Scene.Beam).toList();
+        var heads = ink.stream().filter(op -> op instanceof Scene.Glyph glyph && Notehead.radius(glyph.code()) > 0)
+                .map(op -> BeamClearance.bounds((Scene.Glyph) op, true)).toList();
+        check(beams.size() == 2 && BeamClearance.clear(beams, heads),
+                "the inter-staff corridor leaves space for an unrelated upper-staff notehead");
     }
 
     private static void crossStaffTuplets() throws Exception {
@@ -629,6 +662,79 @@ final class RhythmLayoutTest {
         var reflowed = Layout.engrave(Reflow.ALL.apply(score, false), 100);
         var single = Scene.leaves(reflowed.ink()).filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
         check(single.size() == 1 && single.get(0).end(), "reflow uses the first position for a joined octave bracket");
+    }
+
+    private static void nativeOctaveClearance() throws Exception {
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style><ottavaMinDistance>%s</ottavaMinDistance></Style>
+                  <Part><Staff id="1"><StaffType group="pitched"/></Staff><Instrument id="piano"/></Part>
+                  <Staff id="1"><Measure><voice>
+                    <Spanner type="Ottava"><Ottava><subtype>%s</subtype></Ottava>
+                      <next><location><fractions>3/4</fractions></location></next></Spanner>
+                    %s
+                    <Spanner type="Ottava"><prev><location><fractions>-3/4</fractions></location></prev></Spanner>
+                    %s
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord>";
+        for (boolean below : new boolean[]{false, true}) {
+            String label = below ? "8vb" : "8va";
+            String normal = chord.formatted(below ? 64 : 76, 18);
+            String extreme = chord.formatted(below ? 47 : 93, below ? 19 : 17);
+            String underLabel = extreme + normal.repeat(2), underDash = normal + extreme + normal;
+            double labelY = octaveY(nativeScore(source.formatted(".7", label, underLabel, normal)));
+            double dashY = octaveY(nativeScore(source.formatted(".7", label, underDash, normal)));
+            check(Math.abs(Math.abs(labelY - dashY) - 1.5) < .15,
+                    "native octave label reserves its exact local ink beyond the dash");
+            double close = octaveY(nativeScore(source.formatted(".3", label, underDash, normal)));
+            double distant = octaveY(nativeScore(source.formatted("1.5", label, underDash, normal)));
+            check(Math.abs(Math.abs(distant - close) - 1.2) < .01,
+                    "native octave clearance follows authored minimum distance");
+        }
+    }
+
+    private static void nativeOctaveBeamAndContinuation() throws Exception {
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style/>
+                  <Part><Staff id="1"><StaffType group="pitched"/></Staff><Instrument id="piano"/></Part>
+                  <Staff id="1"><Measure><voice>
+                    <Spanner type="Ottava"><Ottava><subtype>8va</subtype></Ottava>
+                      <next><location><fractions>1/2</fractions></location></next></Spanner>
+                    %s
+                    <Spanner type="Ottava"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+                    <Rest><durationType>half</durationType></Rest>
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        StringBuilder notes = new StringBuilder();
+        int[] pitches = {60, 64, 67, 71}, classes = {14, 18, 15, 19};
+        for (int i = 0; i < pitches.length; i++) notes.append("""
+                <Chord><durationType>eighth</durationType><StemDirection>up</StemDirection><BeamMode>%s</BeamMode>
+                <Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord>
+                """.formatted(i == 0 ? "begin" : "mid", pitches[i], classes[i]));
+        check(Math.abs(octaveY(nativeScore(source.formatted(notes))) + 2.509) < .35,
+                "sloped beam clearance uses its local edge beneath the octave label");
+        String quarter = "<Chord><durationType>quarter</durationType><Note><pitch>76</pitch><tpc>18</tpc></Note></Chord>";
+        String turn = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
+        var continued = nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style/>
+                  <Part><Staff id="1"><StaffType group="pitched"/></Staff><Instrument id="piano"/></Part>
+                  <Staff id="1"><Measure>%s<voice><Spanner type="Ottava"><Ottava><subtype>8va</subtype></Ottava>
+                    <next><location><measures>2</measures></location></next></Spanner>%s</voice></Measure>
+                  <Measure>%s<voice>%s</voice></Measure><Measure><voice>
+                    <Spanner type="Ottava"><prev><location><measures>-2</measures></location></prev></Spanner>
+                    %s</voice></Measure></Staff></Score></museScore>
+                """.formatted(turn, quarter.repeat(4), turn, quarter.repeat(4), quarter.repeat(4)));
+        var scene = Layout.pages(continued, continued.paper()).get(0).scene();
+        var fragments = Scene.leaves(scene.ink()).filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(fragments.size() == 2 && Math.abs(fragments.get(1).x() - 12.883) < .3,
+                "native octave continuation begins before the first occupied column");
+    }
+
+    private static double octaveY(Score score) {
+        var scene = Layout.engrave(score, 100);
+        var octave = Scene.leaves(scene.ink()).filter(Scene.Ottava.class::isInstance)
+                .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+        return octave.y() - scene.anchors().get(0).top();
     }
 
     private static void nativeOctaveOffsets() throws Exception {

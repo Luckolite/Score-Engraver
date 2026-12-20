@@ -36,9 +36,13 @@ final class Skyline {
     }
 
     Skyline(double width, double top, double bottom) {
+        this(width, top, bottom, .75);
+    }
+
+    Skyline(double width, double top, double bottom, double padding) {
         scale = COLUMNS / width;
-        Arrays.fill(upper, top - .75);
-        Arrays.fill(lower, bottom + .75);
+        Arrays.fill(upper, top - padding);
+        Arrays.fill(lower, bottom + padding);
     }
 
     private int firstColumn(double left) { return Math.max(0, (int) ((left - .45) * scale)); }
@@ -63,6 +67,20 @@ final class Skyline {
         for (int i = firstColumn(left); i <= last; i++) {
             upper[i] = Math.min(upper[i], top);
             lower[i] = Math.max(lower[i], bottom);
+        }
+    }
+
+    void include(Expressions.Range range) {
+        if (range.slope() == 0) {
+            include(range.left(), range.right(), range.top(), range.bottom());
+            return;
+        }
+        int last = lastColumn(range.right());
+        for (int i = firstColumn(range.left()); i <= last; i++) {
+            double start = Math.max(range.left(), i / scale - .45);
+            double end = Math.min(range.right(), (i + 1) / scale + .45);
+            upper[i] = Math.min(upper[i], range.localTop(start, end));
+            lower[i] = Math.max(lower[i], range.localBottom(start, end));
         }
     }
 

@@ -90,8 +90,10 @@ final class DiagramReader {
 
     private static FingerOffset fingerOffset(Element item) {
         if (item == null) return FingerOffset.NONE;
-        Double x = tenths(item, "relative-x"), y = tenths(item, "relative-y");
-        return x == null && y == null ? FingerOffset.NONE : new FingerOffset(x == null ? 0 : x, y == null ? 0 : -y);
+        var position = LabelPlacement.musicXml(item);
+        var origin = position.measureX() == null && position.staffY() == null ? null
+                : new FingerOrigin(position.measureX(), position.staffY());
+        return new FingerOffset(position.x(), position.y(), origin, null);
     }
 
     private static Score.TextStyle fingerStyle(Element item, double size, int boardColor) {

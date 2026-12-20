@@ -19,6 +19,7 @@ final class NativeSpanners {
     private final Map<String, NativeInstructionLine.Style> instructionLines;
     private final NativeVibrato.Style vibrato;
     private final NativeTrill.Style trill;
+    private final NativePedal.Style pedal;
     static final int CROSS_TRACK_TIE_SCOPE = Integer.MIN_VALUE;
     private final Links crossTies = new Links();
 
@@ -26,6 +27,7 @@ final class NativeSpanners {
         instructionLines = NativeInstructionLine.read(styles);
         vibrato = NativeVibrato.Style.read(styles);
         trill = NativeTrill.Style.read(styles);
+        pedal = NativePedal.Style.read(styles);
         glissando = new DirectionLine.Defaults("solid", 0, .15, 5, 5).read(styles, "glissando");
         var style = children(styles, "Style").stream().findFirst().orElse(null);
         glissandoType = style == null ? "0" : text(style, "glissandoType", "0");
@@ -106,14 +108,14 @@ final class NativeSpanners {
     }
 
     boolean directionLine(Element item, int track, int bar, Time time, List<Direction> out,
-                          Directions.NativeStyle defaults, TabStyle.Visibility visibility) throws SAXException {
+                          Directions.NativeStyle defaults, TabStyle.Visibility visibility, boolean tablature) throws SAXException {
         String type = item.getAttribute("type");
         boolean hairpin = type.equalsIgnoreCase("HairPin");
         boolean ottava = type.equals("Ottava");
         if (hairpin) type = "HairPin";
         NativeInstructionLine.Style technique = instructionLines.get(type);
         Extension.Kind family = switch (type) {
-            case "HairPin", "TextLine" -> Extension.Kind.DASHES;
+            case "HairPin" -> Extension.Kind.DASHES;
             case "Pedal" -> Extension.Kind.PEDAL;
             case "Trill" -> Extension.Kind.NATIVE_TRILL;
             case "Vibrato" -> Extension.Kind.VIBRATO;
@@ -144,14 +146,19 @@ final class NativeSpanners {
                 Directions.nativeOctave(line, time, out, defaults, Integer.toString(id), printed);
                 continue;
             }
-            if (!printed || hairpin && !visibility.shows(TabStyle.MarkFamily.HAIRPIN)) continue;
+            boolean nativeSpan = technique != null || family == Extension.Kind.VIBRATO || family == Extension.Kind.NATIVE_TRILL || family == Extension.Kind.PEDAL;
+            if (!printed || hairpin && !visibility.shows(TabStyle.MarkFamily.HAIRPIN)
+                    || technique != null && !technique.shows(visibility, tablature)) {
+                if (nativeSpan) ExtensionReader.hideNative(family, time, out,
+                        technique == null ? Integer.toString(id) : type + ":" + id);
+                continue;
+            }
             if (hairpin) {
                 if (Directions.nativeHairpin(line, time, out, id, defaults.hairpins())) textHairpins.add(id);
-            } else if (technique != null) {
-                if (technique.shows(visibility)) technique.open(line, time, out, type + ":" + id);
-            } else if (family == Extension.Kind.VIBRATO) vibrato.open(line, time, out, Integer.toString(id));
+            } else if (technique != null) technique.open(line, time, out, type + ":" + id);
+            else if (family == Extension.Kind.VIBRATO) vibrato.open(line, time, out, Integer.toString(id));
             else if (family == Extension.Kind.NATIVE_TRILL) trill.open(line, time, out, Integer.toString(id));
-            else ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
+            else if (family == Extension.Kind.PEDAL) pedal.open(line, time, out, Integer.toString(id));
         }
         return true;
     }

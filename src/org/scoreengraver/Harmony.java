@@ -198,7 +198,9 @@ final class Harmony {
             if (bass >= -1) value += "/" + numeral(bass, fifths, true);
             directions.set(index, new Direction(original.time(), Mark.HARMONY, new StyledText(value), original.below(),
                     original.style(), original.eventIndex(), original.diagram(), null, null, original.stacks(),
-                    WedgeStyle.PLAIN, original.harmonyAlign()).positioned(original.placement()));
+                    WedgeStyle.PLAIN, original.harmonyAlign()).positioned(original.placement())
+                    .withHarmonyStructure(HarmonyStructure.nativeTypography(value, original.harmonyStructure().typography(),
+                            original.harmonyStructure().baselines(), original.harmonyStructure().musicalParentheses())));
         }
     }
 
@@ -248,7 +250,8 @@ final class Harmony {
         LabelPlacement position = diagram != null ? LabelPlacement.AUTO
                 : nestedPosition != null ? nestedPosition : defaults.positions().forItem(item, below);
         add(result, time, value, below, diagram, List.of(), style, defaults.align(), position,
-                HarmonyStructure.nativeTypography(value, defaults.fonts().typography(item)));
+                HarmonyStructure.nativeTypography(value, defaults.fonts().typography(item), defaults.positions().baselines(),
+                        defaults.fonts().musicalParentheses()));
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {

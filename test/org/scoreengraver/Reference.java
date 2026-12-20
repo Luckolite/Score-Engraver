@@ -140,6 +140,7 @@ public final class Reference {
         if (last < 2) throw new IllegalArgumentException("Input score followed by reference SVG pages");
         var score = ScoreFiles.read(Path.of(args[0]));
         var pages = Layout.pages(score, score.paper());
+        boolean nativeInput = args[0].toLowerCase(java.util.Locale.ROOT).matches(".*\\.msc[xz]");
         boolean aligned = pages.size() == last - 1;
         if (strict && !aligned)
             System.err.printf("%sPages %d, reference %d%n", label, pages.size(), last - 1);
@@ -153,11 +154,11 @@ public final class Reference {
                 Map<String, Integer> actual = new TreeMap<>();
                 count(pages.get(i - 1).scene(), actual);
                 actual.forEach((key, n) -> observed.merge(key, n, Integer::sum));
-                pageErrors += differences(reference, actual, label + "Page " + i);
+                pageErrors += differences(reference, actual, label + "Page " + i, nativeInput);
             }
         }
         if (!strict || !aligned) for (var page : pages) count(page.scene(), observed);
-        return new Result(pages.size(), last - 1, pageErrors, differences(expected, observed, label + "Score"));
+        return new Result(pages.size(), last - 1, pageErrors, differences(expected, observed, label + "Score", nativeInput));
     }
 
     static void readPage(Path pathName, Map<String, Integer> reference) throws Exception {
@@ -251,7 +252,11 @@ public final class Reference {
     }
 
     static void count(Scene scene, Map<String, Integer> actual) {
-        for (Ink ink : Scene.leaves(scene.ink()).toList()) {
+        for (Ink ink : Scene.leaves(scene.ink(), false).toList()) {
+            if (ink instanceof ExtensionFragment fragment) {
+                countExtension(fragment, actual);
+                continue;
+            }
             // MuseScore exports a path per alternating text and metronome run.
             int paths = 1;
             if (ink instanceof Label l && Metronome.contains(l.value())) {
@@ -290,7 +295,41 @@ public final class Reference {
         }
     }
 
-    private static int differences(Map<String, Integer> reference, Map<String, Integer> actual, String scope) {
+    private static void countExtension(ExtensionFragment fragment, Map<String, Integer> actual) {
+        if (fragment.kind().family() == Score.Extension.Kind.PEDAL) {
+            boolean label = false;
+            for (Ink part : fragment.parts()) {
+                if (part instanceof ExtensionLine line) {
+                    if (label) { actual.merge("PedalSegment", 1, Integer::sum); label = false; }
+                    int paths = 1 + line.changes().size();
+                    if (!line.line().stroke().solid()) {
+                        if (!line.line().start().equals(DirectionLine.End.NONE)) paths++;
+                        if (!line.line().end().equals(DirectionLine.End.NONE)) paths++;
+                    }
+                    actual.merge("PedalSegment", paths, Integer::sum);
+                } else label = true;
+            }
+            if (label) actual.merge("PedalSegment", 1, Integer::sum);
+            return;
+        }
+        String name = NativeTrill.nativeKind(fragment.kind()) ? "TrillSegment"
+                : fragment.kind().family() == Score.Extension.Kind.VIBRATO ? "VibratoSegment"
+                : NativeInstructionLine.sourceType(fragment.number()) + "Segment";
+        for (Ink part : fragment.parts()) {
+            if (part instanceof Glyph glyph && glyph.accidental()) {
+                actual.merge(category(part), 1, Integer::sum);
+                continue;
+            }
+            int paths = 1;
+            if (part instanceof ExtensionLine line) {
+                if (!line.line().start().equals(DirectionLine.End.NONE)) paths++;
+                if (!line.line().end().equals(DirectionLine.End.NONE)) paths++;
+            }
+            actual.merge(name, paths, Integer::sum);
+        }
+    }
+
+    private static int differences(Map<String, Integer> reference, Map<String, Integer> actual, String scope, boolean nativeInput) {
         int errors = 0;
         // Tagged references group the strokes of each beam and emit different mark classes.
         // Compare only shapes with a one-to-one counterpart in the tagged export.
@@ -299,6 +338,13 @@ public final class Reference {
                 : new String[]{"Note", "Rest", "NoteDot", "Parenthesis", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
                 "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest", "Image"};
+        if (nativeInput && !tagged) {
+            String[] nativeSymbols = {"TrillSegment", "VibratoSegment", "LetRingSegment", "PalmMuteSegment",
+                    "RasgueadoSegment", "HarmonicMarkSegment", "GradualTempoChangeSegment"};
+            int original = symbols.length;
+            symbols = java.util.Arrays.copyOf(symbols, original + nativeSymbols.length);
+            System.arraycopy(nativeSymbols, 0, symbols, original, nativeSymbols.length);
+        }
         for (String key : symbols) {
             String name = tagged ? switch (key) {
                 case "Note" -> "NoteHead";

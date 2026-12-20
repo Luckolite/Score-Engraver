@@ -12,13 +12,19 @@ final class ScaledObstacles {
         var result = new ArrayList<Ink>();
         for (Ink item : input) {
             if (item instanceof Scaled row) {
-                for (Ink op : row.parts()) {
-                    Ink placed = place(op, row);
-                    if (placed != null) result.add(placed);
-                }
-            } else result.add(item);
+                for (Ink op : row.parts()) add(result, op, row);
+            } else add(result, item, null);
         }
         return result;
+    }
+
+    private static void add(List<Ink> result, Ink item, Scaled row) {
+        if (item instanceof ExtensionFragment fragment) {
+            for (Ink part : fragment.parts()) add(result, part, row);
+            return;
+        }
+        Ink placed = row == null ? item : place(item, row);
+        if (placed != null) result.add(placed);
     }
 
     private static Ink place(Ink op, Scaled row) {

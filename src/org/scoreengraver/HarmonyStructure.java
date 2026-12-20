@@ -4,13 +4,22 @@ import java.util.List;
 import java.util.Objects;
 
 /** Authored arrangement of chord and bass ranges over an unchanged harmonic label. */
-public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography) {
+public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
+                               Baselines baselines, boolean musicalParentheses) {
+    public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
+                            Baselines baselines) {
+        this(arrangement, groups, styles, typography, baselines, false);
+    }
+    public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography) {
+        this(arrangement, groups, styles, typography, Baselines.DEFAULT);
+    }
     public HarmonyStructure(Arrangement arrangement, List<Group> groups) { this(arrangement, groups, List.of()); }
     public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles) {
         this(arrangement, groups, styles, Typography.STANDARD);
     }
 
     public enum Typography { STANDARD, NATIVE_STANDARD, JAZZ }
+    public enum Baselines { DEFAULT, ALIGNED, INDEPENDENT }
 
     public enum QualitySymbol {
         MAJOR("△", "csymMajorSeventh"), MINOR("-", "csymMinor"), AUGMENTED("+", "csymAugmented"),
@@ -96,6 +105,7 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
     public HarmonyStructure {
         Objects.requireNonNull(arrangement);
         Objects.requireNonNull(typography);
+        Objects.requireNonNull(baselines);
         groups = List.copyOf(groups);
         styles = List.copyOf(styles);
         int previous = 0;
@@ -118,8 +128,19 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
     }
 
     static HarmonyStructure nativeTypography(String value, Typography typography) {
-        return value.isEmpty() || typography == Typography.STANDARD ? NONE : new HarmonyStructure(Arrangement.DEFAULT,
-                List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false)), List.of(), typography);
+        return nativeTypography(value, typography, Baselines.ALIGNED);
+    }
+
+    static HarmonyStructure nativeTypography(String value, Typography typography, Baselines baselines) {
+        return nativeTypography(value, typography, baselines, false);
+    }
+
+    static HarmonyStructure nativeTypography(String value, Typography typography, Baselines baselines, boolean musicalParentheses) {
+        if (value.isEmpty()) return NONE;
+        boolean parentheses = musicalParentheses && (value.indexOf('(') >= 0 || value.indexOf(')') >= 0);
+        var groups = typography == Typography.STANDARD && !parentheses ? List.<Group>of()
+                : List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false));
+        return new HarmonyStructure(Arrangement.DEFAULT, groups, List.of(), typography, baselines, musicalParentheses);
     }
 
     boolean arranged() { return !groups.isEmpty(); }

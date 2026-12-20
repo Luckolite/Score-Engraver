@@ -57,6 +57,8 @@ abstract class Drawing {
                 scale(scaled.x(), scaled.y(), scaled.factor());
                 drawItems(scaled.parts());
                 restore();
+            } else if (op instanceof ExtensionFragment span) {
+                drawItems(span.parts());
             } else if (op instanceof Modulation m) {
                 rotate(m.x(), m.y(), 0);
                 drawItems(m.parts());

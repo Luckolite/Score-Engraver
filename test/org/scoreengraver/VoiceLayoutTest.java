@@ -11,7 +11,13 @@ final class VoiceLayoutTest {
     static void run() throws Exception {
         voices();
         overlappingVoiceFlags();
+        shaftsClearOtherVoiceHeads();
+        adjacentFlagsAndSplitSigns();
         restPlacement();
+        restsClearIsolatedShafts();
+        restsClearFinalBeams();
+        flagsClearLedgerRules();
+        beamedShaftsClearFlags();
         dotAppearance();
         wideDotClearance();
         scaledDotRows();
@@ -90,6 +96,63 @@ final class VoiceLayoutTest {
                 "gentle short tie continuations");
     }
 
+    private static void adjacentFlagsAndSplitSigns() throws Exception {
+        String flagged = """
+                <measure><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice>
+                  <type>eighth</type><stem>up</stem></note>
+                <backup><duration>2</duration></backup>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>3</duration><voice>2</voice>
+                  <type>eighth</type><dot/><stem>up</stem></note>
+                <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>3</duration><voice>2</voice>
+                  <type>eighth</type><dot/><stem>up</stem></note></measure>
+                """;
+        var flagScene = Layout.engrave(parse(flagged), 100);
+        var flags = flagScene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.flag())
+                .map(Scene.Glyph.class::cast).sorted(java.util.Comparator.comparingDouble(Scene.Glyph::x)).toList();
+        check(flags.size() == 2 && flags.get(1).x() > VoiceClearance.flagRight(flags.get(0)),
+                "independent upward flags on staggered shafts have distinct horizontal space");
+        String split = """
+                <measure><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>B</step><alter>1</alter><octave>4</octave></pitch><duration>3</duration><voice>1</voice>
+                  <type>eighth</type><dot/><accidental>sharp</accidental><stem>up</stem></note>
+                <backup><duration>3</duration></backup>
+                <note><pitch><step>F</step><octave>4</octave></pitch><duration>12</duration><voice>2</voice>
+                  <type>half</type><dot/><stem>up</stem></note>
+                <note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>12</duration><voice>2</voice>
+                  <type>half</type><dot/><stem>up</stem></note></measure>
+                """;
+        var signScene = Layout.engrave(parse(split), 100);
+        var flag = signScene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.flag())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var natural = signScene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.code() == 0xe261)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(natural.x() > VoiceClearance.flagRight(flag), "a split natural clears the preceding voice's flag");
+    }
+
+    private static void shaftsClearOtherVoiceHeads() throws Exception {
+        String xml = """
+                <measure><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>B</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice>
+                  <type>16th</type><stem>down</stem></note>
+                <backup><duration>1</duration></backup>
+                <note><pitch><step>C</step><alter>1</alter><octave>5</octave></pitch><duration>16</duration>
+                  <voice>2</voice><type>whole</type><accidental>sharp</accidental></note>
+                <note><chord/><pitch><step>G</step><octave>5</octave></pitch><duration>16</duration>
+                  <voice>2</voice><type>whole</type></note>
+                <backup><duration>16</duration></backup>
+                <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>3</voice>
+                  <type>quarter</type><stem>up</stem></note></measure>
+                """;
+        var scene = Layout.engrave(parse(xml), 100);
+        var whole = scene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.code() == 0xe0a2)
+                .map(Scene.Glyph.class::cast).toList();
+        var shaft = scene.ink().stream().filter(op -> op instanceof Scene.Line line && line.stem()
+                && line.endY() < line.y()).map(Scene.Line.class::cast).findFirst().orElseThrow();
+        check(whole.size() == 2 && whole.stream().allMatch(glyph -> shaft.x() - shaft.thickness() / 2
+                > glyph.x() + 1.688 * glyph.scale()), "a displaced quarter shaft clears the other voice's whole-note chord");
+    }
+
     private static void overlappingVoiceFlags() throws Exception {
         String note = "<note><pitch><step>%s</step>%s<octave>4</octave></pitch>"
                 + "<duration>%d</duration><voice>%d</voice><type>%s</type>%s</note>";
@@ -101,7 +164,7 @@ final class VoiceLayoutTest {
         var heads = Layout.engrave(parse(headConflict), 100);
         var flag = heads.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.flag())
                 .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
-        check(heads.anchors().get(2).headX() - .6 > VoicePlan.flagRight(flag),
+        check(heads.anchors().get(2).headX() - .6 > VoiceClearance.flagRight(flag),
                 "an eighth flag clears a displaced half-note head of another voice");
         String dotConflict = begin + note.formatted("G", "<alter>1</alter>", 6, 1, "quarter", "<dot/><accidental>sharp</accidental>")
                 + backup.formatted(6) + note.formatted("F", "<alter>-1</alter>", 4, 2, "quarter", "<accidental>flat</accidental>")
@@ -111,7 +174,7 @@ final class VoiceLayoutTest {
                 .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
         var laterFlag = dots.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.flag())
                 .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
-        check(dot.x() > VoicePlan.flagRight(laterFlag), "an aligned augmentation dot clears a neighboring isolated flag");
+        check(dot.x() > VoiceClearance.flagRight(laterFlag), "an aligned augmentation dot clears a neighboring isolated flag");
         for (String third : List.of("A", "F")) {
             String signConflict = begin + note.formatted("A", "<alter>1</alter>", 6, 1, "quarter", "<dot/><accidental>sharp</accidental>")
                     + backup.formatted(6) + note.formatted("A", "<alter>-1</alter>", 4, 2, "quarter", "<accidental>flat</accidental>")
@@ -122,8 +185,90 @@ final class VoiceLayoutTest {
             var freeFlag = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.flag())
                     .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
             check(freeFlag.x() > sharp.x() + Accidental.inkWidth(sharp.code()) * sharp.scale()
-                    || VoicePlan.flagRight(freeFlag) < sharp.x(), "split-unison accidental and flag retain separate horizontal positions");
+                    || VoiceClearance.flagRight(freeFlag) < sharp.x(), "split-unison accidental and flag retain separate horizontal positions");
         }
+    }
+
+    private static void flagsClearLedgerRules() throws Exception {
+        var score = parse("<measure><note><pitch><step>A</step><octave>3</octave></pitch>"
+                + "<duration>1</duration><type>eighth</type></note></measure>");
+        Event event = score.staves().get(0).get(0).events().get(0);
+        var source = new Notation.Stem(0, 6, 6, 1, 1, event, false, event, 1, false);
+        double axis = source.axis();
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        ink.add(Scene.Line.stem(axis, source.base(), 2, source.width(), event));
+        ink.add(new Scene.Glyph(0xe240, axis - source.width() / 2, 2, 1));
+        ink.add(Scene.Line.ledger(axis + .65, axis + 1.2, 5, .1));
+        FlagClearance.ledgerTails(ink, 0, List.of(source));
+        var shaft = (Scene.Line) ink.get(0);
+        var flag = (Scene.Glyph) ink.get(1);
+        check(shaft.y() == source.base() && shaft.endY() == flag.y()
+                && flag.y() + flag.reach(1) < 4.95, "upward flag clears a ledger without disconnecting from its shaft");
+    }
+
+    private static void beamedShaftsClearFlags() throws Exception {
+        String xml = """
+                <measure><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration>
+                  <voice>1</voice><type>eighth</type><stem>up</stem><beam>begin</beam></note>
+                <note><pitch><step>B</step><octave>3</octave></pitch><duration>2</duration>
+                  <voice>1</voice><type>eighth</type><stem>up</stem><beam>end</beam></note>
+                <backup><duration>4</duration></backup>
+                <note><pitch><step>G</step><octave>5</octave></pitch><duration>2</duration>
+                  <voice>2</voice><type>eighth</type><stem>down</stem><beam>none</beam></note>
+                </measure>
+                """;
+        var scene = Layout.engrave(parse(xml), 100);
+        var flag = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.flag())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var anchor = scene.anchors().get(0);
+        check(anchor.stemX() - anchor.stemWidth() / 2 > VoiceClearance.flagRight(flag),
+                "beamed shaft avoids the isolated opposing flag at the same onset");
+    }
+
+    private static void restsClearFinalBeams() throws Exception {
+        String xml = """
+                <measure><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration>
+                  <voice>1</voice><type>eighth</type><stem>down</stem><beam>begin</beam></note>
+                <note><pitch><step>D</step><octave>5</octave></pitch><duration>2</duration>
+                  <voice>1</voice><type>eighth</type><stem>down</stem><beam>end</beam></note>
+                <backup><duration>4</duration></backup>
+                <note><rest/><duration>3</duration><voice>2</voice><type>eighth</type><dot/></note>
+                </measure>
+                """;
+        Scene scene = Layout.engrave(parse(xml), 100);
+        var rest = scene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.rest())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var shaft = scene.ink().stream().filter(op -> op instanceof Scene.Line line && line.stem())
+                .map(Scene.Line.class::cast).findFirst().orElseThrow();
+        var dot = scene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.code() == 0xe1e7)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var anchor = scene.anchors().get(2);
+        check(rest.y() - rest.reach(-1) > Math.max(shaft.y(), shaft.endY())
+                && Math.abs(anchor.y() - rest.y()) < 1e-8 && Math.abs(rest.y() - dot.y()) < 1,
+                "automatic rest clearance uses final beamed shafts and moves the anchor and augmentation dot together");
+    }
+
+    private static void restsClearIsolatedShafts() throws Exception {
+        String xml = """
+                <measure><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration>
+                  <voice>1</voice><type>16th</type><stem>down</stem></note>
+                <backup><duration>1</duration></backup>
+                <note><rest/><duration>3</duration><voice>2</voice><type>eighth</type><dot/></note>
+                </measure>
+                """;
+        Scene scene = Layout.engrave(parse(xml), 100);
+        var rest = scene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.rest())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var shaft = scene.ink().stream().filter(op -> op instanceof Scene.Line line && line.stem())
+                .map(Scene.Line.class::cast).findFirst().orElseThrow();
+        var flag = scene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.flag())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(rest.y() - rest.reach(-1) > Math.max(shaft.y(), shaft.endY())
+                && rest.y() - rest.reach(-1) > flag.y() + flag.reach(1),
+                "automatic lower rest clears a neighboring down-stem flag and shaft");
     }
 
     private static void restPlacement() throws Exception {

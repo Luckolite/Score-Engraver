@@ -16,17 +16,37 @@ final class ExtensionLines {
     private static final double PEDAL_DEPTH = 2.2;
 
     private record Key(Extension.Kind family, String number) {}
-    private record Span(Direction opening, double x, boolean first, List<PedalChange> changes, DirectionLine line) {
+    private record Span(Direction opening, double x, boolean first, int fragment, List<PedalChange> changes, DirectionLine line) {
         Span(Direction opening, double x, boolean first) {
-            this(opening, x, first, new ArrayList<>(), opening.extension().line());
+            this(opening, x, first, 0, new ArrayList<>(), opening.extension().line());
         }
 
-        Span continuation(double left) { return new Span(opening, left, false, new ArrayList<>(), line); }
+        Extension.NativePosition nativePosition() { return opening.extension().nativePositions().segment(fragment); }
+
+        LabelPlacement position() {
+            var nativePosition = nativePosition();
+            return nativePosition == null ? opening.placement() : nativePosition.position();
+        }
+
+        double endOffset() {
+            var nativePosition = nativePosition();
+            return nativePosition == null ? first ? opening.placement().x() : 0 : nativePosition.endOffsetX();
+        }
+
+        double nativeEnd(double end, boolean closed, double inset) {
+            return end - (closed ? inset : 0) + endOffset();
+        }
+
+        Span continuation(double left) {
+            var next = opening.extension().nativePositions().segment(fragment + 1);
+            double x = left + (next == null ? 0 : next.position().x());
+            return new Span(opening, x, false, fragment + 1, new ArrayList<>(), line);
+        }
 
         Span change(double at, DirectionLine next) {
             changes.add(new PedalChange(at, line.end().down() - line.end().up(), line.end().inset()));
             var joined = new DirectionLine(line.stroke(), false, line.start(), next.end(), line.width(), line.argb());
-            return new Span(opening, x, first, changes, joined);
+            return new Span(opening, x, first, fragment, changes, joined);
         }
     }
 
@@ -37,17 +57,17 @@ final class ExtensionLines {
     void draw(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
               double top, double height) {
         open.replaceAll((key, span) -> span.continuation(left));
-        drawGroup(items, ink, ranges, left, right, top, height, false);
+        drawGroup(items, ink, ranges, left, right, top, height, false, top, height);
         if (open.keySet().stream().noneMatch(key -> key.family == PEDAL)
                 && items.stream().map(item -> item.direction().extension())
                         .noneMatch(e -> e != null && e.kind().family() == PEDAL)) return;
         double upper = edge(ranges, left, right, false, top, height);
         double lower = edge(ranges, left, right, true, top, height);
-        drawGroup(items, ink, ranges, left, right, upper, lower - upper, true);
+        drawGroup(items, ink, ranges, left, right, upper, lower - upper, true, top, height);
     }
 
     private void drawGroup(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
-                           double top, double height, boolean pedals) {
+                           double top, double height, boolean pedals, double staffTop, double staffHeight) {
         java.util.Set<Integer> joined = null;
         for (int i = 0; i < items.size(); i++) {
             if (joined != null && joined.contains(i)) continue;
@@ -61,13 +81,23 @@ final class ExtensionLines {
                 case SINGLE -> symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height,
                         e.ornamentSigns(), e.line().argb(), e.appearance());
                 case START, RESUME -> {
-                    if (e.kind() == PEDAL_SIGNS) symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height,
+                    boolean nativeGlyphs = NativeTrill.nativeKind(e.kind()) || e.kind().family() == VIBRATO;
+                    boolean nativeEmptyText = e.kind() == NATIVE_TEXT && d.value().isBlank()
+                            && e.text().continuation().value().isBlank() && e.text().end().value().isBlank();
+                    boolean nativePedal = nativePedal(d);
+                    boolean hiddenPedal = e.kind() == PEDAL && !nativePedal && d.value().isBlank();
+                    if (!e.text().visible() && (nativeGlyphs || nativeEmptyText || hiddenPedal)) continue;
+                    if (e.kind() == PEDAL_SIGNS && !nativePedal) symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height,
                             OrnamentSigns.NONE, e.line().argb());
-                    double prefix = d.value().isBlank() ? Symbol.of(e).width * e.appearance().scale()
+                    double prefix = nativePedal ? NativePedal.measure(d.content(), d.style(), e.appearance().scale()).width()
+                            : d.value().isBlank() ? Symbol.of(e).width * e.appearance().scale()
                             : lineWidth(d, d.content(), d.style().size());
                     double offset = d.placement().minimumDistance() == null ? 0 : d.placement().x();
                     double start = Math.max(left, Math.min(x - .55 + offset, right - prefix - .8));
-                    open.put(key, new Span(d, start, e.action() == Extension.Action.START));
+                    Span opened = new Span(d, start, e.action() == Extension.Action.START);
+                    open.put(key, opened);
+                    if (e.kind() == PEDAL_SIGNS && nativePedal)
+                        nativePedalSign(opened, start, true, ink, ranges, top, height, staffTop, staffHeight);
                 }
                 case CHANGE -> {
                     Span span = open.get(key);
@@ -89,16 +119,23 @@ final class ExtensionLines {
                         }
                     }
                     boolean signs = span.opening.extension().kind() == PEDAL_SIGNS;
-                    if (!signs) fragment(span, x, e, left, right, ink, ranges, top, height);
-                    else if (e.action() == Extension.Action.END && e.sign() != Extension.PedalSign.NONE)
+                    if (!signs) fragment(span, x, e, left, right, ink, ranges, top, height, staffTop, staffHeight);
+                    else if (nativePedal(span.opening)) {
+                        if (!span.first) nativePedalSign(span, span.x, true, ink, ranges, top, height, staffTop, staffHeight);
+                        if (e.action() == Extension.Action.END)
+                            nativePedalSign(span, x, false, ink, ranges, top, height, staffTop, staffHeight);
+                    } else if (e.action() == Extension.Action.END && e.sign() != Extension.PedalSign.NONE)
                         symbol(Symbol.LIFT, x, span.opening.below(), ink, ranges, left, right, top, height, OrnamentSigns.NONE, span.line.argb());
                 }
             }
         }
         for (Span span : open.values()) {
             var kind = span.opening.extension().kind();
-            if ((kind.family() == PEDAL) == pedals && kind != PEDAL_SIGNS)
-                fragment(span, right, null, left, right, ink, ranges, top, height);
+            if ((kind.family() == PEDAL) != pedals) continue;
+            if (kind != PEDAL_SIGNS)
+                fragment(span, right, null, left, right, ink, ranges, top, height, staffTop, staffHeight);
+            else if (!span.first && nativePedal(span.opening))
+                nativePedalSign(span, span.x, true, ink, ranges, top, height, staffTop, staffHeight);
         }
     }
 
@@ -111,7 +148,8 @@ final class ExtensionLines {
             if (e != null && e.kind() == PEDAL_HOOK && e.action() == Extension.Action.START
                     && d.below() == span.opening.below() && e.line().start().inset() > 0
                     && e.line().start().equals(span.line.end()) && e.line().stroke().equals(span.line.stroke())
-                    && e.line().width() == span.line.width() && e.line().argb() == span.line.argb()) return i;
+                    && e.line().width() == span.line.width() && e.line().argb() == span.line.argb()
+                    && java.util.Objects.equals(span.nativePosition(), e.nativePositions().segment(0))) return i;
         }
         return -1;
     }
@@ -184,22 +222,34 @@ final class ExtensionLines {
     }
 
     private static void fragment(Span span, double end, Extension closing, double left, double right,
-                                 List<Ink> ink, List<Range> ranges, double top, double height) {
+                                 List<Ink> ink, List<Range> ranges, double top, double height, double staffTop, double staffHeight) {
         boolean closed = closing != null && closing.action() == Extension.Action.END;
         boolean lift = closed && closing.sign() == Extension.PedalSign.LIFT;
         var d = span.opening;
         var kind = d.extension().kind();
+        boolean nativeLine = kind == NATIVE_TEXT || NativeTrill.nativeKind(kind) || kind.family() == VIBRATO;
+        if (nativeLine && !span.first && closed && end <= left) return;
         if (kind == BRACKET || kind.family() == DASHES) {
+            int first = ink.size();
             textLine(span, end, closed ? closing.line() : null, left, right, ink, ranges, top, height);
+            if (kind == NATIVE_TEXT) wrapFragment(ink, first, d.extension());
             return;
         }
-        if (NativeTrill.nativeKind(kind)) {
-            double stop = closed ? end - 1.4 + (span.first ? d.placement().x() : 0) : end;
-            NativeTrill.draw(d, span.first, closed, span.x, stop, right, ink, ranges, top, height);
+        if (NativeTrill.nativeKind(kind) || kind.family() == VIBRATO) {
+            int first = ink.size();
+            if (NativeTrill.nativeKind(kind)) {
+                double stop = span.nativeEnd(end, closed, 1.4);
+                NativeTrill.draw(d, span.position(), span.first, span.x, stop,
+                        Math.max(right, stop), ink, ranges, top, height);
+            } else vibrato(span, end, closed, right, ink, ranges, top, height);
+            wrapFragment(ink, first, d.extension());
             return;
         }
-        if (kind.family() == VIBRATO) {
-            vibrato(span, end, closed, left, right, ink, ranges, top, height);
+        if (nativePedal(d)) {
+            if (!span.first && closed && end <= left) return;
+            int first = ink.size();
+            nativePedalLine(span, end, closed ? closing.line() : null, ink, ranges, top, height, staffTop, staffHeight);
+            wrapFragment(ink, first, d.extension());
             return;
         }
         Symbol mark = Symbol.of(d.extension());
@@ -247,6 +297,70 @@ final class ExtensionLines {
         }
     }
 
+    private static boolean nativePedal(Direction direction) {
+        return direction.extension().kind().family() == PEDAL && direction.extension().nativePositions().fallback() != null;
+    }
+
+    private static void nativePedalSign(Span span, double x, boolean opening, List<Ink> ink, List<Range> ranges,
+                                        double top, double height, double staffTop, double staffHeight) {
+        Direction d = span.opening;
+        var extension = d.extension();
+        double scale = extension.appearance().scale();
+        StyledText startText = span.first ? d.content() : extension.text().continuation();
+        var label = NativePedal.measure(opening ? startText : extension.text().end(), d.style(), scale);
+        if (label.empty()) return;
+        var startLabel = NativePedal.measure(startText, d.style(), scale);
+        double start = opening ? x : span.nativeEnd(x, true, 1.4) - label.width() - label.bearing();
+        double left = start + label.bearing(), right = left + label.width();
+        double edge = edge(ranges, left, right, d.below(), top, height);
+        double ascent = Math.max(label.ascent(), startLabel.ascent()), descent = Math.max(label.descent(), startLabel.descent());
+        LabelPlacement position = span.position();
+        double gap = position.minimumDistance(.7) + .04;
+        double baseline = d.below() ? edge + gap + ascent : edge - gap - descent;
+        baseline = position.baseline(baseline, staffTop, staffHeight, d.below(), 0, 0);
+        int first = ink.size();
+        label.draw(ink, start, baseline);
+        ranges.add(new Range(left, right, baseline - label.ascent(), baseline + label.descent()));
+        wrapFragment(ink, first, extension);
+    }
+
+    private static void nativePedalLine(Span span, double end, DirectionLine closing, List<Ink> ink, List<Range> ranges,
+                                        double top, double height, double staffTop, double staffHeight) {
+        Direction d = span.opening;
+        var extension = d.extension();
+        double scale = extension.appearance().scale();
+        var prefix = NativePedal.measure(span.first ? d.content() : extension.text().continuation(), d.style(), scale);
+        var suffix = NativePedal.measure(closing == null ? new StyledText("") : extension.text().end(), d.style(), scale);
+        end = span.nativeEnd(end, closing != null, 1.4);
+        DirectionLine line = span.line.fragment(span.first, closing);
+        double start = span.x + prefix.width() + prefix.gap();
+        double suffixX = end - suffix.width() - suffix.bearing();
+        double finish = suffix.empty() ? end : suffixX - suffix.gap();
+        double left = Math.min(span.x + prefix.bearing(), suffix.empty() ? end : suffixX + suffix.bearing());
+        double right = Math.max(span.x + prefix.bearing() + prefix.width(), end);
+        if (right <= left) return;
+        double edge = edge(ranges, left, right, d.below(), top, height);
+        double ascent = Math.max(prefix.ascent(), Math.max(suffix.ascent(), line.above() + line.width() / 2));
+        double descent = Math.max(prefix.descent(), Math.max(suffix.descent(), line.below() + line.width() / 2));
+        for (var change : span.changes) {
+            ascent = Math.max(ascent, -change.height() + line.width() / 2);
+            descent = Math.max(descent, change.height() + line.width() / 2);
+        }
+        LabelPlacement position = span.position();
+        double gap = position.minimumDistance(.7) + .04;
+        double baseline = d.below() ? edge + gap + ascent : edge - gap - descent;
+        baseline = position.baseline(baseline, staffTop, staffHeight, d.below(), 0, 0);
+        prefix.draw(ink, span.x, baseline);
+        if (finish > start) {
+            double lineEnd = finish;
+            var notches = span.changes.stream().filter(c -> c.offset() > start && c.offset() < lineEnd)
+                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach())).collect(JavaCompat.immutableList());
+            ink.add(new ExtensionLine(extension.kind(), start, finish, baseline, d.below(), span.first, closing != null, line, notches));
+        }
+        suffix.draw(ink, suffixX, baseline);
+        ranges.add(new Range(left, right, baseline - ascent, baseline + descent));
+    }
+
     private static void textLine(Span span, double end, DirectionLine closing, double left, double right,
                                  List<Ink> ink, List<Range> ranges, double top, double height) {
         Direction d = span.opening;
@@ -254,9 +368,11 @@ final class ExtensionLines {
         var prefix = span.first ? d.content() : labels.continuation();
         var suffix = labels.end();
         boolean nativeInstruction = d.extension().kind() == NATIVE_TEXT;
-        boolean centered = nativeInstruction && d.placement().vertical() == LabelPlacement.Vertical.MIDDLE;
-        if (nativeInstruction && closing != null)
-            end = Math.max(span.x, end - (centered ? 1.4 : 1.65) + (span.first ? d.placement().x() : 0));
+        boolean preserveLine = !nativeInstruction || NativeInstructionLine.ordinary(d.extension().number());
+        LabelPlacement position = span.position();
+        boolean centered = nativeInstruction && position.vertical() == LabelPlacement.Vertical.MIDDLE;
+        if (nativeInstruction)
+            end = Math.max(span.x, span.nativeEnd(end, closing != null, NativeInstructionLine.endInset(d.extension().number())));
         boolean first = !prefix.value().isBlank();
         boolean last = closing != null && !suffix.value().isBlank();
         if (!labels.visible() && !first && !last) return;
@@ -269,13 +385,13 @@ final class ExtensionLines {
         // words outward one row before sacrificing the line or either hook.
         boolean stackEnd = last && suffixX - .35 < span.x + .85;
         double to = last && !stackEnd ? suffixX - .35 : end;
-        boolean stackStart = first && span.x + lead + .35 > to - .85;
+        boolean stackStart = first && span.x + lead + .35 > to - (preserveLine ? .85 : .1);
         double from = first && !stackStart ? span.x + lead + .35 : span.x;
         double extent = Math.min(right, Math.max(span.x + lead, last ? suffixX + tail : end));
         if (extent <= span.x) return;
         DirectionLine line = d.extension().line().fragment(span.first, closing);
         double half = nativeInstruction
-                ? Math.max(.325, Math.max(first ? centeredHalf(prefix, size) : 0, last ? centeredHalf(suffix, size) : 0))
+                ? Math.max(first ? centeredHalf(prefix, size) : 0, last ? centeredHalf(suffix, size) : 0)
                 : Math.max(.325, .625 * Math.max(first ? prefix.height(size) : 0, last ? suffix.height(size) : 0));
         double asc = nativeInstruction && !centered
                 ? Math.max(first ? TextMetrics.inkAscent(prefix.value()) * prefix.height(size) : 0,
@@ -283,34 +399,53 @@ final class ExtensionLines {
         double desc = nativeInstruction && !centered
                 ? Math.max(first ? TextMetrics.inkDescent(prefix.value()) * prefix.height(size) : 0,
                         last ? TextMetrics.inkDescent(suffix.value()) * suffix.height(size) : 0) : half;
+        if (nativeInstruction && position.vertical() == LabelPlacement.Vertical.TOP) {
+            desc += asc;
+            asc = 0;
+        } else if (nativeInstruction && position.vertical() == LabelPlacement.Vertical.BOTTOM) {
+            asc += desc;
+            desc = 0;
+        }
         double above = Math.max(asc, line.above() + line.width() / 2);
         double below = Math.max(desc, line.below() + line.width() / 2);
         double limit = edge(ranges, span.x, extent, d.below(), top, height);
-        double gap = d.placement().minimumDistance(.7);
+        double gap = position.minimumDistance(.7);
+        if (nativeInstruction && Math.abs(limit - (d.below() ? top + height : top)) < 1e-6) gap += .055;
         double y = d.below() ? limit + gap + above : limit - gap - below;
-        if (nativeInstruction && span.first)
-            y = d.placement().baseline(y, top, height, d.below(), 0, 0);
-        if (labels.visible() && to > from && !(nativeInstruction && stackStart))
+        if (nativeInstruction)
+            y = position.baseline(y, top, height, d.below(), 0, 0);
+        if (labels.visible() && to > from && (preserveLine || !stackStart))
             ink.add(new ExtensionLine(d.extension().kind(), from, to, y, d.below(), span.first, closing != null,
                     List.of(), line));
         ranges.add(new Range(span.x, extent, y - above, y + below));
-        if (first) lineLabel(ink, ranges, d, prefix, span.x, lead, y, stackStart && !nativeInstruction, left, right, top, height);
+        if (first) lineLabel(ink, ranges, d, prefix, span.x, lead, y, stackStart && preserveLine, left, right, top, height);
         if (last) lineLabel(ink, ranges, d, suffix, suffixX, tail, y, stackEnd, left, right, top, height);
     }
 
-    private static void vibrato(Span span, double end, boolean closed, double left, double right,
+    private static void wrapFragment(List<Ink> ink, int first, Extension extension) {
+        if (first == ink.size()) return;
+        var parts = ink.subList(first, ink.size());
+        var fragment = new ExtensionFragment(extension.kind(), extension.number(), extension.text().visible(), parts);
+        parts.clear();
+        ink.add(fragment);
+    }
+
+    private static void vibrato(Span span, double end, boolean closed, double right,
                                 List<Ink> ink, List<Range> ranges, double top, double height) {
         Direction d = span.opening;
         var pattern = NativeVibrato.kind(d.extension().kind());
-        double x = Math.max(left - pattern.left, Math.min(span.x, right - pattern.right));
-        double stop = closed ? end - 1.4 + (span.first ? d.placement().x() : 0) : end;
+        double stop = span.nativeEnd(end, closed, 1.4);
+        double limitX = Math.max(right, stop);
+        double x = Math.min(span.x, limitX - pattern.right);
         int count = Math.max(1, (int) Math.round((stop - x) / pattern.advance));
-        count = Math.min(count, Math.max(1, 1 + (int) Math.floor((right - x - pattern.right) / pattern.advance)));
+        count = Math.min(count, Math.max(1, 1 + (int) Math.floor((limitX - x - pattern.right) / pattern.advance)));
         double start = x + pattern.left, finish = x + (count - 1) * pattern.advance + pattern.right;
         double edge = edge(ranges, start, finish, d.below(), top, height);
-        double gap = d.placement().minimumDistance(1);
+        var position = span.position();
+        double gap = position.minimumDistance(1);
+        if (Math.abs(edge - (d.below() ? top + height : top)) < 1e-6) gap += .055;
         double near = d.below() ? edge + gap : edge - gap;
-        if (span.first) near = d.placement().baseline(near, top, height, d.below(), 0, 0);
+        near = position.baseline(near, top, height, d.below(), 0, 0);
         double baseline = d.below() ? near + pattern.ascent : near - pattern.descent;
         int color = d.extension().line().argb();
         for (int i = 0; i < count; i++) ink.add(new Glyph(pattern.code, x + i * pattern.advance, baseline, 1, color));
@@ -359,9 +494,12 @@ final class ExtensionLines {
             y = start + leading / 2;
             ranges.add(new Range(x, x + width, start, start + depth));
         }
-        double baseline = d.placement().minimumDistance() == null ? .375 * size
-                : d.placement().vertical() == LabelPlacement.Vertical.MIDDLE
-                        ? (TextMetrics.inkAscent(words.value()) - TextMetrics.inkDescent(words.value())) * size / 2 : 0;
+        double baseline = d.placement().minimumDistance() == null ? .375 * size : switch (d.placement().vertical()) {
+            case MIDDLE -> (TextMetrics.inkAscent(words.value()) - TextMetrics.inkDescent(words.value())) * size / 2;
+            case TOP -> TextMetrics.inkAscent(words.value()) * size;
+            case BOTTOM -> -TextMetrics.inkDescent(words.value()) * size;
+            case BASELINE -> 0;
+        };
         ink.add(new Label(Mark.EXTENSION, words, x, y + baseline, style, rows, leading));
     }
 }

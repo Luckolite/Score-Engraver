@@ -40,6 +40,20 @@ final class NativeText {
         return words.build(inherited);
     }
 
+    /** Score styles may store native inline markup as escaped XML text. */
+    static StyledText styleField(Element style, String field, TextStyle base) {
+        var value = text(style, field);
+        if (!value.contains("<") || !children(style, field).stream().allMatch(item -> children(item, null).isEmpty()))
+            return read(style, field, base);
+        try {
+            String xml = "<label><text>" + value + "</text></label>";
+            var bytes = new java.io.ByteArrayInputStream(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return read(Xml.parse(bytes), base);
+        } catch (java.io.IOException | org.xml.sax.SAXException | javax.xml.parsers.ParserConfigurationException ignored) {
+            return read(style, field, base);
+        }
+    }
+
     static StyledText credit(Element text, TextStyle base) {
         var words = new StyledText.Builder();
         append(text, base, words, true);

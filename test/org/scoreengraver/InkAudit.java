@@ -22,7 +22,8 @@ public final class InkAudit {
         Symbol(String kind, Ink source, Shape shape) { this(kind, source, shape, shape.getBounds2D()); }
 
         boolean comparesWith(Symbol other) {
-            if (source instanceof Beam) return other.source instanceof Glyph;
+            if (source instanceof Beam beam) return other.source instanceof Glyph
+                    || beam.stroke() == Stroke.BEAM && other.source instanceof Beam second && second.stroke() == Stroke.BEAM;
             if (kind.equals("clef")) return other.source instanceof Beam;
             if (kind.equals("ledger")) {
                 // Stems, heads, hanging rests and inward flags can cross their own ledger.
@@ -121,6 +122,28 @@ public final class InkAudit {
         return false;
     }
 
+    private static boolean sameShaft(Line a, Line b) {
+        return a.stem() && b.stem() && Math.abs(a.x() - b.x()) < .001
+                && Math.abs(a.thickness() - b.thickness()) < .001 && a.argb() == b.argb()
+                && (a.endY() - a.y()) * (b.endY() - b.y()) > 0;
+    }
+
+    // Separate voices may intentionally share a printed shaft. A flag
+    // attached to either of those shafts can also touch the other.
+    private static boolean sharedShaftContact(List<Ink> ink, Symbol a, Symbol b) {
+        if (a.source instanceof Line first && b.source instanceof Line second) return sameShaft(first, second);
+        Symbol shaft = a.source instanceof Line ? a : b;
+        Symbol mark = shaft == a ? b : a;
+        if (!(shaft.source instanceof Line stem) || !stem.stem()
+                || !(mark.source instanceof Glyph flag) || !flag.flag()) return false;
+        for (Ink item : ink) {
+            if (item instanceof Line attached && sameShaft(stem, attached)
+                    && Math.abs(attached.x() - attached.thickness() / 2 - flag.x()) < .001
+                    && Math.abs(attached.endY() - flag.y()) < .001) return true;
+        }
+        return false;
+    }
+
     private void check(Scene scene, int score, int page) {
         var ink = ScaledObstacles.collect(scene.ink());
         var symbols = ink.stream().map(this::symbol).filter(java.util.Objects::nonNull)
@@ -138,7 +161,8 @@ public final class InkAudit {
                 overlap.intersect(new Area(b.shape));
                 if (overlap.isEmpty()) continue;
                 var box = overlap.getBounds2D();
-                if (a.kind.equals("head") && b.kind.equals("head") && insideStem(ink, box)) {
+                if (sharedShaftContact(ink, a, b)
+                        || a.kind.equals("head") && b.kind.equals("head") && insideStem(ink, box)) {
                     contacts++;
                     continue;
                 }

@@ -24,7 +24,6 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
 
         static final Defaults PEDAL = new Defaults("solid", 1.2, .11, 4, 4);
 
-        static Defaults read(Element styles) { return PLAIN.read(styles, "textLine"); }
 
         Defaults read(Element styles, String prefix) {
             for (var s : Xml.children(styles, "Style"))

@@ -6,9 +6,10 @@ import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
 
 /** Relative sizing keeps letter, numeral and number-chart defaults independent. */
-record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville, Typography typography) {
+record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville, Typography typography,
+                    boolean musicalParentheses) {
     static final TextStyle BASE = TextStyle.standard(Mark.HARMONY);
-    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, Typography.STANDARD);
+    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, Typography.STANDARD, false);
 
     static HarmonyFonts read(Element style) {
         String description = text(style, "chordDescriptionFile").replace('\\', '/');
@@ -24,7 +25,8 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
             case STANDARD -> BASE;
         };
         return new HarmonyFonts(read(style, "chordSymbolA", 10, chord), read(style, "chordSymbolB", 10, chord),
-                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE), typography);
+                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE), typography,
+                number(style, "harmonyParenUseSmuflSym", 0) != 0);
     }
 
     private static TextStyle read(Element item, String prefix, double standard, TextStyle inherited) {

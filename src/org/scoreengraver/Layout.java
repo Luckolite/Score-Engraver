@@ -216,7 +216,7 @@ public final class Layout {
                         && d.extension().action().closes()))
                     marks.add(d, right - .45);
         }
-        var extent = marks.finish(ink, expressionStart, left, right, top, height, width, tempoRight, headerPadding);
+        var extent = marks.finish(ink, expressionStart, left, right, top, height, width, tempoRight, headerPadding, lyrics.active());
         return lyrics.draw(ink, extent, left, right, top, top + height);
     }
 
@@ -624,6 +624,7 @@ public final class Layout {
                 // On compressed pages even sixteenth-space rounding can add a page.
                 // Keep exact clearance when moving the complete staff and its anchors.
                 needed = Math.max(needed, cross.clearance(staff, tops, sections));
+                if (staff != leading) needed = cross.obstacleClearance(staff, tops, sections, top, needed, ink, firstInk, rowStart);
                 double shift = Math.max(0, tighten > 0 ? needed : Math.ceil(16 * needed) / 16);
                 if (shift > 0) {
                     StaffShift.move(ink.subList(rowStart, ink.size()), anchors.subList(staff == leading ? firstAnchor : anchorStart, anchors.size()), shift);

@@ -19,6 +19,9 @@ final class StaffShift {
 
     static Ink shift(Ink op, double dx, double dy) {
         if (op instanceof Scaled s) return new Scaled(s.x() + dx, s.y() + dy, s.factor(), s.parts());
+        if (op instanceof ExtensionFragment span)
+            return new ExtensionFragment(span.kind(), span.number(), span.lineVisible(), span.parts().stream().map(part -> shift(part, dx, dy))
+                    .collect(JavaCompat.immutableList()));
         if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame(), d.stacks());
         if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx,
                 r.centerY() + dy, r.numberY() + dy, r.wholeY() + dy, r.style(), r.symbols());

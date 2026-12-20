@@ -23,6 +23,7 @@ final class FretDiagramTest {
         multipleFingerings();
         authoredFrameFingerings();
         frameFingerOffsets();
+        absoluteFrameFingerings();
         harmonyAndFrameAnchors();
         extendedBoard();
         outerStrings();
@@ -397,6 +398,53 @@ final class FretDiagramTest {
                 || Math.abs(rotated.dotFingerings().get(0).y() - normalRotated.dotFingerings().get(0).y() + 8) > .001
                 || rotated.gridTop("") <= normalRotated.gridTop("") + 4)
             throw new AssertionError("Board rotation does not rotate authored caption offsets");
+    }
+
+    private static void absoluteFrameFingerings() throws Exception {
+        String xml = """
+                <score-partwise><part><measure><harmony>
+                  <root><root-step>D</root-step></root><kind>major</kind>
+                  <frame default-y="100"><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                    <frame-note><string>6</string><fret>0</fret><fingering default-x="24" default-y="75" relative-x="-4" relative-y="5">0</fingering></frame-note>
+                    <frame-note><string>4</string><fret>2</fret><fingering default-x="-15" relative-x="5" relative-y="5">2</fingering></frame-note>
+                    <frame-note><string>1</string><fret>3</fret><fingering default-y="45" relative-y="5" relative-x="5">4</fingering></frame-note>
+                  </frame>
+                </harmony><note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(parse(xml));
+        var source = score.staves().get(0).get(0).directions().stream().filter(d -> d.diagram() != null).findFirst().orElseThrow().diagram();
+        var open = source.fingerings().offset(0);
+        if (!open.absolute().equals(new FretDiagram.FingerOrigin(2.4, -7.5)) || open.resolved() != null)
+            throw new AssertionError("Preserve the authored independent frame fingering axes");
+        var scene = Layout.engrave(score, 100);
+        var box = firstDiagram(scene);
+        var frame = box.frame();
+        var anchor = scene.anchors().get(0);
+        double left = box.x() - frame.gridWidth() / 2, bottom = gridBottom(box);
+        var zero = frame.openFingerings().get(0);
+        var two = frame.dotFingerings().get(0);
+        var four = frame.dotFingerings().get(1);
+        if (Math.abs(left + zero.drawX() - anchor.x() - 2) > .001
+                || Math.abs(bottom + zero.drawY() - anchor.top() + 8) > .001
+                || Math.abs(left + two.drawX() - anchor.x() + 1) > .001
+                || Math.abs(two.y() - two.drawY()) > .001
+                || Math.abs(four.x() - four.drawX()) > .001
+                || Math.abs(bottom + four.drawY() - anchor.top() + 5) > .001)
+            throw new AssertionError("Separate absolute and automatic frame caption axes, " + (left + zero.drawX() - anchor.x()));
+        if (Math.abs(frame.gridTop(box.name()) - source.gridTop(box.name())) > .001
+                || Math.abs(frame.height(box.name()) - source.height(box.name())) > .001)
+            throw new AssertionError("Independent fingering anchors must not resize or translate the fretboard");
+        var rendered = Xml.children(parse(Svg.render(scene, new byte[0])), "text");
+        for (var finger : List.of(zero, two, four)) {
+            var label = rendered.stream().filter(text -> text.getTextContent().equals(finger.text())).findFirst().orElseThrow();
+            if (Math.abs(Double.parseDouble(label.getAttribute("x")) - left - finger.drawX()) > .001
+                    || Math.abs(Double.parseDouble(label.getAttribute("y")) - bottom - finger.drawY()) > .001)
+                throw new AssertionError("Fretboard renderer uses resolved authored fingering coordinates");
+        }
+        if (source.absoluteFingerReach(new FretDiagram.Reach(0, 0)).right() <= 2
+                || frame.absoluteFingerBounds(box.x(), bottom).size() != 3)
+            throw new AssertionError("Include independent fingering anchors in horizontal and vertical collision reservation");
     }
 
     private static void harmonyAndFrameAnchors() throws Exception {

@@ -45,6 +45,38 @@ final class StemTest {
         ink.clear();
         ink.add(new Beam(0, 4.1, 4, 4.1, -.5));
         near(BeamClearance.fit(ink, signs, 0, -1), .25);
+
+        ink.clear();
+        ink.add(new Glyph(0xe0a4, 4, -.4, 1));
+        var rhythm = BeamClearance.collect(ink, 0, true);
+        ink.add(new Beam(0, 0, 10, 0, .5));
+        near(BeamClearance.fit(ink, rhythm, 1, 1, .7), .24);
+        near(((Beam) ink.get(1)).y(), .24);
+
+        ink.clear();
+        ink.add(new Glyph(0xe0a4, 4, .8, 1));
+        rhythm = BeamClearance.collect(ink, 0, true);
+        ink.add(new Beam(0, 0, 10, 0, .5));
+        near(BeamClearance.fit(ink, rhythm, 1, 1, .7), -.34);
+        near(((Beam) ink.get(1)).bottom(), .16);
+
+        ink.clear();
+        Glyph flag = new Glyph(0xe240, 4, -1, 1);
+        ink.add(flag);
+        rhythm = BeamClearance.collect(ink, 0, true);
+        ink.add(new Beam(0, 0, 10, 0, .5));
+        if (BeamClearance.fit(ink, rhythm, 1, 1, .7) >= -1.5
+                || ((Beam) ink.get(1)).bottom() >= flag.y() - flag.reach(-1))
+            throw new AssertionError("beam clearance includes independently drawn flags");
+
+        ink.clear();
+        Beam prior = new Beam(0, 0, 10, -1, .5);
+        ink.add(new Beam(2, .2, 8, -.4, .5));
+        double beamShift = BeamClearance.fit(ink, List.of(BeamClearance.beam(prior)), 0, 1, .7);
+        near(beamShift, .22);
+        var moved = (Beam) ink.get(0);
+        near(moved.yAt(2) - prior.yAt(2) - prior.thickness(), .12);
+        near(moved.yAt(8) - prior.yAt(8) - prior.thickness(), .12);
     }
 
     private static void authoredWidths(Path file) throws Exception {

@@ -657,7 +657,9 @@ and `Svg.render(scene, font)`.
   retain individual fonts, sizes, colors, relative offsets and alternate indications. Native
   per-string fingering labels retain
   their visibility, string order and font size; MusicXML open-string fingers
-  also print independently of the fret dots. MusicXML barres match typed
+  also print independently of the fret dots. Individual open and stopped
+  finger labels preserve relative offsets and independent note/staff-relative
+  default coordinates. MusicXML barres match typed
   endpoints by string rather than file order and retain authored colors.
   MuseScore diagrams inherit the score's
   `fretOrientation` unless a diagram specifies its own `orientation`.
@@ -712,6 +714,9 @@ and `Svg.render(scene, font)`.
   and diagonal polychords and bass arrangements share one composite layout
   with the fretboard legend, including nested groups, custom separators and
   the alignment of individual chords in horizontal and vertical groups.
+  Native chord symbols retain manual baselines, the vertical alignment style,
+  and score-wide or local minimum clearance. Authored SMuFL tall chord
+  parentheses retain their glyph rendering and baseline scale.
   MusicXML chord and fretboard anchors may be positioned independently,
   while relative harmony offsets carry an otherwise unpositioned frame.
   Individual MusicXML components preserve their own family, size, weight,
@@ -720,7 +725,9 @@ and `Svg.render(scene, font)`.
   measured horizontal reservation and adjusted collision bounds.
   Explicit chord-quality symbols use the shared SMuFL glyph registry, with
   independent appearance in stacked degrees and Roman functions.
-  Explicit native standard descriptors preserve serif text on a single baseline.
+  Explicit native standard descriptors preserve serif text on a single baseline
+  with measured optical ink bounds. Shared automatic chord baselines are
+  constrained by notation at occupied chord spans.
   Native jazz descriptors select a handwritten font preference with baseline
   principal extensions, compound 6/9 spellings, compact suspensions and raised
   altered degrees. Installed and generic font
@@ -1086,6 +1093,12 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 
 ## Verification
 
+Run `python -B tools/check_polyphony.py --font Bravura.otf` after compiling the test
+classes to generate 280 deterministic multivoice scores and audit their
+notehead, rest, flag, stem and beam ink. Same-direction coincident shafts and
+flags attached to the same printed shaft are recorded as shared contacts;
+other outline intersections fail the audit.
+
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
 to compare staff signatures, written pitches, notehead shapes, tuplet boundaries and ratios, onset times, durations and grace order.
 This also checks lyric text and onset, barlines, repeats, endings, chord names,
@@ -1301,7 +1314,7 @@ the most recent open slur in the same voice ends first.
 between two voices on one staff. Native and MusicXML imports follow musical
 time even when the second voice is stored after the end of the first. Isolated flags
 clear displaced heads, augmentation dots, split accidentals and neighboring shafts;
-coincident same-direction stems retain the shared visual stroke.
+coincident same-direction stems retain the shared visual stroke. Automatic rests clear neighboring isolated shafts and flags while retaining written offsets, and displaced noteheads, shafts, flags, and split accidentals clear adjacent voices. In polyphonic passages, beam stacks can move in either direction to clear neighboring heads, rests, dots, isolated flags and other sloped beam stacks while maintaining stem clearance, including a measured inter-staff corridor for cross-staff beam groups, and automatic rests follow the final shaft geometry with their dots and rhythmic anchors.
 MusicXML slurs use the written number and prefer a matching voice if that
 number is reused simultaneously. [Changing Hands](../examples/hands.musicxml) moves
 each phrase between piano staves. CrossSlurs pairs the ends within each part

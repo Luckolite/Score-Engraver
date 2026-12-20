@@ -9,9 +9,37 @@ import static org.scoreengraver.Score.Time;
 import static org.scoreengraver.Xml.*;
 
 /** Syllable plus optional word boundary or extension. Duration reaches the final sung onset. */
-public record Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span) {
+public record Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span,
+                    Position position) {
+    public Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span) {
+        this(verse, above, content, hyphen, extension, span, Position.standard(above));
+    }
+
     public Lyric(String verse, boolean above, String text, boolean hyphen, Extension extension, Time span) {
         this(verse, above, new StyledText(text), hyphen, extension, span);
+    }
+
+    /** Staff-relative lyric baseline and clearance and the spacing between verse rows. */
+    public record Position(LabelPlacement coordinates, double musicGap, double lineHeight) {
+        public Position {
+            java.util.Objects.requireNonNull(coordinates);
+            if (!Double.isFinite(musicGap + lineHeight) || musicGap < 0 || lineHeight <= 0)
+                throw new IllegalArgumentException("Invalid lyric placement");
+        }
+
+        static Position standard(boolean above) {
+            return new Position(new LabelPlacement(null, above ? -2.0 : 3.0, 0, 0, null,
+                    LabelPlacement.Vertical.BASELINE, !above, true), 1, 1);
+        }
+
+        static Position musicXml(Element item, boolean above) {
+            var normal = standard(above);
+            var source = LabelPlacement.musicXml(item);
+            Double y = source.staffY() == null ? normal.coordinates.staffY() : source.staffY();
+            var position = new LabelPlacement(null, y, 0, source.y(), null, LabelPlacement.Vertical.BASELINE,
+                    source.staffY() == null && !above, true);
+            return new Position(position, normal.musicGap, normal.lineHeight);
+        }
     }
 
     public String text() { return content.value(); }
@@ -43,7 +71,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
                 switch (item.getTagName()) {
                     case "text", "elision" -> {
                         String value = item.getTextContent();
-                        if (item.getTagName().equals("elision") && value.isBlank()) value = "‿";
+                        if (item.getTagName().equals("elision") && value.isBlank()) value = "\u203f";
                         words.append(value, LyricFonts.MusicXml.run(item, base));
                     }
                     case "syllabic" -> syllabic = item.getTextContent().strip();
@@ -55,8 +83,9 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
                     };
                 }
             }
-            result.add(new Lyric(verse, "above".equals(node.getAttribute("placement")), words.build(PLAIN),
-                    joins(syllabic), extension, Time.ZERO));
+            boolean above = "above".equals(node.getAttribute("placement"));
+            result.add(new Lyric(verse, above, words.build(PLAIN), joins(syllabic), extension, Time.ZERO,
+                    Position.musicXml(node, above)));
         }
         return result;
     }
@@ -68,9 +97,10 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             int verse = number(node, "no", 0) + 1;
             String length = Xml.text(node, "ticks_f");
             Time span = length.isEmpty() ? Time.ZERO : MuseScore.fraction(length);
-            result.add(new Lyric(Integer.toString(verse), "above".equals(Xml.text(node, "placement")),
-                    NativeText.read(node, "text", fonts.base(node, verse), PLAIN),
-                    joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span));
+            boolean above = "above".equals(Xml.text(node, "placement"));
+            result.add(new Lyric(Integer.toString(verse), above, NativeText.read(node, "text", fonts.base(node, verse), PLAIN),
+                    joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span,
+                    fonts.position(node, above)));
         }
         return result;
     }

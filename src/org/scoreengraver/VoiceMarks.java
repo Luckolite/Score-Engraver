@@ -48,11 +48,11 @@ final class VoiceMarks {
             var placement = note.style().placement();
             double size = note.headScale();
             double y = head.y() + placement.headY() + chord.event().style().placement().chord().y() + sign.offset().y();
-            if (y + sign.inkReach(1) * size <= flag.y() - flag.reach(-1)
-                    || y - sign.inkReach(-1) * size >= flag.y() + flag.reach(1)) continue;
             double left = chord.origin(0) + placement.headX() + chord.left() + head.accidental() + sign.offset().x();
             double right = left + sign.width(AccidentalSpacing.of(note)) * size;
-            if (flag.x() + dx < right && VoicePlan.flagRight(flag) + dx > left)
+            if (flag != null && y + sign.inkReach(1) * size > flag.y() - flag.reach(-1)
+                    && y - sign.inkReach(-1) * size < flag.y() + flag.reach(1)
+                    && flag.x() + dx < right && VoiceClearance.flagRight(flag) + dx > left)
                 dx = right + .12 - flag.x();
             for (Chord.Head other : moving.heads()) {
                 Event movingNote = bar.events().get(other.index());
@@ -67,6 +67,24 @@ final class VoiceMarks {
                 if (otherX + dx - radius < right && otherX + dx + radius > left)
                     dx = right + radius + .12 - otherX;
             }
+        }
+        return dx;
+    }
+
+    static double clearMovingSigns(Bar bar, Chord moving, Scene.Glyph flag, double dx) {
+        for (Chord.Head head : moving.heads()) {
+            if (head.accidental() == 0) continue;
+            Event note = bar.events().get(head.index());
+            var sign = note.sign();
+            var placement = note.style().placement();
+            double size = note.headScale();
+            double y = head.y() + placement.headY() + moving.event().style().placement().chord().y() + sign.offset().y();
+            if (y + sign.inkReach(1) * size <= flag.y() - flag.reach(-1)
+                    || y - sign.inkReach(-1) * size >= flag.y() + flag.reach(1)) continue;
+            double left = moving.origin(0) + placement.headX() + moving.left() + head.accidental() + sign.offset().x();
+            double right = left + sign.width(AccidentalSpacing.of(note)) * size;
+            if (left + dx < VoiceClearance.flagRight(flag) && right + dx > flag.x())
+                dx = VoiceClearance.flagRight(flag) + .12 - left;
         }
         return dx;
     }
@@ -156,8 +174,8 @@ final class VoiceMarks {
                     if (p.dots().isEmpty()) {
                         double required = dotColumn;
                         for (var flag : flags)
-                            if (VoicePlan.flagOverlap(flag, y + p.headY() + chord.event().style().placement().chord().y(), radius))
-                                required = Math.max(required, VoicePlan.flagRight(flag) + .1);
+                            if (VoiceClearance.flagOverlap(flag, y + p.headY() + chord.event().style().placement().chord().y(), radius))
+                                required = Math.max(required, VoiceClearance.flagRight(flag) + .1);
                         dx = Math.max(0, required - x);
                         double step = p.dotSide().step(chord.direction()) * bar.pitchedSpacing();
                         y = clearRow(dots, x + dx, y + p.headY(), note.printedDots(), advance, radius, step) - p.headY();

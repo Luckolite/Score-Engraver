@@ -12,7 +12,7 @@ import static org.scoreengraver.Score.*;
 
 /** Compare imported spans with printed fragments, allowing for different system breaks. */
 public final class SpanAudit {
-    private enum Kind { BEND, SLUR, TIE, LET_RING, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL, FIGURE }
+    private enum Kind { BEND, SLUR, TIE, LET_RING, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL, FIGURE, VIBRATO }
     private record Key(Kind kind, String voice, String number, Integer pitch) {}
     private record Inflection(String voice, Time onset, int grace, String mark) {}
     private record Start(int system, int bar, int event, boolean visible) {}
@@ -50,7 +50,6 @@ public final class SpanAudit {
             var open = new HashMap<Key, ArrayDeque<Start>>();
             var octaveKeys = new HashMap<OctaveSpan.Key, Key>();
             var signs = new java.util.HashSet<String>();
-            var hiddenLines = new java.util.HashSet<String>();
             for (int row = 0; row < systems.size(); row++) {
                 var system = systems.get(row);
                 for (int i = system.first(); i < system.end(); i++) {
@@ -115,10 +114,6 @@ public final class SpanAudit {
                         }
                         if (d.extension() != null) {
                             Extension e = d.extension();
-                            // Native vibrato and trill lines emit repeat glyphs, checked by focused engraving suites.
-                            if (e.kind().family() == Extension.Kind.VIBRATO || NativeTrill.nativeKind(e.kind())) continue;
-                            // Native instructions can be label-only when the authored range is too short for dashes.
-                            if (e.kind() == Extension.Kind.NATIVE_TEXT) continue;
                             if (e.action() == Extension.Action.SINGLE || e.action() == Extension.Action.CHANGE) continue;
                             if (e.kind() == Extension.Kind.PEDAL_SIGNS) {
                                 signs.add(e.number());
@@ -126,20 +121,16 @@ public final class SpanAudit {
                             }
                             boolean start = !e.action().closes();
                             Kind kind = extensionKind(e.kind());
-                            if (e.kind().family() == Extension.Kind.DASHES) {
-                                if (start && !e.text().visible()) {
-                                    hiddenLines.add(e.number());
-                                    continue;
-                                }
-                                if (!start && hiddenLines.remove(e.number())) continue;
-                            }
                             if (kind == Kind.PEDAL && !start && signs.remove(e.number())) continue;
                             boolean previous = !start && d.eventIndex() < 0 && i == system.first()
                                     && d.time().equals(Time.ZERO);
                             Key key = new Key(kind, kind == Kind.FIGURE && d.below() ? "below" : "", e.number(), null);
                             if (kind == Kind.FIGURE && e.action() == Extension.Action.RESUME
                                     && open.containsKey(key) && !open.get(key).isEmpty()) continue;
-                            record(open, expected, key, start, previous ? row - 1 : row, i, input);
+                            boolean visible = e.text().visible() || e.kind().family() != Extension.Kind.DASHES
+                                    && e.kind().family() != Extension.Kind.VIBRATO && e.kind().family() != Extension.Kind.PEDAL
+                                    && !NativeTrill.nativeKind(e.kind());
+                            record(open, expected, key, start, previous ? row - 1 : row, i, -1, input, visible);
                             continue;
                         }
                         if (d.mark() == Mark.WEDGE_CONTINUE) {
@@ -186,7 +177,7 @@ public final class SpanAudit {
         for (int i = 0; i < systems.size(); i++) {
             var box = systems.get(i);
             var actual = new EnumMap<Kind, Integer>(Kind.class);
-            for (Ink ink : Scene.leaves(layout.scene().ink().subList(box.firstInk(), box.endInk())).toList()) {
+            for (Ink ink : Scene.leaves(layout.scene().ink().subList(box.firstInk(), box.endInk()), false).toList()) {
                 Kind kind;
                 if (ink instanceof Curve c) kind = switch (c.kind()) {
                     case TIE -> Kind.TIE;
@@ -197,8 +188,8 @@ public final class SpanAudit {
                 else if (ink instanceof Slide) kind = Kind.SLIDE;
                 else if (ink instanceof Hairpin) kind = Kind.HAIRPIN;
                 else if (ink instanceof Ottava) kind = Kind.OCTAVE;
-                else if (ink instanceof ExtensionLine line && line.kind() != Extension.Kind.NATIVE_TEXT)
-                    kind = extensionKind(line.kind());
+                else if (ink instanceof ExtensionFragment fragment && fragment.lineVisible()) kind = extensionKind(fragment.kind());
+                else if (ink instanceof ExtensionLine line) kind = extensionKind(line.kind());
                 else continue;
                 actual.merge(kind, 1, Integer::sum);
             }
@@ -213,8 +204,7 @@ public final class SpanAudit {
         return switch (kind) {
             case PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE -> Kind.PEDAL;
             case TRILL, WAVE, NATIVE_TRILL, NATIVE_PRALL, NATIVE_UPPRALL, NATIVE_DOWNPRALL -> Kind.TRILL;
-            case VIBRATO, VIBRATO_WIDE, VIBRATO_SAWTOOTH, VIBRATO_SAWTOOTH_WIDE ->
-                    throw new IllegalArgumentException("Vibrato uses repeated glyphs");
+            case VIBRATO, VIBRATO_WIDE, VIBRATO_SAWTOOTH, VIBRATO_SAWTOOTH_WIDE -> Kind.VIBRATO;
             case FIGURE -> Kind.FIGURE;
             case DASHES, SOLID, BRACKET, NATIVE_TEXT -> Kind.TEXT;
         };

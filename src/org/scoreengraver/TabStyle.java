@@ -19,7 +19,7 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
     public enum MarkFamily {
         SLUR("slur"), FERMATA("fermata"), DYNAMIC("dynamics"), HAIRPIN("hairpin"),
         ACCENT("accent"), STACCATO("staccato"), MORDENT("mordent"), TURN("turn"), GOLPE("golpe"),
-        LET_RING("letRing"), PALM_MUTE("palmMute"), HARMONIC_MARK("harmonicMark"), RASGUEADO("rasgueado");
+        LET_RING("letRing"), PALM_MUTE("palmMute"), HARMONIC_MARK("harmonicMark"), RASGUEADO("rasgueado"), WAH("wah");
 
         private final String field;
         MarkFamily(String field) { this.field = field; }
@@ -55,6 +55,7 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
                     String subtype = text(item, "subtype");
                     if (subtype.startsWith("fermata")) yield shows(MarkFamily.FERMATA);
                     if (subtype.equals("guitarGolpe")) yield shows(MarkFamily.GOLPE);
+                    if (subtype.equals("brassMuteOpen") || subtype.equals("brassMuteClosed")) yield shows(MarkFamily.WAH);
                     String mark = Articulations.nativeMark(subtype);
                     if (mark == null) yield true;
                     yield switch (mark) {

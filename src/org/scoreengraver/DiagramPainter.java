@@ -63,8 +63,8 @@ final class DiagramPainter {
     private static void fingerLabels(Drawing pen, FretDiagram frame, java.util.List<FingerLabel> labels,
                                      double left, double right, double bottom) {
         for (var finger : labels) {
-            double x = (frame.horizontal() ? right : left) + finger.x();
-            double y = bottom + finger.y();
+            double x = (frame.horizontal() ? right : left) + finger.drawX();
+            double y = bottom + finger.drawY();
             Align align = frame.horizontal() && finger.open() ? Align.LEFT : Align.CENTER;
             fingerText(pen, frame.argb(), finger.text(), x, y, align, finger.style());
         }

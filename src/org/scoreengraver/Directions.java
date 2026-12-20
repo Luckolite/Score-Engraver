@@ -237,19 +237,18 @@ final class Directions {
         attach(result, start, eventIndex);
     }
 
-    record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines,
-                       DirectionLine.Defaults pedals, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
+    record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
                        Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element style) {
         static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
-                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL, WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null);
+                WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null);
 
         static NativeStyle read(Element styles, Element document) {
             var style = children(styles, "Style").stream().findFirst().orElse(null);
             boolean savedModern = document.getAttribute("version").startsWith("4.")
                     && !text(document, "programVersion").isEmpty();
             boolean numbers = style == null ? savedModern : number(style, "ottavaNumbersOnly", savedModern ? 1 : 0) != 0;
-            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles),
-                    DirectionLine.Defaults.PEDAL.read(styles, "pedal"), WedgeStyle.Defaults.read(styles, savedModern),
+            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers,
+                    WedgeStyle.Defaults.read(styles, savedModern),
                     style != null && text(style, "dynamicsPlacement").equals("0"),
                     style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE),
                     style == null ? OctaveStyle.BARE_DEFAULTS : OctaveStyle.DEFAULTS.read(styles, "ottava"),
@@ -371,8 +370,15 @@ final class Directions {
         String opening = OctaveStyle.nativeLabel(defaults.style, label, numbers, false, display);
         String repeated = OctaveStyle.nativeLabel(defaults.style, label, numbers, true, display);
         var fallback = nativeOctaveFallback(item, defaults.style, lower);
-        var positions = nativeOctaveSegments(item, lower, fallback);
-        var fallbackPosition = fallback == null ? null : modernOctavePosition(fallback, lower, false);
+        Double distance = nativeOctaveDistance(item, defaults.style);
+        var positions = nativeOctaveSegments(item, lower, fallback, distance);
+        OctaveStyle.NativeSegment fallbackPosition = null;
+        if (fallback != null) fallbackPosition = modernOctavePosition(fallback, lower, false, distance);
+        else if (distance != null) {
+            var placement = new LabelPlacement(null, null, 0, 0, null,
+                    LabelPlacement.Vertical.BASELINE, false, true, distance);
+            fallbackPosition = new OctaveStyle.NativeSegment(placement, 0, false);
+        }
         var position = fallbackPosition == null ? LabelPlacement.AUTO : fallbackPosition.position();
         if (!positions.isEmpty()) position = positions.get(0).position();
         result.add(new Direction(time, OCTAVE, display, lower,
@@ -392,15 +398,22 @@ final class Directions {
         return position;
     }
 
+    private static Double nativeOctaveDistance(Element item, Element style) {
+        String version = item.getOwnerDocument().getDocumentElement().getAttribute("version");
+        if (version.startsWith("2.") || version.isBlank()) return null;
+        double fallback = style == null ? .7 : decimal(style, "ottavaMinDistance", .7);
+        return Math.max(0, decimal(item, "minDistance", fallback));
+    }
+
     private static OctaveStyle.NativeSegment modernOctavePosition(NativeLinePositions.Segment segment, boolean below,
-                                                                 boolean authoredStaff) {
+                                                                 boolean authoredStaff, Double distance) {
         var position = new LabelPlacement(null, segment.y(), segment.x(), 0, null,
-                LabelPlacement.Vertical.BASELINE, below, segment.autoplace());
+                LabelPlacement.Vertical.BASELINE, below, segment.autoplace(), distance);
         return new OctaveStyle.NativeSegment(position, segment.endX(), authoredStaff);
     }
 
     private static List<OctaveStyle.NativeSegment> nativeOctaveSegments(Element item, boolean below,
-                                                                       NativeLinePositions.Segment fallback) {
+                                                                       NativeLinePositions.Segment fallback, Double distance) {
         boolean legacy = item.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("2.");
         var segments = new ArrayList<OctaveStyle.NativeSegment>();
         boolean authored = false;
@@ -427,7 +440,9 @@ final class Directions {
                 Element segment = source.get(i);
                 boolean positioned = has(segment, "offset");
                 authored |= positioned || has(segment, "off2") || has(segment, "autoplace");
-                segments.add(modernOctavePosition(parsed.get(i), below, positioned));
+                Double clearance = distance;
+                if (has(segment, "minDistance")) clearance = Math.max(0, decimal(segment, "minDistance", .7));
+                segments.add(modernOctavePosition(parsed.get(i), below, positioned, clearance));
             }
         }
         return authored ? List.copyOf(segments) : List.of();

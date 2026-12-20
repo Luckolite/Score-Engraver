@@ -19,7 +19,7 @@ final class LyricLayout {
         }
     }
     private record Item(double x, Time time, String voice, Lyric lyric) {}
-    private record Link(double x, boolean hyphen, Time until, boolean single) {}
+    private record Link(double x, boolean hyphen, Time until, boolean single, Lyric.Position position) {}
     private final Map<Lane, Link> links = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
     private final boolean active;
@@ -29,6 +29,8 @@ final class LyricLayout {
     }
 
     private Time start = Time.ZERO;
+
+    boolean active() { return active; }
 
     boolean continues() { return !links.isEmpty(); }
 
@@ -65,60 +67,86 @@ final class LyricLayout {
         }
         items.sort(Comparator.comparing(Item::time).thenComparingDouble(Item::x));
         double top = extent.top(), bottom = extent.bottom();
-        double nextAbove = staffTop - Expressions.HEADER_PADDING;
-        double nextBelow = staffBottom + Expressions.HEADER_PADDING;
-        for (Lane lane : lanes.keySet().stream().sorted(Comparator.comparingInt(Lane::number)
-                .thenComparing(Lane::verse).thenComparing(Lane::voice)).collect(JavaCompat.immutableList())) {
+        double nextAbove = Double.POSITIVE_INFINITY;
+        double nextBelow = Double.NEGATIVE_INFINITY;
+        var order = Comparator.comparingInt(Lane::number).thenComparing(Lane::verse).thenComparing(Lane::voice);
+        for (Lane lane : lanes.keySet().stream().sorted((a, b) -> {
+            if (a.above != b.above) return Boolean.compare(a.above, b.above);
+            return a.above ? order.compare(b, a) : order.compare(a, b);
+        }).collect(JavaCompat.immutableList())) {
             double size = lanes.get(lane);
             int first = ink.size();
-            drawLane(ink, lane, 0, left, right);
+            var placements = new ArrayList<Lyric.Position>();
+            drawLane(ink, lane, 0, left, right, placements);
             if (first == ink.size()) continue;
-            // A distant dynamic or ledger note cannot displace the entire lyric
-            // row. Reserve clearance only underneath the sung text and links.
-            double edge = lane.above ? nextAbove : nextBelow;
+            boolean above = lane.above;
+            double y = above ? nextAbove : nextBelow;
+            double fixed = Double.NaN;
+            double height = staffBottom - staffTop;
+            double lineHeight = 0;
+            // Align the automatic syllables of a verse to a common baseline,
+            // accounting for the actual lyric ink and the notation beneath it.
             for (int i = first; i < ink.size(); i++) {
                 Ink item = ink.get(i);
-                double from, to;
-                if (item instanceof Caption c) {
-                    double half = c.halfWidth();
-                    from = c.x() - half;
-                    to = c.x() + half;
-                } else if (item instanceof Line l) {
-                    from = l.x();
-                    to = l.endX();
-                } else continue;
-                edge = lane.above ? Math.min(edge, extent.skyline().upper(from, to))
-                        : Math.max(edge, extent.skyline().lower(from, to));
+                var placement = placements.get(i - first);
+                var bounds = lyricBounds(item);
+                double edge = above ? extent.lyricSkyline().upper(bounds.left, bounds.right)
+                        : extent.lyricSkyline().lower(bounds.left, bounds.right);
+                double natural = above ? edge - placement.musicGap() - bounds.bottom
+                        : edge + placement.musicGap() - bounds.top;
+                var coordinates = placement.coordinates();
+                double requested = coordinates.baseline(natural, staffTop, height, !above, 0, 0);
+                if (coordinates.automatic()) y = above ? Math.min(y, requested) : Math.max(y, requested);
+                else if (!Double.isFinite(fixed)) fixed = requested;
+                lineHeight = Math.max(lineHeight, placement.lineHeight());
             }
-            double y = lane.above ? edge - .475 * size : edge + .925 * size;
+            if (!Double.isFinite(y)) y = fixed;
+            double outer = y;
             for (int i = first; i < ink.size(); i++) {
-                ink.set(i, StaffShift.shift(ink.get(i), 0, y));
-                if (ink.get(i) instanceof Caption c) {
-                    double half = c.halfWidth();
-                    extent.skyline().include(c.x() - half, c.x() + half, y - .775 * c.size(), y + .24 * c.size());
-                } else if (ink.get(i) instanceof Line l) {
-                    extent.skyline().include(l.x(), l.endX(), l.y() - .1, l.y() + .1);
-                }
+                Ink item = ink.get(i);
+                var bounds = lyricBounds(item);
+                var coordinates = placements.get(i - first).coordinates();
+                double baseline = coordinates.automatic() ? y : coordinates.baseline(y, staffTop, height, !above, 0, 0);
+                ink.set(i, StaffShift.shift(item, 0, baseline));
+                extent.skyline().include(bounds.left, bounds.right, baseline + bounds.top, baseline + bounds.bottom);
+                top = Math.min(top, baseline + bounds.top);
+                bottom = Math.max(bottom, baseline + bounds.bottom);
+                outer = above ? Math.min(outer, baseline) : Math.max(outer, baseline);
             }
-            if (lane.above) {
-                nextAbove = edge - 1.3 * size;
-                top = Math.min(top, nextAbove);
-            } else {
-                nextBelow = edge + 1.3 * size;
-                bottom = Math.max(bottom, nextBelow);
-            }
+            double step = 1.21 * size * lineHeight;
+            if (above) nextAbove = outer - step;
+            else nextBelow = outer + step;
         }
         items.clear();
         return new Expressions.Extent(top, bottom, extent.skyline());
     }
 
-    private void drawLane(List<Ink> ink, Lane lane, double y, double left, double right) {
+    private record Bounds(double left, double right, double top, double bottom) {}
+
+    private static Bounds lyricBounds(Ink item) {
+        if (item instanceof Caption caption) {
+            double half = caption.halfWidth();
+            double rise = 0, drop = 0;
+            if (caption.content().runs().isEmpty()) {
+                rise = TextMetrics.inkAscent(caption.text()) * caption.size();
+                drop = TextMetrics.inkDescent(caption.text()) * caption.size();
+            } else for (var run : caption.content().runs()) {
+                rise = Math.max(rise, TextMetrics.inkAscent(run.text()) * run.style().size());
+                drop = Math.max(drop, TextMetrics.inkDescent(run.text()) * run.style().size());
+            }
+            return new Bounds(caption.x() - half, caption.x() + half, -rise, drop + .03);
+        }
+        Line line = (Line) item;
+        return new Bounds(line.x(), line.endX(), line.y() - .1, line.y() + .1);
+    }
+
+    private void drawLane(List<Ink> ink, Lane lane, double y, double left, double right, List<Lyric.Position> placements) {
         Link link = links.remove(lane);
         // A stop marks the last sung note. Wait for the next syllable before
         // drawing, since its left edge can reach back over that note.
         double stop = Double.POSITIVE_INFINITY;
         boolean incomingHyphen = link != null && link.hyphen;
-        if (link != null) link = new Link(left, link.hyphen, link.until, link.single);
+        if (link != null) link = new Link(left, link.hyphen, link.until, link.single, link.position);
         for (var item : items) {
             if (!item.voice.equals(lane.voice)) continue;
             var lyric = item.lyric;
@@ -144,31 +172,33 @@ final class LyricLayout {
                 // A carried hyphen can sit under the signature with its
                 // syllable. Keep later dashes between their two syllables.
                 if (incomingHyphen && end - left < .6)
-                    link = new Link(end - .6, true, null, false);
-                connect(ink, link, end, y);
+                    link = new Link(end - .6, true, null, false, link.position);
+                connect(ink, link, end, y, placements);
             }
             incomingHyphen = false;
             stop = Double.POSITIVE_INFINITY;
             ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
+            placements.add(lyric.position());
             double from = item.x + half + .25;
             link = switch (lyric.extension()) {
-                case TIMED -> new Link(from, false, item.time.plus(lyric.span()), false);
-                case START -> new Link(from, false, null, false);
-                case SINGLE -> new Link(from, false, null, true);
-                default -> lyric.hyphen() ? new Link(from, true, null, false) : null;
+                case TIMED -> new Link(from, false, item.time.plus(lyric.span()), false, lyric.position());
+                case START -> new Link(from, false, null, false, lyric.position());
+                case SINGLE -> new Link(from, false, null, true, lyric.position());
+                default -> lyric.hyphen() ? new Link(from, true, null, false, lyric.position()) : null;
             };
         }
         if (link != null) {
-            connect(ink, link, Math.min(stop, right - .25), y);
+            connect(ink, link, Math.min(stop, right - .25), y, placements);
             if (!link.single && !Double.isFinite(stop)) links.put(lane, link);
         }
     }
 
-    private static void connect(List<Ink> ink, Link link, double end, double baseline) {
+    private static void connect(List<Ink> ink, Link link, double end, double baseline, List<Lyric.Position> placements) {
         double length = end - link.x;
         if (length < .32) return;
         if (!link.hyphen) {
             ink.add(new Line(link.x, baseline + .07, end, baseline + .07, .1));
+            placements.add(link.position);
             return;
         }
         int count = Math.max(1, (int) Math.ceil(length / 10));
@@ -176,6 +206,7 @@ final class LyricLayout {
         for (int i = 0; i < count; i++) {
             double mid = link.x + (i + .5) * length / count;
             ink.add(new Line(mid - radius, baseline - .5, mid + radius, baseline - .5, .12));
+            placements.add(link.position);
         }
     }
 }

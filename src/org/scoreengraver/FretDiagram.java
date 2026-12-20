@@ -170,13 +170,35 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         this(firstFret, rows, markers, dots, barres, false);
     }
 
+    /** The authored axes may be independent; resolved values are local to the drawn grid. */
+    public record FingerOrigin(Double x, Double y) {
+        public FingerOrigin {
+            if (x != null && !Double.isFinite(x) || y != null && !Double.isFinite(y))
+                throw new IllegalArgumentException("Invalid fingering origin");
+        }
+    }
+
     /** Individual fingering displacement in staff spaces, with positive y downward. */
-    public record FingerOffset(double x, double y) {
+    public record FingerOffset(double x, double y, FingerOrigin absolute, FingerOrigin resolved) {
         static final FingerOffset NONE = new FingerOffset(0, 0);
+        public FingerOffset(double x, double y) { this(x, y, null, null); }
+
         public FingerOffset {
             if (!Double.isFinite(x) || !Double.isFinite(y)) throw new IllegalArgumentException("Invalid fingering offset");
         }
-        boolean visible() { return x != 0 || y != 0; }
+        boolean visible() { return x != 0 || y != 0 || absolute != null; }
+
+        double localX() { return absolute != null && absolute.x != null ? 0 : x; }
+        double localY() { return absolute != null && absolute.y != null ? 0 : y; }
+        double drawX(double natural) { return resolved != null && resolved.x != null ? resolved.x : natural; }
+        double drawY(double natural) { return resolved != null && resolved.y != null ? resolved.y : natural; }
+
+        FingerOffset resolve(double xOrigin, double bottom, double beat, double staffTop, double scale) {
+            if (absolute == null) return this;
+            Double resolvedX = absolute.x == null ? null : (beat + absolute.x + x - xOrigin) / scale;
+            Double resolvedY = absolute.y == null ? null : (staffTop + absolute.y + y - bottom) / scale;
+            return new FingerOffset(x, y, absolute, new FingerOrigin(resolvedX, resolvedY));
+        }
     }
 
     public enum Marker { NONE, OPEN, MUTED }
@@ -285,9 +307,12 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     /** Fretted finger labels share measured positions between drawing and reservation. */
     record FingerLabel(int string, String text, Score.TextStyle style, double x, double y, double extent,
-                       double width, boolean authored, boolean open, boolean positioned) {
+                       double width, boolean authored, boolean open, FingerOffset offset) {
+        boolean positioned() { return offset.visible(); }
         double left(boolean horizontal) { return horizontal && open ? x : x - width / 2; }
         double right(boolean horizontal) { return horizontal && open ? x + width : x + width / 2; }
+        double drawX() { return offset.drawX(x); }
+        double drawY() { return offset.drawY(y); }
     }
 
     static double standardFingerSize(String value, Geometry geometry) {
@@ -326,11 +351,11 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
                 }
             }
             var offset = dot.fingerOffset();
-            x += offset.x();
-            y += offset.y();
+            x += offset.localX();
+            y += offset.localY();
             if (offset.visible())
                 extent = Math.max(extent, horizontal ? x + width / 2 + .12 : y + .26 * size);
-            labels.add(new FingerLabel(string, dot.finger, style, x, y, extent, width, authored, false, offset.visible()));
+            labels.add(new FingerLabel(string, dot.finger, style, x, y, extent, width, authored, false, offset));
         }
         return labels == null ? List.of() : labels;
     }
@@ -344,13 +369,13 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
             if (label.isBlank()) continue;
             var style = fingerings.overrides.getOrDefault(i, fingerings.style.withColor(argb));
             var offset = fingerings.offset(i);
-            double x = (horizontal ? Fingerings.GAP : i * geometry.stringGap) + offset.x();
-            double y = (horizontal ? -i * geometry.stringGap + .36 * style.size() : height) + offset.y();
+            double x = (horizontal ? Fingerings.GAP : i * geometry.stringGap) + offset.localX();
+            double y = (horizontal ? -i * geometry.stringGap + .36 * style.size() : height) + offset.localY();
             double width = fingerings.width(i);
             double extent = horizontal ? Fingerings.GAP + width : height;
             if (offset.visible()) extent = Math.max(extent, horizontal ? x + width : y + .26 * style.size());
             labels.add(new FingerLabel(i, label, style, x, y, extent, width,
-                    fingerings.overrides.containsKey(i), true, offset.visible()));
+                    fingerings.overrides.containsKey(i), true, offset));
         }
         return labels;
     }
@@ -359,8 +384,8 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         boolean positioned = !fingerings.offsets.isEmpty() || dots.stream().anyMatch(d -> d.fingerOffset.visible());
         if (!positioned) return List.of();
         var labels = new java.util.ArrayList<FingerLabel>();
-        for (var finger : openFingerings()) if (finger.positioned) labels.add(finger);
-        for (var finger : dotFingerings()) if (finger.positioned) labels.add(finger);
+        for (var finger : openFingerings()) if (finger.positioned()) labels.add(finger);
+        for (var finger : dotFingerings()) if (finger.positioned()) labels.add(finger);
         return labels;
     }
 
@@ -394,6 +419,58 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
 
     record Reach(double left, double right) {}
+    record FingerBounds(double left, double right, double top, double bottom) {}
+
+    private boolean absoluteFingerings() {
+        return fingerings.offsets.values().stream().anyMatch(o -> o.absolute != null)
+                || dots.stream().anyMatch(d -> d.fingerOffset.absolute != null);
+    }
+
+    /** Resolve independent XML axes without translating or resizing the fretboard. */
+    FretDiagram resolveFingerings(double center, double bottom, double beat, double staffTop) {
+        if (!absoluteFingerings()) return this;
+        double xOrigin = center + (horizontal ? .5 : -.5) * gridWidth();
+        var resolvedDots = new java.util.ArrayList<Dot>(dots.size());
+        for (var dot : dots)
+            resolvedDots.add(new Dot(dot.string, dot.fret, dot.finger, dot.shape, dot.fingerStyle,
+                    dot.fingerOffset.resolve(xOrigin, bottom, beat, staffTop, scale)));
+        var offsets = new java.util.LinkedHashMap<Integer, FingerOffset>();
+        fingerings.offsets.forEach((index, offset) -> offsets.put(index, offset.resolve(xOrigin, bottom, beat, staffTop, scale)));
+        var resolved = new Fingerings(fingerings.labels, fingerings.style, fingerings.overrides, offsets);
+        return new FretDiagram(firstFret, rows, markers, resolvedDots, barres, horizontal, legend, scale, nut,
+                geometry, spacing, position, argb, resolved);
+    }
+
+    /** Distinguish explicit note-relative labels from the board's natural horizontal space. */
+    Reach absoluteFingerReach(Reach natural) {
+        if (!absoluteFingerings()) return natural;
+        double left = natural.left, right = natural.right;
+        for (var finger : positionedFingerings()) {
+            var absolute = finger.offset.absolute;
+            if (absolute == null || absolute.x == null) continue;
+            double anchor = absolute.x + finger.offset.x;
+            double inset = finger.width * scale * (horizontal && finger.open ? 0 : .5);
+            left = Math.max(left, inset - anchor);
+            right = Math.max(right, anchor + finger.width * scale - inset);
+        }
+        return new Reach(left, right);
+    }
+
+    List<FingerBounds> absoluteFingerBounds(double center, double bottom) {
+        if (!absoluteFingerings()) return List.of();
+        double origin = center + (horizontal ? .5 : -.5) * gridWidth();
+        var result = new java.util.ArrayList<FingerBounds>();
+        for (var finger : positionedFingerings()) {
+            if (finger.offset.resolved == null) continue;
+            double x = origin + finger.drawX() * scale, y = bottom + finger.drawY() * scale;
+            double inset = finger.width * scale * (horizontal && finger.open ? 0 : .5);
+            double size = finger.style.size() * scale;
+            result.add(new FingerBounds(x - inset, x - inset + finger.width * scale,
+                    y - TextMetrics.inkAscent(finger.text) * size,
+                    y + TextMetrics.inkDescent(finger.text) * size));
+        }
+        return result;
+    }
 
     // Reserve each edge independently: a position legend, a horizontal
     // board's markers, or an aligned chord may project to just one side.
@@ -422,7 +499,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         }
         if (!horizontal && fingerings.visible()) {
             for (int i = 0; i < markers.size(); i++) {
-                double x = scale * (i * geometry.stringGap + fingerings.offset(i).x()) - half;
+                double x = scale * (i * geometry.stringGap + fingerings.offset(i).localX()) - half;
                 double labelWidth = scale * fingerings.width(i) / 2;
                 left = Math.max(left, labelWidth - x);
                 right = Math.max(right, labelWidth + x);

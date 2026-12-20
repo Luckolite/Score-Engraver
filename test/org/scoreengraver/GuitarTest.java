@@ -13,7 +13,7 @@ final class GuitarTest {
     }
 
     private static <T> List<T> find(Scene scene, Class<T> type) {
-        return scene.ink().stream().filter(type::isInstance).map(type::cast).toList();
+        return Scene.leaves(scene.ink()).filter(type::isInstance).map(type::cast).toList();
     }
 
     private static void nativeTabStyle(Path file) throws Exception {
@@ -378,6 +378,24 @@ final class GuitarTest {
                     || find(pitched, Hairpin.class).isEmpty())
                 throw new AssertionError("TAB style must not suppress standard notation");
         }
+    }
+
+    private static void tabWahVisibility(Path file) throws Exception {
+        String header = "<museScore version='4.70'><Score><Style><wahShowTabCommon>0</wahShowTabCommon></Style>"
+                + "<Part><Staff id='1'><StaffType group='%s'><name>tab6StrCommon</name><lines>6</lines></StaffType>"
+                + "<defaultClef>%s</defaultClef></Staff></Part><Staff id='1'><Measure><voice>";
+        String note = "<Chord><durationType>quarter</durationType><Articulation><subtype>%s</subtype></Articulation>"
+                + "<Note><pitch>64</pitch><tpc>18</tpc><string>0</string><fret>0</fret></Note></Chord>";
+        String body = "";
+        for (String name : List.of("brassMuteOpen", "brassMuteClosed", "brassMuteHalfClosed", "guitarOpenPedal"))
+            body += note.formatted(name);
+        body += "</voice></Measure></Staff></Score></museScore>";
+        var tab = find(render(file, header.formatted("tablature", "TAB") + body), Glyph.class).stream().map(Glyph::code).toList();
+        if (tab.contains(0xe5e5) || tab.contains(0xe5e7) || !tab.containsAll(List.of(0xe5e6, 0xe83d)))
+            throw new AssertionError("Native TAB wah visibility hides the paired mute signs only");
+        var pitched = find(render(file, header.formatted("pitched", "G") + body), Glyph.class).stream().map(Glyph::code).toList();
+        if (!pitched.containsAll(List.of(0xe5e5, 0xe5e6, 0xe5e7, 0xe83d)))
+            throw new AssertionError("TAB wah settings must not hide standard notation");
     }
 
     private static void nativeTechniqueLines(Path file) throws Exception {
@@ -835,6 +853,7 @@ final class GuitarTest {
         tabDotAppearance(file);
         tabArticulations(file);
         tabVisibility(file);
+        tabWahVisibility(file);
         nativeTechniqueLines(file);
         nativeVibrato(file);
         tabTremolos(file);
