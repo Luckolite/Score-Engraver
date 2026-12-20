@@ -60,6 +60,20 @@ final class Harmony {
         return label;
     }
 
+    // Numeral keys are local to a single harmony group, even in secondary dominants.
+    private static String localKey(Element numeral) {
+        if (!numeral.getTagName().equals("numeral")) return "";
+        for (Element key : children(numeral, "numeral-key")) {
+            if ("no".equals(key.getAttribute("print-object"))) continue;
+            int fifths = number(key, "numeral-fifths", 0);
+            if (fifths < -7 || fifths > 7) return "";
+            boolean minor = text(key, "numeral-mode").endsWith("minor");
+            int tonic = (minor ? 17 : 14) + fifths;
+            return (minor ? "cdefgab" : "CDEFGAB").charAt(degree(tonic)) + accidental(alteration(tonic)) + ": ";
+        }
+        return "";
+    }
+
     static void nativeItem(Element item, Time time, List<Direction> result, DiagramReader.Defaults defaults) {
         if ("0".equals(text(item, "visible"))) return;
         FretDiagram diagram = null;
@@ -105,6 +119,7 @@ final class Harmony {
             Group root = roots.get(i);
             int end = i + 1 < roots.size() ? roots.get(i + 1).start() : items.size();
             if (i > 0) groups.append(functions ? "/" : " | ");
+            groups.append(localKey(items.get(root.start())));
             groups.append(chord(items.subList(root.start(), end), root.pitch(), root.roman(), columns, groups.length()));
         }
         var frames = children(item, "frame");

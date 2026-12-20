@@ -17,8 +17,11 @@ final class HarmonyLayout {
 
     // Keep functions and free text intact. A slash before a
     // number belongs to the extension (6/9), not the inversion.
+    // A number chart may join the root and extension (e.g. 57).
+    // Restrict adjacent digits to chord intervals to keep unrelated numbers intact.
     private static final Pattern CHORD = Pattern.compile(
-            "([A-G])([♭♯#b]{0,2})(maj|min|dim|aug|sus|m|M|ø|°|△|[-+])?"
+            "([A-Ga-g][♭♯]?: )?([A-G]|[♭♯]{0,2}[1-7](?=(?:[245679]|11|13)?(?:[^0-9/]|/[A-G]|$)))"
+            + "([♭♯#b]{0,2})(maj|min|dim|aug|sus|m|M|ø|°|△|[-+])?"
             + "((?:add|omit|no|maj|sus|alt|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
             + "(?:/([A-G])([♭♯#b]{0,2}))?");
     private static final Type ROOT = new Type(Face.SANS, 2.15, false, false);
@@ -80,9 +83,10 @@ final class HarmonyLayout {
             for (int i = 0; i < symbols.length; i++) {
                 if (i > 0) slash();
                 var m = symbols[i];
-                add(m.group(1), ROOT, 0);
-                add(m.group(2), QUALITY, 0);
-                String figures = m.group(3);
+                add(m.group(1), QUALITY, 0);
+                add(m.group(2), ROOT, 0);
+                add(m.group(3), QUALITY, 0);
+                String figures = m.group(4);
                 if (figures != null && figures.length() == 2) {
                     double left = width;
                     add(figures.substring(0, 1), FIGURE, .89);
@@ -126,14 +130,15 @@ final class HarmonyLayout {
                 width += TextMetrics.ems(name) * ROOT.size();
                 return;
             }
-            add(chord.group(1), ROOT, 0);
-            add(chord.group(2), ALTER, .32);
-            add(chord.group(3), QUALITY, 0);
-            add(chord.group(4), EXTENSION, .66);
-            if (chord.group(5) != null) {
+            add(chord.group(1), QUALITY, 0);
+            add(chord.group(2), ROOT, 0);
+            add(chord.group(3), ALTER, .32);
+            add(chord.group(4), QUALITY, 0);
+            add(chord.group(5), EXTENSION, .66);
+            if (chord.group(6) != null) {
                 slash();
-                add(chord.group(5), ROOT, 0);
-                add(chord.group(6), ALTER, .32);
+                add(chord.group(6), ROOT, 0);
+                add(chord.group(7), ALTER, .32);
             }
         }
     }
@@ -146,11 +151,12 @@ final class HarmonyLayout {
             case 'I' -> .29;
             case 'v' -> .51;
             case 'C', 'D' -> .73;
+            case 'f' -> .30;
             case 'F', 'ø' -> .62;
             case 'G' -> .79;
             case 'm', 'M', '△' -> .86;
             case '♭', '♯', 's' -> .5;
-            case 'i', 'j', 'l', 't', '/', ',', ' ', '|', '[', ']' -> .29;
+            case 'i', 'j', 'l', 't', '/', ':', ',', ' ', '|', '[', ']' -> .29;
             case '(', ')', '-' -> .35;
             case '°' -> .42;
             case '+' -> .6;

@@ -258,9 +258,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Clef(int bottomStep, int glyph, int line) {
+    public record Clef(int bottomStep, int glyph, int line, boolean hidden) {
+        public Clef(int bottomStep, int glyph, int line) { this(bottomStep, glyph, line, false); }
+        Clef hide() { return hidden ? this : new Clef(bottomStep, glyph, line, true); }
         boolean percussion() { return glyph == 0xe069; }
         static Clef of(String sign, int line, int octave) {
+            if (sign.equals("none")) return of("G", 2, 0).hide();
             if (sign.equals("percussion")) return new Clef(DrumMap.CENTER - 4, 0xe069, 3);
             int reference = switch (sign) {
                 case "G" -> 32;
@@ -270,12 +273,23 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                 default -> throw new IllegalArgumentException("Unsupported clef " + sign);
             };
             int glyph = switch (sign) {
-                case "G" -> octave == 1 ? 0xe053 : octave == -1 ? 0xe052 : 0xe050;
-                case "F" -> octave == 1 ? 0xe065 : octave == -1 ? 0xe064 : 0xe062;
+                case "G" -> octaveGlyph(0xe050, octave);
+                case "F" -> octaveGlyph(0xe062, octave);
                 case "TAB" -> 0xe06d;
-                default -> 0xe05c;
+                default -> octave == -1 ? 0xe05d : 0xe05c;
             };
             return new Clef(reference - 2 * (line - 1) + 7 * octave, glyph, line);
+        }
+
+        // Both G and F use the same SMuFL order after the unmarked clef.
+        private static int octaveGlyph(int base, int octave) {
+            return base + switch (octave) {
+                case -2 -> 1;
+                case -1 -> 2;
+                case 1 -> 3;
+                case 2 -> 4;
+                default -> 0;
+            };
         }
     }
 

@@ -22,7 +22,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         static double axis(double x, int direction, double size) { return x + direction * Chord.STEM_OFFSET * size; }
     }
 
-    void draw(Bar measure, List<Chord> chords, double center, ToDoubleFunction<Event> position) {
+    void draw(Bar measure, List<Chord> chords, double center, double measureEnd, ToDoubleFunction<Event> position) {
         int first = ink.size();
         List<Articulations> pending = new ArrayList<>();
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
@@ -123,7 +123,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         var signs = BeamClearance.collect(ink, first);
         for (var group : groups.values()) flush(ink, group, top, signs);
         ledgers.draw(ink, first);
-        for (var marks : pending) marks.draw(ink, first, chords, top);
+        for (var marks : pending) marks.draw(ink, first, chords, top, position, measureEnd);
         tuplets.collect(measure, chords, position);
     }
 

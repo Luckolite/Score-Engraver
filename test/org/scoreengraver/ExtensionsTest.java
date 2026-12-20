@@ -165,6 +165,21 @@ final class ExtensionsTest {
         var segment = lines(last).get(0);
         require(segment.endX() > segment.x() && labels.get(1).x() > segment.endX());
         require(labels.get(0).y() > labels.get(1).y() && labels.get(0).x() == segment.x());
+
+        String longLabel = "sempre piu dolce e molto cantabile ".repeat(7).strip();
+        Files.writeString(file, words.replace("sempre", longLabel).replace(">fine<", ">" + longLabel + "<"));
+        last = Layout.pages(ScoreFiles.read(file), 120, 180).get(1).scene();
+        var wrapped = last.ink().stream().filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(label -> label.mark() == Score.Mark.EXTENSION).toList();
+        require(wrapped.size() == 2 && lines(last).size() == 1);
+        for (var label : wrapped) {
+            require(label.rows().size() > 1 && label.content().value().equals(longLabel));
+            for (var row : label.rows())
+                require(label.x() >= 0 && label.x() + row.width(label.style().size()) <= last.width());
+        }
+        var a = wrapped.get(0);
+        var b = wrapped.get(1);
+        require(b.y() > a.y() + a.leading() * (a.rows().size() - 1));
     }
 
     static void run(Path file) throws Exception {

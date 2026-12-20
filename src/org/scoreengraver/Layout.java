@@ -249,6 +249,8 @@ public final class Layout {
                 if (end.compareTo(duration) > 0) duration = end;
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
+                    for (Lyric lyric : note.style().lyrics())
+                        underlay.lyric(column, staff, note.voice(), lyric, size);
                     if (!note.visible()) continue;
                     if (note.dots() > 0) metrics.dotted = true;
                     if (note.style().roll() != null) rolled.add(column);
@@ -278,8 +280,6 @@ public final class Layout {
                         if (!label.isBlank()) extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
                         if (extra > 0) metrics.reserveAfter((chord.after() + extra) * size);
                     }
-                    for (Lyric lyric : note.style().lyrics())
-                        underlay.lyric(column, staff, note.voice(), lyric, size);
                 }
                 double extraBearing = (size - 1) * 1.1;
                 metrics.reserveBefore(chord.before() * size + extraBearing);
@@ -777,7 +777,7 @@ public final class Layout {
                     barlines.center(i + 1, false) / factor);
         } else {
             new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor).draw(bar, grid.chords.get(staff),
-                    (origin + span / 2) / factor,
+                    (origin + span / 2) / factor, (origin + span) / factor,
                     event -> (origin + grid.offsets.get(new Column(event)).at(scale)) / factor);
         }
         var notes = anchors.subList(noteStart, anchors.size());

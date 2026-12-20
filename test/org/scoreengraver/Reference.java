@@ -64,14 +64,15 @@ public final class Reference {
             if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return "Parenthesis";
             if (Notehead.radius(code) > 0) return "Note";
             if (code >= 0xe4e3 && code <= 0xe4ed) return "Rest";
-            if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
+            var symbol = Articulations.symbol(code);
+            if (symbol != null) return symbol.ornament() ? "Ornament" : "Articulation";
             if (code >= 0xe4ce && code <= 0xe4d5) return "Breath";
             if (code >= 0xe4c0 && code <= 0xe4cd || code == 0xe4d6) return "Fermata";
             if (StringTechnique.isSign(code)) return "Articulation";
             if (g.noteAccidental()) return "Accidental";
             if (code == 0xe1e7) return "NoteDot";
             if (code == 0xe650 || code == 0xe655) return "PedalSegment";
-            if (code >= 0xe566 && code <= 0xe56e) return "Ornament";
+            if (code == 0xe566) return "Ornament";
         }
         return "";
     }

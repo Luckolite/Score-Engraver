@@ -174,8 +174,9 @@ public final class MusicXml {
                             case "TAB" -> 5;
                             default -> 2;
                         };
-                        track.clef(time, Clef.of(sign, number(item, "line", defaultLine),
-                                number(item, "clef-octave-change", 0)));
+                        Clef clef = Clef.of(sign, number(item, "line", defaultLine),
+                                number(item, "clef-octave-change", 0));
+                        track.clef(time, "no".equals(item.getAttribute("print-object")) ? clef.hide() : clef);
                     }
                 }
             }
@@ -394,11 +395,7 @@ public final class MusicXml {
                     if (name.equals("detached-legato")) {
                         marks.add(Articulations.placed("staccato", side));
                         name = "tenuto";
-                    } else if (name.equals("turn") && "yes".equals(mark.getAttribute("slash"))) {
-                        name = "slashed-turn";
-                    } else if (name.equals("inverted-mordent") && "yes".equals(mark.getAttribute("long"))) {
-                        name = "long-inverted-mordent";
-                    }
+                    } else name = Articulations.musicXml(mark);
                     marks.add(Articulations.placed(name, side));
                 }
             }

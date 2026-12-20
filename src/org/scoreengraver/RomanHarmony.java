@@ -8,7 +8,7 @@ final class RomanHarmony {
 
     private static final String ROOT = "[♭♯]{0,2}(?:I{1,3}|IV|VI{0,2}|i{1,3}|iv|vi{0,2})[♭♯]{0,2}";
     private static final Pattern NUMERAL = Pattern.compile(ROOT);
-    static final Pattern FIGURED = Pattern.compile("(" + ROOT + ")([M+°øm]?)(64|65|43|42|6|7)?");
+    static final Pattern FIGURED = Pattern.compile("([A-Ga-g][♭♯]?: )?(" + ROOT + ")([M+°øm]?)(64|65|43|42|6|7)?");
 
     static boolean root(String pitch) { return NUMERAL.matcher(pitch).matches(); }
 

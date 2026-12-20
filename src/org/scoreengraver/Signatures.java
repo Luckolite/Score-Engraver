@@ -107,17 +107,20 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         }
     }
 
-    private boolean clef() { return system || previous == null || !current.clef().equals(previous.clef()); }
+    private boolean clef() {
+        return !current.clef().hidden() && (system || previous == null || !current.clef().equals(previous.clef()));
+    }
     private boolean meter() {
         return !current.meter().hidden() && (previous == null || !current.meter().equals(previous.meter()));
     }
     private boolean key() {
-        return !tab && !current.clef().percussion()
-                && (system || previous == null || !current.key().sameKey(previous.key()));
+        return !tab && !current.clef().percussion() && !current.key().hidden()
+                && (system || previous == null || previous.key().hidden() || !current.key().sameKey(previous.key()));
     }
 
     private int cancellations() {
         if (previous == null || !key()) return 0;
+        if (previous.key().hidden() && current.key().cancelled() == null) return 0;
         if (!current.key().steps().isEmpty()) return 0;
         if (!previous.key().steps().isEmpty() && current.key().cancelled() == null) {
             if (current.fifths() != 0) return 0;

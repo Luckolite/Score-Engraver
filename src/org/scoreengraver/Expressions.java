@@ -88,7 +88,7 @@ final class Expressions {
                     ranges.add(new Range(g.x(), g.x() + 2 * radius * g.scale(), g.y() - half, g.y() + half));
                     continue;
                 }
-                var ornament = Articulations.ornament(g.code());
+                var ornament = Articulations.symbol(g.code());
                 double width = ornament == null ? 1.4 : ornament.width();
                 if (g.noteAccidental()) width = Math.max(width, Accidental.advance(g.code()));
                 ranges.add(new Range(g.x(), g.x() + Math.max(g.clefWidth(), width * g.scale()),

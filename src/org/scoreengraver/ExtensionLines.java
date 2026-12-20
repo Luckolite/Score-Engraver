@@ -60,7 +60,7 @@ final class ExtensionLines {
                     Span span = open.remove(key);
                     if (span == null) continue;
                     boolean signs = span.opening.extension().kind() == PEDAL_SIGNS;
-                    if (!signs) fragment(span, x, e, right, ink, ranges, top, height);
+                    if (!signs) fragment(span, x, e, left, right, ink, ranges, top, height);
                     else if (e.action() == Extension.Action.END && e.sign() != Extension.PedalSign.NONE)
                         symbol(Symbol.LIFT, x, span.opening.below(), ink, ranges, left, right, top, height);
                 }
@@ -69,7 +69,7 @@ final class ExtensionLines {
         for (Span span : open.values()) {
             var kind = span.opening.extension().kind();
             if ((kind.family() == PEDAL) == pedals && kind != PEDAL_SIGNS)
-                fragment(span, right, null, right, ink, ranges, top, height);
+                fragment(span, right, null, left, right, ink, ranges, top, height);
         }
     }
 
@@ -122,14 +122,14 @@ final class ExtensionLines {
         ranges.add(new Range(x, x + width, bottom - mark.depth(), bottom));
     }
 
-    private static void fragment(Span span, double end, Extension closing, double right,
+    private static void fragment(Span span, double end, Extension closing, double left, double right,
                                  List<Ink> ink, List<Range> ranges, double top, double height) {
         boolean closed = closing != null && closing.action() == Extension.Action.END;
         boolean lift = closed && closing.sign() == Extension.PedalSign.LIFT;
         var d = span.opening;
         var kind = d.extension().kind();
         if (kind == BRACKET || kind.family() == DASHES) {
-            textLine(span, end, closed ? closing.line() : null, right, ink, ranges, top, height);
+            textLine(span, end, closed ? closing.line() : null, left, right, ink, ranges, top, height);
             return;
         }
         Symbol mark = Symbol.of(d.extension());
@@ -158,7 +158,7 @@ final class ExtensionLines {
         }
     }
 
-    private static void textLine(Span span, double end, DirectionLine closing, double right,
+    private static void textLine(Span span, double end, DirectionLine closing, double left, double right,
                                  List<Ink> ink, List<Range> ranges, double top, double height) {
         Direction d = span.opening;
         var labels = d.extension().text();
@@ -171,14 +171,14 @@ final class ExtensionLines {
         double size = d.style().size();
         double lead = first ? prefix.width(size) : 0;
         double tail = last ? suffix.width(size) : 0;
-        double suffixX = Math.min(end + .35, right - tail);
+        double suffixX = Math.max(left, Math.min(end + .35, right - tail));
         // A long continuation can consume an entire short fragment. Move
         // words outward one row before sacrificing the line or either hook.
         boolean stackEnd = last && suffixX - .35 < span.x + .85;
         double to = last && !stackEnd ? suffixX - .35 : end;
         boolean stackStart = first && span.x + lead + .35 > to - .85;
         double from = first && !stackStart ? span.x + lead + .35 : span.x;
-        double extent = Math.max(span.x + lead, last ? suffixX + tail : end);
+        double extent = Math.min(right, Math.max(span.x + lead, last ? suffixX + tail : end));
         if (extent <= span.x) return;
         DirectionLine line = d.extension().line().fragment(span.first, closing);
         double half = Math.max(.325, .625 * Math.max(first ? prefix.height(size) : 0, last ? suffix.height(size) : 0));
@@ -190,19 +190,42 @@ final class ExtensionLines {
             ink.add(new ExtensionLine(d.extension().kind(), from, to, y, d.below(), span.first, closing != null,
                     List.of(), line));
         ranges.add(new Range(span.x, extent, y - above, y + below));
-        if (first) lineLabel(ink, ranges, d, prefix, span.x, lead, y, stackStart, top, height);
-        if (last) lineLabel(ink, ranges, d, suffix, suffixX, tail, y, stackEnd, top, height);
+        if (first) lineLabel(ink, ranges, d, prefix, span.x, lead, y, stackStart, left, right, top, height);
+        if (last) lineLabel(ink, ranges, d, suffix, suffixX, tail, y, stackEnd, left, right, top, height);
     }
 
     private static void lineLabel(List<Ink> ink, List<Range> ranges, Direction d, StyledText words,
-                                  double x, double width, double y, boolean stacked, double top, double height) {
-        double size = words.height(d.style().size());
-        if (stacked) {
-            double half = size * .625;
-            double limit = edge(ranges, x, x + width, d.below(), top, height);
-            y = d.below() ? limit + .35 + half : limit - .35 - half;
-            ranges.add(new Range(x, x + width, y - half, y + half));
+                                  double x, double width, double y, boolean stacked,
+                                  double left, double right, double top, double height) {
+        var style = d.style();
+        List<StyledText> rows = List.of();
+        // A continuation or end label may be wider than the entire system.
+        // Keep words together and scale only if even a single word cannot fit.
+        if (width > right - x && right > left) {
+            var lines = words.balancedWrap(right - left, style.size());
+            double widest = 0;
+            for (var row : lines) widest = Math.max(widest, row.width(style.size()));
+            if (widest > right - left) {
+                double scale = (right - left) / widest;
+                words = words.scaled(scale);
+                style = style.withSize(style.size() * scale);
+                lines = lines.stream().map(row -> row.scaled(scale)).toList();
+                widest = right - left;
+            }
+            if (lines.size() > 1) rows = lines;
+            width = widest;
+            x = Math.max(left, Math.min(x, right - width));
+            stacked = true;
         }
-        ink.add(new Label(Mark.EXTENSION, words, x, y + .375 * size, d.style()));
+        double size = words.height(style.size());
+        double leading = size * 1.25;
+        if (stacked) {
+            double depth = leading * Math.max(1, rows.size());
+            double limit = edge(ranges, x, x + width, d.below(), top, height);
+            double start = d.below() ? limit + .35 : limit - .35 - depth;
+            y = start + leading / 2;
+            ranges.add(new Range(x, x + width, start, start + depth));
+        }
+        ink.add(new Label(Mark.EXTENSION, words, x, y + .375 * size, style, rows, leading));
     }
 }

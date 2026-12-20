@@ -25,8 +25,12 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
 
     static List<Lyric> musicXml(Element note, LyricFonts.MusicXml fonts) {
         List<Lyric> result = new ArrayList<>();
+        // Verse visibility overrides the note's lyric setting, which in turn
+        // inherits the note's own visibility when print-lyric is absent.
+        boolean show = note.hasAttribute("print-lyric") ? "yes".equals(note.getAttribute("print-lyric"))
+                : !"no".equals(note.getAttribute("print-object"));
         for (Element node : children(note, "lyric")) {
-            if ("no".equals(node.getAttribute("print-object"))) continue;
+            if (node.hasAttribute("print-object") ? "no".equals(node.getAttribute("print-object")) : !show) continue;
             String verse = node.getAttribute("number");
             if (verse.isEmpty()) verse = node.getAttribute("name");
             if (verse.isEmpty()) verse = "1";

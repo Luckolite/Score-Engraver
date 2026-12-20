@@ -106,7 +106,26 @@ public final class HarmonyTest {
         String dominant = "<numeral><numeral-root text='V'>5</numeral-root></numeral><kind>dominant</kind>";
         String minor = "<numeral><numeral-root text='ii'>2</numeral-root></numeral><kind>minor</kind>";
         check("V7/ii", dominant + minor);
+        String local = "<numeral-key><numeral-fifths>-2</numeral-fifths><numeral-mode>major</numeral-mode></numeral-key>";
+        String applied = dominant.replace("</numeral>", local + "</numeral>") + "<inversion>1</inversion>" + minor;
+        var keyed = check("B♭: V65/ii", applied);
+        if (!keyed.get(2).getAttribute("x").equals(keyed.get(3).getAttribute("x")))
+            throw new AssertionError("Local key preserves figured inversion");
+        var numeric = check("B♭: 57", dominant.replace("text='V'", "text='5'").replace("</numeral>", local + "</numeral>"));
+        if (numeric.size() != 3 || !numeric.get(1).getTextContent().equals("5")
+                || Double.parseDouble(numeric.get(2).getAttribute("y")) >= Double.parseDouble(numeric.get(1).getAttribute("y")))
+            throw new AssertionError("Number chart extensions rise above the root");
+        check("♭6maj7", "<numeral><numeral-root>6</numeral-root><numeral-alter>-1</numeral-alter></numeral>"
+                + "<kind>major-seventh</kind>");
+        check("V65/ii", applied.replace("<numeral-key>", "<numeral-key print-object='no'>"));
+        check("f♯: V65/ii", applied.replace("-2", "3").replace("major", "harmonic minor"));
+        check("V7/b♭: ii", dominant + minor.replace("</numeral>", local.replace("-2", "-5")
+                .replace("major", "melodic minor") + "</numeral>"));
         check("V7/ii", "<function>V</function><kind>dominant</kind><function>ii</function><kind>minor</kind>");
+        if (check("57/G", dominant.replace("text='V'", "") + "<bass><bass-step>G</bass-step></bass>").size() != 4)
+            throw new AssertionError("Number chart with slash bass");
+        if (check("123", "<function>123</function><kind>major</kind>").size() != 1)
+            throw new AssertionError("Preserve unrelated numeric text");
         check("2m", minor.replace("text='ii'", "text='2'"));
         check("2m", minor.replace("text='ii'", ""));
         check("iiMin", minor.replace("<kind>", "<kind text='Min'>"));

@@ -41,7 +41,7 @@ final class LyricLayout {
         if (!active) return;
         for (var a : notes) {
             var event = bar.events().get(a.index());
-            if (!event.visible()) continue;
+            if (!event.visible() && event.style().lyrics().isEmpty()) continue;
             var time = start.plus(event.onset());
             if (event.step() != null && !event.grace())
                 items.add(new Item(a.x(), time, event.voice(), null));

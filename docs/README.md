@@ -356,6 +356,9 @@ and `Svg.render(scene, font)`.
   diagrams retain their end clearance. Beams and text use the full clef
   height, including octave numbers. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
+  [Clef registers](../examples/clef-registers.musicxml) include single and
+  double octave shifts. Hidden clefs and keys still determine note heights
+  and accidentals without consuming a column for the hidden sign.
   [Key changes](../examples/key-changes.musicxml) respect native keySigNaturals
   and MusicXML cancel placement on either side of the new key or before
   the barline. By default, a change to no sharps or flats prints naturals.
@@ -363,7 +366,8 @@ and `Svg.render(scene, font)`.
   its written octave. The accidental applies to that note name in every
   octave until the next key change.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
-  systems. Underlay tracks each staff, voice, verse and side of the staff
+  systems. A verse can override the note’s print-lyric setting, including
+  on an invisible note. Underlay tracks each staff, voice, verse and side of the staff
   separately. Chord diagrams have their own rows. During line breaking and
   justification, only labels in the same row need to clear one another.
   The [two-verse example](../examples/verses.musicxml) shows how the rows
@@ -477,7 +481,10 @@ and `Svg.render(scene, font)`.
   stems and beams. Simultaneous voices place articulations on the stem
   side unless the score specifies a side. Supported ornaments include
   turns, inverted and slashed turns, vertical turns in both orientations,
-  mordents and short and long inverted mordents. Their widths and heights
+  short and long mordents with approach and departure strokes, shakes
+  and Haydn ornaments. Delayed turns use the next attack in the same
+  voice or the barline. Soft accents, spiccato, stress and combined marks
+  use their own glyphs. Their widths and heights
   also inform slur clearance and text placement.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans. Longer phrases
@@ -531,7 +538,9 @@ and `Svg.render(scene, font)`.
   that form each stack. Unrecognized names keep their original text.
   [Functional harmony](../examples/functional-harmony.musicxml) prints
   explicit Roman functions such as V7/ii with stacked inversion figures.
-  Local numeral-key annotations remain unsupported.
+  [Number charts](../examples/number-chart.musicxml) raise chord extensions
+  above numeric roots. Local major and minor keys apply to their own
+  numeral group.
 * [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as
   searchable PDF text. Music symbols show plucking fingers, substitutions
   and alternate choices. These groups retain their label in the scene but
@@ -739,7 +748,9 @@ and `Svg.render(scene, font)`.
   vertical, slanted and double hooks and open or filled arrows appear only
   at the original endpoints. Continuation and end labels are independent
   of the opening words. Hiding the stroke retains its labels. A short line
-  can move its words to a separate row to preserve the hooks.
+  can move its words to a separate row to preserve the hooks. Labels
+  wider than the system wrap at word boundaries. A single oversized
+  word scales down to stay inside the margins.
   Native pedals and trills on the same staff
   still require nonoverlapping spans of each kind.
   [Pedal Study](../examples/pedal-study.musicxml) shows MusicXML damper and

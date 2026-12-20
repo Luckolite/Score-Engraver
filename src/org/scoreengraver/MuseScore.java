@@ -349,7 +349,8 @@ final class MuseScore {
                 case "Clef" -> {
                     track.showClef(cursor, number(item, "showCourtesyClef", 1) != 0);
                     String sign = interval(cursor).chromatic() != 0 ? text(item, "transposingClefType") : "";
-                    track.clef(cursor, clef(sign.isEmpty() ? text(item, "concertClefType") : sign));
+                    Clef clef = clef(sign.isEmpty() ? text(item, "concertClefType") : sign);
+                    track.clef(cursor, number(item, "visible", 1) == 0 ? clef.hide() : clef);
                 }
                 case "KeySig" -> {
                     track.showKey(cursor, number(item, "showCourtesySig", 1) != 0);
@@ -367,10 +368,16 @@ final class MuseScore {
         return switch (type) {
             case "PERC", "PERC2" -> Clef.of("percussion", 3, 0);
             case "TAB", "TAB4" -> Clef.of("TAB", 5, 0);
-            case "G", "G8va", "G8vb", "F", "F8va", "F8vb" ->
-                    Clef.of(type.substring(0, 1), type.startsWith("G") ? 2 : 4,
-                            type.endsWith("va") ? 1 : type.endsWith("vb") ? -1 : 0);
-            case "C1", "C2", "C3", "C4", "C5" -> Clef.of("C", type.charAt(1) - '0', 0);
+            case "G", "G8va", "G8vb", "G15ma", "G15mb", "F", "F8va", "F8vb", "F15ma", "F15mb" ->
+                    Clef.of(type.substring(0, 1), type.startsWith("G") ? 2 : 4, switch (type.substring(1)) {
+                        case "8va" -> 1;
+                        case "8vb" -> -1;
+                        case "15ma" -> 2;
+                        case "15mb" -> -2;
+                        default -> 0;
+                    });
+            case "G1", "F3", "F5", "C1", "C2", "C3", "C4", "C5" ->
+                    Clef.of(type.substring(0, 1), type.charAt(1) - '0', 0);
             default -> throw new SAXException("Unsupported clef " + type);
         };
     }
@@ -493,7 +500,8 @@ final class MuseScore {
         String name = text(note, "head");
         Notehead head = hit != null && (name.isEmpty() || name.equals("auto") || name.equals("custom")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
-                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
+                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null,
+                first && visible(chord) && visible(note) ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
                 NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group), beamShape);
     }
@@ -530,7 +538,7 @@ final class MuseScore {
                 case "ornamentTurnUp" -> "vertical-turn";
                 case "ornamentTurnUpS", "ornamentTurnUpInverted" -> "inverted-vertical-turn";
                 case "ornamentTremblement" -> "long-inverted-mordent";
-                default -> null;
+                default -> Articulations.nativeMark(type);
             };
             if (mark != null) result.add(Articulations.placed(mark, text(item, "direction")));
         }

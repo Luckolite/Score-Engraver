@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <work><work-title>Number Chart and Local Keys</work-title></work>
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef></attributes>
+      <harmony><numeral><numeral-root>5</numeral-root></numeral>
+        <kind>dominant</kind></harmony>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <harmony><numeral><numeral-root>2</numeral-root></numeral>
+        <kind>minor-seventh</kind></harmony>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+    </measure>
+    <measure number="2">
+      <harmony><numeral><numeral-root>4</numeral-root></numeral>
+        <kind>major-ninth</kind></harmony>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <harmony><numeral><numeral-root>6</numeral-root><numeral-alter>-1</numeral-alter></numeral>
+        <kind>major-seventh</kind></harmony>
+      <note><pitch><step>A</step><alter>-1</alter><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+    </measure>
+    <measure number="3">
+      <harmony><numeral><numeral-root>5</numeral-root>
+        <numeral-key><numeral-fifths>1</numeral-fifths><numeral-mode>major</numeral-mode></numeral-key></numeral>
+        <kind>dominant</kind></harmony>
+      <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <harmony><numeral><numeral-root text="IV">4</numeral-root>
+        <numeral-key><numeral-fifths>-2</numeral-fifths><numeral-mode>major</numeral-mode></numeral-key></numeral>
+        <kind>major</kind><inversion>1</inversion></harmony>
+      <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+    </measure>
+    <measure number="4">
+      <harmony><numeral><numeral-root text="vii">7</numeral-root>
+        <numeral-key><numeral-fifths>3</numeral-fifths><numeral-mode>harmonic minor</numeral-mode></numeral-key></numeral>
+        <kind>diminished-seventh</kind><inversion>2</inversion></harmony>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <harmony><numeral><numeral-root text="V">5</numeral-root>
+        <numeral-key><numeral-fifths>0</numeral-fifths><numeral-mode>major</numeral-mode></numeral-key></numeral>
+        <kind>dominant</kind><inversion>1</inversion><numeral><numeral-root text="ii">2</numeral-root></numeral>
+        <kind>minor</kind></harmony>
+      <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>2</duration><type>half</type></note>
+      <barline location="right"><bar-style>light-heavy</bar-style></barline>
+    </measure>
+  </part>
+</score-partwise>

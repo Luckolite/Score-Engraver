@@ -2037,7 +2037,9 @@ public final class Regression {
         MeterLabelTest.run();
         MeterDisplayTest.run();
         KeySignatureTest.run();
+        ClefDisplayTest.run();
         StringTechniqueTest.run();
+        OrnamentTest.run();
     }
 
     private static void compositeMeter() throws Exception {
@@ -2377,6 +2379,23 @@ public final class Regression {
                 + "<duration>1</duration><type>quarter</type>";
         String plain = "<measure>" + (note + "</note>").repeat(4) + "</measure>";
         String sung = plain.replaceFirst("</note>", "<lyric><text>Bright</text></lyric></note>");
+        String verse = """
+                <lyric number="1"><text>first</text></lyric>
+                <lyric number="2" print-object="yes"><text>second</text></lyric>
+                <lyric number="3" print-object="no"><text>third</text></lyric>
+                """;
+        for (String flags : List.of("print-lyric='no'", "print-object='no'",
+                "print-object='no' print-lyric='yes'", "print-lyric='yes'")) {
+            String example = plain.replaceFirst("<note>", "<note " + flags + ">")
+                    .replaceFirst("</note>", verse + "</note>");
+            var scene = Layout.engrave(parse(example), 104);
+            var printed = scene.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC)
+                    .map(Scene.Caption::text).toList();
+            check(printed.equals(flags.contains("print-lyric='yes'") ? List.of("first", "second")
+                    : List.of("second")), "lyric visibility overrides " + flags + printed);
+            check(scene.anchors().size() == 4, "hidden note keeps the lyric anchor");
+        }
         var instrumental = Layout.engrave(parse(plain.repeat(2)), 104).anchors();
         var vocal = Layout.engrave(parse(sung.repeat(2)), 104).anchors();
         for (int i = 0; i < vocal.size(); i++)
