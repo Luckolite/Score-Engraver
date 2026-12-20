@@ -129,7 +129,8 @@ final class ExtensionLines {
         var d = span.opening;
         var kind = d.extension().kind();
         DirectionLine line = d.extension().line();
-        if (kind == BRACKET) line = line.fragment(span.first, closed ? closing.line() : null);
+        if (kind == BRACKET || kind.family() == DASHES)
+            line = line.fragment(span.first, closed ? closing.line() : null);
         boolean text = span.first && !d.value().isBlank();
         double size = text ? d.content().height(d.style().size()) : 0;
         Symbol mark = Symbol.of(d.extension());
@@ -142,8 +143,8 @@ final class ExtensionLines {
         if (extent <= span.x) return;
         double depth = kind.family() == PEDAL ? PEDAL_DEPTH : text ? 1.25 * size : prefix > 0 ? mark.depth() : .65;
         double edge = edge(ranges, span.x, extent, d.below(), top, height);
-        double above = Math.max(depth / 2, line.above() + .06);
-        double below = Math.max(depth / 2, line.below() + .06);
+        double above = Math.max(depth / 2, line.above() + line.width() / 2);
+        double below = Math.max(depth / 2, line.below() + line.width() / 2);
         double y = d.below() ? edge + .7 + above : edge - .7 - below;
         double bottom = y + depth / 2;
         if (prefix > 0) {

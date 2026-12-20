@@ -103,7 +103,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private boolean clef() { return system || previous == null || !current.clef().equals(previous.clef()); }
-    private boolean meter() { return previous == null || !current.meter().equals(previous.meter()); }
+    private boolean meter() {
+        return !current.meter().hidden() && (previous == null || !current.meter().equals(previous.meter()));
+    }
     private boolean key() { return !tab && !current.clef().percussion() && (system || previous == null || current.fifths() != previous.fifths()); }
 
     private int cancellations() {
@@ -143,34 +145,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private double keyWidth() { return key() ? KEY_SLOT * (cancellations() + Math.abs(current.fifths())) : 0; }
     private double meterWidth() {
-        if (!meter()) return 0;
-        Meter value = current.meter();
-        if (value.symbol() == MeterSymbol.COMMON || value.symbol() == MeterSymbol.CUT) return 1.4 + advance("4");
-        String upper = numerator(value);
-        if (value.symbol() == MeterSymbol.SINGLE_NUMBER) return 1.4 + advance(upper);
-        if (value.symbol() == MeterSymbol.NOTE || value.symbol() == MeterSymbol.DOTTED_NOTE)
-            return 1.4 + Math.max(advance(noteNumerator(value)), 1.8);
-        if (value.parts().isEmpty())
-            return 1.4 + fractionWidth(upper, denominator(value), value.separator());
-        double width = 1.4 + (value.parts().size() - 1) * (advance('+') + .6);
-        for (MeterPart part : value.parts())
-            width += fractionWidth(numerator(0, part.groups()), Integer.toString(part.unit()), value.separator());
-        return width;
-    }
-
-    private static String numerator(Meter value) {
-        return value.label() == null ? numerator(value.beats(), value.groups()) : value.label().upper();
-    }
-
-    private static String denominator(Meter value) {
-        return value.label() == null ? Integer.toString(value.unit()) : value.label().lower();
-    }
-
-    private static String numerator(int beats, List<Integer> groups) {
-        if (groups.isEmpty()) return Integer.toString(beats);
-        var label = new java.util.StringJoiner("+");
-        for (int group : groups) label.add(Integer.toString(group));
-        return label.toString();
+        return meter() ? MeterLayout.width(current.meter()) : 0;
     }
 
     void draw(List<Ink> ink, double left, double top) {
@@ -217,91 +192,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private void drawMeter(List<Ink> ink, double x, double top) {
-        if (!meter()) return;
-        x -= meterInset();
-        double middle = top + height / 2;
-        Meter value = current.meter();
-        if (value.symbol() == MeterSymbol.COMMON || value.symbol() == MeterSymbol.CUT) {
-            ink.add(new Glyph(value.symbol() == MeterSymbol.COMMON ? 0xe08a : 0xe08b, x + .6, middle, 1));
-            return;
-        }
-        x += .6;
-        if (value.symbol() == MeterSymbol.SINGLE_NUMBER) {
-            String upper = numerator(value);
-            number(ink, upper, x + advance(upper) / 2, middle);
-            return;
-        }
-        if (value.symbol() == MeterSymbol.NOTE || value.symbol() == MeterSymbol.DOTTED_NOTE) {
-            drawNoteMeter(ink, x, middle, value);
-            return;
-        }
-        if (value.parts().isEmpty()) {
-            fraction(ink, numerator(value), denominator(value), value.separator(), x, middle);
-            return;
-        }
-        for (int i = 0; i < value.parts().size(); i++) {
-            if (i > 0) {
-                ink.add(new Glyph(0xe08d, x + .3, middle, 1));
-                x += advance('+') + .6;
-            }
-            MeterPart part = value.parts().get(i);
-            String upper = numerator(0, part.groups());
-            String lower = Integer.toString(part.unit());
-            fraction(ink, upper, lower, value.separator(), x, middle);
-            x += fractionWidth(upper, lower, value.separator());
-        }
-    }
-
-    private static String noteNumerator(Meter value) {
-        if (value.symbol() != MeterSymbol.DOTTED_NOTE) return numerator(value.beats(), value.groups());
-        return numerator(value.beats() / 3, value.groups().stream().map(n -> n / 3).toList());
-    }
-
-    private static void drawNoteMeter(List<Ink> ink, double x, double middle, Meter value) {
-        boolean dotted = value.symbol() == MeterSymbol.DOTTED_NOTE;
-        int unit = dotted ? value.unit() / 2 : value.unit();
-        int glyph = unit == 1 ? 0xeca2 : 0xeca4 + 2 * (Integer.numberOfTrailingZeros(unit) - 1);
-        double size = .52;
-        double width = (unit == 1 ? 1.84 : 1.36) * size;
-        double dot = dotted ? .6 : 0;
-        String upper = noteNumerator(value);
-        double center = x + Math.max(advance(upper), 1.8) / 2;
-        number(ink, upper, center, middle - 1);
-        double left = center - (width + dot) / 2;
-        double y = middle + (unit == 1 ? 1 : .75);
-        ink.add(new Glyph(glyph, left, y, size));
-        if (dotted) ink.add(new Glyph(0xecb7, left + width + .18, y, .85));
-    }
-
-    private static double fractionWidth(String upper, String lower, MeterSeparator separator) {
-        double a = advance(upper), b = advance(lower);
-        return switch (separator) {
-            case NONE, HORIZONTAL -> Math.max(a, b);
-            case ADJACENT -> a + b + .3;
-            case DIAGONAL, VERTICAL -> a + b + 1.15;
-        };
-    }
-
-    private static void fraction(List<Ink> ink, String upper, String lower, MeterSeparator separator,
-                                 double x, double middle) {
-        double width = fractionWidth(upper, lower, separator);
-        if (separator == MeterSeparator.NONE || separator == MeterSeparator.HORIZONTAL) {
-            double shift = separator == MeterSeparator.HORIZONTAL ? 1.15 : 1;
-            number(ink, upper, x + width / 2, middle - shift);
-            number(ink, lower, x + width / 2, middle + shift);
-            if (separator == MeterSeparator.HORIZONTAL)
-                ink.add(new Line(x, middle, x + width, middle, .15));
-            return;
-        }
-        double a = advance(upper), b = advance(lower);
-        boolean diagonal = separator == MeterSeparator.DIAGONAL;
-        double shift = diagonal ? .75 : 0;
-        number(ink, upper, x + a / 2, middle - shift);
-        number(ink, lower, x + width - b / 2, middle + shift);
-        double line = x + a + .575;
-        if (diagonal) ink.add(new Line(line - .45, middle + 1.55, line + .45, middle - 1.55, .15));
-        else if (separator == MeterSeparator.VERTICAL)
-            ink.add(new Line(line, middle - 1.45, line, middle + 1.45, .15));
+        if (meter()) MeterLayout.draw(ink, current.meter(), x - meterInset(), top + height / 2);
     }
 
     private static double keyHeight(Clef clef, int fifths, int i) {
@@ -311,39 +202,5 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (step > 9) step -= 7;
         if (step < 0) step += 7;
         return 4 - step * .5;
-    }
-
-    // Rounded Bravura advances in staff spaces keep adjacent digits clear.
-    private static double advance(char c) {
-        return switch (c) {
-            case '0', '4' -> 1.88;
-            case '1' -> 1.34;
-            case '2' -> 1.78;
-            case '3' -> 1.68;
-            case '5' -> 1.61;
-            case '6', '8', '9' -> 1.74;
-            case '7' -> 1.76;
-            case '+' -> 1.25;
-            case '(', ')' -> .55;
-            case '×' -> 1.75;
-            case '¼', '½', '¾', '⅓', '⅔' -> 1.8;
-            default -> 1.65;
-        };
-    }
-
-    private static double advance(String label) {
-        if (label.length() == 1) return 1.65;
-        double width = 0;
-        for (int i = 0; i < label.length(); i++) width += advance(label.charAt(i));
-        return width;
-    }
-
-    private static void number(List<Ink> ink, String label, double center, double y) {
-        double x = center - advance(label) / 2;
-        for (int i = 0; i < label.length(); i++) {
-            char c = label.charAt(i);
-            ink.add(new Glyph(MeterLabel.glyph(c), x, y, 1));
-            x += advance(c);
-        }
     }
 }

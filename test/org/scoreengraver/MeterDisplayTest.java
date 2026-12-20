@@ -1,0 +1,100 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+
+/** Display-only changes must not alter the primary metrical grid. */
+final class MeterDisplayTest {
+    public static void main(String[] args) throws Exception { run(); }
+
+    static void run() throws Exception {
+        var score = ScoreFiles.read(Path.of("examples/dual-meters.musicxml"));
+        var bars = score.staves().get(0);
+        var relations = AlternateMeter.Relation.values();
+        check(bars.size() == relations.length, "meter example coverage");
+        for (int i = 0; i < bars.size(); i++) {
+            Meter m = bars.get(i).opening().meter();
+            var alt = m.alternate();
+            check(m.beats() == 3 && m.unit() == 4 && m.duration().equals(new Time(3, 1)), "primary pulse");
+            check(alt.relation() == relations[i] && alt.meter().beats() == 6 && alt.meter().unit() == 8,
+                    "secondary fraction and relationship");
+            var ink = draw(m);
+            int relation = switch (alt.relation()) {
+                case PARENTHESES -> 0xe094;
+                case HYPHEN -> 0xe090;
+                case EQUALS -> 0xe08f;
+                case SLASH -> 0xe08e;
+                default -> 0;
+            };
+            if (relation != 0) check(has(ink, relation), "relation glyph");
+            if (i == 0) check(has(ink, 0xe095), "closing parenthesis");
+            if (i == 1) check(ink.stream().filter(Scene.Line.class::isInstance).count() == 6, "both brackets");
+            if (i == 2) check(has(ink, 0xeca6) && has(ink, 0xecb7), "secondary dotted beat");
+            check(MeterLayout.width(m) > MeterLayout.width(new Meter(3, 4)) + MeterLayout.width(alt.meter()) - 1,
+                    "layout reserves both fractions");
+        }
+
+        inheritedVisibility();
+        Meter hidden = read("<time print-object='no'><beats>5</beats><beat-type>8</beat-type></time>");
+        check(hidden.hidden() && hidden.duration().equals(new Time(5, 2)), "invisible fraction still controls time");
+        check(draw(hidden).size() == 1, "only the opening clef is visible");
+        var prior = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
+        var change = new Signatures(prior, new Signature(prior.clef(), 0, hidden), false, 4, false);
+        check(change.width() == 0, "hidden time consumes no column");
+        check(draw(read("<time><senza-misura/></time>")).size() == 1, "no false common meter in free time");
+        Meter nativeHidden = read("<TimeSig><visible>0</visible><sigN>5</sigN><sigD>8</sigD></TimeSig>");
+        check(nativeHidden.equals(hidden), "native hidden time");
+        var mixed = read("<time><beats>3</beats><beat-type>4</beat-type><interchangeable separator='diagonal'>"
+                + "<beats>1+2</beats><beat-type>8</beat-type><beats>1</beats><beat-type>4</beat-type>"
+                + "</interchangeable></time>");
+        check(mixed.duration().equals(new Time(3, 1)) && mixed.alternate().meter().parts().size() == 2
+                && has(draw(mixed), 0xe08d), "the alternate composite does not override timing");
+        var shortBeat = draw(read("<time symbol='note'><beats>3</beats><beat-type>1024</beat-type></time>"));
+        check(shortBeat.stream().anyMatch(i -> i instanceof Scene.Glyph g && g.code() == 0xecb6
+                && g.y() + 6.98 * g.scale() <= 4.001), "shortest flag fits inside the staff");
+    }
+
+    private static void inheritedVisibility() throws Exception {
+        String note = "<note><rest measure='yes'/><duration>5</duration></note>";
+        String meter = "<beats>5</beats><beat-type>8</beat-type></time></attributes>";
+        String xml = "<score-partwise><part><measure><attributes><divisions>2</divisions></attributes>"
+                + note + "</measure><measure><attributes><time print-object='no'>" + meter + note
+                + "</measure><measure><print new-system='yes'/>" + note
+                + "</measure><measure><attributes><time>" + meter + note + "</measure></part></score-partwise>";
+        var score = MusicXml.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+        var bars = score.staves().get(0);
+        check(bars.get(2).opening().meter().hidden() && bars.get(2).opening().meter().duration().equals(new Time(5, 2)),
+                "an inherited hidden fraction survives a new system");
+        check(Signatures.Boundary.at(score, 1, true).time() == 0 && Signatures.Boundary.at(score, 2, true).time() == 0,
+                "no courtesy signature for a hidden change");
+        check(Signatures.Boundary.at(score, 3, false).time() > 0, "explicit restatement restores the meter");
+        var ink = Layout.engrave(score, 110).ink();
+        check(ink.stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe085).count() == 1,
+                "only the visible restatement prints");
+    }
+
+    private static Meter read(String xml) throws Exception {
+        var e = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var prior = new Meter(4, 4);
+        return e.getTagName().equals("time") ? MeterReader.musicXml(e, prior) : MeterReader.nativeScore(e, prior);
+    }
+
+    private static List<Scene.Ink> draw(Meter m) {
+        var ink = new ArrayList<Scene.Ink>();
+        var sign = new Signature(Clef.of("G", 2, 0), 0, m);
+        new Signatures(null, sign, true, 4, false).draw(ink, 0, 0);
+        return ink;
+    }
+
+    private static boolean has(List<Scene.Ink> ink, int code) {
+        return ink.stream().anyMatch(i -> i instanceof Scene.Glyph g && g.code() == code);
+    }
+
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+}

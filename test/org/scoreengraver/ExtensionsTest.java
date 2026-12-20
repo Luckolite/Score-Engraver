@@ -102,7 +102,59 @@ final class ExtensionsTest {
         require(pair.get(1).line().stroke().ink() == .7 && pair.get(1).line().stroke().gap() == .4);
     }
 
+    private static void nativeLines(Path file) throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>";
+        String source = """
+                <museScore version="4.00"><Score><Style>
+                  <textLineHookHeight>1.25</textLineHookHeight><textLineLineWidth>0.18</textLineLineWidth>
+                </Style><Staff><Measure><voice>
+                  <Spanner type="TextLine"><TextLine><beginHookType>1</beginHookType>
+                    <beginHookHeight>-1.5</beginHookHeight><endHookType>5</endHookType>
+                    <beginText>dolce</beginText></TextLine>
+                    <next><location><fractions>1/2</fractions></location></next></Spanner>
+                  %s
+                  <Spanner type="TextLine"><TextLine><lineStyle>dotted</lineStyle>
+                    <beginHookType>2</beginHookType><endHookType>3</endHookType><endHookHeight>0.4</endHookHeight>
+                    </TextLine><next><location><fractions>1/2</fractions></location></next></Spanner>
+                  %s
+                  <Spanner type="TextLine"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+                  %s
+                  <Spanner type="TextLine"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+                  <Spanner type="TextLine"><TextLine><placement>below</placement>
+                    <lineStyle>dashed</lineStyle><dashLineLen>5</dashLineLen><dashGapLen>3</dashGapLen>
+                    <beginHookType>4</beginHookType><endHookType>1</endHookType></TextLine>
+                    <next><location><measures>1</measures><fractions>-1/2</fractions></location></next></Spanner>
+                  %s
+                </voice><LayoutBreak><subtype>page</subtype></LayoutBreak></Measure><Measure><voice>
+                  %s
+                  <Spanner type="TextLine"><prev><location><measures>-1</measures>
+                    <fractions>1/2</fractions></location></prev></Spanner>
+                  %s
+                </voice></Measure></Staff></Score></museScore>
+                """.formatted(chord, chord, chord, chord, chord, chord.repeat(3));
+        Files.writeString(file, source);
+        var pages = Layout.pages(ScoreFiles.read(file), 120, 100);
+        require(pages.size() == 2);
+        var first = pages.get(0).scene();
+        var spans = lines(first);
+        require(spans.size() == 3 && lines(pages.get(1).scene()).size() == 1);
+        var solid = spans.get(0);
+        var dots = spans.get(1);
+        require(solid.line().start().up() == 1.5 && solid.line().end().arrow());
+        require(Math.abs(solid.endX() - first.anchors().get(2).x()) < 1e-6);
+        require(Math.abs(dots.endX() - first.anchors().get(3).x()) < 1e-6);
+        require(dots.line().start().inset() == .5 && dots.line().stroke().cap() == StrokePattern.Cap.ROUND);
+        require(dots.line().end().up() == .4 && dots.line().end().down() == .4);
+        var before = spans.get(2).line();
+        var after = lines(pages.get(1).scene()).get(0).line();
+        require(before.start().arrow() && before.start().inset() > 0 && before.end().equals(DirectionLine.End.NONE));
+        require(after.start().equals(DirectionLine.End.NONE) && after.end().up() == 1.25);
+        require(after.width() == .18 && after.stroke().equals(before.stroke()));
+        require(Math.abs(after.stroke().ink() - .9) < 1e-6 && Math.abs(after.stroke().gap() - .54) < 1e-6);
+    }
+
     static void run(Path file) throws Exception {
+        nativeLines(file);
         brackets(file);
         pedalStudy(file);
         String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><type>half</type>";

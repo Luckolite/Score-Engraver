@@ -124,7 +124,8 @@ final class Expressions {
             Mark mark = item.direction.mark();
             if (mark == BREATH)
                 Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
-            else if (mark == LEGATO || mark == OPEN_STRING || mark == FINGERING || mark == BOW || Fermata.isHold(mark))
+            else if (mark == LEGATO || mark == OPEN_STRING || mark == FINGERING || mark == BOW
+                    || mark == STRING_TECHNIQUE || Fermata.isHold(mark))
                 technique(ink, ranges, item, top, height);
         }
         // Octave lines hug the notes. Chord names and other text sit outside them.
@@ -154,7 +155,7 @@ final class Expressions {
                     else above = sign;
                 }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
+                case BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));
                 }
@@ -237,6 +238,7 @@ final class Expressions {
                     }
                     double ascent = switch (d.mark()) {
                         case TEMPO -> 2.75;
+                        case HARMONY -> HarmonyLayout.ASCENT;
                         default -> Math.max(1.65, .8 * size);
                     };
                     ranges.add(new Range(x - .25, x + width + .25, y - Math.max(ascent, beatHeight), y + span + Math.max(.65, .25 * size)));
@@ -274,24 +276,16 @@ final class Expressions {
 
     private static void technique(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {
         Direction d = item.direction;
-        if (d.mark() == OPEN_STRING) {
-            double edge = edge(ranges, item.x - .55, item.x + .55, d.below(), top, height);
-            double y = d.below() ? edge + 1.22 : edge - .42;
-            ink.add(new Glyph(0xe614, item.x - .4, y, 1));
-            ranges.add(new Range(item.x - .4, item.x + .4, y - .8, y));
-            return;
-        }
+        if (StringTechnique.draw(ink, ranges, d, item.x, top, height)) return;
         boolean finger = d.mark() == FINGERING || d.mark() == LEGATO;
-        Fermata hold = Fermata.isHold(d.mark()) ? Fermata.shape(d.value()) : null;
-        boolean up = d.value().equals("up-bow");
-        double width = finger ? d.value().length() * .92 : hold != null ? hold.width : up ? 1 : 1.25;
+        Fermata hold = finger ? null : Fermata.shape(d.value());
+        double width = finger ? d.value().length() * .92 : hold.width;
         double x = item.x - width / 2;
-        double size = finger ? 1.48 : hold != null ? hold.height : up ? 2 : 1.28;
+        double size = finger ? 1.48 : hold.height;
         double limit = edge(ranges, x, x + width, d.below(), top, height);
         double y = d.below() ? limit + .42 : limit - .42 - size;
         if (finger) ink.add(new Label(d.mark(), d.value(), x, y + 1.25));
-        else if (hold != null) ink.add(hold.glyph(x, y, d.below()));
-        else ink.add(new Glyph(up ? 0xe612 : 0xe610, x, y + size, 1));
+        else ink.add(hold.glyph(x, y, d.below()));
         ranges.add(new Range(x, x + width, y, y + size));
     }
 
@@ -318,7 +312,7 @@ final class Expressions {
         if (!line.runs().isEmpty()) return line.width(d.style().size());
         int length = line.value().length();
         return switch (d.mark()) {
-            case HARMONY -> 1.25 * length;
+            case HARMONY -> HarmonyLayout.width(line.value());
             case TEMPO -> 1.1 * length;
             case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> line.width(textSize(d));
             default -> .86 * length;

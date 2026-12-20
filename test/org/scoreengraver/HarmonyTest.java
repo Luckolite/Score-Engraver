@@ -2,13 +2,15 @@ package org.scoreengraver;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.w3c.dom.Element;
 import static org.scoreengraver.Score.Mark.HARMONY;
 
 /** Exercise MusicXML chord spelling through the public reader, layout and SVG output. */
 public final class HarmonyTest {
     private HarmonyTest() {}
 
-    private static void check(String expected, String harmony) throws Exception {
+    private static List<Element> check(String expected, String harmony) throws Exception {
         String source = """
                 <score-partwise version="4.0">
                   <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
@@ -21,13 +23,39 @@ public final class HarmonyTest {
         var scene = Layout.engrave(score, 100);
         var labels = scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
                 .filter(l -> l.mark() == HARMONY).map(Scene.Label::value).toList();
-        if (!labels.equals(java.util.List.of(expected)) || !Svg.render(scene, new byte[0]).contains(expected))
-            throw new AssertionError(expected + " vs " + labels);
+        var svg = Svg.render(scene, new byte[0]);
+        var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var runs = Xml.children(root, "text").stream()
+                .filter(e -> e.getAttribute("style").contains("sans-serif")).toList();
+        var text = new StringBuilder();
+        for (var run : runs) text.append(run.getTextContent());
+        if (!labels.equals(List.of(expected)) || !text.toString().equals(expected))
+            throw new AssertionError(expected + " vs " + labels + " and SVG " + text);
+        return runs;
     }
 
     public static void main(String[] args) throws Exception {
         String c = "<root><root-step>C</root-step></root>";
         String sharp = "<root><root-step>C</root-step><root-alter>1</root-alter></root>";
+        var split = check("C♯m7/G♭", sharp + """
+                <kind>minor-seventh</kind><bass><bass-step>G</bass-step><bass-alter>-1</bass-alter></bass>
+                """);
+        if (!split.stream().map(Element::getTextContent).toList().equals(List.of("C", "♯", "m", "7", "/", "G", "♭")))
+            throw new AssertionError("Chord spelling and inversion");
+        double rootY = Double.parseDouble(split.get(0).getAttribute("y"));
+        double previous = Double.NEGATIVE_INFINITY;
+        for (var run : split) {
+            double x = Double.parseDouble(run.getAttribute("x"));
+            double y = Double.parseDouble(run.getAttribute("y"));
+            boolean raised = List.of("♯", "♭", "7").contains(run.getTextContent());
+            if (x <= previous || (raised ? y >= rootY : y != rootY))
+                throw new AssertionError("Accidental, extension and inversion baselines");
+            previous = x;
+        }
+        if (check("C6/9", c + "<kind text='6/9'>other</kind>").size() != 2)
+            throw new AssertionError("Combined sixth and ninth");
+        if (check("Chorus", c + "<kind text='horus'>other</kind>").size() != 1)
+            throw new AssertionError("Authored words remain intact");
         check("C♯/E♯", sharp + "<kind>major</kind><inversion>1</inversion>");
         check("Cdim7/B♭♭", c + "<kind>diminished-seventh</kind><inversion>3</inversion>");
         check("C7♭5/G♭", c + """
@@ -59,6 +87,16 @@ public final class HarmonyTest {
                 + "<kind>minor</kind><inversion>1</inversion>");
         check("N.C.", c + "<kind>none</kind>");
         check("C(+0.5)m", "<root><root-step>C</root-step><root-alter>0.5</root-alter></root><kind>minor</kind>");
+        String name = "C♯m7/G♯";
+        var frame = new FretDiagram(1, 4, List.of(FretDiagram.Marker.NONE, FretDiagram.Marker.NONE), List.of(), List.of());
+        var diagram = new Scene.Diagram(20, 10, name, frame);
+        var scene = new Scene(40, 30, List.of(diagram), List.of());
+        var svg = Svg.render(scene, new byte[0]);
+        var document = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var label = Xml.children(document, "text").get(0);
+        if (!label.getTextContent().equals("C")
+                || Math.abs(Double.parseDouble(label.getAttribute("x")) + frame.halfWidth(name) - diagram.x()) > 1e-6)
+            throw new AssertionError("Fret diagram chord centering");
         System.out.println("Harmony checks passed");
     }
 }

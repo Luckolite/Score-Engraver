@@ -67,7 +67,7 @@ public final class Reference {
             if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
             if (code >= 0xe4ce && code <= 0xe4d5) return "Breath";
             if (code >= 0xe4c0 && code <= 0xe4cd || code == 0xe4d6) return "Fermata";
-            if (code == 0xe610 || code == 0xe612 || code == 0xe614) return "Articulation";
+            if (StringTechnique.isSign(code)) return "Articulation";
             if (g.noteAccidental()) return "Accidental";
             if (code == 0xe1e7) return "NoteDot";
             if (code == 0xe650 || code == 0xe655) return "PedalSegment";

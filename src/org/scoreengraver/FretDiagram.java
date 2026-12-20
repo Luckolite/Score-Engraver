@@ -43,7 +43,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
 
     double halfWidth(String name) {
-        return Math.max(gridWidth() / 2 + sideBearing(), TextMetrics.ems(name) * 1.1);
+        return Math.max(gridWidth() / 2 + sideBearing(), HarmonyLayout.width(name) / 2);
     }
     double gridTop(String name) { return (name.isBlank() ? 0 : 2.5) + (horizontal ? .5 : 1.2); }
     double height(String name) {

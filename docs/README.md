@@ -333,6 +333,11 @@ and `Svg.render(scene, font)`.
   symbols and all five fraction separators are shown in the
   [meter display example](../examples/meter-display.musicxml). These
   presentation settings leave the metrical fraction and event timing intact.
+  [Interchangeable meters](../examples/dual-meters.musicxml) pair a primary
+  signature with an alternate display. The primary signature governs timing.
+  Hidden signatures keep their timing without printing a warning or opening
+  symbol. Empty senza-misura entries suppress the signature and retain the
+  previous timing grid. Free-time playback is outside this support.
   Native MuseScore single-number signatures are also recognized. In the
   display example, MuseScore 4.7.5 preserved the first
   single number but did not preserve the note symbols or separators.
@@ -512,7 +517,13 @@ and `Svg.render(scene, font)`.
   symbols while retaining their rhythmic anchors.
 * Harmony displays MusicXML chord kinds, symbols, degree modifications and
   inversions. An explicit bass takes precedence over an inferred bass.
-  Multiple chord groups appear side by side, with degrees on the same baseline.
+  [Chord symbols](../examples/chord-symbols.musicxml) share spacing between
+  the staff and fret diagrams. HarmonyLayout raises accidentals and extensions
+  while keeping the root and slash bass aligned. Multiple groups appear side
+  by side. Unrecognized names keep their original text.
+* [StringTechnique](../examples/string-techniques.musicxml) uses the music
+  font for bowing, harmonics, thumb position, snap pizzicato and stopped
+  notes. An open string and a harmonic on the same note can share a circle.
 * DrumMap reads staff positions, stem directions and notehead shapes from
   MuseScore instrument definitions. Kit changes use the active map across all
   voices, with line positions relative to each staff. Clefs follow explicit
@@ -705,8 +716,11 @@ and `Svg.render(scene, font)`.
   slanted pedal hooks at one beat become a single change notch.
   ExtensionLines tracks numbered MusicXML spans per staff. It reserves space
   around the music, prints the label once and carries the line through system
-  and page breaks. A wavy-line stop includes the attached note. Native spans
-  of the same kind on a staff must be nonoverlapping.
+  and page breaks. A wavy-line stop includes the attached note. Native
+  text lines use linked musical locations to pair overlapping spans. Their
+  vertical, slanted and double hooks and open or filled arrows appear only
+  at the original endpoints. Native pedals and trills on the same staff
+  still require nonoverlapping spans of each kind.
   [Pedal Study](../examples/pedal-study.musicxml) shows MusicXML damper and
   sostenuto signs in full and abbreviated forms. A release star can replace
   the closing hook. Discontinue and resume leave the line open without a
@@ -835,8 +849,8 @@ ending at the next downbeat close on the preceding system. The library
 check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
 fragments, plus one let-ring arc. No final-bar ties remained open.
 The audit also checks pedal, trill and text line fragments.
-The private library had none of these three types. Six additional test
-inputs covered eleven pedal, two trill and thirteen text line fragments.
+The private library had none of these three types. Seven additional test
+inputs covered eleven pedal, three trill and seventeen text line fragments.
 Counts alone cannot verify the shape or location of each span.
 
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur

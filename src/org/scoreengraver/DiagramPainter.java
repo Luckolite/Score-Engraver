@@ -15,7 +15,7 @@ final class DiagramPainter {
         double top = box.top() + frame.gridTop(box.name());
         double bottom = top + frame.gridHeight();
         if (!box.name().isBlank())
-            pen.text(box.name(), box.x(), box.top() + 1.8, Align.CENTER, new Type(Face.SANS, 2.15, false, false), false);
+            HarmonyLayout.draw(pen, box.name(), box.x(), box.top() + HarmonyLayout.ASCENT, Align.CENTER);
         // Rotate only the fretboard. Chord names, position numbers and fingers stay upright.
         if (frame.horizontal()) {
             pen.rotate(left, bottom, -Math.PI / 2);

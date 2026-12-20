@@ -130,7 +130,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
+    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line) {
@@ -269,7 +269,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum MeterSeparator { NONE, HORIZONTAL, DIAGONAL, VERTICAL, ADJACENT }
 
     public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
-                        MeterSeparator separator, MeterLabel label) {
+                        MeterSeparator separator, MeterLabel label, boolean hidden, AlternateMeter alternate) {
+        public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
+                     MeterSeparator separator, MeterLabel label) {
+            this(beats, unit, symbol, groups, parts, separator, label, false, null);
+        }
         public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
                      MeterSeparator separator) {
             this(beats, unit, symbol, groups, parts, separator, null);

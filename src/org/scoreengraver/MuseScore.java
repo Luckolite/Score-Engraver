@@ -318,13 +318,18 @@ final class MuseScore {
                         cursor = cursor.plus(duration);
                     }
                     default -> {
-                        if (!recording) annotation(item, cursor);
+                        if (!recording) annotation(item, cursor, id);
                     }
                 }
             }
         }
 
-        private void annotation(Element item, Time cursor) throws SAXException {
+        private void annotation(Element item, Time cursor, String voice) throws SAXException {
+            if (item.getTagName().equals("Spanner") && item.getAttribute("type").equals("TextLine")) {
+                spanners.textLine(item, staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, directions,
+                        directionStyle.lines());
+                return;
+            }
             switch (item.getTagName()) {
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
                 case "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->

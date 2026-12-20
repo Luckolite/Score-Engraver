@@ -27,43 +27,62 @@ final class NativeSpanners {
 
     private record Open(int id, Point start, Point end) {}
     private record Link(Point start, Point end) {}
-    private final Map<Link, Integer> crossTrack = new HashMap<>();
-    private final Map<Integer, List<Open>> tracks = new HashMap<>();
-    private int sequence;
+    private final Links slurs = new Links();
+    private final Links textLines = new Links();
     Map<Element, List<Endpoint>> legacySlurs = Map.of();
 
-    // Each voice is stored separately. Either end of a cross-track slur
-    // can arrive first, so use its directed pair of musical locations.
-    private int link(Point start, Point end) {
-        return crossTrack.computeIfAbsent(new Link(start, end), key -> ++sequence);
-    }
+    private static final class Links {
+        private final Map<Link, Integer> crossTrack = new HashMap<>();
+        private final Map<Integer, List<Open>> tracks = new HashMap<>();
+        private int sequence;
 
-    private int begin(Point start, Point end) {
-        if (end != null && start.track != end.track) return link(start, end);
-        var slur = new Open(++sequence, start, end);
-        tracks.computeIfAbsent(start.track, key -> new ArrayList<>()).add(slur);
-        return slur.id;
-    }
-
-    private int finish(Point end, Point start) {
-        if (start != null && start.track != end.track) return link(start, end);
-        var open = tracks.get(end.track);
-        if (open == null || open.isEmpty()) return ++sequence;
-        // Prefer reciprocal links, then a single matching location. Older
-        // exports without locations retain the usual innermost-first order.
-        int best = -1, matches = -1;
-        for (int i = open.size() - 1; i >= 0; i--) {
-            var candidate = open.get(i);
-            // A new start may precede an incoming stop on the same chord.
-            if (candidate.start.equals(end)) continue;
-            int score = (candidate.start.equals(start) ? 1 : 0) + (end.equals(candidate.end) ? 1 : 0);
-            if (score > matches) {
-                best = i;
-                matches = score;
-                if (matches == 2) break;
-            }
+        // Each voice is stored separately. Either end of a cross-track span
+        // can arrive first, so use its directed pair of musical locations.
+        private int link(Point start, Point end) {
+            return crossTrack.computeIfAbsent(new Link(start, end), key -> ++sequence);
         }
-        return best < 0 ? ++sequence : open.remove(best).id;
+
+        private int begin(Point start, Point end) {
+            if (end != null && start.track != end.track) return link(start, end);
+            var span = new Open(++sequence, start, end);
+            tracks.computeIfAbsent(start.track, key -> new ArrayList<>()).add(span);
+            return span.id;
+        }
+
+        private int finish(Point end, Point start) {
+            if (start != null && start.track != end.track) return link(start, end);
+            var open = tracks.get(end.track);
+            if (open == null || open.isEmpty()) return ++sequence;
+            // Prefer reciprocal links, then a single matching location. Older
+            // exports without locations retain the usual innermost-first order.
+            int best = -1, matches = -1;
+            for (int i = open.size() - 1; i >= 0; i--) {
+                var candidate = open.get(i);
+                // A new start may precede an incoming stop on the same chord.
+                if (candidate.start.equals(end)) continue;
+                int score = (candidate.start.equals(start) ? 1 : 0) + (end.equals(candidate.end) ? 1 : 0);
+                if (score > matches) {
+                    best = i;
+                    matches = score;
+                    if (matches == 2) break;
+                }
+            }
+            return best < 0 ? ++sequence : open.remove(best).id;
+        }
+    }
+
+    void textLine(Element item, int track, int bar, Time time, List<Direction> out, DirectionLine.Defaults defaults)
+            throws SAXException {
+        var here = new Point(track, bar, time, 0);
+        for (var prev : children(item, "prev")) {
+            int id = textLines.finish(here, here.relative(prev));
+            ExtensionReader.closeTextLine(time, out, Integer.toString(id));
+        }
+        for (var line : children(item, "TextLine")) {
+            var next = children(item, "next");
+            int id = textLines.begin(here, next.isEmpty() ? null : here.relative(next.get(0)));
+            ExtensionReader.openTextLine(line, time, out, Integer.toString(id), defaults);
+        }
     }
 
     List<Endpoint> read(Element chord, Element note, int track, int bar, Time time, int grace) throws SAXException {
@@ -119,11 +138,11 @@ final class NativeSpanners {
             boolean slur = type == CurveKind.SLUR;
             Point here = slur ? new Point(track, bar, time, grace) : null;
             for (var prev : children(span, "prev")) {
-                int id = slur ? finish(here, here.relative(prev)) : 1;
+                int id = slur ? slurs.finish(here, here.relative(prev)) : 1;
                 result.add(new Endpoint(type, false, id, 0));
             }
             for (var next : children(span, "next")) {
-                int id = slur ? begin(here, here.relative(next)) : 1;
+                int id = slur ? slurs.begin(here, here.relative(next)) : 1;
                 result.add(new Endpoint(type, true, id, direction, slide, "", null, stroke, 0, placement));
             }
         }

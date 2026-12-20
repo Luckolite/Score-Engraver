@@ -89,12 +89,25 @@ final class ExtensionReader {
         return !"no".equals(item.getAttribute("print-object"));
     }
 
+    static void closeTextLine(Time time, List<Direction> out, String number) {
+        add(out, time, DASHES, END, number, false, null);
+    }
+
+    static void openTextLine(Element span, Time time, List<Direction> out, String number, DirectionLine.Defaults defaults) {
+        if (number(span, "visible", 1) == 0) return;
+        boolean below = text(span, "placement").equals("below");
+        var style = defaults.line(span, below);
+        var kind = style.stroke().solid() ? SOLID : DASHES;
+        var base = TextStyle.standard(Mark.WORDS);
+        var label = new Direction(time, Mark.WORDS, NativeText.read(span, "beginText", base), below, base, -1, null);
+        add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT, style), below, label);
+    }
+
     static void nativeSpan(Element item, Time time, List<Direction> out) {
         String type = item.getAttribute("type");
         Extension.Kind family = switch (type) {
             case "Pedal" -> PEDAL;
             case "Trill" -> TRILL;
-            case "TextLine" -> DASHES;
             default -> null;
         };
         if (family == null) return;
@@ -110,11 +123,6 @@ final class ExtensionReader {
                 if (hook == 2 && replaceRelease(out, time)) continue;
                 if (number(span, "lineVisible", 1) == 0) kind = PEDAL_SIGNS;
                 else if (hook != 0) kind = PEDAL_HOOK;
-            } else if (family == DASHES) {
-                String style = text(span, "lineStyle");
-                if (!style.equals("dashed") && !style.equals("2")) kind = SOLID;
-                var base = TextStyle.standard(Mark.WORDS);
-                label = new Direction(time, Mark.WORDS, NativeText.read(span, "beginText", base), below, base, -1, null);
             } else if (text(span, "subtype").equals("prallprall")) kind = WAVE;
             add(out, time, kind, START, "", below, label);
         }

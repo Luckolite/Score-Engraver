@@ -110,9 +110,8 @@ final class Directions {
                     if ("no".equals(mark.getAttribute("print-object"))) continue;
                     String placement = mark.getAttribute("placement");
                     switch (mark.getTagName()) {
-                        case "open-string" -> add(result, time, OPEN_STRING, "open", placement);
                         case "fingering", "pluck" -> add(result, time, FINGERING, mark.getTextContent(), placement);
-                        case "up-bow", "down-bow" -> add(result, time, BOW, mark.getTagName(), placement);
+                        default -> StringTechnique.musicXml(mark, time, result, start);
                     }
                 }
             }
@@ -120,12 +119,12 @@ final class Directions {
         attach(result, start, eventIndex);
     }
 
-    record NativeStyle(TextStyle rehearsal, boolean octaveNumbers) {
-        static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false);
+    record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines) {
+        static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false, DirectionLine.Defaults.PLAIN);
 
         static NativeStyle read(Element styles) {
             boolean numbers = children(styles, "Style").stream().anyMatch(s -> number(s, "ottavaNumbersOnly", 0) != 0);
-            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers);
+            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles));
         }
     }
 
@@ -149,10 +148,11 @@ final class Directions {
                 } else if (subtype.startsWith("fermata") || item.getTagName().equals("Fermata")) {
                     Direction hold = Fermata.nativeMark(item, subtype, placement, time);
                     if (!result.contains(hold)) result.add(hold);
-                } else if (subtype.equals("brassMuteOpen") || subtype.equals("stringsOpenString"))
+                } else if (subtype.equals("stringsOpenString"))
                     add(result, time, OPEN_STRING, "open", placement);
                 else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
                     add(result, time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", placement);
+                else StringTechnique.nativeItem(item, time, result);
             }
             case "Dynamic" -> add(result, time, DYNAMIC, text(item, "subtype"), placement);
             case "InstrumentChange" -> {

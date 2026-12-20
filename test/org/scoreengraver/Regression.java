@@ -2010,6 +2010,8 @@ public final class Regression {
                     "native meter form and custom label fallback");
         }
         MeterLabelTest.run();
+        MeterDisplayTest.run();
+        StringTechniqueTest.run();
     }
 
     private static void compositeMeter() throws Exception {

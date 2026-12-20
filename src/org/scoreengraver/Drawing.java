@@ -151,19 +151,19 @@ abstract class Drawing {
             case DASHES, SOLID, BRACKET -> {
                 DirectionLine style = e.line();
                 double arrow = Math.min(.85, (endX - x) / 2);
-                double from = style.start().arrow() ? x + arrow * .65 : x;
-                double to = style.end().arrow() ? endX - arrow * .65 : endX;
+                double from = x + lineInset(style.start(), arrow);
+                double to = endX - lineInset(style.end(), arrow);
                 if (style.wavy()) wave("TextLine", from, y, to, y, 1.15, .72);
                 else {
                     var stroke = style.end().equals(DirectionLine.End.NONE)
                             ? style.stroke() : style.stroke().fitted(to - from);
-                    begin("TextLine", .12, false, stroke);
+                    begin("TextLine", style.width(), false, stroke);
                     move(from, y);
                     line(to, y);
                     end();
                 }
-                lineEnd(style.start(), x, y, arrow);
-                lineEnd(style.end(), endX, y, -arrow);
+                lineEnd(style.start(), x, y, arrow, style.width());
+                lineEnd(style.end(), endX, y, -arrow, style.width());
             }
             case PEDAL, PEDAL_HOOK -> {
                 double hook = y + (e.below() ? -1.15 : 1.15);
@@ -190,8 +190,20 @@ abstract class Drawing {
         }
     }
 
-    private void lineEnd(DirectionLine.End tip, double x, double y, double inward) {
-        if (tip.arrow()) {
+    private double lineInset(DirectionLine.End tip, double arrow) {
+        if (tip.arrow()) return tip.inset() > 0 ? 0 : arrow * .65;
+        return Math.min(tip.inset(), arrow);
+    }
+
+    private void lineEnd(DirectionLine.End tip, double x, double y, double inward, double width) {
+        if (tip.arrow() && tip.inset() > 0) {
+            double base = x + Math.copySign(Math.min(Math.abs(inward), tip.inset()), inward);
+            begin("LineArrow", width, false, false);
+            move(base, y - tip.up());
+            line(x, y);
+            line(base, y + tip.down());
+            end();
+        } else if (tip.arrow()) {
             begin("LineArrow", 0, true, false);
             move(x, y);
             line(x + inward, y - tip.up());
@@ -200,7 +212,8 @@ abstract class Drawing {
             close();
             end();
         } else if (tip.up() + tip.down() > 0) {
-            segment(x, y - tip.up(), x, y + tip.down(), .12);
+            double join = x + Math.copySign(lineInset(tip, Math.abs(inward)), inward);
+            segment(tip.up() > 0 ? x : join, y - tip.up(), tip.down() > 0 ? x : join, y + tip.down(), width);
         }
     }
 
@@ -339,6 +352,10 @@ abstract class Drawing {
             styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, label.style()))), label.x(), y, Align.LEFT);
             return;
         }
+        if (label.mark() == Score.Mark.HARMONY) {
+            HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT);
+            return;
+        }
         var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;
         double x = label.x();
         if (glyph != null) {
@@ -350,7 +367,6 @@ abstract class Drawing {
             case LEGATO -> new Type(1.5, true, false);
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
-            case HARMONY -> new Type(Face.SANS, 2.15, false, false);
             case TEMPO -> new Type(1.85, true, false);
             case SIGN, JUMP, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());

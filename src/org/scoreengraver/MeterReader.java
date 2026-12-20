@@ -11,6 +11,27 @@ final class MeterReader {
     private MeterReader() {}
 
     static Meter musicXml(Element time, Meter prior) {
+        boolean hidden = "no".equals(time.getAttribute("print-object")) || has(time, "senza-misura");
+        Meter primary = fraction(time, prior);
+        var alternatives = children(time, "interchangeable");
+        if (alternatives.isEmpty()) return hidden ? display(primary, true, null) : primary;
+        Element item = alternatives.get(0);
+        var relation = switch (text(item, "time-relation")) {
+            case "bracket" -> AlternateMeter.Relation.BRACKET;
+            case "equals" -> AlternateMeter.Relation.EQUALS;
+            case "hyphen" -> AlternateMeter.Relation.HYPHEN;
+            case "slash" -> AlternateMeter.Relation.SLASH;
+            case "space" -> AlternateMeter.Relation.SPACE;
+            default -> AlternateMeter.Relation.PARENTHESES;
+        };
+        return display(primary, hidden, new AlternateMeter(fraction(item, primary), relation));
+    }
+
+    private static Meter display(Meter m, boolean hidden, AlternateMeter alternate) {
+        return new Meter(m.beats(), m.unit(), m.symbol(), m.groups(), m.parts(), m.separator(), m.label(), hidden, alternate);
+    }
+
+    private static Meter fraction(Element time, Meter prior) {
         MeterSeparator separator = switch (time.getAttribute("separator")) {
             case "horizontal" -> MeterSeparator.HORIZONTAL;
             case "diagonal" -> MeterSeparator.DIAGONAL;
@@ -51,6 +72,11 @@ final class MeterReader {
     }
 
     static Meter nativeScore(Element time, Meter prior) {
+        Meter value = nativeFraction(time, prior);
+        return "0".equals(text(time, "visible")) ? display(value, true, null) : value;
+    }
+
+    private static Meter nativeFraction(Element time, Meter prior) {
         int beats = number(time, "sigN", prior.beats());
         int unit = number(time, "sigD", prior.unit());
         String upper = row(time, "textN"), lower = row(time, "textD");
