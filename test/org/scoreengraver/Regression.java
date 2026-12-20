@@ -646,6 +646,18 @@ public final class Regression {
                 "sharp shares space with rhythm without losing clearance");
         check(Math.abs(attacks.get(3).x() - attacks.get(2).x() - clearGap) < 1e-6,
                 "ordinary beats remain even after accidental");
+        String brief = plainNote.replace("quarter", "32nd").replace("<step>G", "<step>D").replace("octave>4", "octave>5");
+        var shortRun = parse("<measure><attributes><divisions>8</divisions></attributes>" + brief.repeat(8)
+                + plainNote.replace("<duration>1", "<duration>8").repeat(3) + "</measure>").withLastSystemFillLimit(0);
+        var expanded = Layout.engrave(shortRun, 85).anchors();
+        double shortStep = expanded.get(1).x() - expanded.get(0).x();
+        double longStep = expanded.get(9).x() - expanded.get(8).x();
+        check(Math.abs(longStep / shortStep - Math.pow(shortRun.spacingRatio(), 3)) < 1e-6,
+                "expanded thirty-second notes follow the pulse without stretching head clearance");
+        var crowded = Layout.engrave(shortRun, 39).anchors();
+        for (int i = 1; i < 8; i++)
+            check(crowded.get(i).x() - crowded.get(i - 1).x() >= 1.45 - 1e-6,
+                    "crowded thirty-second notes retain head clearance");
         String dottedBeat = plainNote.replace("<duration>1", "<duration>3").replace("</note>", "<dot/></note>");
         String halfBeat = plainNote.replace("quarter", "eighth");
         var dottedBar = parse("<measure><attributes><divisions>2</divisions></attributes>"

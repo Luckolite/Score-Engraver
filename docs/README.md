@@ -653,6 +653,9 @@ and `Svg.render(scene, font)`.
   time signatures contribute their own right margin. Later meter changes
   and opening repeats retain their clearance. The adjustment redistributes
   space after line breaks are chosen.
+  On expanded lines, short tuplets and thirty-second notes follow the
+  rhythmic ratio once the gap clears the noteheads. The minimum clearance
+  stays fixed as the line stretches.
   Accidentals and dots share part of the rhythmic gap. When the next
   attack is more than a quarter note away, the gap absorbs more of the
   first dot, including at a barline.

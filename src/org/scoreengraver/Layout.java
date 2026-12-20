@@ -123,13 +123,14 @@ public final class Layout {
         Grid compact() {
             offsets.replaceAll((column, space) -> space.compact());
             changes.replaceAll((time, space) -> space.compact());
-            return new Grid(offsets, chords, changes, pauseInsets, prefix, width.compact(), duration, before, words, 0, spacingCredit);
+            // Compact lines have no text constraints and never expand short gaps.
+            return new Grid(offsets, chords, changes, pauseInsets, prefix, width.compact(), duration, before, null, 0, spacingCredit);
         }
 
         // A final double rule already provides a visual stop. Keep the last
         // head's minimum clearance and any bearings for dots, flags or text.
         double finalTrim(double scale, double rule) {
-            if (rule == 0 || offsets.size() < 2 || words != null) return 0;
+            if (rule == 0 || offsets.size() < 2 || (words != null && words.hasMarks())) return 0;
             Space last = offsets.lastEntry().getValue();
             double free = BAR_PADDING + (width.rhythmic - last.rhythmic) * scale
                     - (width.reserve - last.reserve);
@@ -310,7 +311,8 @@ public final class Layout {
                 double span = current.onset.quarters() - last.onset.quarters();
                 if (last.grace > 0) fixed += GRACE_GAP;
                 else {
-                    double gap = rhythm(span);
+                    double pulse = pulse(span);
+                    double gap = Math.max(1.7, pulse);
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
                     double minimum = minimumGap(gap, span, 1.45);
@@ -350,6 +352,9 @@ public final class Layout {
                         // Keep the weight within the scalable width in either mode.
                         ledgerWeight += Math.min(natural, LEDGER_BIAS * (natural - minimum));
                     }
+                    // Free flags and slides need the full gap for their own ink.
+                    if (span < .25 && current.grace == 0 && !upFlags.contains(last.onset) && !slides.contains(last))
+                        underlay.shortGap(current, natural, Math.min(gap, pulse) * stretch);
                     spacingCredit += credit;
                     minimumScale = Math.max(minimumScale, minimum / natural);
                     reserve += minimum;
@@ -442,7 +447,7 @@ public final class Layout {
     private double justify(List<Grid> grids, int first, int end, SystemPlan plan,
                            double header, List<LyricLayout> lanes, double[] shared) {
         double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0, ledgerWeight = 0;
-        double allowance = 0;
+        double allowance = 0, expansionCredit = 0;
         boolean fitColumns = false;
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
@@ -454,7 +459,10 @@ public final class Layout {
                     grids.set(i, grid);
                 }
             }
-            fitColumns |= grid.words != null;
+            if (grid.words != null) {
+                fitColumns = true;
+                expansionCredit += grid.words.expansionCredit();
+            }
             target += grid.width.fixed + grid.width.rhythmic * plan.scale;
             graceReserve += grid.width.graceReserve;
             ledgerWeight += grid.width.ledgerWeight;
@@ -477,7 +485,7 @@ public final class Layout {
             return (target - fixed - graceReserve) / (rhythmic - graceReserve);
         }
         Space line = new Space(fixed, rhythmic, 0, graceReserve, ledgerWeight);
-        double low = 0, high = (target - fixed + allowance) / rhythmic;
+        double low = 0, high = (target - fixed + allowance) / (rhythmic - expansionCredit);
         for (int step = 0; step < 30; step++) {
             double scale = (low + high) / 2;
             double used = line.at(scale);
@@ -522,8 +530,12 @@ public final class Layout {
     private static final double RAGGED_SCALE = 3.5 / QUARTER_SPACE;
 
     private double rhythm(double quarters) {
+        return Math.max(1.7, pulse(quarters));
+    }
+
+    private double pulse(double quarters) {
         // Anchor the quarter note. Each doubling multiplies its gap by the score's spacing ratio.
-        return Math.max(1.7, QUARTER_SPACE * Math.pow(quarters, spacingExponent));
+        return QUARTER_SPACE * Math.pow(quarters, spacingExponent);
     }
 
     private static Signatures inline(Bar bar, Time time) {
@@ -655,7 +667,7 @@ public final class Layout {
                 minimumScale = Math.max(minimumScale, next.minimumScale);
                 // Cost the candidate as one line so a new verse can use space
                 // before the barline without stealing it from a continuing word.
-                if (next.words != null) {
+                if (next.words != null && next.words.hasMarks()) {
                     if (underlay == null) {
                         underlay = new Underlay.Cursor(0, List.of());
                         underlay.advance(leading);
@@ -687,8 +699,11 @@ public final class Layout {
                 double fraction = rhythmic < columns * QUARTER_SPACE ? .30 : .20;
                 double breathingRoom = completeMeter ? Math.max(.10 * flexible, .075 * reserve)
                         : Math.max(fraction * flexible, .15 * reserve);
+                // A single bar cannot break any further. Protect its head
+                // clearance even if no extra breathing room remains.
+                boolean indivisible = i == first && scale < minimumScale;
                 boolean compact = underlay == null && scale < Math.max(.83, minimumScale) && flexible > 0
-                        && room >= (written ? 0 : breathingRoom);
+                        && room >= (written || indivisible ? 0 : breathingRoom);
                 if (i > first && !compact && scale < (written ? MIN_WRITTEN_SCALE : .83)) {
                     if (scale < MIN_WRITTEN_SCALE && fixed + reserve > capacity) break;
                     continue;

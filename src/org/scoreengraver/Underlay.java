@@ -10,14 +10,28 @@ import static org.scoreengraver.Layout.Column;
 import static org.scoreengraver.Layout.Space;
 import static org.scoreengraver.Score.*;
 
-/** Syllables and chord diagrams share attack positions but only compete within their own row. */
+/** Fits shared attack positions to rhythmic gaps, inline clefs and independent rows of text or diagrams. */
 final class Underlay {
     private record Row(int staff, LyricLayout.Lane lyric, boolean below) {}
     private record Mark(double half, boolean extend) {
         Mark merge(Mark other) { return new Mark(Math.max(half, other.half), extend || other.extend); }
     }
 
+    // The planning grid includes minimum head clearance. On an expanded
+    // line only the rhythmic part of a short interval should stretch.
+    private record ShortGap(double planned, double pulse) {
+        double reduction(double scale) {
+            return scale <= 1 ? 0 : planned * scale - Math.max(planned, pulse * scale);
+        }
+    }
+
     static final class Builder {
+        private final Map<Column, ShortGap> gaps = new HashMap<>();
+
+        void shortGap(Column column, double planned, double pulse) {
+            if (pulse < planned) gaps.put(column, new ShortGap(planned, pulse));
+        }
+
         private final Map<Column, Map<Row, Mark>> marks = new HashMap<>();
 
         void lyric(Column column, int staff, String voice, Lyric lyric, double factor) {
@@ -38,7 +52,7 @@ final class Underlay {
         }
 
         Underlay build(NavigableMap<Column, Space> offsets, Space width) {
-            return marks.isEmpty() ? null : new Underlay(marks, offsets, width, Map.of());
+            return marks.isEmpty() && gaps.isEmpty() ? null : new Underlay(marks, offsets, width, Map.of(), gaps);
         }
     }
 
@@ -70,14 +84,25 @@ final class Underlay {
     private final NavigableMap<Column, Space> raw;
     private final Space width;
     private final Map<Time, ClefSpace> clefs;
+    private final Map<Column, ShortGap> gaps;
+
+    boolean hasMarks() { return !marks.isEmpty(); }
+
+    double expansionCredit() {
+        double credit = 0;
+        for (ShortGap gap : gaps.values()) credit += gap.planned - gap.pulse;
+        return credit;
+    }
 
     static Underlay withClefs(Underlay words, NavigableMap<Column, Space> offsets, Space width,
                               Map<Time, ClefSpace> clefs) {
-        return new Underlay(words == null ? Map.of() : words.marks, offsets, width, clefs);
+        return new Underlay(words == null ? Map.of() : words.marks, offsets, width, clefs,
+                words == null ? Map.of() : words.gaps);
     }
 
     private Underlay(Map<Column, Map<Row, Mark>> marks, NavigableMap<Column, Space> raw, Space width,
-                     Map<Time, ClefSpace> clefs) {
+                     Map<Time, ClefSpace> clefs, Map<Column, ShortGap> gaps) {
+        this.gaps = gaps;
         this.clefs = clefs;
         this.marks = marks;
         this.raw = raw;
@@ -90,6 +115,8 @@ final class Underlay {
         for (var entry : raw.entrySet()) {
             Column column = entry.getKey();
             Space pos = entry.getValue();
+            ShortGap gap = gaps.get(column);
+            if (gap != null) extra -= gap.reduction(scale);
             if (!column.onset().equals(previous)) {
                 // Move the sign and its following attacks together, once per
                 // onset even when grace notes precede the main chord.
