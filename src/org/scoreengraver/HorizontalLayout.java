@@ -130,7 +130,7 @@ final class HorizontalLayout {
 
     /** Shared bearings and earliest release of the voices in one rhythmic column. */
     private static final class ColumnMetrics {
-        double before, after;
+        double before, after, tremoloGap;
         Time release;
         boolean dotted, accidental;
         private BitSet ledgers;
@@ -257,6 +257,13 @@ final class HorizontalLayout {
                 Time end = chord.event().onset().plus(chord.event().duration());
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
+                var tremolo = chord.event().style().tremolo();
+                if (chord.event().style().bridge() != null && tremolo != null && tremolo.paired()
+                        && chord.direction() > 0 && chord.event().value() != 1) {
+                    // Two inward-facing shafts consume a head width. Leave room
+                    // for the inset strokes between them on a crowded line.
+                    metrics.tremoloGap = Math.max(metrics.tremoloGap, (Chord.SECOND_GAP + 2) * size);
+                }
                 if (end.compareTo(duration) > 0) duration = end;
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
@@ -327,6 +334,7 @@ final class HorizontalLayout {
                     // head bearings. An upward flag projects beyond its head.
                     if (slides.contains(last))
                         minimum = Math.max(minimum, upFlags.contains(last.onset) ? 3.65 : 2.8);
+                    minimum = Math.max(minimum, previous.tremoloGap);
                     double ideal = Math.max(minimum, gap * stretch);
                     double credit = sharedGap(ideal - minimum, span, previous.after, metrics.before);
                     double natural = ideal - credit;
@@ -339,8 +347,8 @@ final class HorizontalLayout {
                         minimum += shared;
                         graceReserve += minimum;
                         spacingCredit += shared;
-                    } else if (upFlags.contains(last.onset)) {
-                        underlay.flagGap(current, natural, minimum);
+                    } else if (upFlags.contains(last.onset) || previous.tremoloGap > 0) {
+                        underlay.protectedGap(current, natural, minimum);
                     } else if (metrics.accidental && previous.after == 0 && span >= .25
                             && !slides.contains(last) && metrics.before > 0) {
                         underlay.accidentalGap(current, natural, ideal, minimum, metrics.before);
@@ -349,7 +357,8 @@ final class HorizontalLayout {
                         ledgerWeight += Math.min(natural, LEDGER_BIAS * (natural - minimum));
                     }
                     // Free flags and slides need the full gap for their own ink.
-                    if (span < .25 && current.grace == 0 && !upFlags.contains(last.onset) && !slides.contains(last))
+                    if (span < .25 && current.grace == 0 && previous.tremoloGap == 0
+                            && !upFlags.contains(last.onset) && !slides.contains(last))
                         underlay.shortGap(current, natural, Math.min(gap, pulse) * stretch);
                     spacingCredit += credit;
                     minimumScale = Math.max(minimumScale, minimum / natural);

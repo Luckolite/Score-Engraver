@@ -47,10 +47,15 @@ final class CrossBeams {
         double start = stems.get(0).axis();
         BeamShape shape = stems.get(0).note().style().beamShape();
         double slope = shape.flat() ? 0 : fitSlope(stems);
+        boolean alternating = TremoloLayout.alternating(stems);
+        double half = alternating ? TremoloLayout.halfDepth(stems.get(0)) : 0;
+        if (alternating) slope = TremoloLayout.slope(stems.get(0), stems.get(1), slope);
         double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
         double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
         for (Stem s : stems) {
-            double intercept = limit(s, beamSize, shape) - slope * (s.axis() - start);
+            double edge = alternating ? s.edge(s.direction()) - s.direction() * (1.85 * s.size() + half)
+                    : limit(s, beamSize, shape);
+            double intercept = edge - slope * (s.axis() - start);
             if (s.direction() < 0) above = Math.max(above, intercept);
             else below = Math.min(below, intercept);
         }
@@ -87,6 +92,10 @@ final class CrossBeams {
                 continue;
             }
             double center = (fit.above + fit.below) / 2;
+            if (TremoloLayout.alternating(stems)) {
+                TremoloLayout.betweenStaves(ink, stems, center, slope);
+                continue;
+            }
             int first = ink.size();
             double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
             Notation.drawBeams(ink, stems, 1, start, slope, center - .25 * beamSize, beamSize);

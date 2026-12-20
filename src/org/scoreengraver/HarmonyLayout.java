@@ -22,8 +22,8 @@ final class HarmonyLayout {
     private static final Pattern CHORD = Pattern.compile(
             "([A-Ga-g][♭♯]?: )?([♭♯]{0,2}[A-Ga-g]|[♭♯]{0,3}[1-7]"
             + "(?=(?:[245679]|11|13)?(?:[^0-9/]|/[♭♯]{0,2}[A-Ga-g]|$)))"
-            + "([♭♯#b]{0,2})(maj|min|dim|aug|sus|m|M|ø|°|△|[-+])?"
-            + "((?:add|omit|no|maj|sus|alt|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
+            + "([♭♯#b]{0,2})((?i:maj|min|dim|aug|sus|(?:ma|mi|o)(?=[0-9]))|m|M|ø|°|△|Δ|[-+])?"
+            + "((?:(?i:add|omit|no|maj|sus|alt)|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
             + "(?:(/| on )([♭♯]{0,2}[A-Ga-g])([♭♯#b]{0,2}))?");
     private static final Pattern NUMERIC_BASS = Pattern.compile("([♭♯]{0,3}[1-7][^/]*)/([1-7])([♭♯]{0,3})");
     private static final Type ROOT = new Type(Face.SANS, 2.15, false, false);
@@ -76,7 +76,7 @@ final class HarmonyLayout {
         }
 
         private boolean roman(String name) {
-            String[] parts = name.split("/", -1);
+            String[] parts = RomanHarmony.SECONDARY.split(name, -1);
             var symbols = new Matcher[parts.length];
             for (int i = 0; i < parts.length; i++) {
                 symbols[i] = RomanHarmony.FIGURED.matcher(parts[i]);
@@ -89,12 +89,12 @@ final class HarmonyLayout {
                 add(m.group(2), ROOT, 0);
                 add(m.group(3), QUALITY, 0);
                 String figures = m.group(4);
-                if (figures != null && figures.length() == 2) {
+                if (figures != null) {
                     double left = width;
                     add(figures.substring(0, 1), FIGURE, .89);
                     width = left;
                     add(figures.substring(1), FIGURE, -.12);
-                } else add(figures, EXTENSION, .66);
+                } else add(m.group(5), EXTENSION, .66);
             }
             return true;
         }
@@ -167,12 +167,16 @@ final class HarmonyLayout {
             case 'I' -> .29;
             case 'v' -> .51;
             case 'C', 'D' -> .73;
+            case 'N', 'U' -> .75;
+            case 'O' -> .79;
+            case 'S' -> .64;
             case 'a', 'b', 'd', 'e', 'g' -> .63;
             case 'c' -> .55;
             case 'f' -> .36;
             case 'F', 'ø' -> .62;
             case 'G' -> .79;
             case 'm', 'M', '△' -> .86;
+            case 'Δ' -> .69;
             case '♭', '♯', 's' -> .5;
             case 'i', 'j', 'l', 't', '/', ':', ',', ' ', '|', '[', ']' -> .29;
             case '(', ')', '-' -> .35;

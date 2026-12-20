@@ -158,7 +158,12 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(mark, value, x, y, Score.TextStyle.standard(mark));
         }
     }
-    public record Hairpin(double x, double endX, double y, double leftGap, double rightGap) implements Ink {}
+    public record Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
+                          double width, StrokePattern stroke) implements Ink {
+        public Hairpin(double x, double endX, double y, double leftGap, double rightGap) {
+            this(x, endX, y, leftGap, rightGap, false, WedgeStyle.PLAIN.width(), StrokePattern.SOLID);
+        }
+    }
     public record TabNumber(double x, double y, int fret, boolean parentheses, TabStyle style) implements Ink {
         public TabNumber(double x, double y, int fret, boolean parentheses) {
             this(x, y, fret, parentheses, TabStyle.STANDARD);

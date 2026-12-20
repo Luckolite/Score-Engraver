@@ -8,7 +8,11 @@ final class RomanHarmony {
 
     private static final String ROOT = "[♭♯]{0,2}(?:I{1,3}|IV|VI{0,2}|i{1,3}|iv|vi{0,2})[♭♯]{0,2}";
     private static final Pattern NUMERAL = Pattern.compile(ROOT);
-    static final Pattern FIGURED = Pattern.compile("([A-Ga-g][♭♯]?: )?(" + ROOT + ")([M+°øm]?)(64|65|43|42|6|7)?");
+    // Keep authored 6/5 figures together while splitting secondary
+    // dominants. Only compact inversions occupy a stacked column.
+    static final Pattern SECONDARY = Pattern.compile("/(?![2-5](?:/|$))");
+    static final Pattern FIGURED = Pattern.compile("([A-Ga-g][♭♯]?: )?(" + ROOT + ")(maj|min|[M+°øm]?)"
+            + "(?:(64|65|43|42)|(6/[45]|4/[23]|6|7|9|11|13))?");
 
     static boolean root(String pitch) { return NUMERAL.matcher(pitch).matches(); }
 

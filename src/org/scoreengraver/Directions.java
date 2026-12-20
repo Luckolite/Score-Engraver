@@ -72,7 +72,8 @@ final class Directions {
                             case "stop" -> STOP;
                             default -> null;
                         };
-                        if (mark != null) add(result, time, mark, item.getAttribute("number"), placement);
+                        if (mark != null) wedge(result, time, mark, item.getAttribute("number"), placement,
+                                WedgeStyle.musicXml(item, mark));
                     }
                 }
             }
@@ -288,17 +289,38 @@ final class Directions {
                     for (Element ottava : children(item, "Ottava")) nativeItem(ottava, time, result, defaults);
                     return;
                 }
-                if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) return;
-                if (has(item, "prev")) add(result, time, STOP, "1", placement);
-                for (Element pin : children(item, "HairPin")) {
-                    String side = text(pin, "direction");
-                    switch (text(pin, "subtype")) {
-                        case "0", "" -> add(result, time, CRESCENDO, "1", side);
-                        case "1" -> add(result, time, DIMINUENDO, "1", side);
-                    }
-                }
             }
         }
+    }
+
+    // Native HairPin spans share the same endpoint syntax for wedges and text lines.
+    private static final DirectionLine.Defaults TEXT_PIN = new DirectionLine.Defaults("dashed", 0, .13, 5, 5);
+
+    static boolean nativeHairpin(Element pin, Time time, List<Direction> out, int id) {
+        String side = text(pin, "direction");
+        if (side.isBlank()) side = text(pin, "placement");
+        String subtype = text(pin, "subtype");
+        if (!subtype.equals("2") && !subtype.equals("3")) {
+            Mark mark = switch (subtype) {
+                case "0", "" -> CRESCENDO;
+                case "1" -> DIMINUENDO;
+                default -> null;
+            };
+            if (mark != null) wedge(out, time, mark, Integer.toString(id), side, WedgeStyle.nativeItem(pin));
+            return false;
+        }
+        boolean lower = below(CRESCENDO, side);
+        var line = TEXT_PIN.line(pin, lower);
+        var style = NativeText.font(pin, "beginFont", new TextStyle(false, true, 2), false);
+        var start = has(pin, "beginText") ? NativeText.read(pin, "beginText", style)
+                : new StyledText(subtype.equals("2") ? "cresc." : "dim.");
+        var words = new Extension.LineText(NativeText.read(pin, "continueText", style),
+                NativeText.read(pin, "endText", style), number(pin, "lineVisible", 1) != 0);
+        var kind = line.stroke().solid() ? Extension.Kind.SOLID : Extension.Kind.DASHES;
+        var span = new Extension(kind, Extension.Action.START, "hairpin:" + id,
+                Extension.PedalSign.DEFAULT, line, words);
+        out.add(new Direction(time, EXTENSION, start, lower, style, -1, null, span));
+        return true;
     }
 
     private static String richText(Element parent) {
@@ -325,6 +347,12 @@ final class Directions {
         }
         if (mark == JUMP || mark == SIGN) style = style.withEnclosure(Enclosure.NONE);
         result.add(new Direction(time, mark, words, below(mark, placement), style, -1, null));
+    }
+
+    private static void wedge(List<Direction> result, Time time, Mark mark, String number, String placement,
+                              WedgeStyle style) {
+        result.add(new Direction(time, mark, new StyledText(number.isBlank() ? "1" : number.strip()),
+                below(mark, placement), TextStyle.standard(mark), -1, null, null, null, List.of(), style));
     }
 
     private static void add(List<Direction> result, Time time, Mark mark, String text, String placement) {

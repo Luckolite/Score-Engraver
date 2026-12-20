@@ -15,6 +15,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     /** Left bearings and spaces between the clef, key and time signature. */
     public record HeaderSpacing(double clef, double key, double time, double clefKey, double clefTime, double keyTime) {
         static final HeaderSpacing DEFAULT = new HeaderSpacing(.75, .5, .63, .75, 1, 1);
+        static final HeaderSpacing LEGACY = new HeaderSpacing(.64, .5, .63, 1, 1, 1);
 
         public HeaderSpacing {
             if (!(clef >= 0 && key >= 0 && time >= 0 && clefKey >= 0 && clefTime >= 0 && keyTime >= 0)
@@ -22,11 +23,11 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                 throw new IllegalArgumentException("Invalid signature spacing");
         }
 
-        static HeaderSpacing nativeScore(Element style) {
-            return new HeaderSpacing(distance(style, "clefLeftMargin", DEFAULT.clef),
-                    distance(style, "keysigLeftMargin", DEFAULT.key), distance(style, "timesigLeftMargin", DEFAULT.time),
-                    distance(style, "clefKeyDistance", DEFAULT.clefKey), distance(style, "clefTimesigDistance", DEFAULT.clefTime),
-                    distance(style, "keyTimesigDistance", DEFAULT.keyTime));
+        HeaderSpacing withOverrides(Element style) {
+            return new HeaderSpacing(distance(style, "clefLeftMargin", clef),
+                    distance(style, "keysigLeftMargin", key), distance(style, "timesigLeftMargin", time),
+                    distance(style, "clefKeyDistance", clefKey), distance(style, "clefTimesigDistance", clefTime),
+                    distance(style, "keyTimesigDistance", keyTime));
         }
 
         private static double distance(Element style, String name, double fallback) {
@@ -57,13 +58,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         public OpeningRules(boolean single, boolean multiple) { this(single, multiple, true, true); }
         static final OpeningRules DEFAULT = new OpeningRules(false, true);
 
-        static OpeningRules nativeScore(Element styles) {
+        static OpeningRules nativeScore(Element styles, boolean legacy) {
+            HeaderSpacing spacing = legacy ? HeaderSpacing.LEGACY : HeaderSpacing.DEFAULT;
             for (Element style : children(styles, "Style"))
                 return new OpeningRules(number(style, "startBarlineSingle", 0) != 0,
                         number(style, "startBarlineMultiple", 1) != 0,
                         number(style, "genClef", 1) != 0, number(style, "genKeysig", 1) != 0,
-                        HeaderSpacing.nativeScore(style));
-            return DEFAULT;
+                        spacing.withOverrides(style));
+            return legacy ? new OpeningRules(false, true, true, true, spacing) : DEFAULT;
         }
 
         boolean show(int printed) { return printed > 1 ? multiple : printed == 1 && single; }

@@ -68,10 +68,21 @@ abstract class Drawing {
             else if (op instanceof ExtensionLine e) extension(e);
             else if (op instanceof Ottava o) octave(o);
             else if (op instanceof Hairpin h) {
-                begin("", .13, false, false);
+                double x = h.x(), end = h.endX();
+                if (h.niente()) {
+                    double size = Math.min(4, (end - x) * 4 / .9);
+                    double advance = .536 * size / 4;
+                    boolean left = h.leftGap() == 0;
+                    music(0xe541, left ? x : end - advance, h.y(), size);
+                    if (left) x += advance;
+                    else end -= advance;
+                }
+                var stroke = h.stroke();
+                if (!stroke.solid()) stroke = stroke.fitted(Math.hypot(end - x, h.leftGap() - h.rightGap()));
+                begin("", h.width(), false, stroke);
                 for (int side : new int[]{1, -1}) {
-                    move(h.x(), h.y() + side * h.leftGap());
-                    line(h.endX(), h.y() + side * h.rightGap());
+                    move(x, h.y() + side * h.leftGap());
+                    line(end, h.y() + side * h.rightGap());
                 }
                 end();
             } else if (op instanceof TabNumber t) {

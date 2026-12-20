@@ -15,6 +15,7 @@ final class SignatureLayoutTest {
         staffBarlines();
         hiddenClefSpace();
         headerSpacing();
+        clefBearings();
         clefSide();
         courtesySignatures();
         boundarySignatures();
@@ -90,6 +91,38 @@ final class SignatureLayoutTest {
             double dots = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044)
                     .mapToDouble(op -> ((Scene.Glyph) op).x()).max().orElseThrow();
             check(bass.x() > dots + .4, "clef clears forward repeat dots");
+        }
+    }
+
+    private static void clefBearings() throws Exception {
+        String bars = "<Measure><voice><KeySig><concertKey>1</concertKey></KeySig>"
+                + "<Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String xml = """
+                <museScore version="%s"><Score><Part><Staff id="1"/>
+                <Staff id="2"><defaultClef>%s</defaultClef></Staff></Part>
+                <Staff id="1">%s</Staff><Staff id="2">%s</Staff></Score></museScore>
+                """;
+        for (String version : List.of("2.06", "4.70")) for (String type : List.of("G", "F")) {
+            var score = nativeScore(xml.formatted(version, type, bars, bars));
+            var scene = Layout.engrave(score, 120);
+            var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+            double clef = glyphs.stream().filter(g -> g.code() == 0xe050).findFirst().orElseThrow().x();
+            double gap = (type.equals("G") ? 3.31 : 3.41) + (version.startsWith("2") ? .25 : 0);
+            var keys = glyphs.stream().filter(g -> g.code() == 0xe262).toList();
+            check(keys.size() == 2 && keys.stream().allMatch(g -> Math.abs(g.x() - clef - gap) < .001),
+                    "align keys after the widest printed clef with version-specific bearings");
+        }
+        for (String rule : List.of("regular", "light-light")) {
+            String measures = "<measure><attributes><clef><sign>F</sign></clef></attributes>"
+                    + "<note><rest/><duration>4</duration></note><barline location='right'><bar-style>"
+                    + rule + "</bar-style></barline></measure><measure><attributes><clef><sign>G</sign></clef>"
+                    + "</attributes><note><rest/><duration>4</duration></note></measure>";
+            var scene = Layout.engrave(parse(measures), 120);
+            double treble = scene.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe050)
+                    .mapToDouble(i -> ((Scene.Glyph) i).x()).findFirst().orElseThrow();
+            double first = scene.ink().stream().filter(i -> i instanceof Scene.Line l && l.x() == l.endX() && l.x() > treble)
+                    .mapToDouble(i -> ((Scene.Line) i).x()).min().orElseThrow();
+            check(Math.abs(first - treble - 2.59) < .01, "compact clef spacing follows the first barline stroke");
         }
     }
 

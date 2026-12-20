@@ -9,6 +9,7 @@ final class DirectionWrapTest {
         customDynamics();
         dynamicSymbols();
         framedDynamics();
+        WedgeTest.run();
         noteDynamics();
         staggeredCues();
         var marks = new Expressions();

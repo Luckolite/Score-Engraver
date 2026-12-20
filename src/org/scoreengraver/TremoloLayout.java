@@ -13,6 +13,29 @@ final class TremoloLayout {
         return group.size() == 2 && mark != null && mark.paired();
     }
 
+    // Alternating strokes stay nearly level even across large leaps.
+    static double slope(Stem first, Stem last, double slope) {
+        if (last.x() == first.x()) return 0;
+        double limit = .25 / Math.abs(last.x() - first.x());
+        return Math.max(-limit, Math.min(limit, slope));
+    }
+
+    static double halfDepth(Stem first) {
+        return (.25 + .4 * (first.note().style().tremolo().strokes() - 1)) * first.size();
+    }
+
+    static void betweenStaves(List<Ink> ink, List<Stem> group, double center, double slope) {
+        Stem first = group.get(0);
+        double half = halfDepth(first);
+        pair(ink, first, group.get(1), center - first.direction() * half, slope);
+        for (Stem stem : group) {
+            if (stem.note().value() == 1) continue;
+            double x = stem.axis();
+            double tip = center + slope * (x - first.axis()) - stem.direction() * half;
+            ink.add(new Line(x, stem.base(), x, tip, stem.width(), true));
+        }
+    }
+
     private static double inset(Stem stem, boolean beamed) {
         int levels = Notation.levels(stem);
         if (levels <= 0) return .12;

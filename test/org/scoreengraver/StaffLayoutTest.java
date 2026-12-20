@@ -355,7 +355,7 @@ final class StaffLayoutTest {
             for (int i = 0; i < common.size(); i++) {
                 var a = common.get(i);
                 var c = styled.get(i);
-                check(Math.abs(a.x() - c.x()) < 1e-6 && c.staffScale() == factor
+                check(a.x() == c.x() && c.staffScale() == factor
                         && Math.abs((a.y() - a.top()) * factor - (c.y() - c.top())) < 1e-6,
                         "scaled staff retains rhythmic grid and written pitch");
             }

@@ -124,17 +124,28 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         void warning(List<Ink> ink, List<Bar> bars, int end, double right, double closing, double top, double factor) {
             // The last measure reserves the authored closing rule before the trailer.
             // Its clef and any pre-barline naturals need that same offset.
-            if (this != EMPTY) draw(ink, preview(bars, end), right - closing, right + before + warningInset(), top, factor, 0);
+            if (this != EMPTY) draw(ink, preview(bars, end), right - closing, right + before + warningInset(), top, factor, 0, closing);
         }
 
         void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top, double factor) {
             draw(ink, opening(bars, bar, false), left - closing, left + before + GAP,
-                    top, factor, left + beforeRepeat() + repeat);
+                    top, factor, left + beforeRepeat() + repeat, closing);
         }
 
         private void draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor,
-                          double late) {
-            s.drawClef(ink, clef / factor, top);
+                          double late, double closing) {
+            if (s.clef()) {
+                // Balance compact clefs against the following barline while
+                // preserving the planned column and the shared attack positions.
+                double inset = switch (s.current.clef().glyph()) {
+                    case 0xe050, 0xe051, 0xe052, 0xe053, 0xe054 -> .51;
+                    case 0xe062, 0xe063, 0xe064, 0xe065, 0xe066 -> .435;
+                    default -> .35;
+                };
+                if (doubleRule || closing == Barlines.DOUBLE_SPACE)
+                    inset -= Barlines.DOUBLE_OVERHANG / factor;
+                s.placeClef(ink, clef / factor + inset, top);
+            }
             if (!s.current.additional().isEmpty()) {
                 double x = clef / factor + s.clefWidth();
                 for (var cue : s.current.additional()) if (!cue.afterBarline()) {
@@ -207,6 +218,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         private final Signatures[] signs;
         private final SystemLayout.HeaderSpacing spacing;
         private boolean hasClef;
+        private boolean trebleOnly = true;
         private double late;
 
         Header(Score score, int first, java.util.BitSet opening) {
@@ -215,7 +227,10 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             spacing = score.systemLayout().openingRules().spacing();
             for (int staff = 0; staff < signs.length; staff++) {
                 Signatures sign = signs[staff] = start(score, staff, first);
-                if (opening == null || opening.get(staff)) hasClef |= sign.clef();
+                if ((opening == null || opening.get(staff)) && sign.clef()) {
+                    hasClef = true;
+                    trebleOnly &= sign.current.clef().glyph() == 0xe050;
+                }
                 late = Math.max(late, sign.lateWidth() * score.systemLayout().staffSize(staff, first));
             }
         }
@@ -237,7 +252,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
         void draw(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
             Signatures s = at(staff);
-            s.drawHeader(ink, left, top, rule, multiple, hasClef, spacing);
+            s.drawHeader(ink, left, top, rule, multiple, hasClef, trebleOnly, spacing);
             s.drawLateClef(ink, late, top, false);
         }
     }
@@ -301,12 +316,11 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
     private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef,
-                            SystemLayout.HeaderSpacing spacing) {
+                            boolean trebleOnly, SystemLayout.HeaderSpacing spacing) {
         double edge = left + (rule ? .18 : 0);
         double origin = edge + .75;
         if (clef()) placeClef(ink, origin + spacing.clefShift(), top);
-        boolean soloTreble = !multiple && current.clef().glyph() == 0xe050;
-        double keyLeft = hasClef ? origin + (soloTreble ? 3.31 : 3.41) : edge + .5;
+        double keyLeft = hasClef ? origin + (trebleOnly ? 3.31 : 3.41) : edge + .5;
         drawKey(ink, keyLeft + spacing.keyShift(hasClef), top);
         if (!meter()) return;
         double meterLeft;

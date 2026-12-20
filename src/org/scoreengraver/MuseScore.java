@@ -134,7 +134,7 @@ final class MuseScore {
         }
         moves.apply(staves);
         var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build(),
-                SystemLayout.OpeningRules.nativeScore(styles));
+                SystemLayout.OpeningRules.nativeScore(styles, root.getAttribute("version").startsWith("2.")));
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles), Credits.nativeScore(score, layout.framesAt(0)),

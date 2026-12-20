@@ -9,6 +9,7 @@ final class Barlines {
     static final double LIGHT = .16;
     private static final double HEAVY = .5, SEPARATION = .37, REPEAT_DISTANCE = .7;
     static final double DOUBLE_SPACE = .55;
+    static final double DOUBLE_OVERHANG = 1.5 * LIGHT + SEPARATION - DOUBLE_SPACE;
     private final Form form;
     private final boolean doubleEnd;
     private final int first;

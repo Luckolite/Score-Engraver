@@ -21,10 +21,44 @@ final class TremoloTest {
                 + "</type><notations><ornaments>" + tremolo + "</ornaments></notations></note>";
     }
 
+    private static void crossStaff(Path file, String xml, String start, String end) throws Exception {
+        String two = "<attributes><staves>2</staves><clef number='2'><sign>F</sign><line>4</line></clef></attributes>";
+        String lower = start.replace("<notations>", "<staff>2</staff><notations>");
+        String upper = end.replace("<notations>", "<staff>1</staff><notations>");
+        Files.writeString(file, xml.formatted(two + (lower + upper).repeat(4)));
+        var dense = Layout.engrave(ScoreFiles.read(file), 36);
+        var strips = strokes(dense, Stroke.ALTERNATING);
+        require(strips.size() == 12 && strips.stream().allMatch(b -> b.endX() - b.x() >= 1.2 - 1e-6
+                && Math.abs(b.endY() - b.y()) <= .25), "protect strokes between opposing stems");
+        require(strokes(dense, Stroke.BEAM).isEmpty() && dense.anchors().size() == 8, "preserve cross-staff attacks");
+
+        for (String mismatch : List.of(lower + upper.replace("<staff>", "<voice>2</voice><staff>"),
+                lower + "<forward><duration>1</duration></forward>" + upper)) {
+            Files.writeString(file, xml.formatted(two + mismatch));
+            require(strokes(Layout.engrave(ScoreFiles.read(file), 80), Stroke.ALTERNATING).isEmpty(),
+                    "do not link different voices or nonadjacent tremolo attacks");
+        }
+
+        String nativePair = """
+                <museScore><Score><Staff id="1"><Measure><voice>
+                  <Chord><durationType>whole</durationType><duration>1/2</duration>
+                    <TremoloTwoChord><subtype>c16</subtype></TremoloTwoChord><Note><pitch>65</pitch></Note></Chord>
+                  <Chord><durationType>whole</durationType><duration>1/2</duration>
+                    <staffMove>1</staffMove><Note><pitch>50</pitch></Note></Chord>
+                </voice></Measure></Staff><Staff id="2"><Measure><voice/></Measure></Staff></Score></museScore>
+                """;
+        Files.writeString(file, nativePair);
+        var nativeScene = Layout.engrave(ScoreFiles.read(file), 80);
+        require(strokes(nativeScene, Stroke.ALTERNATING).size() == 2
+                && nativeScene.ink().stream().noneMatch(i -> i instanceof Line l && l.stem()),
+                "native move retains alternating whole notes without stems");
+    }
+
     static void run(Path file) throws Exception {
         String xml = "<score-partwise><part><measure>%s</measure></part></score-partwise>";
         String start = note("half", "<tremolo type='start'>3</tremolo>");
         String end = note("half", "<tremolo type='stop'>3</tremolo>");
+        crossStaff(file, xml, start, end);
         String music = note("quarter", "<tremolo>2</tremolo>") + start + end
                 + note("quarter", "<tremolo type='unmeasured'>0</tremolo>");
         String chord = "<Chord><durationType>%s</durationType>%s<Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>";

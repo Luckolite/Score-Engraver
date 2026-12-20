@@ -173,6 +173,7 @@ public final class Layout {
         var curves = bridges.local;
         SystemPlan[] plans = horizontal.planSystems(grids, width, bridges.crossings(grids.size()));
         double[] shared = new double[grids.size()];
+        double[] origins = score.systemLayout().staffSizes().isEmpty() ? null : new double[grids.size()];
         var heading = new Heading(score.credits(), paper, width);
         var lyrics = score.staves().stream().map(LyricLayout::new).toList();
         double y = 10, previousBottom = 0, previousRule = 0;
@@ -299,6 +300,7 @@ public final class Layout {
                         for (Time time : bars.get(i).signatures().tailMap(Time.ZERO, false).keySet())
                             inline(bars.get(i), time).draw(ink, (x + grid.changes().get(time).at(scale)) / factor, top);
                         double origin = x;
+                        if (factor != 1) origins[i] = origin;
                         double span = grid.width().at(scale);
                         if (i + 1 == end)
                             span = right - x - Barlines.closing(score.form(), end);
@@ -349,8 +351,19 @@ public final class Layout {
                         row.clear();
                         ink.add(scaled);
                     }
-                    anchors.subList(anchorStart, anchors.size()).replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(),
-                            a.x() * factor, a.y() * factor, a.top() * factor, a.headX() * factor, a.stem(), factor));
+                    // Keep the exact system column. Dividing by a small-staff
+                    // scale and multiplying back can split simultaneous events.
+                    anchors.subList(anchorStart, anchors.size()).replaceAll(a -> {
+                        Bar bar = bars.get(a.bar());
+                        double column = a.x() * factor;
+                        if (bar.repeat() == null && rests.count(a.bar()) == 0 && !rests.interior(a.bar())) {
+                            var event = bar.events().get(a.index());
+                            column = origins[a.bar()] + grids.get(a.bar()).offsets().get(new Column(event)).at(scale);
+                        }
+                        double head = a.headX() == a.x() ? column : a.headX() * factor;
+                        return new Anchor(a.staff(), a.bar(), a.index(), column, a.y() * factor,
+                                a.top() * factor, head, a.stem(), factor);
+                    });
                     extent.skyline().scale(factor);
                     extent = new Expressions.Extent(extent.top() * factor, extent.bottom() * factor, extent.skyline());
                     top *= factor;

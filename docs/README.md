@@ -537,7 +537,10 @@ and `Svg.render(scene, font)`.
   the first chord of a pair. MusicXML supplies both endpoints. TremoloLayout
   leaves space for flags and beams and draws strokes as filled polygons,
   including on stemless whole notes. Buzz rolls use the SMuFL buzz glyph.
-  Alternating tremolos across staves or barlines are unsupported.
+  [Cross-staff tremolos](../examples/cross-tremolos.musicxml) use the
+  space between opposing stems. The layout reserves room for the full
+  stack of strokes and keeps whole notes stemless. Pairing stops at
+  the barline.
 * Breath places four breath marks and four caesura styles at note releases.
   The widest simultaneous sign sets the gap across staves. Grace notes
   retain their order and the pause adds no beats to the measure.
@@ -891,6 +894,10 @@ and `Svg.render(scene, font)`.
   lowercase letters when the notes allow. A short wedge can move to a
   separate row to keep both signs legible. Other fonts may need different
   bounds. Unrecognized dynamics use bold italic text.
+* WedgeStyle preserves the open height, circled tip and dashed or dotted
+  arms of a hairpin. A split wedge carries the circle only on its closed
+  end. Native text crescendos and diminuendos keep their labels and
+  continuation lines.
 * StaffShift moves notation
   and anchors together for vertical clearance.
 * Scene stores vector primitives and anchors indexed by staff, measure and event.

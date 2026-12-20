@@ -21,8 +21,8 @@ final class Underlay {
 
     // The planning grid includes minimum head clearance. On an expanded
     // line only the rhythmic part of a short interval should stretch.
-    // Under compression, protect a free flag only when scaled spacing
-    // would put it inside the next attack. Preserve longer duration ratios.
+    // Under compression, protect flags and tremolos when scaled spacing
+    // would crowd the next attack. Preserve longer duration ratios.
     private record Gap(double planned, double pulse, double floor, double bearing) {
         Gap(double planned, double pulse, double floor) { this(planned, pulse, floor, 0); }
         double adjustment(double scale) {
@@ -45,7 +45,7 @@ final class Underlay {
             gaps.put(column, new Gap(planned, pulse, floor, bearing));
         }
 
-        void flagGap(Column column, double planned, double minimum) {
+        void protectedGap(Column column, double planned, double minimum) {
             gaps.put(column, new Gap(planned, planned, minimum));
         }
 

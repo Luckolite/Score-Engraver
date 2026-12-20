@@ -125,7 +125,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             int direction = chord.direction();
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
             if (placement.stemless()) continue;
-            if (e.value() == 1 && e.style().tremolo() == null && group.isEmpty()) continue;
+            if (e.value() == 1 && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()) continue;
             Offset stemOffset = placement.stem();
             Event base = chord.stemNote(measure);
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
@@ -255,11 +255,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         BeamShape shape = first.note.style().beamShape();
         if (shape.flat()) slope = 0;
         boolean pair = TremoloLayout.alternating(group);
-        if (pair && last.x != first.x) {
-            // Alternating strokes stay nearly level even across large leaps.
-            double limit = .25 / Math.abs(last.x - first.x);
-            slope = Math.max(-limit, Math.min(limit, slope));
-        }
+        if (pair) slope = TremoloLayout.slope(first, last, slope);
         double baseline = sign * Double.POSITIVE_INFINITY;
         double beamSize = first.size;
         int depth = 0;

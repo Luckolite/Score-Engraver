@@ -122,7 +122,7 @@ public final class MusicXml {
                             if (staff.slashes && event.step() != null)
                                 event = event.asSlash(staff.slashStems, staff.staffLines == 0 ? 4 : staff.staffLines - 1, chord);
                             staff.events.add(event);
-                            if (!chord && group.size() > 1) links.accept(result.size() + target, staff.events);
+                            if (group.size() > 1) links.accept(result.size() + target, staff.events, chord);
                             if (event.visible()) Directions.note(e, event, staff.directions, staff.events.size() - 1);
                             staff.tuplets.accept(e, event);
                         }

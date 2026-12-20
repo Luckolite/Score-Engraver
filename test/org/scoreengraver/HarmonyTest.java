@@ -56,6 +56,17 @@ public final class HarmonyTest {
             throw new AssertionError("Combined sixth and ninth");
         if (check("Chorus", c + "<kind text='horus'>other</kind>").size() != 1)
             throw new AssertionError("Authored words remain intact");
+        for (String word : List.of("Coda", "Cmajor", "Cminuet", "Cmajestic", "Cmi")) {
+            if (check(word, c + "<kind text='" + word.substring(1) + "'>other</kind>").size() != 1)
+                throw new AssertionError("Free text split as an interval: " + word);
+        }
+        for (String quality : List.of("Maj", "mi", "Min", "Δ", "Dim", "o", "AUG")) {
+            var runs = check("C" + quality + "7/F", c + "<kind text='" + quality + "7'>other</kind>"
+                    + "<bass><bass-step>F</bass-step></bass>");
+            if (runs.size() != 5 || !runs.get(1).getTextContent().equals(quality)
+                    || Double.parseDouble(runs.get(2).getAttribute("y")) >= rootY)
+                throw new AssertionError("Quality spelling or extension placement: " + quality);
+        }
         check("C♯/E♯", sharp + "<kind>major</kind><inversion>1</inversion>");
         check("Cdim7/B♭♭", c + "<kind>diminished-seventh</kind><inversion>3</inversion>");
         check("C7♭5/G♭", c + """
@@ -105,6 +116,7 @@ public final class HarmonyTest {
         denseChart();
         FretDiagramTest.run();
         nativeNumbers();
+        nativeQualities();
         nativeSides("", List.of("V7"));
         nativeSides("<harmonyPlacement>1</harmonyPlacement><romanNumeralPlacement>0</romanNumeralPlacement>"
                 + "<nashvilleNumberPlacement>1</nashvilleNumberPlacement>", List.of("C/F", "57"));
@@ -114,6 +126,23 @@ public final class HarmonyTest {
                 List.of("f♭♭m7/g", "Cmaj7/f♭♭", "N.C."));
         DegreeStackTest.main(args);
         System.out.println("Harmony checks passed");
+    }
+
+    private static void nativeQualities() throws Exception {
+        String source = """
+                <museScore version="4.00"><Score><Style><lowerCaseMinorChords>1</lowerCaseMinorChords></Style>
+                  <Staff><Measure><voice>
+                    <Harmony><root>14</root><name>DIM7</name></Harmony><Rest><durationType>quarter</durationType></Rest>
+                    <Harmony><root>14</root><name>omit3</name></Harmony><Rest><durationType>quarter</durationType></Rest>
+                    <Harmony><root>14</root><name>Min7</name></Harmony><Rest><durationType>quarter</durationType></Rest>
+                    <Harmony><root>14</root><name>MAJ7</name></Harmony><Rest><durationType>quarter</durationType></Rest>
+                  </voice></Measure></Staff>
+                </Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var labels = score.staves().get(0).get(0).directions().stream().map(Score.Direction::value).toList();
+        if (!labels.equals(List.of("cDIM7", "Comit3", "cMin7", "CMAJ7")))
+            throw new AssertionError("Chord quality capitalization: " + labels);
     }
 
     private static void nativeNumbers() throws Exception {
@@ -260,6 +289,17 @@ public final class HarmonyTest {
         check("iiMin", minor.replace("<kind>", "<kind text='Min'>"));
         check("viiø7", "<function>vii</function><kind>half-diminished</kind>");
         check("V6/5", dominant + "<inversion text='6/5'>1</inversion>");
+        var written = check("V6/5/ii", dominant + "<inversion text='6/5'>1</inversion>" + minor);
+        if (!written.stream().map(Element::getTextContent).toList().equals(List.of("V", "6/5", "/", "ii")))
+            throw new AssertionError("An explicit inversion slash belongs to its figure");
+        for (String interval : List.of("9", "11", "13")) {
+            String kind = interval.equals("9") ? "ninth" : interval + "th";
+            var raised = check("Vmaj" + interval + "/ii", dominant.replace("dominant", "major-" + kind) + minor);
+            double root = Double.parseDouble(raised.get(0).getAttribute("y"));
+            if (raised.size() != 5 || !raised.get(2).getTextContent().equals(interval)
+                    || Double.parseDouble(raised.get(2).getAttribute("y")) >= root)
+                throw new AssertionError("A compound interval is one raised number");
+        }
         check("V43", dominant + "<inversion>2</inversion>");
         check("V42", dominant + "<inversion>3</inversion>");
         check("ii64", minor + "<inversion>2</inversion>");

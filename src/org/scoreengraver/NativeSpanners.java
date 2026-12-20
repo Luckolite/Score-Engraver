@@ -2,8 +2,10 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
 import static org.scoreengraver.Score.*;
@@ -28,6 +30,7 @@ final class NativeSpanners {
     private record Open(int id, Point start, Point end) {}
     private record Link(Point start, Point end) {}
     private final Links slurs = new Links();
+    private final Set<Integer> textHairpins = new HashSet<>();
     private final Map<String, Links> lines = new HashMap<>();
     Map<Element, List<Endpoint>> legacySlurs = Map.of();
 
@@ -74,8 +77,10 @@ final class NativeSpanners {
     boolean directionLine(Element item, int track, int bar, Time time, List<Direction> out,
                           Directions.NativeStyle defaults) throws SAXException {
         String type = item.getAttribute("type");
+        boolean hairpin = type.equalsIgnoreCase("HairPin");
+        if (hairpin) type = "HairPin";
         Extension.Kind family = switch (type) {
-            case "TextLine" -> Extension.Kind.DASHES;
+            case "HairPin", "TextLine" -> Extension.Kind.DASHES;
             case "Pedal" -> Extension.Kind.PEDAL;
             case "Trill" -> Extension.Kind.TRILL;
             default -> null;
@@ -84,14 +89,24 @@ final class NativeSpanners {
         Links links = lines.computeIfAbsent(type, ignored -> new Links());
         var here = new Point(track, bar, time, 0);
         for (var prev : children(item, "prev")) {
-            int id = links.finish(here, here.relative(prev));
-            ExtensionReader.closeNative(family, time, out, Integer.toString(id));
+            Point start = here.relative(prev);
+            int id = links.finish(here, start);
+            if (hairpin) {
+                boolean words = textHairpins.remove(id);
+                if (!words) out.add(new Direction(time, Mark.STOP, Integer.toString(id), true));
+                // When the incoming end is read before its source voice, either
+                // form is possible. Only the matching opening will consume it.
+                if (words || start != null && start.track > track)
+                    ExtensionReader.closeNative(family, time, out, "hairpin:" + id);
+            } else ExtensionReader.closeNative(family, time, out, Integer.toString(id));
         }
         for (var line : children(item, type)) {
             var next = children(item, "next");
             int id = links.begin(here, next.isEmpty() ? null : here.relative(next.get(0)));
-            if (number(item, "visible", 1) != 0 && number(line, "visible", 1) != 0)
-                ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
+            if (number(item, "visible", 1) == 0 || number(line, "visible", 1) == 0) continue;
+            if (hairpin) {
+                if (Directions.nativeHairpin(line, time, out, id)) textHairpins.add(id);
+            } else ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
         }
         return true;
     }

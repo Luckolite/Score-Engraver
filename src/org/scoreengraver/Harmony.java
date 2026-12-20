@@ -59,8 +59,16 @@ final class Harmony {
     }
 
     private static boolean minorQuality(String name) {
-        return name.startsWith("-") || name.startsWith("dim") || name.startsWith("o")
-                || name.startsWith("m") && (!name.startsWith("ma") || name.startsWith("madd"));
+        // The single letters m and M distinguish minor and major. Longer
+        // quality aliases are case-insensitive; omit is a degree modifier.
+        if (name.isEmpty()) return false;
+        if (name.regionMatches(true, 0, "dim", 0, 3) || name.regionMatches(true, 0, "mi", 0, 2)) return true;
+        return switch (name.charAt(0)) {
+            case '-' -> true;
+            case 'o', 'O' -> !name.regionMatches(true, 0, "omit", 0, 4);
+            case 'm' -> !name.regionMatches(true, 1, "a", 0, 1) || name.regionMatches(true, 1, "add", 0, 3);
+            default -> false;
+        };
     }
 
     private static String nativePitch(int tpc, boolean lower) {
