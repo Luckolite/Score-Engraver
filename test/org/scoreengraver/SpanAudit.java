@@ -12,19 +12,21 @@ import static org.scoreengraver.Score.*;
 
 /** Compare imported spans with printed fragments, allowing for different system breaks. */
 public final class SpanAudit {
-    private enum Kind { BEND, SLUR, TIE, LET_RING, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL }
+    private enum Kind { BEND, SLUR, TIE, LET_RING, SLIDE, HAIRPIN, OCTAVE, PEDAL, TEXT, TRILL, FIGURE }
     private record Key(Kind kind, String voice, String number, Integer pitch) {}
+    private record Inflection(String voice, Time onset, int grace, String mark) {}
     private record Start(int system, int bar, int event) {}
 
     private final Map<Kind, Integer> totals = new EnumMap<>(Kind.class);
     private int dangling;
 
     public static void main(String[] args) throws Exception {
+        var reflow = List.of(args).contains("--reflow") ? Reflow.ALL : Reflow.SOURCE;
         var audit = new SpanAudit();
         int inputs = 0;
         for (String path : Files.readAllLines(Path.of(args[0]))) {
             if (path.isBlank()) continue;
-            audit.check(ScoreFiles.read(Path.of(path)), ++inputs);
+            audit.check(reflow.apply(ScoreFiles.read(Path.of(path)), false), ++inputs);
         }
         System.out.printf("%d scores, fragments %s, %d unclosed final-bar ties%n",
                 inputs, audit.totals, audit.dangling);
@@ -48,6 +50,15 @@ public final class SpanAudit {
                 var system = systems.get(row);
                 for (int i = system.first(); i < system.end(); i++) {
                     Bar bar = staff.get(i);
+                    var inflections = new java.util.HashSet<Inflection>();
+                    // A jazz line is a one-note slide, sometimes repeated on every chord tone.
+                    for (Event event : bar.events()) {
+                        if (!event.visible()) continue;
+                        for (String mark : event.marks())
+                            if (ChordLine.read(mark) != null)
+                                inflections.add(new Inflection(event.voice(), event.onset(), event.graceIndex(), mark));
+                    }
+                    if (!inflections.isEmpty()) expected.get(row).merge(Kind.SLIDE, inflections.size(), Integer::sum);
                     for (int index : Curves.endpointOrder(bar.events())) {
                         Event event = bar.events().get(index);
                         // One printed arc can carry both an explicit slur and a technical label.
@@ -100,8 +111,10 @@ public final class SpanAudit {
                             if (kind == Kind.PEDAL && !start && signs.remove(e.number())) continue;
                             boolean previous = !start && d.eventIndex() < 0 && i == system.first()
                                     && d.time().equals(Time.ZERO);
-                            record(open, expected, new Key(kind, "", e.number(), null), start,
-                                    previous ? row - 1 : row, i, input);
+                            Key key = new Key(kind, kind == Kind.FIGURE && d.below() ? "below" : "", e.number(), null);
+                            if (kind == Kind.FIGURE && e.action() == Extension.Action.RESUME
+                                    && open.containsKey(key) && !open.get(key).isEmpty()) continue;
+                            record(open, expected, key, start, previous ? row - 1 : row, i, input);
                             continue;
                         }
                         Kind kind = switch (d.mark()) {
@@ -155,6 +168,7 @@ public final class SpanAudit {
         return switch (kind) {
             case PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE -> Kind.PEDAL;
             case TRILL, WAVE -> Kind.TRILL;
+            case FIGURE -> Kind.FIGURE;
             case DASHES, SOLID, BRACKET -> Kind.TEXT;
         };
     }

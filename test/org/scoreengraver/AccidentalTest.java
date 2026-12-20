@@ -22,6 +22,7 @@ final class AccidentalTest {
         columns();
         ledgerOverhang();
         quarterTones(file);
+        MicrotoneTest.run();
         ties(file);
         unisons(file);
         staffMoves(file);

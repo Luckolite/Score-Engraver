@@ -90,8 +90,10 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             Signatures.entry(bars, bar).draw(ink, (left + before + keys + time + GAP) / factor, top);
         }
 
-        void warning(List<Ink> ink, List<Bar> bars, int end, double right, double top, double factor) {
-            if (this != EMPTY) draw(ink, preview(bars, end), right, right + before + warningInset(), top, factor);
+        void warning(List<Ink> ink, List<Bar> bars, int end, double right, double closing, double top, double factor) {
+            // The last measure reserves the authored closing rule before the trailer.
+            // Its clef and any pre-barline naturals need that same offset.
+            if (this != EMPTY) draw(ink, preview(bars, end), right - closing, right + before + warningInset(), top, factor);
         }
 
         void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top, double factor) {
@@ -128,7 +130,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (!previous.key().steps().isEmpty() && current.key().cancelled() == null) {
             if (current.fifths() != 0) return 0;
             int count = 0;
-            for (KeyStep mark : previous.key().steps()) if (mark.quarterSteps() != 0) count++;
+            for (KeyStep mark : previous.key().steps()) if (mark.alteration() != 0) count++;
             return count;
         }
         return current.key().cancellationCount(previous.fifths());
@@ -138,7 +140,10 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return current.key().naturals() == KeySignature.Naturals.BEFORE_BARLINE && cancellations() > 0;
     }
 
-    private double clefWidth() { return clef() ? system ? 4.5 : 3.1 : 0; }
+    private double clefWidth() {
+        if (!clef()) return 0;
+        return system ? 4.5 : 3.1 + 2.8 * (current.clef().changeScale() - Clef.DEFAULT_CHANGE_SCALE);
+    }
 
     double width() {
         if (!clef() && !meter() && !key()) return 0;
@@ -195,7 +200,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         Clef c = current.clef();
         if (clef()) {
             double y = tab ? top + height / 2 : top + 5 - c.line();
-            ink.add(new Glyph(c.glyph(), left + (system ? .8 : .35), y, system ? 1 : .75));
+            ink.add(new Glyph(c.glyph(), left + (system ? .8 : .35), y, system ? 1 : c.changeScale()));
         }
     }
 
@@ -217,7 +222,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         Integer explicit = current.key().cancelled();
         if (explicit == null && !previous.key().steps().isEmpty()) {
             for (KeyStep mark : previous.key().steps()) {
-                if (mark.quarterSteps() == 0) continue;
+                if (mark.alteration() == 0) continue;
                 x += drawSign(ink, 0xe261, x, top, keyHeight(mark));
                 x += KEY_SLOT;
             }
@@ -265,7 +270,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 ink.add(new Line(x, top + line, end, top + line, .16));
             for (int line = 5; line <= y; line++)
                 ink.add(new Line(x, top + line, end, top + line, .16));
-            ink.add(new Glyph(glyph, x + pad, top + y, 1));
+            ink.add(new Glyph(glyph, x + pad + Microtone.origin(glyph), top + y, 1));
         }
         return 2 * pad;
     }
@@ -273,8 +278,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private double keyHeight(KeyStep mark) {
         if (mark.octave() != null)
             return 4 - (mark.octave() * 7 + mark.degree() - current.clef().bottomStep()) * .5;
-        int index = mark.quarterSteps() < 0 ? 6 - mark.degree() : mark.degree() - 3;
-        return keyHeight(current.clef(), mark.quarterSteps() < 0 ? -1 : 1, Math.floorMod(2 * index, 7))
+        int index = mark.alteration() < 0 ? 6 - mark.degree() : mark.degree() - 3;
+        return keyHeight(current.clef(), mark.alteration() < 0 ? -1 : 1, Math.floorMod(2 * index, 7))
                 + 3.5 * mark.octaveShift();
     }
 

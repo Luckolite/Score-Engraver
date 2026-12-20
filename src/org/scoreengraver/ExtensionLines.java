@@ -41,7 +41,7 @@ final class ExtensionLines {
         for (Located item : items) {
             Direction d = item.direction();
             Extension e = d.extension();
-            if (e == null || (e.kind().family() == PEDAL) != pedals) continue;
+            if (e == null || e.kind() == FIGURE || (e.kind().family() == PEDAL) != pedals) continue;
             var key = new Key(e.kind().family(), e.number());
             double x = Math.max(left, Math.min(right, item.x()));
             switch (e.action()) {

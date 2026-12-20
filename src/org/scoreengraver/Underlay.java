@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 
-import static org.scoreengraver.Layout.ClefSpace;
-import static org.scoreengraver.Layout.Column;
-import static org.scoreengraver.Layout.Space;
+import static org.scoreengraver.HorizontalLayout.ClefSpace;
+import static org.scoreengraver.HorizontalLayout.Column;
+import static org.scoreengraver.HorizontalLayout.Space;
 import static org.scoreengraver.Score.*;
 
 /** Fits shared attack positions to rhythmic gaps, inline clefs and independent rows of text or diagrams. */

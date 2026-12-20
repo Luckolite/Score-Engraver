@@ -11,7 +11,7 @@ import static org.scoreengraver.Score.*;
 
 /** Key signature defaults apply to every octave. Local changes apply only to a written step. */
 final class Accidentals {
-    private static final int AMBIGUOUS = Integer.MIN_VALUE;
+    private static final double AMBIGUOUS = Double.NaN;
 
     private Accidentals() {}
 
@@ -19,11 +19,9 @@ final class Accidentals {
         return note.grace() ? note.graceIndex() : Integer.MAX_VALUE;
     }
 
-    private static int quarterSteps(Event note) {
-        double pitch = 2 * note.writtenAlteration();
-        if (pitch != (int) pitch)
-            throw new IllegalArgumentException("Unsupported alteration " + note.writtenAlteration());
-        return (int) pitch;
+    static String spelling(double alteration) {
+        double steps = 2 * alteration;
+        return steps == (int) steps ? sign((int) steps) : Microtone.spelling(alteration);
     }
 
     private static boolean carried(Event note) {
@@ -33,20 +31,34 @@ final class Accidentals {
 
     /** Signs arrive in vertical order. Reuse horizontal space once earlier signs clear. */
     static final class Columns {
-        private record Slot(double y, double near, double far) {}
+        private record Slot(double y, double near, double far, Microtone micro) {}
         private final List<Slot> active = new ArrayList<>();
         private double width;
 
         double place(double y, Accidental sign, double clearance) {
             // Keep the occupied intervals sorted outward from the head. A newly
             // available gap may fit a natural but not a parenthesized double flat.
-            active.removeIf(slot -> Math.abs(y - slot.y) >= 3);
+            // Arrows project farther than ordinary accidentals. Retain a
+            // lane until even the tallest following arrow has passed it.
+            active.removeIf(slot -> Math.abs(y - slot.y) >= 5);
+            var micro = Microtone.glyph(sign.code());
             double near = clearance, size = .18 + sign.width();
             int i = 0;
-            while (i < active.size() && near + size > active.get(i).near + 1e-9)
-                near = Math.max(near, active.get(i++).far);
+            while (i < active.size() && near + size > active.get(i).near + 1e-9) {
+                Slot slot = active.get(i++);
+                double gap = Math.abs(y - slot.y);
+                if (gap >= 3) {
+                    if (micro == null && slot.micro == null) continue;
+                    Microtone upper = y < slot.y ? micro : slot.micro;
+                    Microtone lower = y < slot.y ? slot.micro : micro;
+                    if (gap >= (upper == null ? 1.4 : upper.descent())
+                            + (lower == null ? 1.76 : lower.ascent()) + .1) continue;
+                }
+                near = Math.max(near, slot.far);
+            }
+            while (i > 0 && active.get(i - 1).near > near) i--;
             double far = near + size;
-            active.add(i, new Slot(y, near, far));
+            active.add(i, new Slot(y, near, far, micro));
             width = Math.max(width, far + .22);
             return -.7 - far;
         }
@@ -56,7 +68,9 @@ final class Accidentals {
 
     static List<Event> resolve(List<Event> events, NavigableMap<Time, Signature> signatures) {
         KeySignature active = null;
-        int[] defaults = new int[7];
+        // Use the written semitone value verbatim. Native tuning offsets
+        // affect the sounding pitch only and never become a key default.
+        double[] defaults = new double[7];
         var timeline = signatures.entrySet().iterator();
         var next = timeline.next();
         Event[] ordered = events.toArray(Event[]::new);
@@ -70,7 +84,8 @@ final class Accidentals {
         var order = Comparator.comparing((Integer i) -> ordered[i].onset())
                 .thenComparingInt(i -> phase(ordered[i])).thenComparingInt(i -> ordered[i].step());
         Arrays.sort(indices, 0, count, order);
-        Map<Integer, Integer> changes = new HashMap<>();
+        Map<Integer, Double> changes = new HashMap<>();
+        Map<Double, String> spellings = null;
         for (int start = 0; start < count;) {
             Event e = ordered[indices[start]];
             while (next != null && next.getKey().compareTo(e.onset()) <= 0) {
@@ -81,8 +96,16 @@ final class Accidentals {
                     changes.clear();
                     Arrays.fill(defaults, 0);
                     for (int i = 0; i < Math.abs(key); i++)
-                        defaults[Math.floorMod(key > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = 2 * Integer.signum(key);
-                    for (KeyStep mark : active.steps()) defaults[mark.degree()] = mark.quarterSteps();
+                        defaults[Math.floorMod(key > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = Integer.signum(key);
+                    spellings = null;
+                    for (KeyStep mark : active.steps()) {
+                        defaults[mark.degree()] = mark.alteration();
+                        var micro = Microtone.glyph(mark.glyph());
+                        if (micro != null) {
+                            if (spellings == null) spellings = new HashMap<>();
+                            spellings.put(mark.alteration(), micro.name());
+                        }
+                    }
                 }
                 next = timeline.hasNext() ? timeline.next() : null;
             }
@@ -94,19 +117,29 @@ final class Accidentals {
                 Event other = ordered[indices[end++]];
                 split |= other.alteration() != e.alteration() || other.writtenAlteration() != e.writtenAlteration();
             }
-            int key = defaults[Math.floorMod(e.step(), 7)];
-            int previous = changes.getOrDefault(e.step(), key);
+            double key = defaults[Math.floorMod(e.step(), 7)];
+            double previous = changes.getOrDefault(e.step(), key);
             boolean attacked = false;
             boolean assigned = false;
-            int pitch = quarterSteps(e);
+            double pitch = e.writtenAlteration();
             for (int i = start; i < end; i++) {
                 int index = indices[i];
                 Event note = ordered[index];
-                int current = i == start ? pitch : quarterSteps(note);
+                double current = i == start ? pitch : note.writtenAlteration();
                 boolean continuation = carried(note);
                 attacked |= !continuation;
-                if (note.sign().display() != Accidental.Display.AUTO) continue;
-                String name = !continuation && (split || !assigned && previous != current) ? sign(current) : "";
+                if (note.sign().display() != Accidental.Display.AUTO) {
+                    if (current * 2 != (int) (current * 2) && note.sign().code() != 0) {
+                        if (spellings == null) spellings = new HashMap<>();
+                        spellings.put(current, note.sign().name());
+                    }
+                    continue;
+                }
+                String name = "";
+                if (!continuation && (split || !assigned && previous != current)) {
+                    String known = spellings == null ? null : spellings.get(current);
+                    name = known == null ? spelling(current) : known;
+                }
                 assigned |= !name.isEmpty();
                 if (!name.equals(note.accidental())) ordered[index] = note.spelled(note.step(), name);
             }
@@ -120,6 +153,7 @@ final class Accidentals {
     static String sign(int pitch) {
         return switch (pitch) {
             case -6 -> "triple-flat";
+            case -5 -> "flat-flat-down";
             case -4 -> "flat-flat";
             case -3 -> "three-quarters-flat";
             case -2 -> "flat";
@@ -129,6 +163,7 @@ final class Accidentals {
             case 2 -> "sharp";
             case 3 -> "three-quarters-sharp";
             case 4 -> "double-sharp";
+            case 5 -> "double-sharp-up";
             case 6 -> "triple-sharp";
             default -> throw new IllegalArgumentException("Unsupported alteration " + pitch / 2.0);
         };

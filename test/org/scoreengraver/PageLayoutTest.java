@@ -1,0 +1,199 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.TestScores.*;
+
+final class PageLayoutTest {
+    static void run() throws Exception {
+        duplex();
+        turnWindows();
+        pageSpacing();
+    }
+
+    private static void duplex() throws Exception {
+        String row = "<measure><print new-page='yes'/><note><pitch><step>D</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note></measure>";
+        String xml = """
+                <score-partwise><defaults><page-layout>
+                  <page-margins type="even"><left-margin>40</left-margin><right-margin>120</right-margin>
+                    <top-margin>90</top-margin><bottom-margin>60</bottom-margin></page-margins>
+                  <page-margins type="odd"><left-margin>100</left-margin><right-margin>40</right-margin>
+                    <top-margin>60</top-margin><bottom-margin>60</bottom-margin></page-margins>
+                </page-layout></defaults><part>""" + row.repeat(3) + "</part></score-partwise>";
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        Paper paper = score.paper();
+        check(paper.systemArea().right() == 6 && paper.side(1).right() == 12, "common duplex width");
+        var pages = Layout.pages(score, paper);
+        var even = pages.get(1).scene();
+        var odd = pages.get(2).scene();
+        var a = even.anchors().get(0);
+        var b = odd.anchors().get(0);
+        check(Math.abs(b.x() - a.x() - 6) < 1e-6 && Math.abs(a.top() - b.top() - 3) < 1e-6,
+                "alternating playback anchors");
+        check(even.ink().stream().anyMatch(i -> i instanceof Scene.Line l && l.x() == 4
+                && Math.abs(l.endX() - paper.width() + 12) < 1e-6), "even staff margins");
+
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        for (int h : new int[]{10, 10, 22, 10}) {
+            int i = rows.size();
+            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, h, 2, 0, 0, 0, 0, 1, 0, 0));
+        }
+        var blank = new Scene(100, 100, java.util.List.of(), java.util.List.of());
+        var small = new Paper(100, 40, 4, 4, 5, 5, 1.75, new Paper.Margins(4, 4, 12, 12));
+        var reduced = small.withStaffHeightMm(5);
+        check(reduced.spaceMm() == 1.25 && reduced.spacing().equals(small.spacing()), "five-line staff height");
+        for (int parity = 0; parity < 2; parity++) {
+            Paper original = small.side(parity), scaled = reduced.side(parity);
+            check(Math.abs(original.width() * original.spaceMm() - scaled.width() * scaled.spaceMm()) < 1e-8
+                    && Math.abs(original.height() * original.spaceMm() - scaled.height() * scaled.spaceMm()) < 1e-8
+                    && Math.abs(original.left() * original.spaceMm() - scaled.left() * scaled.spaceMm()) < 1e-8
+                    && Math.abs(original.capacity() * original.spaceMm() - scaled.capacity() * scaled.spaceMm()) < 1e-8,
+                    "print scale preserves sheet and two-sided margins");
+        }
+        var turns = Pagination.fit(blank, rows, small, score.numbering());
+        check(turns.size() == 4 && turns.get(2).first() == 2, "reserve taller recto for large system");
+
+        var rules = new Scene(100, 100, java.util.List.of(new Scene.Line(4, 0, 96, 0, .1),
+                new Scene.Line(4, 0, 96, 0, .1), new Scene.Line(4, 0, 96, 0, .1)), java.util.List.of());
+        var mixed = java.util.List.of(new Pagination.SystemBox(0, 1, false, 0, 10, 0, 0, 1, 0, 0, 1, 0, 0),
+                new Pagination.SystemBox(1, 2, false, 0, 10, 7, 1, 2, 0, 0, 1, 0, 0),
+                new Pagination.SystemBox(2, 3, false, 0, 10, 1, 2, 3, 0, 0, 1, 0, 0));
+        var compact = new Paper(100, 49, 4, 4, 5, 5, 1.75, null, new Paper.VerticalSpacing(0, 0, 8.5, 32, 6, 2.5));
+        var fitted = Pagination.fit(rules, mixed, compact, score.numbering()).get(0).scene().ink();
+        check(((Scene.Line) fitted.get(1)).y() == 22 && ((Scene.Line) fitted.get(2)).y() == 34,
+                "compress only gaps with spare room");
+        pageFill(score.numbering());
+        automaticTurns(score.numbering());
+    }
+
+    private static void turnWindows() throws Exception {
+        String pitch = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+        String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        String part = "<measure>" + pitch + rest + "</measure><measure>" + rest + pitch + "</measure>";
+        var gap = TurnWindows.measure(parse(part));
+        check(gap.quarters(1) == 2 && gap.reward(1) == .15, "join rests across the page turn");
+        var held = parse(part + "</part><part>" + part.replace(rest, pitch));
+        check(TurnWindows.measure(held).quarters(1) == 0, "all staves must be free");
+        check(TurnWindows.measure(parse(part.replace(rest, ""))).quarters(1) == 0, "no padding for pickups");
+    }
+
+    private static void automaticTurns(Numbering numbering) throws Exception {
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        for (int i = 0; i < 12; i++) {
+            ink.add(new Scene.Line(4, 0, 96, 0, .1));
+            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, 10, 2, i, i + 1, 0, 0, 1, 0, 0));
+        }
+        // Four rows only fit by sacrificing both borders and most of the rule spacing.
+        var sheet = new Paper(100, 58, 4, 4, 5, 5, 1.75, null, new Paper.VerticalSpacing(2, 2, 6, 32, 6, 2.5));
+        var scene = new Scene(100, 144, ink, java.util.List.of());
+        var pages = Pagination.fit(scene, rows, sheet, numbering);
+        check(pages.size() == 4, "avoid repeatedly compressing automatic pages");
+        for (var page : pages) {
+            check(page.end() - page.first() == 3, "balance automatic systems across pages");
+            var lines = page.scene().ink();
+            check(((Scene.Line) lines.get(0)).y() == 7 && ((Scene.Line) lines.get(2)).y() == 41,
+                    "reserve both page borders and equalize rule spacing");
+        }
+        var roomy = new Paper(100, 88, 4, 4, 5, 5, 1.75, null, sheet.spacing());
+        var turns = Pagination.fit(scene, rows, roomy, numbering);
+        check(turns.stream().map(page -> page.end() - page.first()).toList().equals(List.of(5, 4, 3)),
+                "avoid leaving a sparse final page after two full pages");
+        String note = "<measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note></measure>";
+        String pause = "<measure><note><rest/><duration>2</duration><type>half</type></note></measure>";
+        var unbroken = TurnWindows.measure(parse(note.repeat(12)));
+        check(unbroken.reward(1) == 0, "a playing turn must leave page balance unchanged");
+        var windows = TurnWindows.measure(parse((note.repeat(3) + pause).repeat(3)));
+        var quiet = Pagination.fit(scene, rows, roomy, numbering, SystemLayout.EMPTY, Pagination.Fill.SOURCE, windows);
+        check(quiet.stream().map(Pagination.Page::end).toList().equals(List.of(4, 8, 12)),
+                "prefer turns on rests when the page balance permits");
+        var last = turns.get(2).scene().ink();
+        check(((Scene.Line) last.get(1)).y() - ((Scene.Line) last.get(0)).y() == 22,
+                "limit automatic spread to one extra allowance per gap");
+        // Three systems fit only by losing every bit of the requested page borders.
+        var shortSheet = new Paper(100, 48, 4, 4, 5, 5, 1.75, null, new Paper.VerticalSpacing(3, 3, 4, 32, 6, 2.5));
+        var spread = Pagination.fit(scene, rows.subList(0, 6), shortSheet, numbering);
+        check(spread.size() == 3 && spread.stream().allMatch(page -> page.end() - page.first() == 2),
+                "preserve outer staff margins on repeated crowded pages");
+    }
+
+    private static void pageFill(Numbering numbering) {
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        for (int i = 0; i < 4; i++) {
+            ink.add(new Scene.Line(4, 0, 96, 0, .1));
+            rows.add(new Pagination.SystemBox(i, i + 1, i == 2, 0, 4, 2, i, i + 1, 0, 0, 1, 0, 0));
+        }
+        var scene = new Scene(100, 100, ink, java.util.List.of());
+        var sheet = new Paper(100, 100, 4, 4, 5, 5, 1.75);
+        var hints = new SystemLayout(java.util.Map.of(3, new SystemLayout.Insets(0, 0, null, 12.0)),
+                java.util.Map.of());
+        var pairs = new java.util.ArrayList<Pagination.SystemBox>();
+        for (int i = 0; i < 4; i++)
+            pairs.add(new Pagination.SystemBox(i, i + 1, i == 2, 0, 14, 2, i, i + 1, 0, 0, 2, 0, 0));
+        var paired = Pagination.fit(scene, pairs, sheet, numbering);
+        var interior = paired.get(0).scene().ink();
+        var last = paired.get(1).scene().ink();
+        check(((Scene.Line) interior.get(1)).y() == 12 + 14 + 32, "interior pair uses maximum system spread");
+        check(((Scene.Line) last.get(1)).y() == 12 + 14 + 29.5, "final pair counts inner space once");
+        for (var fill : Pagination.Fill.values()) {
+            var pages = Pagination.fit(scene, rows, sheet, numbering, hints, fill);
+            check(pages.size() == 2 && pages.get(1).first() == 2, "fill preserves page break");
+            for (int i = 0; i < 2; i++) {
+                double natural = i == 0 ? 8.5 : 12;
+                double gap = switch (fill) {
+                    case SOURCE -> 20.5;
+                    case JUSTIFY, BALANCED -> 68;
+                    case RAGGED -> natural;
+                    case RAGGED_LAST -> i == 0 ? 68 : natural;
+                };
+                var lines = pages.get(i).scene().ink();
+                check(((Scene.Line) lines.get(0)).y() == 12 && ((Scene.Line) lines.get(1)).y() == 16 + gap,
+                        "page gap for " + fill + " on page " + (i + 1));
+            }
+        }
+
+        // Three systems on page one and two on page two. Carry the rule gap,
+        // even though the last page has enough room for a much larger gap.
+        ink.add(new Scene.Line(4, 0, 96, 0, .1));
+        rows.clear();
+        for (int i = 0; i < 5; i++)
+            rows.add(new Pagination.SystemBox(i, i + 1, i == 3, 0, 4, 2, i, i + 1, 0, 0, 1, 0, 0));
+        var five = new Scene(100, 100, ink, List.of());
+        var balanced = Pagination.fit(five, rows, sheet, numbering, SystemLayout.EMPTY, Pagination.Fill.BALANCED);
+        check(balanced.size() == 2 && balanced.get(1).first() == 3, "retain short final page");
+        for (var page : balanced)
+            check(((Scene.Line) page.scene().ink().get(1)).y() == 48, "carry the preceding system gap");
+        var single = Pagination.fit(five, rows.subList(0, 2), sheet, numbering, SystemLayout.EMPTY, Pagination.Fill.BALANCED);
+        check(((Scene.Line) single.get(0).scene().ink().get(1)).y() == 24.5, "natural gap on single page");
+    }
+
+    private static void pageSpacing() throws Exception {
+        String line = "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak>"
+                + "<voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String xml = "<museScore><Score><Style><staffUpperBorder>9</staffUpperBorder>"
+                + "<staffLowerBorder>11</staffLowerBorder><minSystemSpread>8</minSystemSpread>"
+                + "<maxSystemSpread>12</maxSystemSpread><maxPageFillSpread>8</maxPageFillSpread></Style>"
+                + "<Staff id='1'>" + line.repeat(3) + "</Staff></Score></museScore>";
+        Score score = nativeScore(xml);
+        Paper paper = score.paper();
+        check(paper.spacing().lower() == 11 && paper.spacing().fill() == 8, "native spread settings");
+        var notes = Layout.pages(score, paper).get(0).scene().anchors();
+        check(Math.abs(notes.get(0).top() - paper.top() - 9) < 1e-6, "staff border inside top margin");
+        for (int i = 1; i < notes.size(); i++)
+            check(Math.abs(notes.get(i).top() - notes.get(i - 1).top() - 16) < 1e-6, "cap sparse system gaps");
+
+        var tight = new Paper(100, 64, 4, 4, 4, 4, 1.75, null, paper.spacing());
+        var page = Layout.pages(score, tight).get(0).scene();
+        check(page.anchors().size() == 3 && Math.abs(page.anchors().get(2).top() + 4 + 11 - 60) < 1e-6,
+                "leave the lower border when music fits");
+
+        var narrow = new Paper(100, 48, 4, 4, 4, 4, 1.75, null, paper.spacing());
+        var compact = Layout.pages(score, narrow).get(0).scene().anchors();
+        check(compact.size() == 3 && compact.get(2).top() - compact.get(0).top() >= 24,
+                "relax borders before shrinking requested system distances");
+    }
+}

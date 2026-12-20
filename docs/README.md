@@ -385,7 +385,8 @@ and `Svg.render(scene, font)`.
   height, including octave numbers. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
   [Clef registers](../examples/clef-registers.musicxml) include single and
-  double octave shifts. Hidden clefs and keys still determine note heights
+  double octave shifts. Mid-system and courtesy clefs default to 80% of
+  full size. MuseScore’s smallClefMag overrides that scale. Hidden clefs and keys still determine note heights
   and accidentals without consuming a column for the hidden sign.
   [Key changes](../examples/key-changes.musicxml) respect native keySigNaturals
   and MusicXML cancel placement on either side of the new key or before
@@ -562,7 +563,9 @@ and `Svg.render(scene, font)`.
   symbols while retaining their rhythmic anchors.
 * [Figured bass](../examples/continuo.musicxml) attaches to the next regular
   note on its staff. Stacks can change during a sustained bass. Figures
-  accept accidentals, slashes and parentheses.
+  accept accidentals, slashes and parentheses. MusicXML and MuseScore
+  continuation lines stay on their own figure rows across system breaks.
+  A native figure uses its voice position and tick duration.
 * Harmony displays MusicXML chord kinds, symbols, degree modifications and
   inversions. An explicit bass takes precedence over an inferred bass.
   [Chord symbols](../examples/chord-symbols.musicxml) share spacing between
@@ -647,11 +650,13 @@ and `Svg.render(scene, font)`.
   The next attack restates the alteration or cancels it with a natural.
   Explicit reminders retain their parentheses or brackets. Chord spacing
   accounts for the enclosure, ledger lines and wide whole-note heads.
-  The [quarter-tone example](../examples/microtones.musicxml) uses both
-  explicit signs and fractional MusicXML pitch alterations. Automatic signs
-  support offsets of ±0.5 and ±1.5 semitones. Native Stein and Zimmermann
-  signs retain their cent offsets separately from ordinary accidental state.
-  Other fractional MusicXML alterations remain unsupported.
+  The [microtone example](../examples/microtones.musicxml) combines
+  arrow accidentals, quarter tones, Turkish comma signs and Persian koron
+  and sori. Native cent offsets stay separate from written spellings.
+  MusicXML notes and custom keys keep fractional semitones. Provide an
+  explicit sign for a tuning without an exact built-in spelling.
+  Use `KeyStep.alteration()` for fractional keys. The older `quarterSteps()`
+  accessor requires a whole number of quarter steps.
 * Chord plans displaced seconds, accidental columns and dot positions.
   Accidentals use individual glyph widths and include enclosure space.
   Ledger lines can shorten their left overhang to clear nearby signs.
@@ -681,7 +686,7 @@ and `Svg.render(scene, font)`.
   between staves, leaving repeat signs and explicit closing rules on the staff.
 * PartNames handles full instrument names and abbreviations. Numbering keeps printed
   measure labels independent of zero-based event indices.
-* Layout reads current and legacy MuseScore measure stretch. It also reads
+* HorizontalLayout uses current and legacy MuseScore measure stretch. MuseScore reads
   `measureSpacing` from embedded and packaged styles. Doubling a duration
   multiplies its nominal gap by this ratio, from uniform spacing (1) to
   proportional spacing (2). The default is 1.5. In tight written
@@ -917,8 +922,13 @@ the count from 0 to 1 out of 28 automatic turns. In the reflow test, it
 improved from 13 to 45. The original layout had 337 automatic turns.
 Neither run changed page counts when the rest preference was enabled.
 
+Use `--reflow` with InkAudit, SpanAudit or paged SlurAudit to check the
+automatic layout. The same score list can test both the written and
+automatic line breaks.
+
 Run `java -cp build org.scoreengraver.SpanAudit build/paths.txt` to count
-fragments independently for each system. The check pairs imported endpoints
+fragments independently for each system. It counts jazz inflections once per chord
+and follows each row of figured bass. The check pairs imported endpoints
 and includes continuations across line breaks. Hairpins and octave lines
 ending at the next downbeat close on the preceding system. The library
 check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave

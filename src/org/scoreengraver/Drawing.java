@@ -147,6 +147,7 @@ abstract class Drawing {
     private void extension(ExtensionLine e) {
         double x = e.x(), endX = e.endX(), y = e.y();
         switch (e.kind()) {
+            case FIGURE -> segment(x, y, endX, y, .09);
             case TRILL, WAVE -> wave("Trill", x, y, endX, y, .96, .72);
             case DASHES, SOLID, BRACKET -> {
                 DirectionLine style = e.line();

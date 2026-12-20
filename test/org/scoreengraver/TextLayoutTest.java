@@ -1,0 +1,368 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.TestScores.*;
+
+final class TextLayoutTest {
+    static void run() throws Exception {
+        rehearsalLabels();
+        expressions();
+        textDecorations();
+        textFamilies();
+        styledDirections();
+        styledLyrics();
+        lyricPlacement();
+    }
+
+    private static void rehearsalLabels() throws Exception {
+        String direction = "<direction placement='%s'><direction-type>%s</direction-type></direction>";
+        String rehearsal = direction.formatted("above", "<rehearsal>B</rehearsal>");
+        String words = direction.formatted("above", "<words font-weight='bold'>B</words>");
+        String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        for (String pair : new String[]{words + rehearsal, rehearsal + words}) {
+            Score score = parse("<measure>" + pair + words.replace("above", "below")
+                    + words.replace(">B<", ">B7<") + rest + words + rest + "</measure>");
+            check(score.staves().get(0).get(0).directions().size() == 5, "retain original directions");
+            var labels = Layout.engrave(score, 110).ink().stream().filter(Scene.Label.class::isInstance)
+                    .map(Scene.Label.class::cast).toList();
+            check(labels.size() == 4 && labels.stream().filter(l -> l.mark() == Mark.REHEARSAL).count() == 1
+                    && labels.stream().filter(l -> l.mark() == Mark.WORDS && l.value().equals("B")).count() == 2
+                    && labels.stream().anyMatch(l -> l.value().equals("B7")), "merge only coincident rehearsal text");
+        }
+    }
+
+    private static void expressions() throws Exception {
+        String pitch = "<pitch><step>%s</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>";
+        String tenuto = "<notations><articulations><tenuto/></articulations></notations>";
+        String chord = "<measure><note>" + pitch.formatted("C") + tenuto + "</note><note><chord/>"
+                + pitch.formatted("E") + tenuto + "</note></measure>";
+        for (String input : new String[]{chord, chord.replaceFirst(tenuto, "")}) {
+            var marked = Layout.engrave(parse(input), 80);
+            check(marked.ink().stream().filter(op -> op instanceof Scene.Glyph g
+                    && (g.code() == 0xe4a4 || g.code() == 0xe4a5)).count() == 1,
+                    "one tenuto for a chord regardless of which head carries it");
+        }
+        Score score = parse("""
+                <measure><attributes><divisions>4</divisions></attributes>
+                  <direction placement="above"><direction-type><words>A &amp; B &lt; C</words></direction-type></direction>
+                  <direction><direction-type><dynamics><mf/></dynamics></direction-type></direction>
+                  <direction print-object="no"><direction-type><words>hidden</words></direction-type></direction>
+                  <direction><direction-type><wedge number="2" type="crescendo"/></direction-type>
+                    <offset>2</offset></direction>
+                  <note><rest/><duration>4</duration><type>quarter</type></note>
+                  <note><rest/><duration>4</duration><type>quarter</type></note>
+                </measure>
+                <measure><print new-system="yes"/>
+                  <note><rest/><duration>4</duration><type>quarter</type></note>
+                  <direction><direction-type><wedge number="2" type="stop"/></direction-type></direction>
+                </measure>
+                """);
+        Scene scene = Layout.engrave(score, 80);
+        var wedges = scene.ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).toList();
+        check(wedges.size() == 2, "hairpin split");
+        var a = scene.anchors();
+        check(Math.abs(wedges.get(0).x() - (a.get(0).x() + a.get(1).x()) / 2) < 1e-6, "direction offset");
+        check(wedges.get(0).leftGap() == 0 && wedges.get(0).rightGap() == wedges.get(1).rightGap()
+                && wedges.get(1).leftGap() > 0 && wedges.get(1).rightGap() > wedges.get(1).leftGap(),
+                "hairpin opening");
+        String crescendo = """
+                <measure>
+                  <direction><direction-type><dynamics><mp/></dynamics><wedge type="crescendo"/></direction-type></direction>
+                  <note><rest/><duration>1</duration><type>quarter</type></note>
+                  %s
+                  <direction><direction-type><wedge type="stop"/><dynamics><sfz/></dynamics></direction-type></direction>
+                  <direction placement="above"><direction-type><dynamics><fp/></dynamics></direction-type></direction>
+                  <note><rest/><duration>1</duration><type>quarter</type></note>
+                </measure>
+                """;
+        var shortWedge = Layout.engrave(parse(crescendo.formatted("")), 100);
+        var shortPin = shortWedge.ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).findFirst().orElseThrow();
+        check(shortWedge.ink().stream().noneMatch(op -> op instanceof Scene.Label l
+                && l.mark() == Mark.DYNAMIC && shortPin.y() - l.y() < 1.6), "short wedge on separate row");
+        var linked = Layout.engrave(parse(crescendo.formatted(
+                "<note><rest/><duration>1</duration><type>quarter</type></note>")), 100);
+        var wedge = linked.ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).findFirst().orElseThrow();
+        var signs = linked.ink().stream().filter(Scene.Label.class::isInstance)
+                .map(Scene.Label.class::cast).filter(l -> l.mark() == Mark.DYNAMIC).toList();
+        check(signs.size() == 3 && signs.get(1).value().equals("sfz"), "simultaneous dynamics on both sides");
+        check(wedge.x() - signs.get(0).x() - DynamicGlyph.MP.right > .89
+                && signs.get(1).x() + DynamicGlyph.SFZ.left - wedge.endX() > .89, "hairpin clears both signs");
+        check(Math.abs(wedge.y() - signs.get(1).y() + .55) < 1e-6, "hairpin meets dynamic axis");
+        String linkedSvg = Svg.render(linked, new byte[0]);
+        check(linkedSvg.contains("&#" + 0xe539 + ";") && linkedSvg.contains("&#" + 0xe534 + ";"), "engraved sfz and fp");
+        String stacked = "<direction placement='above'><direction-type><words>espr.</words>"
+                + "</direction-type></direction>";
+        String nativeText = "<museScore version='4.0'><Score><Staff id='1'><Measure><voice>"
+                + "<StaffText><text><i>First<br/>Second</i></text></StaffText>"
+                + "<Rest><durationType>quarter</durationType></Rest></voice></Measure></Staff></Score></museScore>";
+        var nativeRoot = Xml.parse(new ByteArrayInputStream(nativeText.getBytes(StandardCharsets.UTF_8)));
+        var words = parse("<measure>" + stacked.replace("espr.", "First\nSecond").replace("above", "below")
+                + "<note><rest/><duration>1</duration><type>quarter</type></note></measure>");
+        for (var example : new Score[]{words, MuseScore.read(nativeRoot, null)}) {
+            var block = Layout.engrave(example, 80);
+            var lines = block.ink().stream().filter(Scene.Label.class::isInstance)
+                    .map(Scene.Label.class::cast).toList();
+            check(lines.stream().map(Scene.Label::value).toList().equals(java.util.List.of("First", "Second"))
+                    && lines.get(0).x() == lines.get(1).x() && lines.get(1).y() - lines.get(0).y() > 2,
+                    "stack printed instructions in source order");
+        }
+        var dense = parse("<measure>" + stacked.repeat(6)
+                + "<note><rest/><duration>1</duration><type>quarter</type></note></measure>");
+        Regression.verify(dense);
+        Scene expanded = Layout.engrave(dense, 80);
+        check(expanded.anchors().get(0).top() > 10, "expand margin for stacked instructions");
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("A &amp; B &lt; C") && !svg.contains("hidden"), "visible escaped words");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
+                && l.mark() == Mark.DYNAMIC && l.y() > a.get(0).top() + 4), "dynamic below");
+    }
+
+    private static void textDecorations() throws Exception {
+        var xml = parse("""
+                <measure><direction><direction-type>
+                  <words underline="2" overline="1" line-through="1">steady</words>
+                </direction-type></direction><direction><direction-type>
+                  <rehearsal underline="1">A</rehearsal>
+                </direction-type></direction>
+                <note><rest/><duration>4</duration><type>whole</type></note></measure>
+                """);
+        var page = Layout.pages(xml, Paper.A4).get(0).scene();
+        var label = page.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.value().equals("steady")).findFirst().orElseThrow();
+        var rules = new TextDecoration(2, 1, 1);
+        check(label.style().decoration().equals(rules), "text decoration counts retained");
+        check(label.content().scaled(2).runs().get(0).style().decoration().equals(rules), "scaled text decoration");
+        String svg = Svg.render(page, new byte[0]);
+        check(svg.contains("text-decoration-line:underline;text-decoration-style:double")
+                && svg.contains("text-decoration-line:overline") && svg.contains("text-decoration-line:line-through"),
+                "SVG text decoration lines");
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <StaffText><text><u>steady <s>now</s></u> plain</text></StaffText>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8))), null);
+        var text = Layout.pages(nativeScore, Paper.A4).get(0).scene().ink().stream()
+                .filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).findFirst().orElseThrow();
+        var runs = text.content().runs();
+        check(runs.size() == 3 && runs.get(0).style().decoration().underline() == 1
+                && runs.get(1).style().decoration().equals(new TextDecoration(1, 0, 1))
+                && runs.get(2).style().decoration().equals(TextDecoration.NONE), "nested native decorations");
+        var creditsRoot = Xml.parse(new ByteArrayInputStream("""
+                <score-partwise><credit><credit-type>title</credit-type>
+                  <credit-words font-family="serif" underline="1">Decorated title</credit-words>
+                </credit></score-partwise>
+                """.getBytes(StandardCharsets.UTF_8)));
+        var credit = Credits.musicXml(creditsRoot).get(0).content().runs().get(0).style();
+        check(credit.decoration().underline() == 1 && credit.families().equals(java.util.List.of("serif")),
+                "uniform credit retains explicit appearance");
+    }
+
+    private static void textFamilies() throws Exception {
+        var xml = parse("""
+                <measure><direction><direction-type>
+                  <words font-family="Courier New, monospace">steady</words>
+                </direction-type></direction><direction><direction-type>
+                  <rehearsal font-family="sans-serif">A</rehearsal>
+                </direction-type></direction>
+                <note><rest/><duration>4</duration><type>whole</type></note></measure>
+                """);
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <StaffText><text><font face="Courier New, monospace"/>steady</text></StaffText>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8))), null);
+        for (var score : new Score[]{xml, nativeScore}) {
+            var page = Layout.pages(score, Paper.A4).get(0).scene();
+            var text = page.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(label -> label.value().equals("steady")).findFirst().orElseThrow();
+            var families = java.util.List.of("Courier New", "monospace");
+            check(text.content().runs().get(0).style().families().equals(families), "font family fallback order");
+            check(text.content().scaled(2).runs().get(0).style().families().equals(families),
+                    "font family preserved through scaling");
+            String svg = Svg.render(page, new byte[0]);
+            check(svg.contains("font-family:&quot;Courier New&quot;,monospace,serif"), "SVG font fallback");
+            if (score == xml) check(svg.contains("font-family:sans-serif,serif"), "framed text font retained");
+        }
+        check(TextFonts.parse("serif, malicious;fill:red, Sans-Serif").equals(java.util.List.of("serif", "sans-serif")),
+                "unsafe font names rejected");
+        var mono = new TextStyle(false, false, 2).withFamilies(java.util.List.of("monospace"));
+        check(new StyledText.Run("WWW", mono).width() == new StyledText.Run("iii", mono).width(),
+                "monospaced text reserves equal advances");
+    }
+
+    private static void styledDirections() throws Exception {
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <SystemText><text><b>Play </b><i><font size="15"/>softly<br/>  with</i> care</text></SystemText>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
+        var nativeScore = MuseScore.read(root, null);
+        var xml = parse("""
+                <measure><direction placement="below"><direction-type>
+                  <words font-weight="bold">Play </words>
+                  <words font-style="italic" font-size="15">softly&#10;  with</words><words> care</words>
+                  <words default-x="120" font-weight="bold">Separate</words>
+                </direction-type></direction>
+                <note><rest/><duration>4</duration><type>whole</type></note></measure>
+                """);
+        for (var score : new Score[]{nativeScore, xml}) {
+            var page = Layout.pages(score, Paper.A4).get(0).scene();
+            var labels = page.ink().stream().filter(Scene.Label.class::isInstance)
+                    .map(Scene.Label.class::cast).toList();
+            check(labels.size() == (score == xml ? 3 : 2), "distinct positioned staff text");
+            var first = labels.get(0);
+            var second = labels.get(1);
+            check(first.mark() == (score == xml ? Mark.WORDS : Mark.SYSTEM_TEXT)
+                    && first.value().equals("Play softly") && second.value().equals("  with care"),
+                    "mixed staff text keeps spacing across breaks");
+            check(first.x() == second.x() && second.y() - first.y() >= 3.75
+                    && (score == xml ? first.y() > page.anchors().get(0).top() + 4
+                                     : second.y() < page.anchors().get(0).top()), "staff text block clearance");
+            var runs = first.content().runs();
+            check(runs.size() == 2 && runs.get(0).style().bold() && runs.get(1).style().italic()
+                    && runs.get(1).style().size() == 3 && !second.content().runs().get(1).style().italic(),
+                    "mixed sizes and nested emphasis survive pagination");
+            String svg = Svg.render(page, new byte[0]);
+            check(svg.contains("font:bold 1.8px serif'>Play </tspan>")
+                    && svg.contains("font:italic 3.0px serif'>  with</tspan>"), "style continues across lines");
+        }
+    }
+
+    private static void styledLyrics() throws Exception {
+        var xml = parse("""
+                <measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration>
+                  <type>whole</type>
+                  <lyric><text font-weight="bold">  Day</text><elision/><text font-style="italic"
+                    font-size="15">break &amp; dawn  </text></lyric>
+                  <lyric number="2"><text font-size="8">Sky</text></lyric>
+                </note></measure>
+                """);
+        String nativeXml = """
+                <museScore><Score><Staff id="1"><Measure><voice><Chord><durationType>whole</durationType>
+                  <Note><pitch>60</pitch><tpc>14</tpc></Note>
+                  <Lyrics><text><b>Day</b>‿<i><font size="15"/>break &amp; dawn</i></text></Lyrics>
+                  <Lyrics><no>1</no><text><font size="8"/>Sky</text></Lyrics>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
+        var nativeScore = MuseScore.read(root, null);
+        var words = xml.staves().get(0).get(0).events().get(0).style().lyrics();
+        check(words.equals(nativeScore.staves().get(0).get(0).events().get(0).style().lyrics()),
+                "matching styled verses across formats");
+        for (Score score : new Score[]{xml, nativeScore}) {
+            var page = Layout.pages(score, Paper.A4).get(0).scene();
+            var captions = page.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            var first = captions.get(0);
+            check(first.text().equals("Day‿break & dawn") && first.size() == 3
+                    && first.content().runs().size() == 3 && first.x() == page.anchors().get(0).x(),
+                    "single centered caption retains styled runs after pagination");
+            check(captions.get(1).size() == 1.6 && captions.get(1).y() - first.y() > 2.5,
+                    "verse clearance accounts for enlarged syllables");
+            String svg = Svg.render(page, new byte[0]);
+            check(svg.contains("font:bold 2.0px serif'>Day</tspan>")
+                    && svg.contains("font:italic 3.0px serif'>break &amp; dawn</tspan>"), "styled SVG runs");
+        }
+    }
+
+    private static void lyricPlacement() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type>";
+        String plain = "<measure>" + (note + "</note>").repeat(4) + "</measure>";
+        String sung = plain.replaceFirst("</note>", "<lyric><text>Bright</text></lyric></note>");
+        String verse = """
+                <lyric number="1"><text>first</text></lyric>
+                <lyric number="2" print-object="yes"><text>second</text></lyric>
+                <lyric number="3" print-object="no"><text>third</text></lyric>
+                """;
+        for (String flags : List.of("print-lyric='no'", "print-object='no'",
+                "print-object='no' print-lyric='yes'", "print-lyric='yes'")) {
+            String example = plain.replaceFirst("<note>", "<note " + flags + ">")
+                    .replaceFirst("</note>", verse + "</note>");
+            var scene = Layout.engrave(parse(example), 104);
+            var printed = scene.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC)
+                    .map(Scene.Caption::text).toList();
+            check(printed.equals(flags.contains("print-lyric='yes'") ? List.of("first", "second")
+                    : List.of("second")), "lyric visibility overrides " + flags + printed);
+            check(scene.anchors().size() == 4, "hidden note keeps the lyric anchor");
+        }
+        var instrumental = Layout.engrave(parse(plain.repeat(2)), 104).anchors();
+        var vocal = Layout.engrave(parse(sung.repeat(2)), 104).anchors();
+        for (int i = 0; i < vocal.size(); i++)
+            check(Math.abs(vocal.get(i).x() - instrumental.get(i).x()) < 1e-6,
+                    "words may use empty space beneath the header and across a barline");
+
+        // Narrow lowercase letters fit beneath the unmodified pulse. Wide syllables
+        // must instead add room for their ink and a visible word separator.
+        String pair = "<measure>" + (note + "<lyric><text>%s</text></lyric></note>").repeat(2)
+                + (note + "</note>").repeat(2) + "</measure>";
+        var narrow = Layout.engrave(parse(pair.formatted("trill", "still")), 34);
+        var wide = Layout.engrave(parse(pair.formatted("warmth", "moon")), 34);
+        double tight = narrow.anchors().get(1).x() - narrow.anchors().get(0).x();
+        double loose = wide.anchors().get(1).x() - wide.anchors().get(0).x();
+        check(tight < loose, "syllable advances follow the printed letters");
+        for (var passage : List.of(narrow, wide)) {
+            var captions = passage.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            var a = captions.get(0);
+            var b = captions.get(1);
+            check(b.x() - a.x() >= a.halfWidth() + b.halfWidth() + .84, "word separator");
+        }
+
+        String first = note + "<lyric number='1'><syllabic>begin</syllabic><text>Sil</text></lyric>"
+                + "<lyric number='2'><text>Sky</text><extend type='start'/></lyric>"
+                + "<lyric placement='above'><text>A &amp; B</text></lyric></note>";
+        String last = note + "<lyric number='1'><syllabic>end</syllabic><text>ver</text></lyric>"
+                + "<lyric number='2'><extend type='stop'/></lyric></note>";
+        var score = parse("<measure>" + first + "</measure><measure><print new-page='yes'/>" + last + "</measure>");
+        var pages = Layout.pages(score, Paper.A4);
+        check(pages.size() == 2, "lyric page turn");
+        for (var page : pages) {
+            var scene = page.scene();
+            var text = scene.ink().stream().filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            check(text.size() == (page.first() == 0 ? 3 : 1), "verse count");
+            var firstNote = scene.anchors().get(0);
+            for (var c : text) {
+                check(c.x() == firstNote.x(), "syllable alignment");
+                check(c.text().equals("A & B") ? c.y() < firstNote.top() : c.y() > firstNote.top() + 4,
+                        "verse placement");
+            }
+            check(text.stream().map(Scene.Caption::y).distinct().count() == text.size(), "distinct verse rows");
+            check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.thickness() == .1
+                    && l.endX() > l.x()), "melisma continuation");
+            check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.thickness() == .12
+                    && l.endX() > l.x()), "word continuation");
+        }
+        String pickup = "<measure>" + first + "</measure><measure><print new-page='yes'/>";
+        var continued = Layout.pages(parse(pickup + last.replace("ver", "very") + "</measure>"), Paper.A4)
+                .get(1).scene();
+        var plainStart = Layout.pages(parse(pickup + note + "</note></measure>"), Paper.A4).get(1).scene();
+        check(Math.abs(continued.anchors().get(0).x() - plainStart.anchors().get(0).x()) < 1e-6,
+                "carried hyphen shares the header without moving the beat");
+        var syllable = continued.ink().stream().filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.text().equals("very")).findFirst().orElseThrow();
+        check(continued.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.thickness() == .12
+                        && l.endX() - l.x() >= .59 && l.endX() <= syllable.x() - syllable.halfWidth() - .24),
+                "carried hyphen remains visible to the left of the first syllable");
+        String eighth = note.replace("quarter", "eighth").replace(">1<", ">2<") + "</note>";
+        String dotted = eighth.replace(">2<", ">3<").replace("</note>", "<dot/></note>");
+        var syncopation = parse("<measure><attributes><divisions>4</divisions></attributes>" + dotted
+                + eighth + eighth.replace("eighth", "16th").replace(">2<", ">1<") + eighth + "</measure>");
+        var chords = Chord.plan(syncopation.staves().get(0).get(0));
+        check(chords.stream().map(Chord::group).distinct().count() == 1, "syncopated primary beam");
+    }
+}

@@ -1,0 +1,340 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.TestScores.*;
+
+final class SignatureLayoutTest {
+    static void run() throws Exception {
+        openingKeySpace();
+        courtesySignatures();
+        boundarySignatures();
+        sharedWarningSpace();
+        meterBreaks();
+        meterForms();
+        compositeMeter();
+        meterPresentation();
+        signatures();
+    }
+
+    private static double firstMeterX(Scene scene) {
+        return scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() == 0xe084).findFirst().orElseThrow().x();
+    }
+
+    private static void openingKeySpace() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String passage = "<museScore><Score><Staff id='1'><Measure><voice><KeySig><concertKey>%d</concertKey></KeySig>"
+                + chord.repeat(4) + "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"
+                + "<Measure><voice>" + chord.repeat(4) + "</voice></Measure></Staff></Score></museScore>";
+        Scene noKey = Layout.engrave(nativeScore(passage.formatted(0)), 72);
+        Scene oneSharp = Layout.engrave(nativeScore(passage.formatted(1)), 72);
+        var plain = noKey.anchors();
+        var keyed = oneSharp.anchors();
+        double meterShift = firstMeterX(oneSharp) - firstMeterX(noKey);
+        check(Math.abs(meterShift - 1.65) < 1e-6, "meter uses spare space beside a bare clef");
+        check(Math.abs(keyed.get(0).x() - plain.get(0).x() - meterShift) < 1e-6,
+                "same clearance between the printed meter and first note");
+        String grace = chord.replace("<Chord>", "<Chord><acciaccatura/>").replace("quarter", "eighth");
+        String pickup = passage.formatted(0).replace("<Measure><voice>" + chord, "<Measure><voice>" + grace + chord);
+        var ornaments = Layout.engrave(nativeScore(pickup), 72).anchors();
+        check(Math.abs(plain.get(4).x() - ornaments.get(4).x() - 1.1) < 1e-6,
+                "opening grace note uses the bare clef margin");
+        check(Math.abs(ornaments.get(5).x() - ornaments.get(4).x() - 2.05) < 1e-6,
+                "opening grace note keeps its distance to the beat");
+        var flat = Layout.engrave(nativeScore(passage.formatted(-1)), 72).anchors();
+        check(Math.abs(flat.get(4).x() - plain.get(4).x() - 1.6) < 1e-6, "extra space after repeated flat");
+        check(Math.abs(keyed.get(4).x() - flat.get(4).x() - .09) < 1e-6, "wider sharp at system opening");
+        var pair = Layout.engrave(nativeScore(passage.formatted(-2)), 72).ink().stream()
+                .filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() == 0xe260 && !g.noteAccidental()).toList();
+        check(pair.size() == 4 && Math.abs(pair.get(1).x() - pair.get(0).x() - 1.11) < 1e-6,
+                "flat columns keep separate bowls");
+        check(keyed.get(4).top() > keyed.get(3).top(), "keep written line break after key");
+    }
+
+    private static void courtesySignatures() throws Exception {
+        String rest = "<Rest><durationType>measure</durationType></Rest>";
+        String source = "<museScore><Score><Style>%s</Style><Staff id='1'>"
+                + "<Measure><voice><KeySig><concertKey>1</concertKey></KeySig>" + rest
+                + "<Clef><concertClefType>F</concertClefType>%s</Clef></voice>"
+                + "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"
+                + "<Measure><voice><KeySig><concertKey>0</concertKey>%s</KeySig>"
+                + "<TimeSig><sigN>3</sigN><sigD>4</sigD>%s</TimeSig>" + rest
+                + "</voice></Measure></Staff></Score></museScore>";
+        String hide = "<showCourtesySig>0</showCourtesySig>";
+        for (int mode = 0; mode < 3; mode++) {
+            String xml = switch (mode) {
+                case 0 -> source.formatted("", "", "", "");
+                case 1 -> source.formatted("<genCourtesyClef>0</genCourtesyClef><genCourtesyKeysig>0</genCourtesyKeysig>"
+                        + "<genCourtesyTimesig>0</genCourtesyTimesig>", "", "", "");
+                default -> source.formatted("", "<showCourtesyClef>0</showCourtesyClef>", hide, hide);
+            };
+            Score score = nativeScore(xml);
+            var scene = Layout.engrave(score, 90);
+            var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+            var clefs = glyphs.stream().filter(g -> g.code() == 0xe062).toList();
+            var threes = glyphs.stream().filter(g -> g.code() == 0xe083).toList();
+            var naturals = glyphs.stream().filter(g -> g.code() == 0xe261).toList();
+            int expected = mode == 0 ? 2 : 1;
+            check(clefs.size() == expected && threes.size() == expected && naturals.size() == 1,
+                    "courtesy visibility and single key cancellation " + mode);
+            var natural = naturals.get(0);
+            check(clefs.get(0).x() < natural.x() && natural.x() < threes.get(0).x(), "signature order");
+            if (mode == 0) {
+                var rules = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(l -> l.x() == l.endX() && l.x() > clefs.get(0).x() && l.x() < natural.x()).toList();
+                check(rules.size() == 2 && threes.get(0).x() < 86, "double barline before courtesy key and meter");
+            }
+            check((natural.x() > 60) == (mode == 0) && (clefs.get(0).scale() < 1) == (mode == 0),
+                    "warning before the break or full header after it");
+        }
+    }
+
+    private static void boundarySignatures() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String clef = "<Clef><concertClefType>F</concertClefType><transposingClefType>F</transposingClefType></Clef>";
+        String change = "<KeySig><concertKey>1</concertKey></KeySig><TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>";
+        for (boolean back : new boolean[]{false, true}) for (boolean forward : new boolean[]{false, true}) {
+            String staff = "<Staff id='%d'><Measure><voice>" + chord.repeat(4) + "</voice>"
+                    + (back ? "<endRepeat>2</endRepeat>" : "") + "</Measure><Measure>"
+                    + (forward ? "<startRepeat/>" : "") + "<voice>%s" + change + chord.repeat(3)
+                    + "</voice></Measure></Staff>";
+            String xml = "<museScore><Score>" + staff.formatted(1, clef) + staff.formatted(2, "")
+                    + "</Score></museScore>";
+            var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.engrave(MuseScore.read(root, null), 110);
+            var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+            var keys = glyphs.stream().filter(g -> g.code() == 0xe262).toList();
+            var times = glyphs.stream().filter(g -> g.code() == 0xe083).toList();
+            double bass = glyphs.stream().filter(g -> g.code() == 0xe062).findFirst().orElseThrow().x();
+            check(keys.size() == 2 && times.size() == 2 && keys.get(0).x() == keys.get(1).x()
+                    && times.get(0).x() == times.get(1).x(), "align signatures when only one staff changes clef");
+            double key = keys.get(0).x(), meter = times.get(0).x();
+            check(bass < key && key < meter, "clef, key and meter order");
+            var rules = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.x() == l.endX() && l.thickness() >= .16 && l.x() > bass - 4 && l.x() < meter + 5)
+                    .map(Scene.Line::x).distinct().sorted().toList();
+            check(rules.size() == (back && forward ? 4 : back || forward ? 2 : 1), "separate repeat rules around changes");
+            if (!back && !forward) check(bass < rules.get(0) && rules.get(0) < key, "clef before ordinary rule");
+            if (back) check(rules.get(1) < bass, "end repeat before change");
+            if (forward) check(rules.get(rules.size() - 2) > meter, "start repeat after change");
+        }
+    }
+
+    private static void sharedWarningSpace() throws Exception {
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        var octaveClef = new Scene.Glyph(0xe053, 18, 13, .75);
+        ink.add(octaveClef);
+        var text = new Expressions();
+        text.add(new Score.Direction(Score.Time.ZERO, Score.Mark.SYSTEM_TEXT, "rit.", false), 19.5);
+        text.finish(ink, 0, 0, 30, 10, 4, 30);
+        var rit = ink.stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .findFirst().orElseThrow();
+        check(rit.y() < octaveClef.y() - octaveClef.reach(-1) - .5, "text clears the clef octave numeral");
+        String first = "<measure><attributes><divisions>4</divisions><staves>2</staves>"
+                + "<clef number='1'><sign>G</sign><line>2</line></clef>"
+                + "<clef number='2'><sign>F</sign><line>4</line></clef></attributes>";
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>16th</type><staff>1</staff></note>";
+        String bass = note.replace(">4</octave>", ">3</octave>").replace(">1</staff>", ">2</staff>");
+        String next = "</measure><measure><print new-system='yes'/><attributes>"
+                + "<time><beats>3</beats><beat-type>4</beat-type></time>"
+                + "<clef number='1'><sign>F</sign><line>4</line></clef></attributes>"
+                + "<note><rest/><duration>12</duration></note></measure>";
+        String whole = note.replace(">1</duration>", ">16</duration>").replace("16th", "whole");
+        String sung = whole.replace("</note>", "<lyric><text>oh</text></lyric></note>");
+        String busy = note.repeat(16);
+        String ending = note.repeat(15) + note.replace("</note>", "<lyric><text>rainmaker</text></lyric></note>");
+        String change = "<attributes><clef number='1'><sign>F</sign><line>4</line></clef></attributes>";
+        String longNote = note.replace(">1</duration>", ">8</duration>").replace("16th", "half");
+        for (String lead : List.of(longNote, note.repeat(8))) {
+            var hands = parse(first + lead + change + longNote
+                    + "<backup><duration>16</duration></backup>" + bass.repeat(16) + "</measure>")
+                    .withLastSystemFillLimit(0);
+            Scene line = Layout.engrave(hands, 78);
+            var lower = line.anchors().stream().filter(a -> a.staff() == 1).toList();
+            double normal = lower.get(7).x() - lower.get(6).x();
+            double across = lower.get(8).x() - lower.get(7).x();
+            check(lead.equals(longNote) ? Math.abs(across - normal) < .01 : across > normal + 1,
+                    "mid-measure clef uses only the changing staff's free space");
+        }
+        String interior = next.replace("<print new-system='yes'/>", "")
+                .replace("<time><beats>3</beats><beat-type>4</beat-type></time>", "");
+        for (String upper : List.of(whole, busy)) {
+            var score = parse(first + upper + "<backup><duration>16</duration></backup>"
+                    + bass.repeat(16) + interior).withLastSystemFillLimit(0);
+            Scene scene = Layout.engrave(score, 72);
+            double gap = smallBassClef(scene) - lastBass(scene);
+            check(upper.equals(whole) ? gap < 0 : gap > 1, "share space before an interior barline");
+        }
+        for (int width : new int[]{48, 56}) {
+            for (String upper : List.of(whole, sung, busy, ending)) {
+                Scene scene = Layout.engrave(parse(first + upper + "<backup><duration>16</duration></backup>"
+                        + bass.repeat(16) + next), width);
+                double clef = smallBassClef(scene);
+                double gap = clef - lastBass(scene);
+                boolean room = upper.equals(whole) || upper.equals(sung);
+                check(room ? gap < 0 : gap > 1,
+                        "share warning space only when the changing staff has room");
+                if (upper.equals(ending))
+                    check(gap > 5, "last syllable clears warning clef");
+                var meters = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                        .filter(g -> g.code() == 0xe083 && g.x() > clef).toList();
+                check(meters.size() == 2 && meters.get(0).x() == meters.get(1).x(), "aligned warning meter");
+                double edge = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(l -> l.thickness() == .11).mapToDouble(Scene.Line::endX).max().orElseThrow();
+                double tail = edge - meters.get(0).x();
+                check(tail > 2 && tail < 2.7, "warning meter keeps its outer bearing");
+            }
+        }
+    }
+
+    private static double lastBass(Scene scene) {
+        return scene.anchors().stream().filter(a -> a.bar() == 0 && a.staff() == 1)
+                .mapToDouble(Scene.Anchor::headX).max().orElseThrow();
+    }
+
+    private static double smallBassClef(Scene scene) {
+        return scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() == 0xe062 && g.scale() < 1).findFirst().orElseThrow().x();
+    }
+
+    private static void meterBreaks() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String bar = "<Measure><voice><TimeSig><sigN>%d</sigN><sigD>4</sigD></TimeSig>%s</voice></Measure>";
+        String common = bar.formatted(4, chord.repeat(4));
+        String triple = bar.formatted(3, chord.repeat(3));
+        String shortNote = chord.replace("quarter", "16th");
+        String dense = bar.formatted(4, shortNote.repeat(16)).repeat(2);
+        String middle = bar.formatted(3, shortNote.repeat(12)).repeat(2);
+        String stable = common.repeat(3) + triple.repeat(2);
+        String excursion = common.repeat(2) + triple + common.repeat(2);
+        String forced = excursion.replaceFirst("</Measure>",
+                "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>");
+        record Case(String bars, int width, int firstBreak) {}
+        for (var example : java.util.List.of(new Case(stable, 80, 3), new Case(excursion, 86, 2),
+                new Case(forced, 86, 1), new Case(excursion, 150, 5))) {
+            String xml = "<museScore><Score><Staff id='1'>" + example.bars + "</Staff></Score></museScore>";
+            var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var paper = new Paper(example.width, 160, 4, 4, 6, 6, 1.75);
+            var lines = Layout.prepare(MuseScore.read(root, null), paper).boxes();
+            check(lines.get(0).end() == example.firstBreak, "meter transition and line width " + example.width);
+        }
+        String input = "<museScore><Score><Staff id='1'>" + dense + middle + dense + "</Staff></Score></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)));
+        var score = MuseScore.read(root, null);
+        var layout = Layout.prepare(score, new Paper(64, 160, 4, 4, 6, 6, 1.75));
+        check(layout.boxes().stream().map(Pagination.SystemBox::end).toList().equals(List.of(1, 2, 4, 5, 6)),
+                "keep short meter passage together without squeezing longer bars");
+    }
+
+    private static void meterForms() throws Exception {
+        String time = "<measure><attributes><divisions>2</divisions><time symbol='%s'><beats>%s</beats>"
+                + "<beat-type>%d</beat-type></time></attributes>%s</measure>";
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type></note>";
+        Score score = parse(time.formatted("common", "4", 4, note.repeat(8))
+                + time.formatted("cut", "2", 2, note.repeat(8))
+                + time.formatted("normal", "3 + 2", 8, note.repeat(5))
+                + time.formatted("normal", "2+3", 8, note.repeat(5)));
+        var bars = score.staves().get(0);
+        for (int i = 0; i < bars.size(); i++) {
+            Meter meter = bars.get(i).opening().meter();
+            check(meter.duration().equals(i < 2 ? new Time(4, 1) : new Time(5, 2)), "meter duration");
+            var chords = Chord.plan(bars.get(i));
+            int split = i < 2 ? 4 : i == 2 ? 3 : 2;
+            for (int j = 1; j < chords.size(); j++)
+                check((chords.get(j).group() != chords.get(j - 1).group()) == (j == split), "written beam groups");
+        }
+        var glyphs = Layout.engrave(score, 240).ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).map(Scene.Glyph::code).filter(c -> c >= 0xe080 && c <= 0xe08f).toList();
+        check(glyphs.equals(java.util.List.of(0xe08a, 0xe08b, 0xe083, 0xe08d, 0xe082, 0xe088,
+                0xe082, 0xe08d, 0xe083, 0xe088)), "symbolic and additive meter glyphs");
+        String nativeTime = "<TimeSig><subtype>%d</subtype><sigN>%d</sigN><sigD>%d</sigD>"
+                + "<textN>%s</textN><textD>%s</textD></TimeSig>";
+        String[] cases = {nativeTime.formatted(1, 4, 4, "", ""), nativeTime.formatted(2, 2, 2, "", ""),
+                nativeTime.formatted(0, 5, 8, "3+2", "8"), nativeTime.formatted(0, 5, 8, "2+3", "8"),
+                nativeTime.formatted(0, 5, 8, "2++2", "")};
+        for (int i = 0; i < cases.length; i++) {
+            var root = Xml.parse(new ByteArrayInputStream(cases[i].getBytes(StandardCharsets.UTF_8)));
+            var actual = MeterReader.nativeScore(root, new Meter(4, 4));
+            check(actual.equals(i < bars.size() ? bars.get(i).opening().meter() : new Meter(5, 8)),
+                    "native meter form and custom label fallback");
+        }
+    }
+
+    private static void compositeMeter() throws Exception {
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type></note>";
+        var score = parse("<measure><attributes><divisions>2</divisions><time>"
+                + "<beats>2</beats><beat-type>4</beat-type><beats>3</beats><beat-type>8</beat-type>"
+                + "</time></attributes>" + note.repeat(7) + "</measure>");
+        Meter meter = score.staves().get(0).get(0).opening().meter();
+        check(meter.duration().equals(new Time(7, 2)) && meter.groups().equals(java.util.List.of(2, 2, 3)),
+                "composite meter preserves both durations");
+        var scene = Layout.engrave(score, 110);
+        var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .map(Scene.Glyph::code).filter(c -> c >= 0xe080 && c <= 0xe08f).toList();
+        check(glyphs.equals(java.util.List.of(0xe082, 0xe084, 0xe08d, 0xe083, 0xe088)),
+                "two stacked fractions separated by plus");
+        var beams = scene.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
+        double split = (scene.anchors().get(3).headX() + scene.anchors().get(4).headX()) / 2;
+        check(beams.size() == 3 && beams.stream().noneMatch(b -> b.x() < split && b.endX() > split),
+                "composite beat group boundary");
+    }
+
+    private static void meterPresentation() throws Exception {
+        String source = "<measure><attributes><time %s><beats>%s</beats><beat-type>%d</beat-type>"
+                + "</time></attributes><note><rest measure='yes'/><duration>%d</duration><type>whole</type>"
+                + "</note></measure>";
+        var score = parse(source.formatted("symbol='single-number'", "3", 4, 3)
+                + source.formatted("symbol='note'", "3", 4, 3)
+                + source.formatted("symbol='dotted-note'", "6", 8, 3)
+                + source.formatted("separator='diagonal'", "3", 4, 3));
+        var bars = score.staves().get(0);
+        check(bars.stream().allMatch(bar -> bar.opening().meter().duration().equals(new Time(3, 1))),
+                "meter presentation does not change rhythm");
+        var glyphs = Layout.engrave(score, 240).ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).map(Scene.Glyph::code)
+                .filter(c -> c >= 0xe080 && c <= 0xe08f || c >= 0xeca0 && c <= 0xecb7).toList();
+        check(glyphs.equals(java.util.List.of(0xe083, 0xe083, 0xeca6, 0xe082, 0xeca6, 0xecb7, 0xe083, 0xe084)),
+                "single number, downstem note, dotted note and diagonal fraction");
+        var nativeTime = Xml.parse(new ByteArrayInputStream(
+                "<TimeSig><sigN>3</sigN><sigD>4</sigD><textN>3</textN></TimeSig>".getBytes(StandardCharsets.UTF_8)));
+        check(MeterReader.nativeScore(nativeTime, new Meter(4, 4)).equals(bars.get(0).opening().meter()),
+                "MuseScore single-number signature");
+    }
+
+    private static void signatures() throws Exception {
+        String note = "<note><pitch><step>F</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type>quarter</type></note>";
+        String clef = "<clef><sign>F</sign><line>4</line></clef>";
+        String change = "<attributes>" + clef + "<key><fifths>1</fifths></key></attributes>";
+        String reset = "<attributes><time><beats>3</beats><beat-type>4</beat-type></time>"
+                + "<key><fifths>0</fifths></key></attributes>";
+        Score score = parse("<measure>" + note + change + note + note + "</measure>"
+                + "<measure>" + reset + note + "</measure>");
+        var bars = score.staves().get(0);
+        var events = bars.get(0).events();
+        check(events.get(0).accidental().isEmpty() && events.get(1).accidental().equals("natural")
+                && events.get(2).accidental().isEmpty(), "key defaults at exact change time");
+        check(bars.get(1).opening().meter().beats() == 3 && bars.get(1).events().get(0).accidental().isEmpty(),
+                "carry clef and reset key");
+        var scene = Layout.engrave(score, 90);
+        var notes = scene.anchors();
+        check(notes.get(0).y() - notes.get(1).y() == 6 && notes.get(1).y() == notes.get(3).y(),
+                "clef only affects following notes");
+        var symbols = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+        check(symbols.stream().anyMatch(g -> g.code() == 0xe062 && g.x() > notes.get(0).x()
+                && g.x() < notes.get(1).x()), "inline bass clef");
+        check(symbols.stream().filter(g -> g.code() == 0xe261).count() == 2, "natural and key cancellation");
+        check(symbols.stream().anyMatch(g -> g.code() == 0xe083 && g.x() > notes.get(2).x()
+                && g.x() < notes.get(3).x()), "changed meter before note");
+        var closing = parse("<measure>" + note + change + "</measure><measure>" + note + "</measure>");
+        check(closing.staves().get(0).get(0).closing().clef().bottomStep() == 30
+                && closing.staves().get(0).get(1).opening().clef().bottomStep() == 18, "closing clef");
+    }
+}

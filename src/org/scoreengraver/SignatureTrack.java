@@ -23,6 +23,7 @@ final class SignatureTrack {
     private Signature current = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
 
     boolean firstTabOnly;
+    double clefScale = Clef.DEFAULT_CHANGE_SCALE;
     Courtesy defaults = Courtesy.ALL;
     private Courtesy carried = Courtesy.ALL;
 
@@ -32,6 +33,7 @@ final class SignatureTrack {
     }
 
     void clef(Time time, Clef value) {
+        value = value.scaledChange(clefScale);
         change(time).clef = firstTabOnly && value.glyph() == 0xe06d ? value.firstOnly() : value;
     }
     void key(Time time, KeySignature value) { change(time).key = value; }

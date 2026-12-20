@@ -54,6 +54,82 @@ public final class FiguredBassTest {
         var bass = staves.get(1).get(0).directions().get(0);
         if (!staves.get(0).get(0).directions().isEmpty() || !bass.value().equals("𝄪") || !bass.time().equals(new Time(1, 2)))
             throw new AssertionError("Attach to the following regular note, retaining hidden durations");
+        extensions();
+        nativeFigures();
         System.out.println("Figured bass checks passed");
+    }
+
+    private static void extensions() throws Exception {
+        var source = """
+                <score-partwise version="4.0">
+                  <part-list><score-part id="P1"><part-name>Continuo</part-name></score-part></part-list>
+                  <part id="P1">
+                    <measure number="1">
+                      <attributes><divisions>1</divisions></attributes>
+                      <figured-bass><figure><figure-number>6</figure-number><extend type="start"/></figure>
+                        <figure><figure-number>4</figure-number><extend/></figure><duration>2</duration></figured-bass>
+                      <figured-bass><figure><extend type="continue"/></figure><figure><extend type="stop"/></figure>
+                        <duration>2</duration></figured-bass>
+                      <note><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note>
+                    </measure>
+                    <measure number="2">
+                      <print new-system="yes"/>
+                      <figured-bass><figure><extend type="stop"/></figure></figured-bass>
+                      <note><pitch><step>A</step><octave>3</octave></pitch><duration>2</duration><type>half</type></note>
+                      <figured-bass><figure><figure-number>5</figure-number></figure></figured-bass>
+                      <note><pitch><step>B</step><octave>3</octave></pitch><duration>2</duration><type>half</type></note>
+                    </measure>
+                  </part>
+                </score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+        var scene = Layout.pages(score, score.paper()).get(0).scene();
+        var spans = scene.ink().stream().filter(Scene.ExtensionLine.class::isInstance)
+                .map(Scene.ExtensionLine.class::cast).filter(l -> l.kind() == Score.Extension.Kind.FIGURE).toList();
+        if (spans.size() != 3 || spans.stream().anyMatch(s -> s.x() >= s.endX()))
+            throw new AssertionError("Expected held rows and one continuation");
+        var lower = spans.stream().filter(s -> s.start() && s.end()).findFirst().orElseThrow();
+        var upper = spans.stream().filter(s -> !s.end()).findFirst().orElseThrow();
+        var closing = spans.stream().filter(s -> !s.start()).findFirst().orElseThrow();
+        if (Math.abs(lower.y() - upper.y() - FiguredBass.LEADING) > .001 || closing.y() <= lower.y())
+            throw new AssertionError("Extension row or system changed");
+        var next = scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == FIGURED_BASS && l.value().equals("5")).findFirst().orElseThrow();
+        if (closing.endX() >= next.x() - FiguredBass.halfWidth("5"))
+            throw new AssertionError("Held figure ran through its replacement");
+    }
+
+    private static void nativeFigures() throws Exception {
+        var source = """
+                <museScore version="4.00"><Score><Staff><Measure><voice>
+                  <FiguredBass><ticks>1/4</ticks>
+                    <FiguredBassItem><digit>6</digit><continuationLine>2</continuationLine></FiguredBassItem>
+                    <FiguredBassItem><prefix>4</prefix><digit>3</digit></FiguredBassItem>
+                  </FiguredBass>
+                  <Chord><durationType>half</durationType><Note><pitch>48</pitch></Note></Chord>
+                  <location><fractions>-1/4</fractions></location>
+                  <FiguredBass><ticks>1/4</ticks>
+                    <FiguredBassItem><continuationLine>1</continuationLine></FiguredBassItem>
+                    <FiguredBassItem><brackets b1="3" b2="4"/><digit>4</digit></FiguredBassItem>
+                  </FiguredBass>
+                  <location><fractions>1/4</fractions></location>
+                  <FiguredBass><placement>above</placement>
+                    <FiguredBassItem><brackets b1="1" b2="2"/><digit>7</digit></FiguredBassItem>
+                    <FiguredBassItem><brackets b0="1" b1="2"/><prefix>3</prefix></FiguredBassItem>
+                  </FiguredBass>
+                  <FiguredBass><visible>0</visible><FiguredBassItem><digit>5</digit></FiguredBassItem></FiguredBass>
+                  <Chord><durationType>half</durationType><Note><pitch>50</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var labels = score.staves().get(0).get(0).directions().stream().filter(d -> d.mark() == FIGURED_BASS).toList();
+        if (!labels.stream().map(Score.Direction::value).toList().equals(List.of("6\n♯3", "\n[4]", "(7)\n(♮)"))
+                || !labels.get(1).time().equals(new Time(1, 1)) || labels.get(2).below())
+            throw new AssertionError("Native figure rows or cursor");
+        var scene = Layout.engrave(score, 100);
+        long count = scene.ink().stream().filter(i -> i instanceof Scene.ExtensionLine e
+                && e.kind() == Score.Extension.Kind.FIGURE && e.start() && e.end()).count();
+        if (count != 1 || Svg.render(scene, new byte[0]).contains("FigureParenthesis"))
+            throw new AssertionError("Native row parentheses or continuation");
     }
 }

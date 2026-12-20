@@ -4,10 +4,10 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import org.scoreengraver.InstrumentTrack.Interval;
 import org.scoreengraver.InstrumentTrack.Instrument;
 import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
+import static org.scoreengraver.NativeNotes.*;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
 
@@ -42,6 +42,7 @@ final class MuseScore {
         var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
         var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
         double cueScale = spacing(styles, "smallNoteMag", .1, 2, NoteSize.DEFAULT_CUE);
+        double clefScale = spacing(styles, "smallClefMag", .1, 2, Clef.DEFAULT_CHANGE_SCALE);
         double smallStaff = .7;
         for (Element s : children(styles, "Style")) smallStaff = decimal(s, "smallStaffMag", smallStaff);
         int division = number(score, "Division", 480);
@@ -67,6 +68,7 @@ final class MuseScore {
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
             state.track.firstTabOnly = firstTabOnly;
+            state.track.clefScale = clefScale;
             state.concert = concert;
             state.keyNaturals = keyNaturals;
             state.changes = changes.get(staff);
@@ -167,10 +169,6 @@ final class MuseScore {
 
         Instrument instrument(Time time) {
             return changes == null ? initialInstrument : changes.at(barIndex, time, initialInstrument);
-        }
-
-        Interval interval(Time time) {
-            return instrument(time).displayed(concert);
         }
 
         final SignatureTrack track = new SignatureTrack();
@@ -312,7 +310,7 @@ final class MuseScore {
                                 var sign = hit == null ? Accidental.nativeNote(note) : Accidental.NONE;
                                 var endpoints = spanners.read(first ? item : null, note,
                                         staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, graceIndex);
-                                events.add(new Event(cursor, duration, voice, p.step, p.alter,
+                                events.add(new Event(cursor, duration, voice, p.step(), p.alter(),
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
                                         style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts,
@@ -338,6 +336,7 @@ final class MuseScore {
                 return;
             }
             switch (item.getTagName()) {
+                case "FiguredBass" -> NativeFigures.read(item, cursor, division, directions);
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
                 case "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions, directionStyle);
@@ -351,15 +350,16 @@ final class MuseScore {
                 }
                 case "Clef" -> {
                     track.showClef(cursor, number(item, "showCourtesyClef", 1) != 0);
-                    String sign = interval(cursor).chromatic() != 0 ? text(item, "transposingClefType") : "";
-                    Clef clef = clef(sign.isEmpty() ? text(item, "concertClefType") : sign);
+                    String sign = text(item, concert ? "concertClefType" : "transposingClefType");
+                    if (sign.isEmpty()) sign = text(item, concert ? "transposingClefType" : "concertClefType");
+                    Clef clef = clef(sign);
                     track.clef(cursor, number(item, "visible", 1) == 0 ? clef.hide() : clef);
                 }
                 case "KeySig" -> {
                     track.showKey(cursor, number(item, "showCourtesySig", 1) != 0);
                     int key = number(item, "concertKey", number(item, "accidental", 0));
-                    // Equal written and concert signatures omit actualKey, even for a transposing part.
-                    int written = interval(cursor).chromatic() == 0 ? key : number(item, "actualKey", key);
+                    // Saved written signatures can differ even after a change to a unison instrument.
+                    int written = concert ? key : number(item, "actualKey", key);
                     track.key(cursor, KeySignature.nativeScore(written, keyNaturals, item));
                 }
             }
@@ -391,165 +391,11 @@ final class MuseScore {
         return new Time(Math.multiplyExact(4L, Long.parseLong(parts[0])), Long.parseLong(parts[1]));
     }
 
-    private record Pitch(int step, int alter) {}
-    private static final int[] NATURAL = {0, 2, 4, 5, 7, 9, 11};
-    private static final int[] DEFAULT_TPC = {14, 21, 16, 11, 18, 13, 20, 15, 10, 17, 12, 19};
-
-    /** Native pitches are sounding MIDI. Written spelling uses the inverse instrument interval. */
-    private static Pitch pitch(Element note, Interval written, boolean concert) throws SAXException {
-        int midi = number(note, "pitch", -1);
-        if (midi < 0 || midi > 127) throw new SAXException("Invalid MIDI pitch");
-        int tpc = number(note, "tpc", DEFAULT_TPC[midi % 12]);
-        int inferred = tpc + written.fifths();
-        int spelling = concert ? tpc : number(note, "tpc2", inferred);
-        midi -= written.chromatic();
-        int degree = Harmony.degree(spelling);
-        int alter = Harmony.alteration(spelling);
-        int c = midi - alter - NATURAL[degree];
-        // A saved written spelling can survive moving an instrument change.
-        // Keep that note on its written line, using MIDI only to choose the nearest octave.
-        if (c % 12 != 0 && spelling == inferred) throw new SAXException("Inconsistent tonal pitch class");
-        return new Pitch(7 * (Math.floorDiv(c + 6, 12) - 1) + degree, alter);
-    }
-
-    private static Offset offset(Element parent) {
-        // Legacy MSCX stored the same staff-space displacement as pos.
-        Element legacy = null;
-        for (var node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
-            if (!(node instanceof Element child)) continue;
-            if (child.getTagName().equals("offset")) return point(child);
-            if (child.getTagName().equals("pos")) legacy = child;
-        }
-        return legacy == null ? Offset.ZERO : point(legacy);
-    }
-
-    private static Offset point(Element item) {
-        double x = item.hasAttribute("x") ? Double.parseDouble(item.getAttribute("x")) : 0;
-        double y = item.hasAttribute("y") ? Double.parseDouble(item.getAttribute("y")) : 0;
-        return x == 0 && y == 0 ? Offset.ZERO : new Offset(x, y);
-    }
-
-    private static Placement placement(Element chord) {
-        Offset group = offset(chord), stem = Offset.ZERO, roll = Offset.ZERO;
-        double extension = 0;
-        for (var node = chord.getFirstChild(); node != null; node = node.getNextSibling()) {
-            if (!(node instanceof Element child)) continue;
-            switch (child.getTagName()) {
-                case "Stem" -> {
-                    stem = offset(child);
-                    extension = decimal(child, "userLen", 0);
-                }
-                case "Arpeggio" -> roll = offset(child);
-            }
-        }
-        if (group == Offset.ZERO && stem == Offset.ZERO && roll == Offset.ZERO && extension == 0)
-            return Placement.DEFAULT;
-        return new Placement(group, Offset.ZERO, stem, roll, List.of(), HeadSide.AUTO, DotSide.AUTO, extension);
-    }
-
-    private static Placement notePlacement(Element note, Placement placement, int dotCount) {
-        Offset position = offset(note);
-        List<Offset> dots = dotCount == 0 ? List.of()
-                : children(note, "NoteDot").stream().limit(dotCount).map(MuseScore::offset).toList();
-        HeadSide side = switch (text(note, "mirror")) {
-            case "left" -> HeadSide.LEFT;
-            case "right" -> HeadSide.RIGHT;
-            default -> HeadSide.AUTO;
-        };
-        DotSide dotSide = dotCount == 0 ? DotSide.AUTO : switch (text(note, "dotPosition")) {
-            case "up" -> DotSide.ABOVE;
-            case "down" -> DotSide.BELOW;
-            default -> DotSide.AUTO;
-        };
-        return placement.note(position, dots, side, dotSide);
-    }
-
-    private static BeamMode beamMode(Element chord) {
-        return switch (text(chord, "BeamMode")) {
-            case "begin" -> BeamMode.START;
-            case "mid" -> BeamMode.JOIN;
-            case "no" -> BeamMode.SINGLE;
-            case "begin16" -> BeamMode.BREAK_SECONDARY;
-            case "begin32" -> BeamMode.BREAK_TERTIARY;
-            default -> BeamMode.AUTO;
-        };
-    }
-
-    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
-                               Placement placement, int dotCount, Tremolo tremolo,
-                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
-                               HeadParentheses group, BeamShape beamShape) throws SAXException {
-        placement = notePlacement(note, placement, dotCount);
-        Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
-        placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
-        BeamMode mode = beamMode(chord);
-        Roll roll = null;
-        for (Element arpeggio : children(chord, "Arpeggio")) {
-            if (visible(arpeggio)) {
-                // Native spans count voice tracks inclusively, four tracks per staff.
-                int tracks = Math.max(1, number(arpeggio, "span", 1));
-                RollStyle shape = switch (text(arpeggio, "subtype")) {
-                    case "1" -> RollStyle.UP;
-                    case "2" -> RollStyle.DOWN;
-                    case "3" -> RollStyle.BRACKET;
-                    case "4" -> RollStyle.STRAIGHT_UP;
-                    case "5" -> RollStyle.STRAIGHT_DOWN;
-                    default -> RollStyle.NORMAL;
-                };
-                roll = new Roll(-1, 1, 1 + (tracks - 1) / 4, shape);
-            }
-        }
-        int string = number(note, "string", -1), fret = number(note, "fret", -1);
-        String name = text(note, "head");
-        Notehead head = hit != null && (name.isEmpty() || name.equals("auto") || name.equals("custom")) ? hit.head() : Notehead.parse(name);
-        return new Style(mode, has(chord, "acciaccatura"), endpoints,
-                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null,
-                first && visible(chord) && visible(note) ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
-                roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
-                NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group), beamShape);
-    }
-
     static int direction(String value) {
         return switch (value) {
             case "up" -> 1;
             case "down" -> -1;
             default -> 0;
         };
-    }
-
-    private static boolean visible(Element item) {
-        return !"0".equals(text(item, "visible"));
-    }
-
-    private static List<String> marks(Element chord) {
-        List<String> result = new ArrayList<>();
-        for (Element item : children(chord, null)) {
-            if (item.getTagName().equals("ChordLine") && visible(item)) {
-                String mark = ChordLine.nativeMark(item);
-                if (mark != null) result.add(mark);
-                continue;
-            }
-            if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;
-            if (!visible(item)) continue;
-            String type = text(item, "subtype").replace("Above", "").replace("Below", "");
-            String mark = switch (type) {
-                case "articAccent" -> "accent";
-                case "articMarcato" -> "strong-accent";
-                case "articTenuto" -> "tenuto";
-                case "articStaccato" -> "staccato";
-                case "articStaccatissimo" -> "staccatissimo";
-                case "prall", "ornamentShortTrill" -> "inverted-mordent";
-                case "ornamentMordent", "mordent" -> "mordent";
-                case "ornamentTurn", "turn" -> "turn";
-                case "ornamentTurnInverted", "reverseturn" -> "inverted-turn";
-                case "ornamentTurnSlash" -> "slashed-turn";
-                case "ornamentTurnUp" -> "vertical-turn";
-                case "ornamentTurnUpS", "ornamentTurnUpInverted" -> "inverted-vertical-turn";
-                case "ornamentTremblement" -> "long-inverted-mordent";
-                default -> Articulations.nativeMark(type);
-            };
-            if (mark != null) result.add(Articulations.placed(mark, text(item, "direction")));
-        }
-        return result;
     }
 }

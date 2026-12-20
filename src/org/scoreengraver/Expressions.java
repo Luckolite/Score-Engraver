@@ -38,10 +38,14 @@ final class Expressions {
     private record Shift(double x, String label, boolean below) {}
     private Shift octave;
     private ExtensionLines extensions;
+    private FigureLines figures;
     private final Map<String, Pin> open = new HashMap<>();
     private final List<Located> items = new ArrayList<>();
 
-    boolean continues() { return octave != null || !open.isEmpty() || (extensions != null && extensions.continues()); }
+    boolean continues() {
+        return octave != null || !open.isEmpty() || (extensions != null && extensions.continues())
+                || (figures != null && figures.continues());
+    }
 
     private Range measureNumber;
 
@@ -54,7 +58,9 @@ final class Expressions {
     }
 
     void add(Direction direction, double x, double minimumX) {
-        if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
+        if (direction.mark() == FIGURED_BASS || FigureLines.isFigure(direction)) {
+            if (figures == null) figures = new FigureLines();
+        } else if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
         if (Fermata.isHold(direction.mark()) || direction.mark() == BREATH
                 || direction.mark() == SIGN || direction.mark() == JUMP) {
             for (Located old : items)
@@ -140,6 +146,10 @@ final class Expressions {
         if (octave != null) ottava(ink, ranges, right, false, top, height);
         double harmonyTop = edge(ranges, left, right, false, top, height);
         double harmonyBottom = edge(ranges, left, right, true, top, height);
+        if (figures != null) {
+            figures.draw(items, ink, ranges, left, right, harmonyTop, harmonyBottom);
+            if (!figures.continues()) figures = null;
+        }
         Dynamic above = null, below = null;
         open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true, null));
         for (int index = 0; index < items.size(); index++) {
@@ -154,18 +164,8 @@ final class Expressions {
                     if (d.below()) below = sign;
                     else above = sign;
                 }
-                case FIGURED_BASS -> {
-                    double half = FiguredBass.halfWidth(d.value());
-                    double x = Math.max(left + half, Math.min(item.x, right - half));
-                    double limit = edge(ranges, x - half, x + half, d.below(), top, height);
-                    double size = FiguredBass.height(d.value());
-                    double y = d.below() ? Math.max(limit, harmonyBottom) + .6
-                            : Math.min(limit, harmonyTop) - .6 - size;
-                    ink.add(new Label(FIGURED_BASS, d.content(), x, y + FiguredBass.ASCENT, d.style()));
-                    ranges.add(new Range(x - half, x + half, y, y + size));
-                }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
+                case FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic));
                 }

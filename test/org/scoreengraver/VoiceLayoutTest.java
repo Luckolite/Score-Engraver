@@ -1,0 +1,244 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.TestScores.*;
+
+final class VoiceLayoutTest {
+    static void run() throws Exception {
+        voices();
+        restPlacement();
+        verticalSpace();
+        inferredNotation();
+        multipleRests();
+        repeatBoundaries();
+    }
+
+    private static void voices() throws Exception {
+        String pitch = "<pitch><step>B</step><octave>4</octave></pitch>";
+        String upper = "<note>" + pitch + "<duration>1</duration><voice>1</voice><type>quarter</type></note>";
+        String lower = upper.replace("voice>1", "voice>2");
+        String start = "<measure>" + upper + "<backup><duration>1</duration></backup>";
+        String third = upper.replace("step>B", "step>G").replace("<note>", "<note><chord/>");
+        for (String notes : List.of("<measure>" + upper + third, start + lower.replace("step>B", "step>G"))) {
+            var stack = Layout.engrave(parse(notes + "</measure>"), 100);
+            var heads = stack.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe0a4)
+                    .map(Scene.Glyph.class::cast).toList();
+            check(heads.size() == 2 && heads.stream().allMatch(g -> g.scale() == 1.08 && g.verticalScale() < 1),
+                    "thirds retain optical width without vertical overlap");
+            check(Svg.render(stack, new byte[0]).contains("transform='matrix(1 0 0 "), "SVG scales about the pitch");
+        }
+        var unison = Layout.engrave(parse(start + lower + "</measure>"), 100);
+        check(unison.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe0a4
+                && g.verticalScale() == 1.08), "shared unison retains full optical height");
+        var a = unison.anchors();
+        check(a.size() == 2 && a.get(0).stem() == 1 && a.get(1).stem() == -1, "opposing stems");
+        check(a.get(0).headX() == a.get(1).headX() && unison.ink().stream()
+                .filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe0a4).count() == 1, "shared head");
+        for (String other : java.util.List.of(lower.replace("step>B", "step>A"),
+                lower.replace("quarter", "half").replace("duration>1", "duration>2"))) {
+            var pair = Layout.engrave(parse(start + other + "</measure>"), 100).anchors();
+            check(Math.abs(pair.get(0).headX() - pair.get(1).headX()) > 1, "displaced voices");
+        }
+        String pair = start + lower + "</measure>";
+        String sharp = pair.replace("</step>", "</step><alter>1</alter>")
+                .replace("</note>", "<accidental>sharp</accidental></note>");
+        var same = Layout.engrave(parse(sharp), 100);
+        check(same.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe262).count() == 1,
+                "shared unison prints one sharp");
+        var close = Layout.engrave(parse(sharp.replaceFirst("step>B", "step>C")
+                .replaceFirst("octave>4", "octave>5")), 100);
+        var signs = close.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe262)
+                .map(Scene.Glyph.class::cast).toList();
+        check(signs.size() == 2 && Math.abs(signs.get(0).x() - signs.get(1).x()) > 1,
+                "accidentals in neighbouring voices use separate lanes");
+        check(close.anchors().get(0).headX() < close.anchors().get(1).headX(), "seconds use inside stems");
+        String dotted = pair.replaceFirst("</note>", "<dot/></note>");
+        var unequal = Layout.engrave(parse(dotted), 100);
+        var dot = unequal.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(unequal.anchors().stream().allMatch(h -> dot.x() > h.headX() + .8),
+                "dot clears both heads of a split unison");
+        var seconds = Layout.engrave(parse(pair.replaceFirst("step>B", "step>C").replaceFirst("octave>4", "octave>5")
+                .replace("</note>", "<dot/></note>")), 100);
+        var dots = seconds.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                .map(Scene.Glyph.class::cast).toList();
+        check(dots.size() == 2 && Math.abs(dots.get(0).x() - dots.get(1).x()) < .001
+                && Math.abs(dots.get(0).y() - dots.get(1).y()) >= 1, "dots align in separate spaces");
+
+        var rest = Layout.engrave(parse(start + lower.replace(pitch, "<rest/>") + "</measure>"), 100).anchors();
+        check(rest.get(1).y() - rest.get(0).y() >= 2, "lower rest clears upper voice");
+        String begin = "<tied type='start'/>", end = "<tied type='stop'/>";
+        String tied = upper.replace("</note>", "<notations>%s</notations></note>");
+        var chain = parse("<measure>" + tied.formatted(begin) + tied.formatted(begin + end)
+                + tied.formatted(end) + "</measure>");
+        check(Layout.engrave(chain, 100).ink().stream().filter(Scene.Curve.class::isInstance).count() == 2,
+                "end prior tie before opening next");
+        var split = parse("<measure>" + tied.formatted(begin) + "</measure><measure><print new-system='yes'/>"
+                + tied.formatted(end) + "</measure>");
+        var ties = Layout.engrave(split, 80).ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+        check(ties.size() == 2 && ties.stream().allMatch(c -> Math.abs(c.leftLift()) <= .32 * (c.endX() - c.x())),
+                "gentle short tie continuations");
+    }
+
+    private static void restPlacement() throws Exception {
+        String measure = """
+                <measure><attributes><clef><sign>%s</sign><line>%d</line></clef></attributes>
+                  <note><rest><display-step>C</display-step><display-octave>4</display-octave></rest>
+                  <duration>1</duration><type>quarter</type></note></measure>
+                """;
+        var scene = Layout.engrave(parse(measure.formatted("G", 2) + measure.formatted("F", 4)), 100);
+        var first = scene.anchors().get(0);
+        var last = scene.anchors().get(1);
+        check(first.y() - first.top() == 5 && last.y() - last.top() == -1, "rest follows active clef");
+        var voices = Layout.engrave(ScoreFiles.read(Path.of("examples/rest-voices.musicxml")), 100);
+        var pinned = voices.anchors().get(0);
+        check(pinned.y() - pinned.top() == -1, "authored rest survives automatic voice placement");
+        var rests = voices.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.rest())
+                .map(Scene.Glyph.class::cast).toList();
+        check(rests.size() == 16, "four rests in each column");
+        for (var a : rests) for (var b : rests) {
+            if (a == b || a.x() != b.x() || a.y() > b.y()) continue;
+            check(a.y() + a.reach(1) < b.y() - b.reach(-1), "automatic rests clear neighboring voices");
+        }
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <Rest><durationType>quarter</durationType><dots>1</dots><offset x="1" y="-2"/>
+                    <NoteDot><offset x=".3" y=".25"/></NoteDot></Rest>
+                  <Rest><durationType>quarter</durationType><pos x="0" y="2"/></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8))), null);
+        var shifted = Layout.engrave(nativeScore, 100);
+        var a = shifted.anchors().get(0);
+        var b = shifted.anchors().get(1);
+        check(a.y() == a.top() && b.y() == b.top() + 4 && a.headX() == a.x() + 1, "native rest offsets");
+        check(shifted.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe1e7
+                && Math.abs(g.x() - a.headX() - 1.25) < .001 && g.y() == a.y() - .25), "native rest dot");
+    }
+
+    private static void verticalSpace() throws Exception {
+        var beam = new Scene.Beam(1, 5, 8, 4.5, -.5);
+        check(beam.top() == 4 && beam.bottom() == 5, "beam extends towards heads");
+        var up = new Scene.Glyph(0xe240, 0, 0, 1);
+        var down = new Scene.Glyph(0xe241, 0, 0, 1);
+        check(up.reach(1) > 3 && up.reach(-1) < .1 && up.reach(1) == down.reach(-1), "flag direction");
+        String measure = """
+                <measure><print new-system="yes"/>
+                  <direction placement="above"><direction-type>
+                    <words font-size="10" font-weight="bold">Am</words>
+                    <words font-style="italic">in tempo</words>
+                  </direction-type></direction>
+                  <note><pitch><step>A</step><octave>5</octave></pitch>
+                    <duration>1</duration><type>quarter</type><stem>up</stem></note>
+                </measure>
+                """;
+        var page = Layout.pages(parse(measure.repeat(2)), 100, 60).get(0);
+        var scene = page.scene();
+        check(page.end() == 2 && scene.ink().stream().anyMatch(op -> op instanceof Scene.Line l
+                && l.x() == l.endX() && l.y() - l.endY() > 2 && l.y() - l.endY() < 3),
+                "short outward stem");
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Label l && l.mark() == Mark.WORDS)
+                .count() == 4, "italic staff directions");
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("font:bold 2.0px serif") && svg.contains("font:italic 1.8px serif"),
+                "staff text formatting survives pagination");
+    }
+
+    private static void inferredNotation() throws Exception {
+        String note = "<note><pitch><step>D</step><octave>4</octave></pitch><duration>%d</duration>%s</note>";
+        String ratio = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+        var notes = parse("<measure><attributes><divisions>12</divisions></attributes>"
+                + note.formatted(9, "") + note.formatted(4, ratio) + note.formatted(6, "<type>quarter</type>")
+                + "<note><rest/><duration>3</duration></note></measure>").staves().get(0).get(0).events();
+        check(notes.get(0).value() == 8 && notes.get(0).dots() == 1 && notes.get(1).value() == 8
+                && notes.get(1).duration().equals(new Time(1, 3)) && notes.get(2).value() == 4
+                && notes.get(3).value() == 16, "infer absent types while preserving timing and explicit values");
+
+        String bar = "<Measure>%s<voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String xml = "<museScore><Score><Style><createMultiMeasureRests>1</createMultiMeasureRests>"
+                + "<minEmptyMeasures>2</minEmptyMeasures></Style><Staff id='1'>" + bar.formatted("").repeat(2)
+                + bar.formatted("<breakMultiMeasureRest>1</breakMultiMeasureRest>") + bar.formatted("").repeat(2)
+                + "<Measure><voice><Fermata><subtype>fermataAbove</subtype></Fermata>"
+                + "<Fermata><subtype>fermataAbove</subtype></Fermata>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        var score = nativeScore(xml);
+        check(score.form().multipleRests().equals(java.util.Map.of(0, 2, 2, 3)), "native counted rest breaks");
+        check(score.staves().get(0).get(5).directions().size() == 1, "duplicate native fermata");
+        var scene = Layout.engrave(score, 100);
+        check(scene.anchors().size() == 6 && scene.ink().stream().filter(Scene.MultiRest.class::isInstance).count() == 2,
+                "automatic rests keep playback positions");
+
+        String counted = "<museScore><Score><Style><createMultiMeasureRests>1</createMultiMeasureRests>"
+                + "<lastSystemFillLimit>0</lastSystemFillLimit></Style><Staff id='1'>"
+                + bar.formatted("").repeat(40) + "</Staff></Score></museScore>";
+        var grouped = nativeScore(counted);
+        var ending = Layout.engrave(grouped, 100);
+        check(ending.anchors().size() == 40 && ending.ink().stream().anyMatch(item -> item instanceof Scene.Line l
+                && l.y() == l.endY() && Math.abs(l.endX() - 96) < 1e-6), "counted rests share one printed width");
+    }
+
+    private static void multipleRests() throws Exception {
+        String rest = "<note><rest measure='yes'/><duration>4</duration></note>";
+        String grouped = "<measure><attributes><measure-style><multiple-rest>3</multiple-rest>"
+                + "</measure-style></attributes>" + rest + "</measure>";
+        String silent = "<measure>" + rest + "</measure>";
+        String note = "<measure><note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "<duration>4</duration><type>whole</type></note></measure>";
+        var pages = Layout.pages(parse(grouped + silent.repeat(2)
+                + note.replace("<measure>", "<measure><print new-page='yes'/>")), 100, 80);
+        var first = pages.get(0);
+        check(first.end() == 3 && pages.get(1).first() == 3, "rest group preserves measure indices");
+        var a = first.scene().anchors();
+        check(a.size() == 3 && a.get(0).x() < a.get(1).x() && a.get(1).x() < a.get(2).x(),
+                "rest group retains individual playback anchors");
+        check(first.scene().ink().stream().anyMatch(op -> op instanceof Scene.MultiRest r && r.count() == 3),
+                "one rest sign for three silent bars");
+        for (String middle : java.util.List.of(note, silent.replace("<measure>", "<measure><print new-system='yes'/>"),
+                silent.replace("<measure>", "<measure><direction><direction-type><words>Wait</words></direction-type></direction>"))) {
+            var unsafe = Layout.engrave(parse(grouped + middle + silent), 100);
+            check(unsafe.ink().stream().noneMatch(Scene.MultiRest.class::isInstance), "preserve intervening content");
+        }
+        String wedge = "<direction><direction-type><wedge type='%s'/></direction-type></direction>";
+        var change = parse(silent.replace("<measure>", "<measure>" + wedge.formatted("crescendo"))
+                + note.replace("<measure>", "<measure><print new-system='yes'/>" + wedge.formatted("stop")));
+        var pins = Layout.engrave(change, 100).ink().stream().filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).toList();
+        check(pins.size() == 1 && pins.get(0).rightGap() == .6, "end hairpin at line break");
+    }
+
+    private static void repeatBoundaries() throws Exception {
+        String rest = "<note><rest measure='yes'/><duration>4</duration></note>";
+        String forward = "<barline location='left'><repeat direction='forward'/></barline>";
+        String backward = "<barline><repeat direction='backward'/></barline>";
+        var score = parse("<measure>" + rest + backward + "</measure><measure>" + forward + rest
+                + "<barline><bar-style>light-light</bar-style></barline></measure><measure>" + rest + "</measure>");
+        check(score.form().at(1) == Form.Rule.BACKWARD && score.form().forwards().contains(1),
+                "combined repeat");
+        check(score.form().at(2) == Form.Rule.DOUBLE && score.form().at(3) == Form.Rule.FINAL,
+                "double and automatic final");
+        var scene = Layout.engrave(score, 100);
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044).count() == 4,
+                "both pairs of repeat dots");
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .5).count() == 2,
+                "shared heavy rule and final");
+        var split = parse("<measure><barline location='left'><ending type='start' number='1,2'>"
+                + "1 &amp; 2</ending></barline>" + rest + "</measure><measure><print new-page='yes'/>"
+                + rest + "<barline><ending type='stop' number='1,2'/></barline></measure>");
+        var pages = Layout.pages(split, Paper.A4);
+        check(pages.size() == 2 && split.form().endings().get(0).end() == 2, "ending over page turn");
+        for (var page : pages) {
+            var ink = page.scene().ink();
+            check(ink.stream().filter(op -> op instanceof Scene.Line l && l.thickness() == .13).count() == 2,
+                    "one hook on each fragment");
+            check(ink.stream().filter(op -> op instanceof Scene.Label l && l.mark() == Mark.ENDING).count()
+                    == (page.first() == 0 ? 1 : 0), "single ending label");
+        }
+        check(Svg.render(pages.get(0).scene(), new byte[0]).contains("1 &amp; 2"), "escaped ending");
+    }
+}

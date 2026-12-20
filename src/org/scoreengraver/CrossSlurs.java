@@ -59,7 +59,7 @@ final class CrossSlurs {
                                 tips.add(new Tip(staff, bar, i, event, mark));
                     }
                 }
-                tips.sort(Comparator.comparing((Tip t) -> new Layout.Column(t.event))
+                tips.sort(Comparator.comparing((Tip t) -> new HorizontalLayout.Column(t.event))
                         .thenComparing(t -> t.mark.start()));
                 for (Tip tip : tips) {
                     var key = new Key(tip.mark.slurScope(), tip.mark.number());

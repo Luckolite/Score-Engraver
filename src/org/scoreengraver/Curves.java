@@ -45,7 +45,7 @@ final class Curves {
             if (!indices.isEmpty() && !events.get(indices.get(0)).voice().equals(event.voice())) mixed = true;
             indices.add(i);
         }
-        if (mixed) indices.sort(Comparator.comparing(i -> new Layout.Column(events.get(i))));
+        if (mixed) indices.sort(Comparator.comparing(i -> new HorizontalLayout.Column(events.get(i))));
         return indices;
     }
 

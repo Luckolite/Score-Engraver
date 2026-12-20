@@ -185,7 +185,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             this(kind, action, number, PedalSign.DEFAULT);
         }
         public enum Kind {
-            PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE, TRILL, WAVE, DASHES, SOLID, BRACKET;
+            PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE, TRILL, WAVE, DASHES, SOLID, BRACKET, FIGURE;
 
             Kind family() {
                 return switch (this) {
@@ -292,11 +292,24 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Clef(int bottomStep, int glyph, int line, boolean hidden, boolean repeat) {
+    public record Clef(int bottomStep, int glyph, int line, boolean hidden, boolean repeat, double changeScale) {
+        static final double DEFAULT_CHANGE_SCALE = .8;
+
+        public Clef {
+            if (changeScale <= 0 || !Double.isFinite(changeScale))
+                throw new IllegalArgumentException("Invalid clef scale");
+        }
+
+        public Clef(int bottomStep, int glyph, int line, boolean hidden, boolean repeat) {
+            this(bottomStep, glyph, line, hidden, repeat, DEFAULT_CHANGE_SCALE);
+        }
         public Clef(int bottomStep, int glyph, int line) { this(bottomStep, glyph, line, false); }
         public Clef(int bottomStep, int glyph, int line, boolean hidden) { this(bottomStep, glyph, line, hidden, true); }
-        Clef hide() { return hidden ? this : new Clef(bottomStep, glyph, line, true, repeat); }
-        Clef firstOnly() { return new Clef(bottomStep, glyph, line, hidden, false); }
+        Clef hide() { return hidden ? this : new Clef(bottomStep, glyph, line, true, repeat, changeScale); }
+        Clef firstOnly() { return new Clef(bottomStep, glyph, line, hidden, false, changeScale); }
+        Clef scaledChange(double scale) {
+            return scale == changeScale ? this : new Clef(bottomStep, glyph, line, hidden, repeat, scale);
+        }
         boolean percussion() { return glyph == 0xe069; }
         static Clef of(String sign, int line, int octave) {
             if (sign.equals("none")) return of("G", 2, 0).hide();

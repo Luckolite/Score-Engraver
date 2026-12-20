@@ -111,7 +111,7 @@ public final class MusicXml {
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
                             if (figures != null && !chord && !grace) {
-                                figures.place(onset, staff.directions);
+                                figures.place(onset, duration, staff.directions);
                                 figures = null;
                             }
                             // Display steps are relative to the bottom rule. Normalize reduced

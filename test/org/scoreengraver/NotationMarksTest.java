@@ -1,0 +1,266 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.TestScores.*;
+
+final class NotationMarksTest {
+    static void run() throws Exception {
+        hiddenNotations();
+        letRing();
+        gestures();
+        rollsAndSlides();
+        chordMarks();
+        technique();
+        chordSymbols();
+    }
+
+    private static void hiddenNotations() throws Exception {
+        String note = """
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>
+                <type>eighth</type><time-modification><actual-notes>3</actual-notes>
+                <normal-notes>2</normal-notes></time-modification>%s
+                <notations><articulations><tenuto/></articulations></notations></note>
+                """;
+        String group = """
+                <notations print-object="no"><slur type="%1$s"/><tuplet type="%1$s"/>
+                <articulations><accent/><breath-mark/></articulations>
+                <technical><fingering>2</fingering></technical><arpeggiate/></notations>
+                """;
+        String bar = "<measure><attributes><divisions>3</divisions></attributes>%s</measure>";
+        var control = parse(bar.formatted(note.formatted("").repeat(3))).staves().get(0).get(0);
+        String notes = note.formatted(group.formatted("start")) + note.formatted("")
+                + note.formatted(group.formatted("stop"));
+        var hidden = parse(bar.formatted(notes)).staves().get(0).get(0);
+        check(!control.events().get(0).marks().isEmpty() && hidden.equals(control),
+                "hidden notation must leave timing and visible sibling marks intact");
+        var visible = parse(bar.formatted(notes.replace("print-object=\"no\"", ""))).staves().get(0).get(0);
+        check(!visible.tuplets().isEmpty() && !visible.directions().isEmpty()
+                && !visible.events().equals(control.events()), "visible notation control");
+    }
+
+    private static void letRing() throws Exception {
+        String note = "<note>%s<pitch><step>%s</step><octave>4</octave></pitch><duration>3</duration>"
+                + "<type>quarter</type><dot/><notations><tied type='%s' %s/></notations></note>";
+        var chord = parse("<measure><attributes><divisions>2</divisions></attributes>"
+                + note.formatted("", "D", "let-ring", "")
+                + note.formatted("<chord/>", "F", "let-ring", "")
+                + note.formatted("<chord/>", "A", "let-ring", "")
+                + note.formatted("", "B", "start", "")
+                + note.formatted("", "C", "let-ring", "print-object='no'") + "</measure>");
+        var scene = Layout.engrave(chord, 90);
+        var arcs = scene.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(arcs.size() == 3 && arcs.stream().allMatch(c -> c.kind() == CurveKind.LET_RING
+                && c.endX() < scene.anchors().get(3).x() && Math.abs(c.endX() - arcs.get(0).endX()) < .001),
+                "only explicit visible let-ring marks share an ending");
+        check(arcs.get(0).leftLift() > 0 && arcs.get(2).leftLift() < 0, "outer ties fan away from the chord");
+        String last = "<measure>" + note.formatted("", "D", "start", "placement='below'");
+        var release = Layout.engrave(parse(last + "</measure>"), 90);
+        check(release.ink().stream().anyMatch(op -> op instanceof Scene.Curve c
+                && c.kind() == CurveKind.LET_RING && c.leftLift() > 0), "open tie on final written attack");
+        var repeat = Layout.engrave(parse(last + "<barline><repeat direction='backward'/></barline></measure>"), 90);
+        check(repeat.ink().stream().noneMatch(Scene.Curve.class::isInstance), "retain open repeat ties");
+        var nativeMark = nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Note><pitch>62</pitch><LaissezVib><up>up</up></LaissezVib></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        check(Layout.engrave(nativeMark, 90).ink().stream().anyMatch(op -> op instanceof Scene.Curve c
+                && c.kind() == CurveKind.LET_RING && c.leftLift() < 0), "native let-ring respects written direction");
+    }
+
+    private static void gestures() throws Exception {
+        String low = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>";
+        String high = low.replace("step>E", "step>G").replace("octave>4", "octave>5");
+        String chord = high.replace("<note>", "<note><chord/>");
+        String end = "</notations></note>";
+        String roll = low + "<notations><arpeggiate/>" + end
+                + chord + "<notations><arpeggiate direction='up'/>" + end;
+        String block = low + "<notations><non-arpeggiate type='bottom'/>" + end
+                + chord + "<notations><non-arpeggiate type='top'/>" + end;
+        String start = low + "<notations><glissando type='start'>gliss.</glissando>" + end;
+        String stop = high + "<notations><glissando type='stop'/>" + end;
+        Score score = parse("<measure>" + roll + roll.replace("'up'", "'down'") + block
+                + "</measure><measure>" + start + stop + "</measure>");
+        var scene = Layout.pages(score, 100, 80).get(0).scene();
+        var shapes = scene.ink().stream().filter(Scene.Arpeggio.class::isInstance)
+                .map(i -> ((Scene.Arpeggio) i).style()).toList();
+        check(shapes.equals(java.util.List.of(RollStyle.UP, RollStyle.DOWN, RollStyle.BRACKET)), "roll directions");
+        String svg = Svg.render(scene, new byte[0]);
+        check(svg.contains("class='Glissando'") && svg.contains("rotate(") && svg.contains("gliss.")
+                && svg.split("class='RollArrow'").length == 3, "glissando and arrow paths");
+        var split = parse("<measure>" + start + "</measure><measure><print new-page='yes'/>" + stop + "</measure>");
+        var pages = Layout.pages(split, 100, 80);
+        check(pages.size() == 2, "explicit glissando page break");
+        for (var page : pages) {
+            var fragment = page.scene().ink().stream().filter(Scene.Slide.class::isInstance)
+                    .map(Scene.Slide.class::cast).findFirst().orElseThrow();
+            check(fragment.endY() < fragment.y() && fragment.endX() - fragment.x() > 1,
+                    "broken glissando retains its slope and clears the new system header");
+            check(fragment.style().wavy() && fragment.style().label().isEmpty() == (page.first() > 0),
+                    "glissando label only at start");
+        }
+        for (String pattern : java.util.List.of("dotted", "dashed")) {
+            String opening = start.replace("glissando", "slide").replace("type='start'",
+                    "type='start' line-type='" + pattern + "'");
+            var patterned = parse("<measure>" + opening + stop.replace("glissando", "slide") + "</measure>");
+            var drawing = Svg.render(Layout.engrave(patterned, 100), new byte[0]);
+            check(drawing.contains(pattern.equals("dotted") ? "DottedSlide" : "DashedSlide"), "slide pattern");
+        }
+        var straight = parse("<measure>" + start.replace("type='start'", "type='start' line-type='solid'")
+                + stop + "</measure>");
+        check(Layout.engrave(straight, 100).ink().stream().anyMatch(i -> i instanceof Scene.Slide s
+                && !s.style().wavy()), "explicit solid glissando");
+    }
+
+    private static void rollsAndSlides() throws Exception {
+        String pitched = "<pitch><step>F</step><octave>4</octave></pitch>";
+        String roll = "<notations><arpeggiate number='1'/></notations>";
+        String chord = "<note>" + pitched + "<duration>1</duration><type>quarter</type><staff>1</staff>" + roll + "</note>";
+        String twoHands = "<measure><attributes><staves>2</staves></attributes>" + chord
+                + "<backup><duration>1</duration></backup>" + chord.replace("staff>1", "staff>2") + "</measure>";
+        var score = parse(twoHands + "</part><part><measure>" + chord + "</measure>");
+        var scene = Layout.pages(score, 100, 100).get(0).scene();
+        var waves = scene.ink().stream().filter(Scene.Arpeggio.class::isInstance)
+                .map(Scene.Arpeggio.class::cast).toList();
+        check(waves.size() == 2, "same roll number in separate parts");
+        check(waves.get(0).top() < scene.anchors().get(0).y()
+                && waves.get(0).bottom() > scene.anchors().get(1).y()
+                && waves.get(0).bottom() < scene.anchors().get(2).top(), "two-staff arpeggio");
+        String technique = "<notations><technical><fingering>2</fingering></technical><slide type='";
+        var slide = parse("<measure><note><grace/>" + pitched + "<type>eighth</type>" + technique
+                + "start'/></notations></note><note>" + pitched.replace("step>F", "step>A")
+                + "<duration>1</duration><type>quarter</type>" + technique + "stop'/></notations></note></measure>");
+        var page = Layout.pages(slide, 100, 80).get(0).scene();
+        var line = page.ink().stream().filter(Scene.Slide.class::isInstance)
+                .map(Scene.Slide.class::cast).findFirst().orElseThrow();
+        check(line.x() > page.anchors().get(0).headX() && line.endX() < page.anchors().get(1).headX()
+                && line.y() > line.endY() && line.endX() - line.x() > 1, "grace slide clearance");
+        var flag = page.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(Scene.Glyph::flag).findFirst().orElseThrow();
+        check(line.x() > flag.x() + Chord.FLAG_WIDTH * flag.scale(), "grace slide clears the flag");
+        check(page.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .map(Scene.Label::x).distinct().count() == 2, "fingerings track grace and principal note");
+        String attack = """
+                <note>%s<pitch><step>%s</step>%s<octave>4</octave></pitch><duration>1</duration>
+                <type>16th</type><stem>up</stem>%s</note>
+                """;
+        String link = "<beam number='1'>end</beam><notations><slide type='%s'/></notations>";
+        String sharp = "<alter>1</alter>";
+        var compact = Layout.engrave(parse("<measure><attributes><divisions>4</divisions></attributes>"
+                + attack.formatted("", "E", "", link.formatted("start"))
+                + attack.formatted("<chord/>", "F", "", "")
+                + attack.formatted("", "A", sharp, link.formatted("stop"))
+                + attack.formatted("<chord/>", "B", sharp, "") + "</measure>"), 80);
+        var stroke = compact.ink().stream().filter(Scene.Slide.class::isInstance)
+                .map(Scene.Slide.class::cast).findFirst().orElseThrow();
+        var signs = compact.ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).filter(Scene.Glyph::noteAccidental).toList();
+        check(signs.size() == 2 && signs.stream().allMatch(g -> g.x() > stroke.endX())
+                && stroke.x() > compact.anchors().get(1).headX() + .64 && stroke.length() > 1,
+                "short slide clears displaced seconds and both accidental columns");
+        check(Svg.render(page, new byte[0]).contains("class='Slide'")
+                && Svg.render(scene, new byte[0]).contains("class='Arpeggio'"), "spanning symbols in SVG");
+    }
+
+    private static void chordMarks() throws Exception {
+        String[] xml = {"turn", "inverted-turn", "turn slash='yes'", "vertical-turn",
+                "inverted-vertical-turn", "inverted-mordent", "mordent", "inverted-mordent long='yes'"};
+        String[] nativeNames = {"Turn", "TurnInverted", "TurnSlash", "TurnUp", "TurnUpS",
+                "ShortTrill", "Mordent", "Tremblement"};
+        var measure = new StringBuilder("<measure>");
+        var nativeBar = new StringBuilder("<museScore><Score><Staff><Measure><voice>");
+        for (int i = 0; i < xml.length; i++) {
+            measure.append("<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration>"
+                    + "<type>quarter</type><notations><ornaments><" + xml[i] + "/></ornaments></notations></note>");
+            nativeBar.append("<Chord><durationType>quarter</durationType><Ornament><subtype>ornament"
+                    + nativeNames[i] + "</subtype></Ornament><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>");
+        }
+        nativeBar.append("</voice></Measure></Staff></Score></museScore>");
+        var nativeScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(
+                nativeBar.toString().getBytes(StandardCharsets.UTF_8))), null);
+        for (var score : List.of(nativeScore, parse(measure + "</measure>"))) {
+            var scene = Layout.engrave(score, 140);
+            var symbols = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .filter(g -> g.code() >= 0xe567 && g.code() <= 0xe56e).toList();
+            check(symbols.size() == xml.length, "all turn and mordent variants");
+            for (int i = 0; i < xml.length; i++) {
+                var g = symbols.get(i);
+                check(g.code() == 0xe567 + i && g.y() < scene.anchors().get(i).top(), "ornament type and side");
+            }
+        }
+        for (String side : List.of("above", "below")) {
+            String attack = """
+                    <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>32nd</type>
+                    <notations><ornaments><inverted-mordent long="yes" placement="%s"/></ornaments></notations></note>
+                    """.formatted(side);
+            var dense = Layout.engrave(parse("<measure><attributes><divisions>8</divisions></attributes>"
+                    + attack.repeat(32) + "</measure>"), 104);
+            var ornaments = dense.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .filter(g -> g.code() == 0xe56e).toList();
+            check(ornaments.size() == 32, "all dense mordents retained");
+            for (int i = 1; i < ornaments.size(); i++) {
+                var g = ornaments.get(i);
+                var previous = ornaments.get(i - 1);
+                check(g.x() - previous.x() < 3.94 && Math.abs(g.y() - previous.y()) >= 1.2,
+                        "adjacent long mordents clear each other");
+                if (i >= 2) check(Math.abs(g.y() - ornaments.get(i - 2).y()) < .01, "reuse ornament row");
+            }
+        }
+        var voices = Layout.engrave(parse("""
+                <measure><note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration>
+                  <voice>1</voice><type>quarter</type><stem>up</stem><notations><articulations>
+                  <tenuto/><staccatissimo placement="below"/><accent print-object="no"/>
+                  </articulations></notations></note><backup><duration>1</duration></backup>
+                  <note><rest/><duration>1</duration><voice>2</voice><type>quarter</type></note></measure>
+                """), 80);
+        var marks = voices.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() >= 0xe4a0 && g.code() < 0xe4c0).toList();
+        check(marks.size() == 2 && marks.get(0).code() == 0xe4a4 && marks.get(1).code() == 0xe4a7,
+                "voice side, explicit override and hidden mark");
+        var stem = voices.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .filter(l -> l.thickness() == .12 && l.x() == l.endX()).findFirst().orElseThrow();
+        check(marks.get(0).y() < Math.min(stem.y(), stem.endY()) - .4
+                && marks.get(1).y() > voices.anchors().get(1).y() + 1.5, "clear upper stem and lower rest");
+    }
+
+    private static void technique() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>5</octave></pitch>"
+                + "<duration>1</duration><type>eighth</type>";
+        var music = parse("<measure><attributes><divisions>2</divisions></attributes>" + note + """
+                <notations><technical><up-bow/><fingering placement="below">2</fingering></technical>
+                <articulations><detached-legato/></articulations></notations></note>
+                """ + (note + "</note>").repeat(2) + """
+                <note><rest/><duration>1</duration><type>eighth</type>
+                  <notations><fermata type="inverted"/></notations></note></measure>
+                """);
+        Scene scene = Layout.pages(music, 100, 80).get(0).scene();
+        var glyphs = scene.ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).toList();
+        check(glyphs.stream().noneMatch(Scene.Glyph::flag), "trailing eighth rest completes beam group");
+        check(glyphs.stream().filter(g -> g.code() >= 0xe4a2 && g.code() <= 0xe4a5).count() == 2,
+                "detached legato combines dot and dash");
+        double top = scene.anchors().get(0).top();
+        check(glyphs.stream().anyMatch(g -> g.code() == 0xe612 && g.y() < top), "up bow");
+        check(glyphs.stream().anyMatch(g -> g.code() == 0xe4c1 && g.y() > top + 4), "inverted fermata");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l && l.mark() == Mark.FINGERING
+                && l.value().equals("2") && l.y() > top + 4), "lower fingering");
+    }
+
+    private static void chordSymbols() throws Exception {
+        var score = parse("""
+                <measure><attributes><staves>2</staves></attributes>
+                <harmony><root><root-step>B</root-step><root-alter>-1</root-alter></root>
+                  <kind>minor-seventh</kind><bass><bass-step>D</bass-step></bass></harmony>
+                <note><rest/><duration>1</duration><type>quarter</type></note>
+                </measure>
+                """);
+        var scene = Layout.engrave(score, 70);
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Label l
+                && l.mark() == Mark.HARMONY && l.value().equals("B♭m7/D")), "slash chord");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Bracket b
+                && b.join() == Join.BRACE && b.bottom() - b.top() > 16), "grand staff brace");
+    }
+}

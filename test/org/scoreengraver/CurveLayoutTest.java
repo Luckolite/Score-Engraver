@@ -1,0 +1,276 @@
+package org.scoreengraver;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import static org.scoreengraver.Score.*;
+import static org.scoreengraver.TestScores.*;
+
+final class CurveLayoutTest {
+    static void run() throws Exception {
+        xmlCurveCoordinates();
+        manualPlacement();
+        tieClearance();
+        slurClearance();
+    }
+
+    private static void xmlCurveCoordinates() throws Exception {
+        String note = "<note><pitch><step>%s</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type>%s</note>";
+        String start = "<notations><slur type='start' orientation='over' default-x='12' default-y='-5'"
+                + " relative-x='2' relative-y='3' bezier-x='65' bezier-y='40'/></notations>";
+        String stop = "<notations><slur type='stop' default-x='0' default-y='12'"
+                + " bezier-x='-55' bezier-y='35'/></notations>";
+        var score = parse("<measure>" + note.formatted("E", start) + note.formatted("F", "")
+                + note.formatted("G", "") + note.formatted("A", stop) + "</measure>");
+        var scene = Layout.engrave(score.withLastSystemFillLimit(0), 110);
+        var curve = scene.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                .findFirst().orElseThrow();
+        var a = scene.anchors().get(0);
+        var b = scene.anchors().get(3);
+        double radius = Notehead.NORMAL.printedRadius(4);
+        check(Math.abs(curve.x() - (a.headX() - radius + 1.4)) < 1e-7
+                && Math.abs(curve.y() - (a.top() + .2)) < 1e-7
+                && Math.abs(curve.endX() - (b.headX() - radius)) < 1e-7
+                && Math.abs(curve.endY() - (b.top() - 1.2)) < 1e-7,
+                "MusicXML default and relative slur coordinates");
+        check(Math.abs(curve.arm() - 6.5) < 1e-7 && Math.abs(curve.rightArm() - 5.5) < 1e-7
+                && Math.abs(curve.leftY() - curve.y() + 4) < 1e-7
+                && Math.abs(curve.rightY() - curve.endY() + 3.5) < 1e-7,
+                "MusicXML independent controls relative to the tips");
+        check(SlurAudit.clear(scene), "authored MusicXML slur clears notes and stems");
+        String first = "<notations><slur type='start' orientation='over' line-type='dashed' bezier-x='35' bezier-y='35'/></notations>";
+        String waypoint = "<notations><slur type='continue' default-x='6.4' default-y='15'"
+                + " bezier-x='-30' bezier-y='10' bezier-x2='45' bezier-y2='20'/></notations>";
+        String last = "<notations><slur type='stop' bezier-x='-35' bezier-y='35'/></notations>";
+        var multi = parse("<measure>" + note.formatted("E", first) + note.formatted("F", "")
+                + note.formatted("G", waypoint) + note.formatted("A", last) + "</measure>");
+        var connected = Layout.engrave(multi.withLastSystemFillLimit(0), 110);
+        var segments = connected.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+        check(segments.size() == 2 && Math.abs(segments.get(0).endX() - segments.get(1).x()) < 1e-7
+                && Math.abs(segments.get(0).endY() - segments.get(1).y()) < 1e-7,
+                "explicit continue joins two cubic segments at the same point");
+        check(!segments.get(0).stroke().solid() && segments.get(0).stroke().equals(segments.get(1).stroke())
+                && Math.abs(segments.get(0).rightY() - segments.get(0).endY() + 1) < 1e-7
+                && Math.abs(segments.get(1).leftY() - segments.get(1).y() + 2) < 1e-7,
+                "continue inherits stroke and reads both control handles");
+        String tieStart = "<notations><tied type='start' orientation='under' bezier-x='20' bezier-y='-8'/></notations>";
+        String tieEnd = "<notations><tied type='stop' bezier-x='-20' bezier-y='-9'/></notations>";
+        var tied = Layout.engrave(parse("<measure>" + note.formatted("E", tieStart) + note.formatted("E", tieEnd)
+                + note.formatted("F", "") + note.formatted("G", "") + "</measure>"), 110);
+        var tie = tied.ink().stream().filter(op -> op instanceof Scene.Curve c && c.kind() == CurveKind.TIE)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(Math.abs(tie.leftY() - tie.y() - .8) < 1e-7 && Math.abs(tie.rightY() - tie.endY() - .9) < 1e-7,
+                "MusicXML tie controls remain independently editable");
+        String timedStart = "<notations><slur type='start' orientation='over' bezier-offset='4' bezier-y='30'/></notations>";
+        String timedStop = "<notations><slur type='stop' bezier-offset='-4' bezier-y='30'/></notations>";
+        String timedXml = "<measure><attributes><divisions>4</divisions></attributes>"
+                + (note.formatted("E", timedStart) + note.formatted("F", "") + note.formatted("G", "")
+                + note.formatted("A", timedStop)).replace("<duration>1</duration>", "<duration>4</duration>") + "</measure>";
+        var timed = Layout.engrave(parse(timedXml).withLastSystemFillLimit(0), 110);
+        var timingCurve = timed.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                .findFirst().orElseThrow();
+        var points = timed.anchors();
+        check(Math.abs(timingCurve.arm() - (points.get(1).x() - points.get(0).x())) < 1e-7
+                && Math.abs(timingCurve.rightArm() - (points.get(3).x() - points.get(2).x())) < 1e-7,
+                "division-based handles follow printed rhythmic spacing");
+        var precedence = Layout.engrave(parse(timedXml.replace("bezier-offset='4'", "bezier-offset='4' bezier-x='18'"))
+                .withLastSystemFillLimit(0), 110);
+        var explicit = precedence.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(Math.abs(explicit.arm() - 1.8) < 1e-7, "explicit tenths take precedence over deprecated time offsets");
+
+        String through = "<notations><slur type='start' placement='above' bezier-x='55' bezier-y='45'/></notations>";
+        String boundary = "<notations><slur type='continue' default-y='18' bezier-x='-50' bezier-y='25'"
+                + " bezier-x2='50' bezier-y2='25'/></notations>";
+        String finalMark = "<notations><slur type='stop' bezier-x='-50' bezier-y='45'/></notations>";
+        String across = "<measure>" + note.formatted("E", through) + note.formatted("F", "")
+                + note.formatted("G", "") + note.formatted("A", "") + "</measure><measure><print new-system='yes'/>"
+                + note.formatted("E", boundary) + note.formatted("F", "") + note.formatted("G", "")
+                + note.formatted("A", finalMark) + "</measure>";
+        var broken = Layout.engrave(parse(across).withLastSystemFillLimit(0), 110);
+        var fragments = broken.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(fragments.size() == 2 && Math.abs(fragments.get(0).rightY() - fragments.get(0).endY() + 2.5) < 1e-7
+                && Math.abs(fragments.get(1).leftY() - fragments.get(1).y() + 2.5) < 1e-7,
+                "system-boundary continue supplies incoming and outgoing handles without a short duplicate");
+        check(SlurAudit.clear(broken), "explicit system continuation clears noteheads and stems");
+
+        String cross = across.replace("<measure>", "<measure><attributes><staves>2</staves>"
+                        + "<clef number='2'><sign>F</sign><line>4</line></clef></attributes>")
+                .replace(note.formatted("E", through), note.formatted("E", through)
+                        .replace("<octave>4</octave>", "<octave>3</octave>")
+                        .replace("<notations>", "<staff>2</staff><notations>"))
+                .replace(note.formatted("A", finalMark), note.formatted("A", finalMark)
+                        .replace("<octave>4</octave>", "<octave>3</octave>")
+                        .replace("<notations>", "<staff>2</staff><notations>")
+                        .replace("bezier-x='-50' bezier-y='45'", "default-y='10' bezier-x='-30' bezier-y='120'"))
+                .replace("<type>quarter</type>", "<type>quarter</type><stem>down</stem>");
+        var crossScore = parse(cross).withLastSystemFillLimit(0);
+        var crossBroken = Layout.pages(crossScore, crossScore.paper()).get(0).scene();
+        var crossFragments = crossBroken.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+        check(crossFragments.size() == 2 && SlurAudit.clear(crossBroken),
+                "continuation across unequal staff positions and a system break");
+    }
+
+    private static void manualPlacement() throws Exception {
+        String music = """
+                <museScore><Score><Staff id="1"><Measure><voice>
+                  <Chord><durationType>quarter</durationType><StemDirection>up</StemDirection>
+                    <offset x="0.5" y="-0.5"/><Stem><offset x="0.25" y="0.5"/></Stem>
+                    <Note><pitch>64</pitch><tpc>18</tpc><%s x="1" y="2"/></Note>
+                    <Note><pitch>71</pitch><tpc>19</tpc></Note>
+                    <Arpeggio><%s x="3" y="-0.25"/></Arpeggio></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String tag : new String[]{"pos", "offset"}) {
+            var root = Xml.parse(new ByteArrayInputStream(music.formatted(tag, tag).getBytes(StandardCharsets.UTF_8)));
+            var score = MuseScore.read(root, null);
+            var events = score.staves().get(0).get(0).events();
+            check(events.get(0).step().equals(events.get(2).step()) && events.get(0).onset().equals(Time.ZERO),
+                    "written pitch and onset independent of placement");
+            var scene = Layout.engrave(score, 100);
+            var low = scene.anchors().stream().filter(a -> a.index() == 0).findFirst().orElseThrow();
+            var high = scene.anchors().stream().filter(a -> a.index() == 1).findFirst().orElseThrow();
+            check(low.x() == high.x() && Math.abs(low.headX() - low.x() - 1.5) < 1e-6
+                    && Math.abs(high.headX() - high.x() - .5) < 1e-6, "independent chord and head offsets");
+            check(low.y() - low.top() == 5.5 && high.y() - high.top() == 1.5, "vertical offsets");
+            check(scene.ink().stream().anyMatch(i -> i instanceof Scene.Line l && l.thickness() == .12
+                    && Math.abs(l.x() - low.x() - .75 - Chord.STEM_OFFSET) < 1e-6 && l.y() - low.top() == 4), "independent stem");
+            check(scene.ink().stream().anyMatch(i -> i instanceof Scene.Arpeggio a
+                    && a.x() >= low.headX() + 1 && Math.abs(a.top() - high.y() + .87) < 1e-6), "displaced roll");
+        }
+
+        String voice = "<voice><Chord><durationType>quarter</durationType><offset x='%s'/>"
+                + "<Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord></voice>";
+        String duet = "<museScore><Score><Staff id='1'><Measure>" + voice.formatted("-.5", 65, 13)
+                + voice.formatted(".5", 64, 18) + "</Measure></Staff></Score></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(duet.getBytes(StandardCharsets.UTF_8)));
+        var heads = Layout.engrave(MuseScore.read(root, null), 100).anchors();
+        double gap = heads.get(1).headX() - heads.get(0).headX();
+        check(heads.get(0).x() == heads.get(1).x() && Math.abs(gap - (2 * Notehead.NORMAL.printedRadius(4) - .12)) < .001,
+                "offset seconds preserve authored order and minimum clearance");
+    }
+
+    private static void tieClearance() throws Exception {
+        StringBuilder stack = new StringBuilder();
+        for (String action : List.of("start", "stop")) {
+            stack.append("<measure>");
+            for (String step : List.of("C", "E", "G", "B"))
+                stack.append("<note>").append(step.equals("C") ? "" : "<chord/>")
+                        .append("<pitch><step>").append(step).append("</step><octave>4</octave></pitch>")
+                        .append("<duration>4</duration><type>whole</type><notations><tied type='")
+                        .append(action).append("'/></notations></note>");
+            stack.append("</measure>");
+        }
+        Scene sustained = Layout.engrave(parse(stack.toString()), 100);
+        var ties = sustained.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(ties.size() == 4 && ties.stream().map(Scene.Curve::y).distinct().count() == 4
+                && ties.stream().filter(c -> c.leftLift() < 0).count() == 2,
+                "whole-note chord ties keep four distinct pitches and fan outwards");
+        for (int i = 0; i < 4; i++) {
+            var note = sustained.anchors().get(i);
+            var arc = ties.get(i);
+            check(arc.x() > note.headX() + Notehead.NORMAL.printedRadius(1)
+                    && Math.abs(arc.y() - note.y()) < .5, "wide head tie stays beside its own pitch");
+        }
+        Bar bar = parse("<measure><note><rest/><duration>1</duration></note></measure>").staves().get(0).get(0);
+        var from = new Scene.Anchor(0, 0, 0, 10, 4.5, 0, 10, -1);
+        var to = new Scene.Anchor(0, 0, 1, 40, 4.5, 0, 40, -1);
+        var voices = new Curves.SystemLine(0, 50, 0, List.of(from, to), List.of(
+                new Scene.Glyph(0xe0a4, 10.73, 4.5, 1),
+                new Scene.Line(10.79, 4.5, 10.79, 7, .12),
+                new Scene.Beam(10.7, 7, 20, 5, -.5)));
+        var below = TieFit.fit(voices, bar, from, to, 4.5, -1, false);
+        check(below.yAtX(10.79) > 7.2 && below.endY() < 5, "clear second voice without moving far tip");
+        var signs = new Curves.SystemLine(0, 50, 0, List.of(from, to), List.of(
+                new Scene.Glyph(0xe1e7, 10.95, 4, 1), new Scene.Glyph(0xe262, 38.12, 4.5, 1)));
+        var above = TieFit.fit(signs, bar, from, to, 4.5, 1, false);
+        check(above.x() > 11.35 && above.endX() < 38.12, "tie between dot and accidental");
+        var shortLine = new Curves.SystemLine(0, 11.5, 0, List.of(from), List.of());
+        var tip = TieFit.fit(shortLine, bar, from, null, 4.5, 1, false);
+        check(tip.yAt(.5) < tip.y() && Math.abs(tip.yAt(.5) - 4) >= .15, "short tie clear of staff line");
+    }
+
+    private static void slurClearance() throws Exception {
+        for (int side : new int[]{1, -1}) {
+            double y = 2 + side * 3;
+            var start = new Scene.Anchor(0, 0, 0, 1, y, 0, 1, side);
+            var stop = new Scene.Anchor(0, 0, 2, 11, y, 0, 11, side);
+            var stems = new java.util.ArrayList<Scene.Ink>();
+            for (int x : new int[]{1, 6, 11}) {
+                double axis = Notation.Stem.axis(x, side, 1);
+                stems.add(new Scene.Line(axis, y, axis, y - side * 3.5, .12));
+            }
+            var system = new Curves.SystemLine(0, 14, 0, List.of(start, stop), stems);
+            var arc = SlurFit.fit(system, start, stop, side, false, false);
+            check((y - arc.y()) * side > 2.9 && (y - arc.endY()) * side > 2.9, "slur beside stem ends");
+            check(Math.abs(arc.leftLift() + arc.rightLift()) < 2 * arc.arm(), "moderate stem-side arch");
+
+            // The middle stem raises the shoulders before the beam pushes both tips out.
+            double beamY = y - side * 3.5;
+            stems.add(new Scene.Beam(Notation.Stem.axis(1, side, 1), beamY,
+                    Notation.Stem.axis(11, side, 1), beamY, side * .5));
+            var beamed = SlurFit.fit(system, start, stop, side, false, false);
+            check((beamY - beamed.y()) * side >= .35 && (beamY - beamed.endY()) * side >= .35,
+                    "stem-side slur clears both beam ends");
+            check(Math.abs(beamed.leftLift() + beamed.rightLift()) < 2 * beamed.arm(),
+                    "beam clearance replaces excess lift from interior stems");
+
+            // A single off-centre stem needs more lift on the near shoulder.
+            var a = new Scene.Anchor(0, 0, 0, 1, 2, 0, 1, -side);
+            var b = new Scene.Anchor(0, 0, 2, 9, 2, 0, 9, -side);
+            var obstacle = new Scene.Line(3, 2, 3, 2 - side * 3, .12, true);
+            var passage = new Curves.SystemLine(0, 10, 0, List.of(a, b), List.of(obstacle));
+            var fitted = SlurFit.fit(passage, a, b, side, false, false);
+            check((obstacle.endY() - fitted.yAtX(3)) * side >= .37, "slur retains stem clearance");
+            check(Math.abs(fitted.leftLift() + fitted.rightLift()) < 2 * fitted.arm(),
+                    "fixed-tip retry softens both shoulders");
+
+            var firstHead = new Scene.Anchor(0, 0, 0, 1, 2 - side * .5, 0, 1, -side);
+            var lastHead = new Scene.Anchor(0, 0, 1, 6.24, 2, 0, 6.24, -side);
+            var staff = new Curves.SystemLine(0, 8, 0, List.of(firstHead, lastHead), List.of());
+            var shortArc = SlurFit.fit(staff, firstHead, lastHead, side, false, false);
+            check(side * (2 - shortArc.yAt(.5)) > 2.15, "crest stays clear of outer staff rule");
+            check(Math.abs(shortArc.leftLift()) < 1.15 * shortArc.arm(), "staff clearance shared with tips");
+        }
+        var line = new Curves.SystemLine(0, 80, 0, List.of(), List.of());
+        for (double span : new double[]{2, 8, 12, 20, 32, 54}) {
+            var a = new Scene.Anchor(0, 0, 0, 1, -1, 0, 1, -1);
+            var b = new Scene.Anchor(0, 0, 1, 1 + span, -1, 0, 1 + span, -1);
+            var arc = SlurFit.fit(line, a, b, 1, false, false);
+            double angle = Math.toDegrees(Math.atan2(Math.abs(arc.leftLift()), arc.arm()));
+            check(angle >= 22 && angle <= 58, "rounded slur shoulders");
+            for (int i = 1; i < 100; i++) {
+                double t = i / 100.0;
+                check(Math.abs(arc.yAtX(arc.xAt(t)) - arc.yAt(t)) < 1e-7, "slur clearance inversion");
+            }
+        }
+        String first = "<note><pitch><step>C</step><octave>5</octave></pitch>"
+                + "<duration>1</duration><type>eighth</type><stem>down</stem>";
+        String start = first + "<beam>begin</beam><notations><slur type='start'/></notations></note>";
+        String middle = first.replace("<step>C", "<step>A").replace(">5<", ">4<")
+                .replace("<stem>down</stem>", "") + "<beam>continue</beam></note>";
+        String stop = first + "<beam>end</beam><notations><slur type='stop'/></notations></note>";
+        String prefix = "<measure><attributes><divisions>2</divisions></attributes>";
+        String grace = "<note><grace slash='yes'/><pitch><step>B</step><octave>5</octave></pitch>"
+                + "<type>eighth</type><stem>up</stem><notations><slur type='start' placement='above'/></notations></note>";
+        Scene pair = Layout.engrave(parse(prefix + grace + stop.replace(">C<", ">G<")
+                .replace("<beam>end</beam>", "") + "</measure>"), 70);
+        var shortArc = pair.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(shortArc.leftLift() < 0 && shortArc.x() > pair.anchors().get(0).headX() + 1.1
+                && Math.abs(shortArc.y() - shortArc.endY()) < shortArc.endX() - shortArc.x()
+                && SlurAudit.clear(pair), "short grace slur clears the flag without a spike");
+        for (boolean force : new boolean[]{false, true}) {
+            String opening = force ? start.replace("type='start'", "type='start' placement='below'") : start;
+            Scene scene = Layout.engrave(parse(prefix + opening + middle + stop + "</measure>"), 70);
+            check(scene.anchors().stream().allMatch(a -> a.stem() == -1), "shared beam direction");
+            check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Curve c
+                    && (c.leftLift() > 0) == force), "slur placement");
+            check(SlurAudit.clear(scene), "slur crossed notes, beams or stems");
+        }
+    }
+}

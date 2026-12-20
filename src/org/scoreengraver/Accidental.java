@@ -1,7 +1,6 @@
 package org.scoreengraver;
 
 import java.util.List;
-import java.util.Map;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
@@ -21,6 +20,10 @@ public record Accidental(String name, Display display, double centOffset) {
     static Accidental musicXml(Element note) {
         for (var item : children(note, "accidental")) {
             String name = item.getTextContent().strip();
+            if (name.equals("other")) {
+                var micro = Microtone.named(item.getAttribute("smufl"));
+                if (micro != null) name = micro.name();
+            }
             String round = item.getAttribute("parentheses"), square = item.getAttribute("bracket");
             if ("yes".equals(square)) return new Accidental(name, Display.SQUARE);
             if ("yes".equals(round)) return new Accidental(name, Display.ROUND);
@@ -35,15 +38,7 @@ public record Accidental(String name, Display display, double centOffset) {
 
     // Native microtonal signs adjust the pitch independently of the TPC
     // spelling used to track ordinary accidentals within a measure.
-    private static final Map<String, Accidental> MICROTONES = Map.of(
-            "accidentalQuarterToneFlatStein", new Accidental("quarter-flat", Display.PLAIN, -50),
-            "accidentalThreeQuarterTonesFlatZimmermann", new Accidental("three-quarters-flat", Display.PLAIN, -150),
-            "accidentalQuarterToneSharpStein", new Accidental("quarter-sharp", Display.PLAIN, 50),
-            "accidentalThreeQuarterTonesSharpStein", new Accidental("three-quarters-sharp", Display.PLAIN, 150));
-
     static int nativeAlteration(String subtype) {
-        var micro = MICROTONES.get(subtype);
-        if (micro != null) return (int) (micro.centOffset / 50);
         return switch (subtype) {
             case "accidentalFlat", "flat" -> -2;
             case "accidentalSharp", "sharp" -> 2;
@@ -57,7 +52,7 @@ public record Accidental(String name, Display display, double centOffset) {
     static Accidental nativeNote(Element note) {
         for (var item : children(note, "Accidental")) {
             String subtype = text(item, "subtype");
-            var micro = MICROTONES.get(subtype);
+            var micro = Microtone.named(subtype);
             int pitch = nativeAlteration(subtype);
             String name = pitch == Integer.MIN_VALUE ? "" : Accidentals.sign(pitch);
             Display display = switch (text(item, "bracket")) {
@@ -70,18 +65,14 @@ public record Accidental(String name, Display display, double centOffset) {
             };
             if ("0".equals(text(item, "visible"))) display = Display.HIDDEN;
             if (micro == null) return new Accidental(name, display);
-            if (display == Display.AUTO) display = micro.display;
-            return new Accidental(name, display, decimal(note, "centOffset", micro.centOffset));
+            if (display == Display.AUTO) display = Display.PLAIN;
+            return new Accidental(micro.name(), display, decimal(note, "centOffset", micro.cents()));
         }
         return NONE;
     }
 
     int code() {
         return switch (name) {
-            case "quarter-flat" -> 0xe280;
-            case "three-quarters-flat" -> 0xe281;
-            case "quarter-sharp" -> 0xe282;
-            case "three-quarters-sharp" -> 0xe283;
             case "flat" -> 0xe260;
             case "natural" -> 0xe261;
             case "sharp" -> 0xe262;
@@ -92,7 +83,10 @@ public record Accidental(String name, Display display, double centOffset) {
             case "triple-flat" -> 0xe266;
             case "natural-flat" -> 0xe267;
             case "natural-sharp" -> 0xe268;
-            default -> 0;
+            default -> {
+                var micro = Microtone.named(name);
+                yield micro == null ? 0 : micro.code();
+            }
         };
     }
 
@@ -109,7 +103,10 @@ public record Accidental(String name, Display display, double centOffset) {
             case 0xe267 -> 1.84;
             case 0xe268 -> 1.93;
             case 0xe269 -> 2.08;
-            default -> 1;
+            default -> {
+                var micro = Microtone.glyph(code);
+                yield micro == null ? 1 : micro.width();
+            }
         };
     }
 
@@ -129,7 +126,7 @@ public record Accidental(String name, Display display, double centOffset) {
         double inset = enclosure();
         int left = display == Display.ROUND ? 0xe26a : 0xe26c;
         if (inset > 0) ink.add(new Scene.Glyph(left, x, y, size, true));
-        ink.add(new Scene.Glyph(code, x + inset * size, y, size, true));
+        ink.add(new Scene.Glyph(code, x + (inset + Microtone.origin(code)) * size, y, size, true));
         if (inset > 0) ink.add(new Scene.Glyph(left + 1, x + (inset + advance(code) + .12) * size, y, size, true));
     }
 }

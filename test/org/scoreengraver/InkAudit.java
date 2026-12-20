@@ -144,11 +144,12 @@ public final class InkAudit {
     }
 
     public static void main(String[] args) throws Exception {
+        var reflow = List.of(args).contains("--reflow") ? Reflow.ALL : Reflow.SOURCE;
         var audit = new InkAudit(Path.of(args[0]));
         int count = 0;
         for (String file : Files.readAllLines(Path.of(args[1]))) {
             if (file.isBlank()) continue;
-            var score = ScoreFiles.read(Path.of(file));
+            var score = reflow.apply(ScoreFiles.read(Path.of(file)), false);
             count++;
             int page = 0;
             for (var printed : Layout.pages(score, score.paper())) audit.check(printed.scene(), count, ++page);

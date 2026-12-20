@@ -16,10 +16,11 @@ public final class SlurAudit {
     }
 
     public static void main(String[] args) throws Exception {
+        var reflow = List.of(args).contains("--reflow") ? Reflow.ALL : Reflow.SOURCE;
         Counts counts = new Counts(List.of(args).contains("--ties"));
         for (String path : Files.readAllLines(Path.of(args[0]))) {
             if (path.isBlank()) continue;
-            var score = ScoreFiles.read(Path.of(path));
+            var score = reflow.apply(ScoreFiles.read(Path.of(path)), false);
             if (List.of(args).contains("--pages")) {
                 var layout = Layout.prepare(score, score.paper());
                 int before = counts.total;

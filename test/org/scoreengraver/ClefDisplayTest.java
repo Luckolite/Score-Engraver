@@ -11,6 +11,8 @@ final class ClefDisplayTest {
 
     static void run() throws Exception {
         tabHeaders();
+        changeScale();
+        writtenSignature();
         Score xml = ScoreFiles.read(Path.of("examples/clef-registers.musicxml"));
         expect(xml, List.of(0xe054, 0xe051, 0xe063, 0xe066, 0xe05d, 0xe050, 0xe062, 0xe062),
                 List.of(44, 16, 4, 32, 17, 32, 20, 16));
@@ -44,6 +46,73 @@ final class ClefDisplayTest {
                 .replace("<clef print-object='no'>", "<clef>"))));
         var clef = none.staves().get(0).get(0).opening().clef();
         if (!clef.hidden() || clef.bottomStep() != 30) throw new AssertionError("Legacy none needs hidden treble");
+    }
+
+    private static void writtenSignature() throws Exception {
+        String nativeXml = """
+                <museScore><Score><Style><concertPitch>%d</concertPitch></Style>
+                <Part><Staff/><Instrument/></Part><Staff><Measure><voice>
+                <Clef><concertClefType>G</concertClefType><transposingClefType>F</transposingClefType></Clef>
+                <KeySig><concertKey>0</concertKey><actualKey>2</actualKey></KeySig>
+                <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc><tpc2>26</tpc2></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String xml = """
+                <score-partwise><part><measure><attributes><key><fifths>2</fifths></key>
+                <clef><sign>F</sign><line>4</line></clef></attributes>
+                <note><pitch><step>B</step><alter>1</alter><octave>3</octave></pitch><duration>4</duration>
+                <type>whole</type></note></measure></part></score-partwise>
+                """;
+        var written = MuseScore.read(Xml.parse(stream(nativeXml.formatted(0))), null).staves().get(0).get(0);
+        var expected = MusicXml.read(Xml.parse(stream(xml))).staves().get(0).get(0);
+        var note = written.events().get(0);
+        if (!written.opening().equals(expected.opening()) || !note.step().equals(expected.events().get(0).step())
+                || note.alteration() != 1 || !note.accidental().equals("sharp"))
+            throw new AssertionError("Unison instrument lost explicit written clef, key or B-sharp spelling");
+        var concert = MuseScore.read(Xml.parse(stream(nativeXml.formatted(1))), null).staves().get(0).get(0);
+        if (concert.opening().fifths() != 0 || concert.opening().clef().glyph() != 0xe050
+                || concert.events().get(0).step() != 28 || concert.events().get(0).alteration() != 0)
+            throw new AssertionError("Written overrides leaked into concert view");
+    }
+
+    private static void changeScale() throws Exception {
+        String xml = """
+                <score-partwise><part>
+                  <measure><note><rest measure="yes"/><duration>4</duration><type>whole</type></note>
+                    <barline location="right"><bar-style>light-light</bar-style></barline></measure>
+                  <measure><print new-system="yes"/><attributes><clef><sign>F</sign><line>4</line></clef></attributes>
+                    <note><rest measure="yes"/><duration>4</duration><type>whole</type></note></measure>
+                </part></score-partwise>
+                """;
+        Scene scene = Layout.engrave(MusicXml.read(Xml.parse(stream(xml))), 105);
+        Glyph warning = change(scene, .8);
+        double edge = scene.ink().stream().filter(Line.class::isInstance).map(Line.class::cast)
+                .filter(l -> !l.stem() && l.x() == l.endX() && l.x() > warning.x()
+                        && l.y() <= warning.y() && l.endY() >= warning.y())
+                .mapToDouble(l -> l.x() - l.thickness() / 2).min().orElseThrow();
+        if (edge < warning.x() + warning.clefWidth() + .1)
+            throw new AssertionError("Clef intersects double rule");
+
+        String nativeXml = """
+                <museScore><Score><Style><smallClefMag>%s</smallClefMag></Style>
+                  <Staff id="1"><Measure><voice><Rest><durationType>measure</durationType></Rest></voice>
+                  <LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>
+                  <Measure><voice><Clef><concertClefType>F</concertClefType></Clef>
+                  <Rest><durationType>measure</durationType></Rest></voice></Measure></Staff>
+                </Score></museScore>
+                """;
+        for (double scale : List.of(.65, .95)) {
+            var score = MuseScore.read(Xml.parse(stream(nativeXml.formatted(scale))), null);
+            change(Layout.engrave(score, 105), scale);
+        }
+    }
+
+    private static Glyph change(Scene scene, double scale) {
+        var signs = scene.ink().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> g.code() == 0xe062).toList();
+        if (signs.size() != 2 || signs.get(0).scale() != scale || signs.get(1).scale() != 1)
+            throw new AssertionError("Courtesy scale leaked into the next system " + signs);
+        return signs.get(0);
     }
 
     private static void tabHeaders() throws Exception {

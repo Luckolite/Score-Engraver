@@ -193,10 +193,10 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 default -> .8;
             };
             if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return .724 * verticalScale;
+            var micro = Microtone.glyph(code);
+            if (micro != null) return scale * (side < 0 ? micro.ascent() : micro.descent());
             if (noteAccidental) return scale * switch (code) {
-                case 0xe260, 0xe264, 0xe266, 0xe280, 0xe281 -> side < 0 ? 1.76 : .71;
-                case 0xe282 -> side < 0 ? 1.23 : 1.42;
-                case 0xe283 -> side < 0 ? 1.48 : 1.39;
+                case 0xe260, 0xe264, 0xe266 -> side < 0 ? 1.76 : .71;
                 case 0xe263 -> .51;
                 case 0xe267, 0xe268 -> side < 0 ? 1.76 : 1.4;
                 case 0xe26a, 0xe26b -> 1;
