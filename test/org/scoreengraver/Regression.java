@@ -2359,6 +2359,17 @@ public final class Regression {
             check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.thickness() == .12
                     && l.endX() > l.x()), "word continuation");
         }
+        String pickup = "<measure>" + first + "</measure><measure><print new-page='yes'/>";
+        var continued = Layout.pages(parse(pickup + last.replace("ver", "very") + "</measure>"), Paper.A4)
+                .get(1).scene();
+        var plainStart = Layout.pages(parse(pickup + note + "</note></measure>"), Paper.A4).get(1).scene();
+        check(Math.abs(continued.anchors().get(0).x() - plainStart.anchors().get(0).x()) < 1e-6,
+                "carried hyphen shares the header without moving the beat");
+        var syllable = continued.ink().stream().filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.text().equals("very")).findFirst().orElseThrow();
+        check(continued.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.thickness() == .12
+                        && l.endX() - l.x() >= .59 && l.endX() <= syllable.x() - syllable.halfWidth() - .24),
+                "carried hyphen remains visible to the left of the first syllable");
         String eighth = note.replace("quarter", "eighth").replace(">1<", ">2<") + "</note>";
         String dotted = eighth.replace(">2<", ">3<").replace("</note>", "<dot/></note>");
         var syncopation = parse("<measure><attributes><divisions>4</divisions></attributes>" + dotted

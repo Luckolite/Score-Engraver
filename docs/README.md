@@ -357,8 +357,9 @@ and `Svg.render(scene, font)`.
   justification, only labels in the same row need to clear one another.
   The [two-verse example](../examples/verses.musicxml) shows how the rows
   share note positions. A centered syllable can extend below the staff
-  header or into unused space before a barline. Continuing hyphens, sustained
-  syllables and chord diagrams retain their clearance. TextMetrics estimates
+  header or into unused space before a barline. A hyphen carried across a
+  break can share that margin with its syllable. Sustained syllables and
+  chord diagrams retain their clearance. TextMetrics estimates
   Latin lyric advances by letter width. The same estimate positions hyphens,
   starts extension lines and reserves vertical clearance for the staff below.
 * StyledText keeps changes of weight, italics and numeric point size within a

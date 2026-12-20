@@ -32,7 +32,10 @@ final class LyricLayout {
 
     boolean continues() { return !links.isEmpty(); }
 
-    boolean continues(Lane lane) { return links.containsKey(lane); }
+    boolean continuesExtension(Lane lane) {
+        Link link = links.get(lane);
+        return link != null && !link.hyphen;
+    }
 
     void measure(Bar bar, List<Anchor> notes, Time duration) {
         if (!active) return;
@@ -88,6 +91,7 @@ final class LyricLayout {
         // A stop marks the last sung note. Wait for the next syllable before
         // drawing, since its left edge can reach back over that note.
         double stop = Double.POSITIVE_INFINITY;
+        boolean incomingHyphen = link != null && link.hyphen;
         if (link != null) link = new Link(left, link.hyphen, link.until, link.single);
         for (var item : items) {
             if (!item.voice.equals(lane.voice)) continue;
@@ -109,7 +113,15 @@ final class LyricLayout {
                 continue;
             }
             double half = lyric.halfWidth();
-            if (link != null) connect(ink, link, Math.min(stop, item.x - half - .25), y);
+            if (link != null) {
+                double end = Math.min(stop, item.x - half - .25);
+                // A carried hyphen can sit under the signature with its
+                // syllable. Keep later dashes between their two syllables.
+                if (incomingHyphen && end - left < .6)
+                    link = new Link(end - .6, true, null, false);
+                connect(ink, link, end, y);
+            }
+            incomingHyphen = false;
             stop = Double.POSITIVE_INFINITY;
             ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
             double from = item.x + half + .25;

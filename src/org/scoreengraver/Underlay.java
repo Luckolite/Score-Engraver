@@ -61,7 +61,7 @@ final class Underlay {
             // Diagrams stay inside their own measure, even over a free lyric row.
             if (row.lyric == null) return end == null ? 0 : Math.max(0, end - origin);
             if (end != null) return end - origin;
-            boolean continued = header > 0 && lyrics.get(row.staff).continues(row.lyric);
+            boolean continued = header > 0 && lyrics.get(row.staff).continuesExtension(row.lyric);
             return -(continued ? 0 : header) - origin;
         }
     }
