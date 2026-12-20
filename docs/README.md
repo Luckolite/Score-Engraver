@@ -654,7 +654,7 @@ and `Svg.render(scene, font)`.
   constraints with diagrams and reserves vertical space for each chord box.
   DiagramPainter draws string markers, fingering dots, barres and first fret
   numbers in SVG, PDF and Android. MusicXML open and stopped fingering labels
-  retain individual fonts, sizes, colors and alternate indications. Native
+  retain individual fonts, sizes, colors, relative offsets and alternate indications. Native
   per-string fingering labels retain
   their visibility, string order and font size; MusicXML open-string fingers
   also print independently of the fret dots. MusicXML barres match typed
@@ -679,7 +679,14 @@ and `Svg.render(scene, font)`.
   same-system fragments, stacks inner brackets first and leaves continuation
   hooks open at line breaks. Brackets follow a shared beam on the stem side
   or the outside notes of the group. Labels stay level. Open fragments and
-  groups with a rest at either end use horizontal brackets. [Nested example](../examples/tuplets.musicxml)
+  groups with a rest at either end use horizontal brackets. Native tuplets
+  retain the style or per-tuplet number mode, bracket visibility and side,
+  together with bracket width, hook height, label typography, slope limits,
+  and the authored stem, head and staff clearance. Music-font numeric ratios
+  use the standard engraved digit and colon glyphs at staff-relative size.
+  Number-only tuplets clear the beam at the printed label and nearby ink. Cross-staff tuplets
+  follow the logical voice through native staff moves and MusicXML staff changes,
+  retaining one label and suppressing automatic brackets over a continuous beam. [Nested example](../examples/tuplets.musicxml)
 * [Four-voice rests](../examples/rest-voices.musicxml) shows how simultaneous
   rests occupy separate rows. MusicXML rest display steps follow the current
   clef. Native rest offsets, legacy positions and dot offsets move the printed
@@ -689,7 +696,11 @@ and `Svg.render(scene, font)`.
   accept accidentals, slashes and parentheses. MusicXML and MuseScore
   continuation lines stay on their own figure rows across system breaks.
   Native figures preserve the voice position, tick duration, staff offset,
-  size, row height, vertical alignment and color. Native figured-bass styles
+  size, row height, vertical alignment and color. MusicXML figure prefixes,
+  numbers and suffixes can each retain their own font, size, color and relative
+  coordinates, including note/staff-relative default positions, separately
+  styled overstrikes and aligned continuation
+  lines. Native figured-bass styles
   select raised numeral forms, while explicit MusicXML slash directions use
   the corresponding SMuFL combinations or a fitted stroke. MusicXML figure
   offsets, font size and color also affect the printed glyphs and held lines.
@@ -701,11 +712,19 @@ and `Svg.render(scene, font)`.
   and diagonal polychords and bass arrangements share one composite layout
   with the fretboard legend, including nested groups, custom separators and
   the alignment of individual chords in horizontal and vertical groups.
+  MusicXML chord and fretboard anchors may be positioned independently,
+  while relative harmony offsets carry an otherwise unpositioned frame.
   Individual MusicXML components preserve their own family, size, weight,
   posture, color and relative offsets, including altered degrees and bass separators.
-  Native jazz chord descriptors select a handwritten font preference with
-  baseline principal extensions and raised altered degrees; installed and
-  generic font fallbacks remain available.
+  Component default positions use the actual note and staff origins, with
+  measured horizontal reservation and adjusted collision bounds.
+  Explicit chord-quality symbols use the shared SMuFL glyph registry, with
+  independent appearance in stacked degrees and Roman functions.
+  Explicit native standard descriptors preserve serif text on a single baseline.
+  Native jazz descriptors select a handwritten font preference with baseline
+  principal extensions, compound 6/9 spellings, compact suspensions and raised
+  altered degrees. Installed and generic font
+  fallbacks remain available.
   [Stacked degrees](../examples/stacked-degrees.musicxml) can use
   parentheses or brackets. The scene retains the chord text and the ranges
   that form each stack. Unrecognized names keep their original text.
@@ -1280,7 +1299,9 @@ the most recent open slur in the same voice ends first.
 
 [Answering Voices](../examples/voices.musicxml) shows a slur in each direction
 between two voices on one staff. Native and MusicXML imports follow musical
-time even when the second voice is stored after the end of the first.
+time even when the second voice is stored after the end of the first. Isolated flags
+clear displaced heads, augmentation dots, split accidentals and neighboring shafts;
+coincident same-direction stems retain the shared visual stroke.
 MusicXML slurs use the written number and prefer a matching voice if that
 number is reused simultaneously. [Changing Hands](../examples/hands.musicxml) moves
 each phrase between piano staves. CrossSlurs pairs the ends within each part

@@ -16,10 +16,16 @@ final class NativeSpanners {
     private final DirectionLine.Defaults glissando;
     private final String glissandoType;
     private final String glissandoText;
+    private final Map<String, NativeInstructionLine.Style> instructionLines;
+    private final NativeVibrato.Style vibrato;
+    private final NativeTrill.Style trill;
     static final int CROSS_TRACK_TIE_SCOPE = Integer.MIN_VALUE;
     private final Links crossTies = new Links();
 
     NativeSpanners(Element styles) {
+        instructionLines = NativeInstructionLine.read(styles);
+        vibrato = NativeVibrato.Style.read(styles);
+        trill = NativeTrill.Style.read(styles);
         glissando = new DirectionLine.Defaults("solid", 0, .15, 5, 5).read(styles, "glissando");
         var style = children(styles, "Style").stream().findFirst().orElse(null);
         glissandoType = style == null ? "0" : text(style, "glissandoType", "0");
@@ -100,16 +106,18 @@ final class NativeSpanners {
     }
 
     boolean directionLine(Element item, int track, int bar, Time time, List<Direction> out,
-                          Directions.NativeStyle defaults) throws SAXException {
+                          Directions.NativeStyle defaults, TabStyle.Visibility visibility) throws SAXException {
         String type = item.getAttribute("type");
         boolean hairpin = type.equalsIgnoreCase("HairPin");
         boolean ottava = type.equals("Ottava");
         if (hairpin) type = "HairPin";
+        NativeInstructionLine.Style technique = instructionLines.get(type);
         Extension.Kind family = switch (type) {
             case "HairPin", "TextLine" -> Extension.Kind.DASHES;
             case "Pedal" -> Extension.Kind.PEDAL;
-            case "Trill" -> Extension.Kind.TRILL;
-            default -> null;
+            case "Trill" -> Extension.Kind.NATIVE_TRILL;
+            case "Vibrato" -> Extension.Kind.VIBRATO;
+            default -> technique == null ? null : Extension.Kind.NATIVE_TEXT;
         };
         if (family == null && !ottava) return false;
         Links links = lines.computeIfAbsent(type, ignored -> new Links());
@@ -126,7 +134,7 @@ final class NativeSpanners {
                     ExtensionReader.closeNative(family, time, out, "hairpin:" + id);
             } else if (ottava) out.add(new Direction(time, Mark.OCTAVE_END, "stop", false)
                     .withOctaveSpan(new OctaveSpan(Integer.toString(id), "", 0, true)));
-            else ExtensionReader.closeNative(family, time, out, Integer.toString(id));
+            else ExtensionReader.closeNative(family, time, out, technique == null ? Integer.toString(id) : type + ":" + id);
         }
         for (var line : children(item, type)) {
             var next = children(item, "next");
@@ -136,15 +144,19 @@ final class NativeSpanners {
                 Directions.nativeOctave(line, time, out, defaults, Integer.toString(id), printed);
                 continue;
             }
-            if (!printed) continue;
+            if (!printed || hairpin && !visibility.shows(TabStyle.MarkFamily.HAIRPIN)) continue;
             if (hairpin) {
                 if (Directions.nativeHairpin(line, time, out, id, defaults.hairpins())) textHairpins.add(id);
-            } else ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
+            } else if (technique != null) {
+                if (technique.shows(visibility)) technique.open(line, time, out, type + ":" + id);
+            } else if (family == Extension.Kind.VIBRATO) vibrato.open(line, time, out, Integer.toString(id));
+            else if (family == Extension.Kind.NATIVE_TRILL) trill.open(line, time, out, Integer.toString(id));
+            else ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
         }
         return true;
     }
 
-    List<Endpoint> read(Element chord, Element note, int noteIndex, int track, int bar, Time time, int grace)
+    List<Endpoint> read(Element chord, Element note, int noteIndex, int track, int bar, Time time, int grace, TabStyle.Visibility visibility)
             throws SAXException {
         var result = new ArrayList<Endpoint>();
         if (chord != null) {
@@ -152,6 +164,12 @@ final class NativeSpanners {
             if (!legacySlurs.isEmpty()) result.addAll(legacySlurs.getOrDefault(chord, List.of()));
         }
         endpoints(note, result, track, bar, time, grace, noteIndex);
+        if (!visibility.shows(TabStyle.MarkFamily.SLUR))
+            result.replaceAll(mark -> mark.start() && mark.kind() == CurveKind.SLUR && mark.appearance().visible()
+                    ? new Endpoint(mark.kind(), true, mark.number(), mark.direction(), mark.slide(), mark.technique(),
+                            mark.bend(), mark.stroke(), mark.slurScope(), mark.slurPlacement(),
+                            new CurveAppearance(false, mark.appearance().argb()))
+                    : mark);
         return result;
     }
 

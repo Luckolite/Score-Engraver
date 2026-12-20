@@ -44,6 +44,7 @@ public final class MusicXml {
             var placement = new PartPlacement();
             var octaves = new OctavePlacement();
             var slurs = new MusicXmlSlurs();
+            var partTuplets = new Tuplets.Part();
             Divisions divisions = Divisions.DEFAULT;
             var measures = children(part, "measure");
             for (Element measure : measures) {
@@ -137,7 +138,7 @@ public final class MusicXml {
                             staff.events.add(event);
                             if (group.size() > 1) links.accept(result.size() + target, staff.events, chord);
                             if (event.visible()) Directions.note(e, event, staff.directions, staff.events.size() - 1);
-                            staff.tuplets.accept(e, event);
+                            partTuplets.accept(staff.tuplets, result.size() + target, e, event);
                         }
                     }
                 }

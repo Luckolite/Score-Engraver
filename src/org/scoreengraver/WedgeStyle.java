@@ -1,7 +1,6 @@
 package org.scoreengraver;
 
 import org.w3c.dom.Element;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Open and continued heights are full distances between the two arms, in staff spaces. */
@@ -144,17 +143,13 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
 
     /** Authored native line geometry is local to each displayed system fragment. */
     public record NativeSegment(double x, Double y, double endX, boolean autoplace) {
-        private static double coordinate(Element point, String axis) {
-            if (point == null || point.getAttribute(axis).isBlank()) return 0;
-            double value = Double.parseDouble(point.getAttribute(axis));
-            return Double.isFinite(value) ? value : 0;
+        private static NativeSegment from(NativeLinePositions.Segment segment) {
+            return new NativeSegment(segment.x(), segment.y(), segment.endX(), segment.autoplace());
         }
 
         static NativeSegment style(Element style, String tag) {
-            Element point = Xml.children(style, tag).stream().findFirst().orElse(null);
-            if (point == null) return null;
-            double x = coordinate(point, "x");
-            return new NativeSegment(x, coordinate(point, "y"), x, true);
+            var position = NativeLinePositions.style(style, tag);
+            return position == null ? null : from(position);
         }
     }
 
@@ -166,17 +161,10 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
         }
 
         static NativePlacement read(Element pin, NativeSegment fallback) {
-            var result = new ArrayList<NativeSegment>();
-            for (var segment : Xml.children(pin, "Segment")) {
-                Element offset = Xml.children(segment, "offset").stream().findFirst().orElse(null);
-                Element extension = Xml.children(segment, "off2").stream().findFirst().orElse(null);
-                double x = offset == null && fallback != null ? fallback.x() : NativeSegment.coordinate(offset, "x");
-                Double y = fallback == null ? null : fallback.y();
-                if (offset != null) y = NativeSegment.coordinate(offset, "y");
-                result.add(new NativeSegment(x, y, x + NativeSegment.coordinate(extension, "x"),
-                        Xml.number(segment, "autoplace", 1) != 0));
-            }
-            return new NativePlacement(fallback, result);
+            var base = fallback == null ? null
+                    : new NativeLinePositions.Segment(fallback.x(), fallback.y(), fallback.endX(), fallback.autoplace());
+            return new NativePlacement(fallback, NativeLinePositions.read(pin, base).stream()
+                    .map(NativeSegment::from).collect(JavaCompat.immutableList()));
         }
     }
 

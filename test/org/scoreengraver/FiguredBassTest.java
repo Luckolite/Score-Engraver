@@ -56,6 +56,8 @@ public final class FiguredBassTest {
             throw new AssertionError("Attach to the following regular note, retaining hidden durations");
         extensions();
         nativeFigures();
+        componentAppearance();
+        absoluteFigureComponents();
         authoredAppearance();
         alteredGlyphs();
         System.out.println("Figured bass checks passed");
@@ -99,6 +101,101 @@ public final class FiguredBassTest {
                 .filter(l -> l.mark() == FIGURED_BASS && l.value().equals("5")).findFirst().orElseThrow();
         if (closing.endX() >= next.x() - FiguredBass.halfWidth("5"))
             throw new AssertionError("Held figure ran through its replacement");
+    }
+
+    private static void componentAppearance() throws Exception {
+        String source = """
+                <score-partwise><part><measure>
+                  <attributes><divisions>4</divisions></attributes>
+                  <figured-bass parentheses="yes" color="#902020">
+                    <figure><prefix color="#008040" relative-x="-10">sharp</prefix>
+                      <figure-number font-family="Courier New" font-size="15" font-weight="bold" color="#2040cc" relative-y="20">6</figure-number>
+                      <suffix color="#000000" relative-x="5">slash</suffix>
+                      <extend type="start"/>
+                    </figure>
+                    <figure><figure-number font-size="20" color="#8844cc">7</figure-number></figure>
+                    <duration>4</duration>
+                  </figured-bass>
+                  <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+                  <figured-bass><figure><extend type="stop"/></figure><duration>4</duration></figured-bass>
+                  <note><pitch><step>D</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))));
+        var direction = score.staves().get(0).get(0).directions().stream().filter(d -> d.mark() == FIGURED_BASS).findFirst().orElseThrow();
+        var style = direction.figureStyle();
+        var ranges = style.components();
+        if (!direction.value().equals("(♯6/\n7)") || ranges.size() != 4
+                || ranges.get(0).x() != -1 || ranges.get(0).style().argb() != 0xff008040
+                || ranges.get(1).lift() != 2 || !ranges.get(1).textFont()
+                || !ranges.get(1).style().families().equals(List.of("Courier New")) || !ranges.get(1).style().bold()
+                || ranges.get(2).x() != .5 || ranges.get(2).style().argb() != 0xff000000
+                || ranges.get(3).row() != 1 || ranges.get(3).style().argb() != 0xff8844cc)
+            throw new AssertionError("Preserve independent prefix, number, suffix and next figure appearance");
+        if (style.ascent() <= FigureStyle.STANDARD.ascent() + 2
+                || style.leading() <= FigureStyle.STANDARD.leading()
+                || FiguredBass.halfWidth(direction.value(), style) <= FiguredBass.halfWidth(direction.value()))
+            throw new AssertionError("Measured limits reserve larger and displaced figure components");
+        var scene = Layout.engrave(score, 80);
+        var label = figure(scene);
+        var line = Scene.leaves(scene.ink()).filter(Scene.ExtensionLine.class::isInstance)
+                .map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+        if (Math.abs(line.y() - label.y() + style.lineInset(1)) > .001)
+            throw new AssertionError("Continuation follows the actual number rather than the unshifted baseline");
+        String svg = Svg.render(scene, new byte[0]);
+        for (String color : List.of("#008040", "#2040cc", "#000000", "#8844cc", "#902020"))
+            if (!svg.contains(color)) throw new AssertionError("Missing figure component color " + color);
+        if (!svg.contains("Courier New") || !svg.contains("&#" + 0xea66 + ";")
+                || !svg.contains("&#" + 0xea5d + ";") || !svg.contains("FigureParenthesis"))
+            throw new AssertionError("Native music symbols, authored text face and enclosure reach the renderer");
+    }
+
+    private static void absoluteFigureComponents() throws Exception {
+        String source = """
+                <score-partwise><part><measure>
+                  <attributes><divisions>4</divisions></attributes>
+                  <figured-bass><figure>
+                    <prefix default-x="-10" default-y="-55" relative-x="-5">sharp</prefix>
+                    <figure-number default-x="20" default-y="-70" relative-y="5">6</figure-number>
+                    <suffix default-x="35" default-y="-70">flat</suffix><extend type="start"/>
+                  </figure><figure><figure-number>7</figure-number></figure><duration>4</duration></figured-bass>
+                  <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+                  <figured-bass><figure><extend type="stop"/></figure><duration>4</duration></figured-bass>
+                  <note><pitch><step>D</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))));
+        var direction = score.staves().get(0).get(0).directions().stream().filter(d -> d.mark() == FIGURED_BASS).findFirst().orElseThrow();
+        if (!direction.figureStyle().absoluteComponents() || direction.figureStyle().components().size() != 3)
+            throw new AssertionError("Preserve each default position in the imported figure");
+        var scene = Layout.engrave(score, 80);
+        var anchor = scene.anchors().get(0);
+        var label = figure(scene);
+        if (label.figureStyle().absoluteComponents() || !label.figureStyle().components().stream().allMatch(FigureStyle.Component::resolved))
+            throw new AssertionError("Resolve default component coordinates only at final score layout");
+        var root = Xml.parse(new ByteArrayInputStream(Svg.render(scene, new byte[0]).getBytes(StandardCharsets.UTF_8)));
+        var glyphs = root.getElementsByTagName("text");
+        var positions = new java.util.HashMap<Integer, double[]>();
+        for (int i = 0; i < glyphs.getLength(); i++) {
+            var text = (org.w3c.dom.Element) glyphs.item(i);
+            String value = text.getTextContent();
+            if (value.isEmpty()) continue;
+            int code = value.codePointAt(0);
+            if (List.of(0xea66, 0xea5b, 0xea64, 0xea5d).contains(code))
+                positions.put(code, new double[]{Double.parseDouble(text.getAttribute("x")), Double.parseDouble(text.getAttribute("y"))});
+        }
+        double[][] expected = {{anchor.x() - 1.5, anchor.top() + 5.5}, {anchor.x() + 2, anchor.top() + 6.5},
+                {anchor.x() + 3.5, anchor.top() + 7}};
+        int[] codes = {0xea66, 0xea5b, 0xea64};
+        for (int i = 0; i < codes.length; i++) {
+            double[] actual = positions.get(codes[i]);
+            if (actual == null || Math.abs(actual[0] - expected[i][0]) > .001 || Math.abs(actual[1] - expected[i][1]) > .001)
+                throw new AssertionError("Default figure coordinates reference beat and staff, including relative offsets");
+        }
+        var line = Scene.leaves(scene.ink()).filter(Scene.ExtensionLine.class::isInstance)
+                .map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+        if (Math.abs(line.y() - positions.get(0xea5b)[1] + .52) > .001)
+            throw new AssertionError("Continuation follows actual default-positioned figure number");
     }
 
     private static void nativeFigures() throws Exception {

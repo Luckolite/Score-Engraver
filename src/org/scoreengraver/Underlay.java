@@ -70,8 +70,15 @@ final class Underlay {
                 double width = HarmonyLayout.width(direction.value(), direction.stacks(), direction.style(), direction.harmonyStructure());
                 if (width > 0) {
                     double left = direction.harmonyAlign().leftExtent(width);
+                    double right = Math.max(0, width - left);
+                    if (direction.harmonyStructure().absoluteComponents()) {
+                        var reach = HarmonyLayout.absoluteReach(direction.value(), direction.stacks(), direction.style(),
+                                direction.harmonyStructure(), left, right);
+                        left = reach.left();
+                        right = reach.right();
+                    }
                     add(column, new Row(staff, null, direction.below()),
-                            new Mark(left * factor, Math.max(0, width - left) * factor, false,
+                            new Mark(left * factor, right * factor, false,
                                     direction.harmonyAlign() == HarmonyAlign.LEFT ? 0 : factor));
                 }
                 return;

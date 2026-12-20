@@ -54,28 +54,19 @@ final class DiagramPainter {
                     top + frame.fretCenter(1) + .36 * frame.numberScale(), Align.LEFT);
             else number(pen, frame, left - .4, top + frame.fretCenter(1) + .36 * frame.numberScale(), Align.RIGHT);
         }
-        for (var finger : frame.dotFingerings()) {
-            double x = (frame.horizontal() ? right : left) + finger.x();
-            double y = bottom + finger.y();
-            fingerText(pen, frame.argb(), finger.text(), x, y, Align.CENTER, finger.style());
-        }
-        stringFingers(pen, frame, left, right, bottom);
+        fingerLabels(pen, frame, frame.dotFingerings(), left, right, bottom);
+        fingerLabels(pen, frame, frame.openFingerings(), left, right, bottom);
         if (frame.scale() != 1) pen.restore();
         if (colored) pen.restore();
     }
 
-    private static void stringFingers(Drawing pen, FretDiagram frame, double left, double right, double bottom) {
-        var fingers = frame.fingerings();
-        if (!fingers.visible()) return;
-        for (int i = 0; i < fingers.labels().size(); i++) {
-            String label = fingers.labels().get(i);
-            if (label.isBlank()) continue;
-            var style = fingers.overrides().getOrDefault(i, fingers.style().withColor(frame.argb()));
-            double offset = i * frame.geometry().stringGap();
-            double x = frame.horizontal() ? right + FretDiagram.Fingerings.GAP : left + offset;
-            double y = frame.horizontal() ? bottom - offset + .36 * style.size() : bottom + fingers.height();
-            Align align = frame.horizontal() ? Align.LEFT : Align.CENTER;
-            fingerText(pen, frame.argb(), label, x, y, align, style);
+    private static void fingerLabels(Drawing pen, FretDiagram frame, java.util.List<FingerLabel> labels,
+                                     double left, double right, double bottom) {
+        for (var finger : labels) {
+            double x = (frame.horizontal() ? right : left) + finger.x();
+            double y = bottom + finger.y();
+            Align align = frame.horizontal() && finger.open() ? Align.LEFT : Align.CENTER;
+            fingerText(pen, frame.argb(), finger.text(), x, y, align, finger.style());
         }
     }
 

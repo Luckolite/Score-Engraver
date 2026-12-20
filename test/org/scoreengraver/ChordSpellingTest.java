@@ -13,12 +13,27 @@ final class ChordSpellingTest {
         check("germanPure", "hm7/Es", "B7/Fis", "D7/As");
         check("french", "sim7/Mi♭", "Si♭7/Fa♯", "Ré7/La♭");
         check("solfeggio", "sim7/Mi♭", "Si♭7/Fa♯", "Re7/La♭");
+        legacy("German", "hm7/E♭", "B♭7/F♯", "D7/A♭");
+        legacy("FullGerman", "hm7/Es", "B7/Fis", "D7/As");
+        legacy("Solfeggio", "sim7/Mi♭", "Si♭7/Fa♯", "Re7/La♭");
+        legacy("French", "sim7/Mi♭", "Si♭7/Fa♯", "Ré7/La♭");
+        checkStyle("4.0", "<chordSymbolSpelling>standard</chordSymbolSpelling><useGermanNoteNames>1</useGermanNoteNames>",
+                "bm7/E♭", "B♭7/F♯", "D7/A♭");
     }
 
     private static void check(String spelling, String minor, String flat, String seventh) throws Exception {
+        checkStyle("4.0", "<chordSymbolSpelling>" + spelling + "</chordSymbolSpelling>", minor, flat, seventh);
+    }
+
+    private static void legacy(String flag, String minor, String flat, String seventh) throws Exception {
+        checkStyle("3.6", "<useStandardNoteNames>0</useStandardNoteNames><use" + flag + "NoteNames>1</use" + flag + "NoteNames>",
+                minor, flat, seventh);
+    }
+
+    private static void checkStyle(String version, String spelling, String minor, String flat, String seventh) throws Exception {
         String source = """
-                <museScore version="4.0"><Score><Style>
-                  <chordSymbolSpelling>%s</chordSymbolSpelling>
+                <museScore version="%s"><Score><Style>
+                  %s
                   <lowerCaseMinorChords>1</lowerCaseMinorChords>
                 </Style><Staff><Measure><voice>
                   <Harmony><root>19</root><name>m7</name><bass>11</bass></Harmony>
@@ -30,7 +45,7 @@ final class ChordSpellingTest {
                   <Harmony><harmonyType>2</harmonyType><root>15</root><name>7</name></Harmony>
                   <Rest><durationType>quarter</durationType></Rest>
                 </voice></Measure></Staff></Score></museScore>
-                """.formatted(spelling);
+                """.formatted(version, spelling);
         var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
         var labels = score.staves().get(0).get(0).directions().stream().map(Score.Direction::value).toList();
         if (!labels.equals(List.of(minor, flat, seventh, "57")))

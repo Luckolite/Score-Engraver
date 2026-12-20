@@ -237,13 +237,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             this(kind, action, number, PedalSign.DEFAULT);
         }
         public enum Kind {
-            PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE, TRILL, WAVE, DASHES, SOLID, BRACKET, FIGURE;
+            PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE, TRILL, WAVE, DASHES, SOLID, BRACKET, FIGURE,
+            VIBRATO, VIBRATO_WIDE, VIBRATO_SAWTOOTH, VIBRATO_SAWTOOTH_WIDE, NATIVE_TEXT,
+            NATIVE_TRILL, NATIVE_PRALL, NATIVE_UPPRALL, NATIVE_DOWNPRALL;
 
             Kind family() {
                 return switch (this) {
                     case PEDAL_HOOK, PEDAL_SIGNS, RELEASE -> PEDAL;
-                    case WAVE -> TRILL;
-                    case SOLID -> DASHES;
+                    case WAVE, NATIVE_TRILL, NATIVE_PRALL, NATIVE_UPPRALL, NATIVE_DOWNPRALL -> TRILL;
+                    case VIBRATO_WIDE, VIBRATO_SAWTOOTH, VIBRATO_SAWTOOTH_WIDE -> VIBRATO;
+                    case SOLID, NATIVE_TEXT -> DASHES;
                     default -> this;
                 };
             }
@@ -444,6 +447,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge,
                     harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure);
         }
+        Direction withStyle(TextStyle appearance) {
+            if (style.equals(appearance)) return this;
+            return new Direction(time, mark, content, below, appearance, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure);
+        }
         Direction positioned(LabelPlacement requested) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
                     wedge, harmonyAlign, requested, raster, octave, octaveSpan, figureStyle, harmonyStructure);
@@ -621,9 +629,21 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             this(bracket, side, label, TupletAppearance.DEFAULT);
         }
     }
-    /** A local fragment of a logical tuplet. Positive group IDs are scoped to one staff. */
+    /** Staff and voice identities for a tuplet shared by multiple printed staves. */
+    public record TupletRoute(int origin, java.util.Map<Integer, String> voices) {
+        public TupletRoute { voices = java.util.Map.copyOf(voices); }
+    }
+
+    /** A local fragment of a logical tuplet. Positive group IDs are scoped to its originating staff. */
     public record Tuplet(Time start, Time end, String voice, int actual, int normal,
-                         TupletStyle style, int group, boolean continued, boolean continues) {
+                         TupletStyle style, int group, boolean continued, boolean continues, TupletRoute route) {
+        public Tuplet(Time start, Time end, String voice, int actual, int normal, TupletStyle style,
+                      int group, boolean continued, boolean continues) {
+            this(start, end, voice, actual, normal, style, group, continued, continues, null);
+        }
+        Tuplet routed(TupletRoute route) {
+            return new Tuplet(start, end, voice, actual, normal, style, group, continued, continues, route);
+        }
         public Tuplet(Time start, Time end, String voice, int actual, int normal, boolean bracket) {
             this(start, end, voice, actual, normal, new TupletStyle(
                     bracket ? TupletBracket.SHOW : TupletBracket.AUTO, 0, Integer.toString(actual)), 0, false, false);

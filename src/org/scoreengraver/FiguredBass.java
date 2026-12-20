@@ -19,10 +19,15 @@ final class FiguredBass {
             var style = TextMetrics.musicXmlStyle(item, TextStyle.standard(Mark.FIGURED_BASS).size());
             var rows = new StringJoiner("\n");
             var lines = new ArrayList<Extension>();
+            var components = new ArrayList<FigureStyle.Component>();
             int row = 0;
             for (var figure : children(item, "figure")) {
+                StringBuilder value = new StringBuilder();
+                fragment(figure, "prefix", row, value, style, components);
+                fragment(figure, "figure-number", row, value, style, components);
+                fragment(figure, "suffix", row, value, style, components);
+                rows.add(value.toString());
                 row++;
-                rows.add(sign(text(figure, "prefix")) + text(figure, "figure-number") + sign(text(figure, "suffix")));
                 for (var extend : children(figure, "extend")) {
                     var action = switch (extend.getAttribute("type")) {
                         case "stop" -> Extension.Action.END;
@@ -36,9 +41,37 @@ final class FiguredBass {
             String value = rows.toString();
             if (!value.isBlank() && "yes".equals(item.getAttribute("parentheses"))) value = "(" + value + ")";
             changes.add(new Change(delay, span, value, !"above".equals(item.getAttribute("placement")), lines, style,
-                    FigureStyle.musicXml(style), LabelPlacement.musicXml(item)));
+                    FigureStyle.musicXml(style, components), LabelPlacement.musicXml(item)));
         }
         delay = delay.plus(span);
+    }
+
+    private static void fragment(Element figure, String name, int row, StringBuilder value, TextStyle parent,
+                                 List<FigureStyle.Component> components) {
+        Element source = children(figure, name).stream().findFirst().orElse(null);
+        if (source == null) return;
+        boolean number = name.equals("figure-number");
+        String text = source.getTextContent().strip();
+        String fragment = number ? text : sign(text);
+        if (fragment.isEmpty()) return;
+        if (!source.hasAttributes() && parent.families().isEmpty() && !parent.bold() && !parent.italic()) {
+            value.append(fragment);
+            return;
+        }
+        var local = TextMetrics.musicXmlStyle(source, parent.size());
+        var families = source.hasAttribute("font-family") ? local.families() : parent.families();
+        int color = source.hasAttribute("color") ? local.argb() : parent.argb();
+        boolean bold = source.hasAttribute("font-weight") ? local.bold() : parent.bold();
+        boolean italic = source.hasAttribute("font-style") ? local.italic() : parent.italic();
+        var style = new TextStyle(bold, italic, local.size()).withFamilies(families).withColor(color);
+        Double relativeX = tenths(source, "relative-x"), relativeY = tenths(source, "relative-y");
+        Double defaultX = tenths(source, "default-x"), defaultY = tenths(source, "default-y");
+        double x = relativeX == null ? 0 : relativeX, lift = relativeY == null ? 0 : relativeY;
+        boolean textFont = !families.isEmpty() || bold || italic;
+        if (textFont || !style.equals(parent) || x != 0 || lift != 0 || defaultX != null || defaultY != null)
+            components.add(new FigureStyle.Component(row, value.length(), value.length() + fragment.length(), style,
+                    x, lift, number, textFont, defaultX, defaultY));
+        value.append(fragment);
     }
 
     void place(Time onset, Time duration, List<Direction> directions) {
@@ -116,7 +149,11 @@ final class FiguredBass {
         boolean stroke() { return glyph == 0 && mark != '+'; }
     }
 
-    private record Token(int character, int glyph, double advance, double digitWidth, double widthScale, double heightScale) {}
+    private record Token(int character, int glyph, double advance, double digitWidth, double widthScale, double heightScale,
+                         FigureStyle.Component component, double scale) {
+        double x() { return component == null ? 0 : component.x(); }
+        double lift() { return component == null ? 0 : component.lift(); }
+    }
 
     private static int suffixIndex(String value) {
         int index = value.length() - 1;
@@ -125,7 +162,7 @@ final class FiguredBass {
     }
 
     static boolean hasAlteredDigit(String row) { return suffixIndex(row) >= 0; }
-    private static Alteration alteration(String row, FigureStyle appearance) {
+    private static Alteration alteration(String row, int rowIndex, FigureStyle appearance) {
         int suffix = suffixIndex(row);
         if (suffix < 0) return null;
         char mark = row.charAt(suffix);
@@ -157,6 +194,16 @@ final class FiguredBass {
                 default -> 0;
             };
         }
+        if (glyph != 0) {
+            var digitStyle = appearance.component(rowIndex, suffix - 1);
+            var suffixStyle = appearance.component(rowIndex, suffix);
+            boolean compatible = digitStyle == null && suffixStyle == null
+                    || digitStyle != null && suffixStyle != null && digitStyle.style().equals(suffixStyle.style())
+                    && digitStyle.x() == suffixStyle.x() && digitStyle.lift() == suffixStyle.lift() && !digitStyle.textFont()
+                    && java.util.Objects.equals(digitStyle.defaultX(), suffixStyle.defaultX())
+                    && java.util.Objects.equals(digitStyle.defaultY(), suffixStyle.defaultY());
+            if (!compatible) glyph = 0;
+        }
         return glyph == 0 && mark == '+' && row.charAt(suffix) == '+' ? null : new Alteration(suffix, glyph, mark);
     }
 
@@ -168,7 +215,7 @@ final class FiguredBass {
         };
     }
 
-    private static List<Token> tokens(String row, Alteration alteration, FigureStyle appearance) {
+    private static List<Token> tokens(String row, int rowIndex, Alteration alteration, FigureStyle appearance) {
         var result = new ArrayList<Token>();
         boolean nativeMetrics = appearance.nativeAnchor() != null;
         for (int i = 0; i < row.length();) {
@@ -179,14 +226,102 @@ final class FiguredBass {
                 c = alteration.mark;
             }
             int glyph = alteration != null && index == alteration.suffix - 1 && alteration.glyph != 0 ? alteration.glyph : code(c);
+            var component = appearance.component(rowIndex, index);
+            double scale = component == null ? appearance.scale() : component.scale();
+            if (component != null && component.textFont()) glyph = 0;
             int digit = c >= '0' && c <= '9' ? c - '0' : -1;
             double sx = nativeMetrics && digit >= 0 ? NATIVE_WIDTH[digit] : 1;
             double sy = nativeMetrics ? digit >= 0 ? NATIVE_HEIGHT[digit] : 1.18 : 1;
             double base = (nativeMetrics && digit >= 0 ? DIGIT_ADVANCES[digit] : width(c)) * sx;
+            if (component != null && component.textFont()) {
+                var style = component.style().withSize(WORDS.size());
+                base = new StyledText.Run(Character.toString(c), style).width();
+            }
             double advance = alteration != null && glyph != 0 && glyph == alteration.glyph ? Math.max(base, combinedWidth(glyph) * sx) : base;
-            result.add(new Token(c, glyph, advance * appearance.scale(), Character.isDigit(c) ? base * appearance.scale() : 0, sx, sy));
+            result.add(new Token(c, glyph, advance * scale, Character.isDigit(c) ? base * scale : 0, sx, sy, component, scale));
         }
         return result;
+    }
+
+    private static void drawToken(Drawing pen, Token token, Drawing.Type words, double x, double y) {
+        String value = Character.toString(token.glyph == 0 ? token.character : token.glyph);
+        var component = token.component;
+        if (component != null) pen.color(component.style().argb());
+        if (component != null && component.textFont()) {
+            var style = component.style().withSize(WORDS.size() * token.scale);
+            if (style.families().isEmpty()) pen.text(value, x + token.x(), y - token.lift(), Scene.Align.LEFT,
+                    new Drawing.Type(style.size(), style.bold(), style.italic()), false);
+            else pen.styled(new StyledText(value, List.of(new StyledText.Run(value, style))), x + token.x(), y - token.lift(), Scene.Align.LEFT);
+        } else {
+            Drawing.Type type = token.glyph == 0
+                    ? component == null ? words : new Drawing.Type(WORDS.face(), WORDS.size() * token.scale, false, false)
+                    : token.scale == 1 && token.widthScale == 1 && token.heightScale == 1 ? MUSIC
+                    : new Drawing.Type(MUSIC.face(), MUSIC.size() * token.scale * token.widthScale, false, false,
+                    MUSIC.height() * token.scale * token.heightScale);
+            pen.text(value, x + token.x(), y - token.lift(), Scene.Align.LEFT, type, false);
+        }
+        if (component != null) pen.restore();
+    }
+
+    private record RowPlan(List<Token> tokens, Alteration alteration, double left, double width) {}
+
+    private static RowPlan rowPlan(String row, int rowIndex, FigureStyle appearance) {
+        Alteration alteration = alteration(row, rowIndex, appearance);
+        var tokens = tokens(row, rowIndex, alteration, appearance);
+        double prefix = 0, digits = 0, full = 0;
+        for (Token token : tokens) {
+            if (token.digitWidth > 0) digits += token.digitWidth;
+            else if (digits == 0) prefix += token.advance;
+            full += token.advance;
+        }
+        return new RowPlan(tokens, alteration, digits == 0 ? full / 2 : prefix + digits / 2, full);
+    }
+
+    private static boolean round(String value) { return value.startsWith("(") && value.indexOf(')') == value.length() - 1; }
+    private static String[] rows(String value) {
+        return (round(value) ? value.substring(1, value.length() - 1) : value).split("\\n", -1);
+    }
+
+    private record Origin(double x, double baseline) {}
+
+    /** Resolve authored component origins only after the staff and note position are known. */
+    static FigureStyle resolveAbsolute(String value, FigureStyle appearance, double center, double baseline,
+                                       double beat, double staffTop) {
+        if (!appearance.absoluteComponents()) return appearance;
+        var origins = new java.util.HashMap<FigureStyle.Component, Origin>();
+        String[] rows = rows(value);
+        for (int row = 0; row < rows.length; row++) {
+            var plan = rowPlan(rows[row], row, appearance);
+            double x = center - plan.left, y = baseline + row * appearance.leading();
+            for (var token : plan.tokens) {
+                if (token.component != null && token.component.absolute())
+                    origins.putIfAbsent(token.component, new Origin(x, y));
+                x += token.advance;
+            }
+            var altered = plan.alteration;
+            if (altered != null && altered.stroke()) {
+                var suffix = appearance.component(row, altered.suffix);
+                if (suffix != null && suffix.absolute()) origins.putIfAbsent(suffix, new Origin(center, y));
+            } else if (altered != null && altered.glyph != 0) {
+                var digit = appearance.component(row, altered.suffix - 1);
+                var suffix = appearance.component(row, altered.suffix);
+                if (digit != null && suffix != null && origins.containsKey(digit))
+                    origins.putIfAbsent(suffix, origins.get(digit));
+            }
+        }
+        var resolved = new ArrayList<FigureStyle.Component>();
+        for (var component : appearance.components()) {
+            Origin origin = origins.get(component);
+            if (origin == null) {
+                resolved.add(component);
+                continue;
+            }
+            double x = component.defaultX() == null ? component.x() : beat + component.defaultX() - origin.x + component.x();
+            double lift = component.defaultY() == null ? component.lift()
+                    : origin.baseline - staffTop + component.defaultY() + component.lift();
+            resolved.add(component.resolved(x, lift));
+        }
+        return appearance.resolved(resolved);
     }
 
     static double halfWidth(String value) { return halfWidth(value, FigureStyle.STANDARD); }
@@ -195,41 +330,51 @@ final class FiguredBass {
     static double draw(Drawing pen, String value, double center, double y, FigureStyle appearance) {
         double scale = appearance.scale();
         var words = scale == 1 || pen == null ? WORDS : new Drawing.Type(WORDS.face(), WORDS.size() * scale, false, false);
-        boolean round = value.startsWith("(") && value.indexOf(')') == value.length() - 1;
-        String[] rows = (round ? value.substring(1, value.length() - 1) : value).split("\\n", -1);
+        boolean round = round(value);
+        String[] rows = rows(value);
         double half = 0;
-        for (String row : rows) {
-            Alteration alteration = alteration(row, appearance);
-            var tokens = tokens(row, alteration, appearance);
-            double prefix = 0, digits = 0, full = 0;
-            for (Token token : tokens) {
-                if (token.digitWidth > 0) digits += token.digitWidth;
-                else if (digits == 0) prefix += token.advance;
-                full += token.advance;
+        for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+            var plan = rowPlan(rows[rowIndex], rowIndex, appearance);
+            var tokens = plan.tokens;
+            Alteration alteration = plan.alteration;
+            double left = plan.left;
+            half = Math.max(half, Math.max(left, plan.width - left));
+            if (pen == null && appearance.components().isEmpty()) {
+                if (alteration != null && alteration.stroke()) half = Math.max(half, .63 * scale);
+                continue;
             }
-            double left = digits == 0 ? full / 2 : prefix + digits / 2;
-            half = Math.max(half, Math.max(left, full - left));
-            if (alteration != null && alteration.stroke()) half = Math.max(half, .63 * scale);
-            if (pen == null) continue;
             double x = center - left;
             for (Token token : tokens) {
-                Drawing.Type type = token.glyph == 0 ? words
-                        : scale == 1 && token.widthScale == 1 && token.heightScale == 1 ? MUSIC
-                        : new Drawing.Type(MUSIC.face(), MUSIC.size() * scale * token.widthScale, false, false,
-                        MUSIC.height() * scale * token.heightScale);
-                pen.text(Character.toString(token.glyph == 0 ? token.character : token.glyph), x, y, Scene.Align.LEFT, type, false);
+                if (token.x() != 0)
+                    half = Math.max(half, Math.max(center - x - token.x(), x + token.x() + token.advance - center));
+                if (token.component != null && token.component.absolute() && token.component.defaultX() != null)
+                    half = Math.max(half, Math.abs(token.component.defaultX() + token.x()) + token.advance);
+                if (pen != null) drawToken(pen, token, words, x, y);
                 x += token.advance;
             }
             if (alteration != null && alteration.stroke()) {
-                double run = switch (alteration.mark) { case '/' -> .58; case '\\' -> -.58; default -> 0; };
-                double reach = appearance.nativeAnchor() == null ? 1.18 : 1.42;
-                pen.segment(center - run * scale, y + .12 * scale, center + run * scale, y - reach * scale, .095 * scale);
+                var component = appearance.component(rowIndex, alteration.suffix);
+                double factor = component == null ? scale : component.scale();
+                double dx = component == null ? 0 : component.x(), lift = component == null ? 0 : component.lift();
+                half = Math.max(half, Math.abs(dx) + .63 * factor);
+                if (component != null && component.absolute() && component.defaultX() != null)
+                    half = Math.max(half, Math.abs(component.defaultX() + dx) + .63 * factor);
+                if (pen != null) {
+                    double run = switch (alteration.mark) { case '/' -> .58; case '\\' -> -.58; default -> 0; };
+                    double reach = appearance.nativeAnchor() == null ? 1.18 : 1.42;
+                    if (component != null) pen.color(component.style().argb());
+                    pen.segment(center + dx - run * factor, y - lift + .12 * factor, center + dx + run * factor,
+                            y - lift - reach * factor, .095 * factor);
+                    if (component != null) pen.restore();
+                }
             }
-            y += appearance.leading();
+            if (pen != null) y += appearance.leading();
         }
         if (round) {
             double top = y - rows.length * appearance.leading() - appearance.ascent(value) + .08 * scale;
-            double bottom = y - appearance.leading() + (LEADING - ASCENT - .08) * scale;
+            double descent = appearance.components().isEmpty() ? (LEADING - ASCENT - .08) * scale
+                    : appearance.height(1) - appearance.ascent() - .08 * scale;
+            double bottom = y - appearance.leading() + descent;
             half += .56 * scale;
             if (pen != null) for (int side = -1; side <= 1; side += 2) {
                 double x = center + half * side;

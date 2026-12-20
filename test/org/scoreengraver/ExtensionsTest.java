@@ -46,11 +46,18 @@ final class ExtensionsTest {
         for (String type : List.of("Pedal", "Trill")) {
             Files.writeString(file, source.replace("Pedal", type));
             var scene = Layout.engrave(ScoreFiles.read(file), 96);
-            var spans = lines(scene);
-            require(spans.size() == 2 && spans.get(0).x() < spans.get(1).x());
-            require(spans.get(0).endX() < spans.get(1).endX() && spans.get(0).y() != spans.get(1).y());
-            if (type.equals("Pedal")) require(spans.get(0).line().start().up() == 1.8
-                    && spans.get(0).line().width() == .2);
+            if (type.equals("Pedal")) {
+                var spans = lines(scene);
+                require(spans.size() == 2 && spans.get(0).x() < spans.get(1).x());
+                require(spans.get(0).endX() < spans.get(1).endX() && spans.get(0).y() != spans.get(1).y());
+                require(spans.get(0).line().start().up() == 1.8 && spans.get(0).line().width() == .2);
+            } else {
+                var starts = scene.ink().stream().filter(op -> op instanceof Glyph g && g.code() == 0xe566)
+                        .map(Glyph.class::cast).toList();
+                require(starts.size() == 2 && starts.get(0).x() < starts.get(1).x() && starts.get(0).y() != starts.get(1).y());
+                require(scene.ink().stream().filter(op -> op instanceof Glyph g && g.code() == 0xeaa4)
+                        .map(Glyph.class::cast).map(Glyph::y).distinct().count() == 2);
+            }
         }
         String split = "</voice><LayoutBreak><subtype>page</subtype></LayoutBreak></Measure><Measure><voice>";
         Files.writeString(file, source.replace(first + chord + first + chord + stop + chord + stop + chord,
@@ -327,7 +334,7 @@ final class ExtensionsTest {
                 """ + chord + "</voice></Measure></Staff></Score></museScore>";
         Files.writeString(file, nativeScore);
         Scene scene = Layout.engrave(ScoreFiles.read(file), 80);
-        require(lines(scene).size() == 2 && symbols(scene, 0xe566) == 2);
+        require(lines(scene).size() == 1 && symbols(scene, 0xe566) == 2 && symbols(scene, 0xeaa4) > 0);
         require(symbols(scene, 0xe650) == 2 && symbols(scene, 0xe655) == 1);
         var change = lines(scene).stream().filter(e -> e.kind() == PEDAL).findFirst().orElseThrow();
         require(change.notches().size() == 1 && change.notches().get(0).height() == -1.2);

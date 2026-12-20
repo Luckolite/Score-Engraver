@@ -64,7 +64,24 @@ final class Expressions {
     }
 
     private record Shift(double x, String label, String openingLabel, boolean below, OctaveStyle style, boolean first,
-                         boolean printed, LabelPlacement position) {}
+                         boolean printed, LabelPlacement position, int segmentIndex) {
+        Shift next(double left) {
+            int index = segmentIndex + 1;
+            var saved = style.segment(index);
+            LabelPlacement nextPosition = position;
+            if (!style.nativeSegments().isEmpty() || style.fallback() != null) {
+                nextPosition = saved == null ? LabelPlacement.AUTO : saved.position();
+                left += nextPosition.x();
+            }
+            return new Shift(left, style.continuation(), openingLabel, below, style, false, printed, nextPosition, index);
+        }
+
+        double endOffset(boolean stop) {
+            var segment = style.segment(segmentIndex);
+            if (segment != null) return segment.endOffsetX();
+            return stop && style.nativeSegments().isEmpty() && style.fallback() == null ? style.endOffsetX() : 0;
+        }
+    }
     private final Map<OctaveSpan.Key, Shift> octaves = new java.util.LinkedHashMap<>();
     private ExtensionLines extensions;
     private FigureLines figures;
@@ -196,8 +213,7 @@ final class Expressions {
                         b.top(), b.bottom()));
             }
         }
-        octaves.replaceAll((key, span) -> new Shift(left, span.style.continuation(), span.openingLabel, span.below,
-                span.style, false, span.printed, span.position));
+        octaves.replaceAll((key, span) -> span.next(left));
         items.sort(Comparator.comparingDouble(Located::x)
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
         MarkRows instruments = null, techniques = null;
@@ -224,7 +240,7 @@ final class Expressions {
                 double width = OctaveGlyph.width(label) * appearance.glyphScale();
                 double anchor = d.placement().left(item.x - .5, item.x, item.measureStart, width, Align.LEFT);
                 octaves.put(span.key(), new Shift(anchor, label, label, d.below(), appearance, true,
-                        span.printed(), d.placement()));
+                        span.printed(), d.placement(), 0));
             } else if (d.mark() == OCTAVE_CONTINUE) {
                 var key = OctaveSpan.matching(octaves, d.octaveSpan().key());
                 if (key == null) continue;
@@ -241,18 +257,18 @@ final class Expressions {
                 double anchor = requested.left(previous.x, item.x, item.measureStart, width, Align.LEFT);
                 var position = requested.equals(LabelPlacement.AUTO) ? previous.position : requested;
                 octaves.put(key, new Shift(anchor, label, previous.openingLabel, previous.below, appearance, false,
-                        printed, position));
+                        printed, position, previous.segmentIndex));
             } else if (d.mark() == OCTAVE_END) {
                 var key = OctaveSpan.matching(octaves, d.octaveSpan().key());
                 if (key == null) continue;
                 var octave = octaves.remove(key);
                 double anchor = d.placement().left(item.x, item.x, item.measureStart, 0, Align.LEFT);
-                double end = Math.min(right, anchor + octave.style.endOffsetX());
+                double end = Math.min(right, anchor + octave.endOffset(true));
                 if (octave.printed) ottava(ink, ranges, octave, end, true, top, height);
             }
         }
         for (Shift octave : octaves.values())
-            if (octave.printed) ottava(ink, ranges, octave, right, false, top, height);
+            if (octave.printed) ottava(ink, ranges, octave, Math.min(right, right + octave.endOffset(false)), false, top, height);
         double harmonyTop = edge(ranges, left, right, false, top, height);
         double harmonyBottom = edge(ranges, left, right, true, top, height);
         if (figures != null) {
@@ -413,9 +429,17 @@ final class Expressions {
                         double start = d.below() ? edge + gap : edge - gap - frame.height();
                         start = d.placement().baseline(start + frame.ascent(), top, height, d.below(),
                                 frame.ascent(), frame.height() - frame.ascent()) - frame.ascent();
-                        ink.add(new Label(d.mark(), d.content(), x, start + frame.ascent(), d.style(), List.of(), 0, d.stacks(), d.figureStyle(), d.harmonyStructure()));
-                        ranges.add(new Range(x - margin, x + width + margin, start - margin,
-                                start + frame.height() + margin));
+                        double baseline = start + frame.ascent();
+                        var structure = d.harmonyStructure();
+                        Range bounds = new Range(x - margin, x + width + margin, start - margin, start + frame.height() + margin);
+                        if (d.mark() == HARMONY && structure.absoluteComponents()) {
+                            var resolved = HarmonyLayout.resolveAbsolute(d.value(), d.stacks(), d.style(), structure, x, baseline, beat, top);
+                            structure = resolved.structure();
+                            bounds = new Range(x + resolved.left() - margin, x + resolved.right() + margin,
+                                    baseline - resolved.rise() - margin, baseline + resolved.drop() + margin);
+                        }
+                        ink.add(new Label(d.mark(), d.content(), x, baseline, d.style(), List.of(), 0, d.stacks(), d.figureStyle(), structure));
+                        ranges.add(bounds);
                         continue;
                     }
                     if (d.mark() == HARMONY)
@@ -448,18 +472,26 @@ final class Expressions {
                         y = d.below() ? edge + rise + .1 : edge - drop - .35;
                     }
                     y = d.placement().baseline(y, top, height, d.below(), rise, drop);
+                    var structure = d.harmonyStructure();
+                    Range bounds = new Range(x - .25, x + width + .25, y - rise, y + drop);
+                    if (d.mark() == HARMONY && structure.absoluteComponents()) {
+                        var resolved = HarmonyLayout.resolveAbsolute(d.value(), d.stacks(), d.style(), structure, x, y, beat, top);
+                        structure = resolved.structure();
+                        bounds = new Range(x + resolved.left() - .25, x + resolved.right() + .25,
+                                y - resolved.rise(), y + resolved.drop());
+                    }
                     if (!rows.isEmpty()) {
                         ink.add(new Label(d.mark(), d.content(), x, y, d.style(), lines, leading));
                     } else {
                         for (int i = 0; i < lines.size(); i++)
                             if (!lines.get(i).value().isBlank())
-                                ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style(), List.of(), 0, d.stacks(), d.figureStyle(), d.harmonyStructure()));
+                                ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style(), List.of(), 0, d.stacks(), d.figureStyle(), structure));
                     }
                     if (cue) {
                         if (cueRows == null) cueRows = new BitSet();
                         cueRows.set(ranges.size());
                     }
-                    ranges.add(new Range(x - .25, x + width + .25, y - rise, y + drop));
+                    ranges.add(bounds);
                 }
             }
         }
@@ -504,11 +536,12 @@ final class Expressions {
         x = position.left(x, item.x, item.measureStart, width, Align.CENTER);
         double size = legato ? 1.48 : hold.height * scale;
         double limit = edge(ranges, x, x + width, d.below(), top, height);
-        double y = d.below() ? limit + .42 : limit - .42 - size;
+        double gap = position.minimumDistance(.42);
+        double y = d.below() ? limit + gap : limit - gap - size;
         if (legato) ink.add(new Label(d.mark(), d.value(), x, y + 1.25));
         else {
             double natural = hold.baseline(y, d.below(), scale);
-            double baseline = position.baseline(natural, top, d.below(), natural - y, y + size - natural);
+            double baseline = position.baseline(natural, top, height, d.below(), natural - y, y + size - natural);
             y += baseline - natural;
             ink.add(hold.glyph(x, y, d.below(), scale, d.style().argb()));
         }
@@ -633,7 +666,18 @@ final class Expressions {
         double padding = octave.label.isEmpty() && !stop ? .8 : 1.55;
         if (appearance.visible()) padding = Math.max(padding, inward + .55);
         double y = edge + (octave.below ? padding : -padding);
-        y = octave.position.baseline(y, top, octave.below, 0, 0);
+        double scale = appearance.glyphScale();
+        double rise = 1.25 * scale, drop = rise;
+        if (appearance.edgeAligned() && OctaveGlyph.find(octave.label) != null) {
+            double baseline = appearance.glyphBaseline(octave.below);
+            rise = Math.max(0, OctaveGlyph.ASCENT * scale - baseline);
+            drop = Math.max(0, OctaveGlyph.DESCENT * scale + baseline);
+            double labelEdge = edge(ranges, octave.x, labelEnd, octave.below, top, height);
+            y = octave.below ? Math.max(y, labelEdge + rise + .1) : Math.min(y, labelEdge - drop - .1);
+            if (appearance.fallback() != null)
+                y = octave.below ? Math.max(y, top + height + rise + .5) : Math.min(y, top - drop - .5);
+        }
+        y = octave.position.baseline(y, top, height, octave.below, 0, 0);
         var fragment = new OctaveStyle(new DirectionLine(line.stroke(), line.wavy(), start, finish,
                 line.width(), line.argb()), appearance.visible(), appearance.start(), appearance.continuation(),
                 appearance.endOffsetX(), appearance.glyphScale(), appearance.edgeAligned());
@@ -649,16 +693,8 @@ final class Expressions {
                     ranges.add(new Range(labelEnd - half, labelEnd + half, y - start.up() - half, y + start.down() + half));
             }
         }
-        if (!octave.label.isEmpty()) {
-            double scale = appearance.glyphScale();
-            double rise = 1.25 * scale, drop = rise;
-            if (appearance.edgeAligned() && OctaveGlyph.find(octave.label) != null) {
-                double baseline = appearance.glyphBaseline(octave.below);
-                rise = Math.max(0, OctaveGlyph.ASCENT * scale - baseline);
-                drop = Math.max(0, OctaveGlyph.DESCENT * scale + baseline);
-            }
+        if (!octave.label.isEmpty())
             ranges.add(new Range(octave.x, labelEnd, y - rise, y + drop));
-        }
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,

@@ -40,7 +40,38 @@ final class VoiceMarks {
         return right + (spacing.authored() ? spacing.noteGap() : .28) - left;
     }
 
-    static void resolve(Bar bar, List<Chord> chords, List<Integer> column, BitSet separate) {
+    static double clearSplitSigns(Bar bar, Chord chord, Chord moving, Scene.Glyph flag, double dx) {
+        for (Chord.Head head : chord.heads()) {
+            if (head.accidental() == 0) continue;
+            Event note = bar.events().get(head.index());
+            var sign = note.sign();
+            var placement = note.style().placement();
+            double size = note.headScale();
+            double y = head.y() + placement.headY() + chord.event().style().placement().chord().y() + sign.offset().y();
+            if (y + sign.inkReach(1) * size <= flag.y() - flag.reach(-1)
+                    || y - sign.inkReach(-1) * size >= flag.y() + flag.reach(1)) continue;
+            double left = chord.origin(0) + placement.headX() + chord.left() + head.accidental() + sign.offset().x();
+            double right = left + sign.width(AccidentalSpacing.of(note)) * size;
+            if (flag.x() + dx < right && VoicePlan.flagRight(flag) + dx > left)
+                dx = right + .12 - flag.x();
+            for (Chord.Head other : moving.heads()) {
+                Event movingNote = bar.events().get(other.index());
+                if (!movingNote.visible()) continue;
+                var movingPlacement = movingNote.style().placement();
+                double otherY = other.y() + movingPlacement.headY() + moving.event().style().placement().chord().y();
+                double headRadius = .55 * movingNote.headScale();
+                if (otherY + headRadius < y - sign.inkReach(-1) * size
+                        || otherY - headRadius > y + sign.inkReach(1) * size) continue;
+                double otherX = moving.origin(0) + movingPlacement.headX() + other.offset();
+                double radius = movingNote.inkHeadRadius() * movingNote.headScale();
+                if (otherX + dx - radius < right && otherX + dx + radius > left)
+                    dx = right + radius + .12 - otherX;
+            }
+        }
+        return dx;
+    }
+
+    static void resolve(Bar bar, List<Chord> chords, List<Integer> column, BitSet separate, List<Scene.Glyph> flags) {
         boolean marked = false, signed = false;
         for (int i : column) {
             for (var h : chords.get(i).heads()) {
@@ -123,7 +154,11 @@ final class VoiceMarks {
                     double advance = contour ? style.advance() * chord.size() : Chord.DOT_ADVANCE;
                     double radius = .2 * style.glyphScale(note);
                     if (p.dots().isEmpty()) {
-                        dx = Math.max(0, dotColumn - x);
+                        double required = dotColumn;
+                        for (var flag : flags)
+                            if (VoicePlan.flagOverlap(flag, y + p.headY() + chord.event().style().placement().chord().y(), radius))
+                                required = Math.max(required, VoicePlan.flagRight(flag) + .1);
+                        dx = Math.max(0, required - x);
                         double step = p.dotSide().step(chord.direction()) * bar.pitchedSpacing();
                         y = clearRow(dots, x + dx, y + p.headY(), note.printedDots(), advance, radius, step) - p.headY();
                     }

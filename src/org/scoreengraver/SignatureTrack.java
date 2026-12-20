@@ -84,6 +84,10 @@ final class SignatureTrack {
         return current.clef().tablature();
     }
 
+    TabStyle.Visibility tabVisibilityAt(Time time) {
+        return tablatureAt(time) ? tabStyle.visibility() : TabStyle.Visibility.ALL;
+    }
+
     int fifthsAt(Time time) {
         for (var change : pending.headMap(time, true).descendingMap().values())
             if (change.key != null) return change.key.fifths();

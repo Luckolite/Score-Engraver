@@ -37,6 +37,10 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
         DirectionLine line(Element span, boolean below) { return line(span, below, false); }
 
         DirectionLine line(Element span, boolean below, boolean pedal) {
+            return line(span, below, pedal, pedal ? 1 : 0);
+        }
+
+        DirectionLine line(Element span, boolean below, boolean pedal, int endHook) {
             String type = Xml.text(span, "lineStyle");
             double weight = Xml.decimal(span, "lineWidth", width);
             if (!(weight > 0 && Double.isFinite(weight))) weight = PLAIN.width;
@@ -48,7 +52,7 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
                 default -> StrokePattern.SOLID;
             };
             return new DirectionLine(stroke, false, End.nativeHook(span, "begin", height, below, pedal),
-                    End.nativeHook(span, "end", height, below, pedal), weight, NoteColors.nativeColor(span, NoteColors.BLACK));
+                    End.nativeHook(span, "end", height, below, pedal, endHook), weight, NoteColors.nativeColor(span, NoteColors.BLACK));
         }
     }
 
@@ -58,12 +62,16 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
         }
 
         static End nativeHook(Element span, String side, double fallback, boolean below, boolean pedal) {
+            return nativeHook(span, side, fallback, below, pedal, pedal && side.equals("end") ? 1 : 0);
+        }
+
+        static End nativeHook(Element span, String side, double fallback, boolean below, boolean pedal, int hook) {
             // Pedal hook lengths are relative to the staff-facing side.
             // Text lines store a signed vertical displacement instead.
             double height = Xml.decimal(span, side + "HookHeight", !pedal && below ? -fallback : fallback);
             if (pedal && below) height = -height;
             double up = Math.max(0, -height), down = Math.max(0, height);
-            return switch (Xml.number(span, side + "HookType", pedal && side.equals("end") ? 1 : 0)) {
+            return switch (Xml.number(span, side + "HookType", hook)) {
                 case 1 -> new End(up, down, false);
                 case 2 -> new End(up, down, false, Math.abs(height) * .4);
                 case 3 -> new End(Math.abs(height), Math.abs(height), false);

@@ -30,10 +30,11 @@ final class HarmonyLayout {
             "(" + KEY + ")?(" + PITCH + "|" + NUMBER
             + "(?=(?:[245679]|11|13)?(?:[^0-9/]|/" + PITCH + "|$)))"
             + "(" + ALTERATION + ")((?i:maj|min|dim|aug|sus|(?:ma|mi|o)(?=[0-9]))|m|M|ø|°|△|Δ|[-+])?"
-            + "((?:(?i:add|omit|no|maj|sus|alt)|" + MICRO_SIGN + "|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
+            + "((?:(?i:add|omit|no|maj|sus|alt)|M(?=[0-9])|" + MICRO_SIGN + "|[0-9♯♭#b+°△Δ(),\\[\\]-]|/(?=\\d))*+)"
             + "(?:(/| on )(" + PITCH + ")(" + ALTERATION + "))?");
     private static final Pattern NUMERIC_BASS = Pattern.compile(
             "((?:" + KEY + ")?" + NUMBER + "[^/]*)(/| on )(" + NUMBER + ")((?:[♭♯]{0,3}|" + MICRO_SIGN + "))");
+    private static final Pattern JAZZ_SUSPENSION = Pattern.compile("sus", Pattern.CASE_INSENSITIVE);
     private static final Pattern DEGREE_SIGN = Pattern.compile("[b#]{1,2}(?=[0-9])");
 
     // Native files use ASCII accidentals in altered intervals, including
@@ -52,7 +53,8 @@ final class HarmonyLayout {
     private static final Type DEGREE = new Type(Face.SANS, 1.32, false, false);
     private static final Type FIGURE = new Type(Face.SANS, 1.18, false, false);
 
-    private record Run(String text, Type type, double x, double lift, TextStyle appearance) {}
+    private record Run(String text, Type type, double x, double lift, TextStyle appearance,
+                       HarmonyStructure.ComponentOrigin origin, double anchorLift, double inkWidth, double bearing) {}
     private record Frame(DegreeStack.Frame style, double left, double right, double half) {
         void draw(Drawing pen, double x, double y) {
             for (int side = 1; side >= -1; side -= 2) {
@@ -145,6 +147,16 @@ final class HarmonyLayout {
         private double offsetX(HarmonyStructure.StyleRange range) { return range == null ? 0 : range.x() / HarmonyFonts.scale(style); }
         private double offsetLift(HarmonyStructure.StyleRange range) { return range == null ? 0 : range.lift() / HarmonyFonts.scale(style); }
 
+        private double absoluteX(HarmonyStructure.StyleRange range) {
+            return range == null || range.origin() == null ? 0 : range.origin().shiftX() / HarmonyFonts.scale(style);
+        }
+        private double absoluteLift(HarmonyStructure.StyleRange range) {
+            return range == null || range.origin() == null ? 0 : range.origin().shiftLift() / HarmonyFonts.scale(style);
+        }
+        private HarmonyStructure.ComponentOrigin origin(HarmonyStructure.StyleRange range) {
+            return range == null ? null : range.origin();
+        }
+
         private void extend(double start, double end) {
             inkLeft = Math.min(inkLeft, start);
             inkRight = Math.max(inkRight, end);
@@ -158,15 +170,40 @@ final class HarmonyLayout {
             double start = width;
             lift += dy;
             if (factor != 1) type = new Type(type.face(), type.size() * factor, type.bold(), type.italic(), type.height() * factor);
-            if (runs != null) runs.add(new Run(text, type, width + dx, lift, appearance));
+            if (range != null && range.symbol() != null && qualityGlyph(range, type, lift, dx, appearance)) return;
             Profile metrics = appearance == null ? profile : Profile.of(appearance);
             if (fallback) width += metrics.fallback(text) * type.size() * metrics.weight;
             else for (int i = 0; i < text.length(); i++) width += metrics.ems(text.charAt(i)) * type.size() * metrics.weight;
+            if (runs != null) runs.add(new Run(text, type, start + dx + absoluteX(range), lift + absoluteLift(range),
+                    appearance, origin(range), lift, width - start, 0));
             if (dx != 0) extend(start + dx, width + dx);
             if (factor != 1 || dy != 0) {
                 rise = Math.max(rise, lift + .9 * type.size());
                 drop = Math.max(drop, .28 * type.size() - lift);
             }
+        }
+
+        private boolean qualityGlyph(HarmonyStructure.StyleRange range, Type type, double lift, double dx, TextStyle appearance) {
+            var quality = range.symbol();
+            var symbol = InstrumentDirection.find(quality.smufl);
+            if (symbol == null) return false;
+            double scale = .78 * type.size() / 4;
+            double center = switch (quality) {
+                case DIMINISHED -> .66;
+                case MAJOR -> .55;
+                default -> .42;
+            };
+            double origin = lift + center * type.size() + (symbol.descent() - symbol.height() / 2) * scale;
+            double advance = symbol.width() * scale + .08;
+            if (runs != null) runs.add(new Run(Character.toString(symbol.code()),
+                    new Type(Face.MUSIC, 4 * scale, false, false),
+                    width + dx + absoluteX(range) - symbol.left() * scale, origin + absoluteLift(range), appearance,
+                    origin(range), lift, symbol.width() * scale, symbol.left() * scale));
+            if (dx != 0) extend(width + dx, width + dx + advance);
+            width += advance;
+            rise = Math.max(rise, origin + (symbol.height() - symbol.descent()) * scale);
+            drop = Math.max(drop, symbol.descent() * scale - origin);
+            return true;
         }
 
         private HarmonyStructure.StyleRange rangeAt(int source) {
@@ -208,7 +245,8 @@ final class HarmonyLayout {
                     double scale = .75 * size / (sign.ascent() + sign.descent());
                     double origin = lift + dy + .35 * size + (sign.descent() - sign.ascent()) * scale / 2;
                     if (runs != null) runs.add(new Run(Character.toString(sign.code()), new Type(Face.MUSIC, 4 * scale, false, false),
-                            width + dx - sign.left() * scale, origin, appearance));
+                            width + dx + absoluteX(range) - sign.left() * scale, origin + absoluteLift(range), appearance,
+                            origin(range), lift + dy, sign.width() * scale, sign.left() * scale));
                     if (dx != 0) extend(width + dx, width + dx + sign.width() * scale);
                     width += sign.width() * scale + .08;
                     if (factor != 1 || dy != 0) {
@@ -314,6 +352,10 @@ final class HarmonyLayout {
 
         void chord(String name, int source) {
             if (name.isEmpty()) return;
+            if (typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
+                altered(name, ROOT, 0, source);
+                return;
+            }
             if (name.startsWith("/") && CHORD.matcher(name.substring(1)).matches()) {
                 slash(source++);
                 name = name.substring(1);
@@ -331,13 +373,13 @@ final class HarmonyLayout {
                 return;
             }
             group(chord, 1, QUALITY, 0, source, true);
-            pitch(chord.group(2), chord.group(3), source + chord.start(2), source + chord.start(3));
-            String quality = chord.group(4);
             boolean jazz = typography == HarmonyStructure.Typography.JAZZ;
-            boolean suspension = jazz && "sus".equalsIgnoreCase(quality);
-            if (jazz && !suspension) jazzExtension(chord, source);
+            String root = chord.group(2), sign = chord.group(3);
+            boolean joinPrincipal = jazz && sign.isEmpty() && !root.startsWith("♭") && !root.startsWith("♯") && !root.startsWith("(");
+            if (!joinPrincipal) pitch(root, sign, source + chord.start(2), source + chord.start(3));
+            if (jazz) jazzExtension(chord, source, joinPrincipal ? root : "");
             else {
-                group(chord, 4, suspension ? DEGREE : QUALITY, 0, source, false);
+                group(chord, 4, QUALITY, 0, source, false);
                 group(chord, 5, EXTENSION, .66, source, true);
             }
             var bass = numbered ? numeric : chord;
@@ -349,17 +391,36 @@ final class HarmonyLayout {
             }
         }
 
-        private void jazzExtension(Matcher chord, int source) {
+        private void jazzExtension(Matcher chord, int source, String root) {
             String extension = chord.group(5);
-            int end = 0;
-            // The primary seventh or extension shares the quality baseline,
-            // while chromatic alterations and added intervals sit above it.
-            while (end < extension.length() && Character.isDigit(extension.charAt(end))) end++;
-            int position = source + chord.start(5);
             String quality = chord.group(4);
-            String principal = (quality == null ? "" : quality) + extension.substring(0, end);
-            add(principal, QUALITY, 0, quality == null ? position : source + chord.start(4));
-            altered(extension.substring(end), EXTENSION, .66, position + end);
+            int position = source + chord.start(5);
+            int end = 0;
+            // The primary interval, including compound spellings such as 6/9,
+            // shares the quality baseline. Suspensions use a compact lower label.
+            if ("sus".equalsIgnoreCase(quality)) {
+                add(root, ROOT, 0, source + chord.start(2));
+                add(quality, DEGREE, 0, source + chord.start(4));
+            } else {
+                while (end < extension.length()) {
+                    char c = extension.charAt(end);
+                    if (Character.isDigit(c) || c == '/' && end > 0 && end + 1 < extension.length()
+                            && Character.isDigit(extension.charAt(end + 1))) end++;
+                    else break;
+                }
+                String principal = root + (quality == null ? "" : quality) + extension.substring(0, end);
+                int start = !root.isEmpty() ? source + chord.start(2) : quality == null ? position : source + chord.start(4);
+                add(principal, ROOT, 0, start);
+            }
+            var suspensions = JAZZ_SUSPENSION.matcher(extension);
+            int at = end;
+            while (suspensions.find()) {
+                if (suspensions.start() < at) continue;
+                altered(extension.substring(at, suspensions.start()), EXTENSION, .66, position + at);
+                add(suspensions.group(), DEGREE, 0, position + suspensions.start());
+                at = suspensions.end();
+            }
+            altered(extension.substring(at), EXTENSION, .66, position + at);
         }
     }
 
@@ -469,7 +530,7 @@ final class HarmonyLayout {
         var local = new ArrayList<HarmonyStructure.StyleRange>();
         for (var range : styles) {
             int start = Math.max(from, range.start()), end = Math.min(to, range.end());
-            if (start < end) local.add(new HarmonyStructure.StyleRange(start - from, end - from, range.style(), range.x(), range.lift()));
+            if (start < end) local.add(new HarmonyStructure.StyleRange(start - from, end - from, range.style(), range.x(), range.lift(), range.symbol(), range.origin()));
         }
         return local;
     }
@@ -626,6 +687,101 @@ final class HarmonyLayout {
         }
         parts.add(new Part(lower, upper.width + gap, 0));
         return new Block(null, upper.width + gap + lower.width, rise, drop, parts, rules);
+    }
+
+    private record PlacedRun(Run run, double x, double y) {}
+
+    private static void visitRuns(Block block, double x, double y, java.util.function.Consumer<PlacedRun> visitor) {
+        if (block.line != null) {
+            double left = x - block.line.leftEdge();
+            for (var run : block.line.runs) visitor.accept(new PlacedRun(run, left + run.x, y));
+        }
+        for (var part : block.parts) visitRuns(part.block, x + part.x, y + part.y, visitor);
+    }
+
+    record Resolved(HarmonyStructure structure, double left, double right, double rise, double drop) {}
+    private record OriginPoint(double x, double y) {}
+
+    /**
+     * Explicit child origins belong to the beat/staff, independently of the
+     * harmony's anchor. Resolve them after normal chord arrangement so they
+     * move their own runs without changing the positions of other components.
+     */
+    static Resolved resolveAbsolute(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure,
+                                    double x, double baseline, double beat, double staffTop) {
+        var block = arranged(name, stacks, style, structure, true);
+        double scale = HarmonyFonts.scale(style);
+        var metrics = new Metrics(block.width * scale, block.rise * scale, block.drop * scale);
+        TextFrame frame = style.enclosure().visible() ? frame(metrics, style) : null;
+        double width = frame == null ? metrics.width : frame.width();
+        double content = (width - metrics.width) / (2 * scale);
+        var points = new java.util.HashMap<HarmonyStructure.ComponentOrigin, OriginPoint>();
+        visitRuns(block, content, 0, located -> {
+            var run = located.run;
+            if (run.origin != null && !run.origin.resolved())
+                points.putIfAbsent(run.origin, new OriginPoint((located.x + run.bearing) * scale,
+                        (located.y - run.anchorLift) * scale));
+        });
+        var origins = new java.util.HashMap<HarmonyStructure.ComponentOrigin, HarmonyStructure.ComponentOrigin>();
+        var styles = new ArrayList<HarmonyStructure.StyleRange>();
+        for (var range : structure.styles()) {
+            var origin = range.origin();
+            OriginPoint point = points.get(origin);
+            if (point != null) {
+                origin = origins.computeIfAbsent(origin, key -> key.resolved(
+                        key.defaultX() == null ? 0 : beat + key.defaultX() + range.x() - x - point.x,
+                        key.defaultY() == null ? 0 : baseline + point.y - staffTop + key.defaultY() + range.lift()));
+            }
+            styles.add(new HarmonyStructure.StyleRange(range.start(), range.end(), range.style(), range.x(), range.lift(),
+                    range.symbol(), origin));
+        }
+        var resolved = new HarmonyStructure(structure.arrangement(), structure.groups(), styles, structure.typography());
+        var placed = arranged(name, stacks, style, resolved, true);
+        var bounds = new double[]{0, width, frame == null ? metrics.rise : frame.ascent(),
+                frame == null ? metrics.drop : frame.height() - frame.ascent()};
+        visitRuns(placed, content, 0, located -> {
+            var run = located.run;
+            if (run.origin == null || !run.origin.resolved()) return;
+            double left = (located.x + run.bearing) * scale;
+            double y = (located.y - run.lift) * scale;
+            bounds[0] = Math.min(bounds[0], left);
+            bounds[1] = Math.max(bounds[1], left + run.inkWidth * scale);
+            bounds[2] = Math.max(bounds[2], -y + .9 * run.type.size() * scale);
+            bounds[3] = Math.max(bounds[3], y + .28 * run.type.size() * scale);
+        });
+        return new Resolved(resolved, bounds[0], bounds[1], bounds[2], bounds[3]);
+    }
+
+    record HorizontalReach(double left, double right) {}
+
+    private static final class ComponentExtent {
+        final double first;
+        double left, right;
+        ComponentExtent(double start, double end) { first = left = start; right = end; }
+        void include(double start, double end) { left = Math.min(left, start); right = Math.max(right, end); }
+    }
+
+    /** Reserve the actual width of beat-relative components before systems are laid out. */
+    static HorizontalReach absoluteReach(String name, List<DegreeStack> stacks, TextStyle style,
+                                         HarmonyStructure structure, double left, double right) {
+        double scale = HarmonyFonts.scale(style);
+        var block = arranged(name, stacks, style, structure, true);
+        var extents = new java.util.HashMap<HarmonyStructure.ComponentOrigin, ComponentExtent>();
+        visitRuns(block, 0, 0, located -> {
+            var run = located.run;
+            if (run.origin == null || run.origin.defaultX() == null) return;
+            double first = (located.x + run.bearing) * scale, end = first + run.inkWidth * scale;
+            extents.computeIfAbsent(run.origin, ignored -> new ComponentExtent(first, end)).include(first, end);
+        });
+        for (var range : structure.styles()) {
+            var origin = range.origin();
+            var extent = extents.get(origin);
+            if (extent == null) continue;
+            double x = origin.defaultX() + range.x();
+            left = Math.max(left, extent.first - extent.left - x);
+            right = Math.max(right, x + extent.right - extent.first);
+        }
+        return new HorizontalReach(left, right);
     }
 
     static Metrics metrics(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure) {

@@ -140,6 +140,7 @@ public final class Layout {
                     Event event = bar.events().get(anchor.index());
                     if (event.visible() && !event.grace() && event.onset().equals(d.time())) {
                         at = anchor.headX();
+                        d = d.withStyle(d.style().withSize(d.style().size() * event.chordScale()));
                         break;
                     }
                 }
@@ -151,6 +152,10 @@ public final class Layout {
                 for (Anchor anchor : notes) {
                     if (anchor.index() != d.eventIndex()) continue;
                     at = anchor.headX();
+                    if (d.mark() == Mark.FERMATA) {
+                        Event event = bar.events().get(anchor.index());
+                        d = d.withStyle(d.style().withSize(d.style().size() * event.chordScale()));
+                    }
                     break;
                 }
             }
@@ -276,6 +281,7 @@ public final class Layout {
         boolean fixedPages = paged && basePaper.spacing().staves() == null
                 && grids.stream().skip(1).anyMatch(grid -> grid.before() == Break.PAGE);
         var bridges = new CrossSlurs(score);
+        var crossTuplets = new CrossTuplets(score);
         var curves = bridges.local;
         var groupIndex = new BarlineGroups.Index(grids, score);
         SystemPlan[] plans = horizontal.planSystems(grids, sourceWidth, bridges.crossings(grids.size()), groupIndex);
@@ -316,7 +322,7 @@ public final class Layout {
             }
             int firstInk = ink.size(), firstAnchor = anchors.size();
             Pagination.FrameInk frameInk = null;
-            double inkTop = y, minimumGap = 0;
+            double inkTop = y, minimumGap = 0, placementGap = 0;
             int flexibleGaps = 0;
             var adjustment = adjustments == null ? null : adjustments[boxes.size()];
             boolean measuredHeader = adjustment != null && adjustment.measuredHeader();
@@ -338,6 +344,7 @@ public final class Layout {
                 score.visibility().collapse(score, first, end, curves, expressions, lyrics, visible);
             var required = new BitSet(count);
             bridges.show(required, first, end);
+            crossTuplets.show(required, first, end);
             visible.or(required);
             var sections = new StaffSections(score, first, end, visible, required);
             var opening = sections.opening();
@@ -587,8 +594,11 @@ public final class Layout {
                         var openingCredits = first == 0 && (!paged || frameGroups.independent().isEmpty())
                                 ? score.credits() : List.<Credits.Entry>of();
                         int frameStart = ink.size();
-                        edge = Heading.frames(ink, attachedFrames, edge, paper, width, openingCredits, top - edge);
-                        if (attachedFrames.get(0).nativeGaps()) frameInk = new Pagination.FrameInk(frameStart, ink.size());
+                        double staffClearance = top - edge;
+                        double frameClearance = Heading.frameInkClearance(attachedFrames, openingCredits, staffClearance);
+                        edge = Heading.frames(ink, attachedFrames, edge, paper, width, openingCredits, staffClearance);
+                        if (attachedFrames.get(0).nativeGaps())
+                            frameInk = new Pagination.FrameInk(frameStart, ink.size(), frameClearance);
                         skyline.include(0, width, edge, top);
                     } else if (first == 0 && (!paged || frameGroups.independent().isEmpty()))
                         edge = heading.above(ink, edge);
@@ -599,6 +609,13 @@ public final class Layout {
                         Double fixed = boxes.isEmpty() ? null : boxes.get(boxes.size() - 1).edge().fixed();
                         double ruleFloor = fixed == null ? 7 - tighten : Math.min(7 - tighten, fixed);
                         minimumGap = Math.max(ruleFloor - padding, Math.max(.65, 1.5 - tighten) - extra);
+                        var sourceSpacing = paper.spacing().staves();
+                        Double authoredDistance = score.systemLayout().at(first).distance();
+                        double requested = authoredDistance == null ? paper.spacing().systemGap() : authoredDistance;
+                        double placementFloor = Math.min(ruleFloor, Math.max(0, requested - tighten));
+                        double systemClearance = sourceSpacing == null ? .5 : sourceSpacing.clearance();
+                        placementGap = Math.max(placementFloor - padding, Math.max(.1, systemClearance - tighten) - extra);
+                        minimumGap = Math.max(minimumGap, placementGap);
                     }
                 }
                 double needed;
@@ -625,6 +642,13 @@ public final class Layout {
             }
             bridges.startRow(count, ink.size());
             cross.draw(ink, tops, sections);
+            int beforeCrossTuplets = ink.size();
+            crossTuplets.draw(first, end, left + header, plan.right(), tops, anchors.subList(firstAnchor, anchors.size()), ink, bridges);
+            for (int i = beforeCrossTuplets; i < ink.size(); i++) {
+                var mark = (TupletMark) ink.get(i);
+                inkTop = Math.min(inkTop, mark.top());
+                previousBottom = Math.max(previousBottom, mark.bottom());
+            }
             int beforeBridges = ink.size();
             bridges.draw(score, first, end, left + header, plan.right(), tops,
                     anchors.subList(firstAnchor, anchors.size()), ink);
@@ -692,7 +716,8 @@ public final class Layout {
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), occupied.cardinality(),
                     tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1], flexibleGaps,
                     first > 0 && grids.get(first).before() == Break.AUTO,
-                    ordinaryStaves(first, end, occupied, sourcePaper), null, systemSpacers, pageAreas.local() ? sheet : null, frameInk));
+                    ordinaryStaves(first, end, occupied, sourcePaper), null, systemSpacers, pageAreas.local() ? sheet : null,
+                    frameInk, placementGap));
             previousRule = bottomLine;
             y = bottomLine + 16;
             if (end == grids.size()) {

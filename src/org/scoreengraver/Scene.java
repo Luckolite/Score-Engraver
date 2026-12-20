@@ -133,17 +133,19 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public double yAt(double x) {
             return right <= left ? y : y + rise * ((x - left) / (right - left) - .5);
         }
-        double hook() { return above ? .65 : -.65; }
+        double hook() { return above ? appearance.hookHeight() : -appearance.hookHeight(); }
         double top() { return y - extent(false); }
         double bottom() { return y + extent(true); }
         private double extent(boolean below) {
-            double text = label.isEmpty() ? 0 : .9 * Math.max(1, size() / 1.85);
+            double text = label.isEmpty() ? 0 : .9 * size() / 1.85;
+            if (TupletLabel.symbols(label, appearance))
+                text = TupletLabel.symbolHeight(label) * symbolScale() / 2;
             if (!below && Metronome.contains(label))
                 text = Math.max(text, (Metronome.ascent(label) / Metronome.SIZE - .32) * size());
             if (!bracket) return text;
             double delta = (below ? rise : -rise) / 2;
             double tip = below == above ? Math.abs(hook()) : 0;
-            return Math.max(text, Math.max((leftHook ? tip : 0) - delta, (rightHook ? tip : 0) + delta) + .06);
+            return Math.max(text, Math.max((leftHook ? tip : 0) - delta, (rightHook ? tip : 0) + delta) + appearance.bracketWidth() / 2);
         }
         public TupletMark(int actual, double left, double right, double y, boolean above, boolean bracket) {
             this(actual, left, right, y, above, bracket, Integer.toString(actual), true, true);
@@ -155,7 +157,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             if (label.isEmpty()) return 0;
             return Math.min(1.85 * appearance.numberScale(), width * .8 / TextMetrics.ems(label));
         }
-        double halfLabel() { return .5 * size() * TextMetrics.ems(label); }
+        double symbolScale() { return TupletLabel.symbolScale(label, right - left, appearance); }
+        double halfLabel() {
+            if (TupletLabel.symbols(label, appearance)) return .5 * symbolScale() * TupletLabel.symbolWidth(label);
+            return .5 * size() * TextMetrics.ems(label);
+        }
     }
     /** Signed pedal change height and horizontal reach in staff spaces. */
     public record PedalChange(double offset, double height, double reach) {
@@ -387,6 +393,10 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             };
             var attachment = StemAttachment.glyph(code);
             if (attachment != null) return (side < 0 ? attachment.ascent() : attachment.descent()) * verticalScale;
+            var trill = NativeTrill.glyph(code);
+            if (trill != null) return (side < 0 ? trill.ascent() : trill.descent()) * verticalScale;
+            var vibrato = NativeVibrato.glyph(code);
+            if (vibrato != null) return (side < 0 ? vibrato.ascent : vibrato.descent) * verticalScale;
             var tremolo = Tremolo.Unmeasured.glyph(code);
             if (tremolo != null) return (side < 0 ? tremolo.ascent : tremolo.descent) * scale;
             var ornament = Articulations.symbol(code);

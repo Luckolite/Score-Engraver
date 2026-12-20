@@ -322,6 +322,210 @@ final class GuitarTest {
             throw new AssertionError("MusicXML explicit TAB articulation placement");
     }
 
+    private static void tabVisibility(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Style>%s</Style><Part><Staff id="1">
+                <StaffType group="%s"><name>%s</name><lines>6</lines><lineDistance>1.5</lineDistance>
+                <stemless>%d</stemless></StaffType><defaultClef>%s</defaultClef></Staff></Part>
+                <Staff id="1"><Measure><voice>
+                """;
+        String note = "<Chord><durationType>quarter</durationType>%s<Note><pitch>64</pitch><tpc>18</tpc>"
+                + "<string>0</string><fret>0</fret></Note></Chord>";
+        String span = "<Spanner type='Slur'><Slur/><next><location><fractions>1/4</fractions></location></next></Spanner>";
+        String end = "<Spanner type='Slur'><prev><location><fractions>-1/4</fractions></location></prev></Spanner>";
+        String wedge = "<Spanner type='HairPin'><HairPin><subtype>0</subtype></HairPin><next/></Spanner>";
+        String wedgeEnd = "<Spanner type='HairPin'><prev/></Spanner>";
+        String[] subtypes = {"articAccentAbove", "articStaccatoAbove", "articMarcatoAbove", "articTenutoAbove",
+                "ornamentMordent", "ornamentTurn", "stringsHarmonic", "guitarGolpe"};
+        String music = wedge + "<Dynamic><subtype>f</subtype></Dynamic>";
+        for (int i = 0; i < subtypes.length; i++) {
+            if (i == 1) music += wedgeEnd;
+            if (i == 4) music += "</voice></Measure><Measure><voice>"
+                    + "<Fermata><subtype>fermataAbove</subtype></Fermata>";
+            String category = i == 4 || i == 5 ? "Ornament" : "Articulation";
+            String mark = "<" + category + "><subtype>" + subtypes[i] + "</subtype></" + category + ">";
+            music += note.formatted((i == 0 ? span : i == 1 ? end : "") + mark);
+        }
+        music += "</voice></Measure></Staff></Score></museScore>";
+        String[] families = {"slur", "dynamics", "hairpin", "accent", "staccato", "mordent", "turn", "golpe", "fermata"};
+        for (String profile : List.of("Simple", "Common")) {
+            var style = new StringBuilder();
+            for (String family : families)
+                style.append("<").append(family).append("ShowTab").append(profile).append(">0</")
+                        .append(family).append("ShowTab").append(profile).append(">");
+            for (String preset : List.of("tab4StrSimple", "tab6StrSimple", "tab8StrSimple", "tab6StrCommon", "tab6StrAdvanced", "customSimple")) {
+                for (int stemless = 0; stemless < 2; stemless++) {
+                    String xml = header.formatted(style, "tablature", preset, stemless, "TAB") + music;
+                    boolean hidden = preset.matches("tab[4-8]StrSimple") == profile.equals("Simple");
+                    Scene scene = render(file, xml);
+                    var marks = find(scene, Glyph.class).stream().map(Glyph::code).toList();
+                    List<Integer> controlled = List.of(0xe4a0, 0xe4a2, 0xe4ac, 0xe56d, 0xe567, 0xe842, 0xe4c0);
+                    if (controlled.stream().anyMatch(code -> marks.contains(code) == hidden)
+                            || !marks.containsAll(List.of(0xe4a4, 0xe614))
+                            || (find(scene, Curve.class).stream().noneMatch(c -> c.kind() == CurveKind.SLUR)) != hidden
+                            || find(scene, Hairpin.class).isEmpty() != hidden
+                            || (find(scene, Label.class).stream().noneMatch(l -> l.mark() == Mark.DYNAMIC)) != hidden
+                            || find(scene, TabNumber.class).size() != 8 || scene.anchors().size() != 8)
+                        throw new AssertionError("TAB mark visibility family " + profile + " for " + preset);
+                    var score = ScoreFiles.read(file);
+                    long endpoints = score.staves().get(0).stream().flatMap(b -> b.events().stream())
+                            .flatMap(e -> e.style().endpoints().stream()).filter(e -> e.kind() == CurveKind.SLUR).count();
+                    if (endpoints != 2) throw new AssertionError("Hidden slur discarded its endpoints");
+                }
+            }
+            Scene pitched = render(file, header.formatted(style, "pitched", "tab6StrSimple", 0, "G") + music);
+            if (find(pitched, Curve.class).stream().noneMatch(c -> c.kind() == CurveKind.SLUR)
+                    || find(pitched, Hairpin.class).isEmpty())
+                throw new AssertionError("TAB style must not suppress standard notation");
+        }
+    }
+
+    private static void nativeTechniqueLines(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Style>%s</Style><Part><Staff id="1">
+                <StaffType group="tablature"><name>tab6StrCommon</name><lines>6</lines></StaffType>
+                <defaultClef>TAB</defaultClef></Staff></Part><Staff id="1"><Measure><voice>
+                """;
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc>"
+                + "<string>0</string><fret>0</fret></Note></Chord>";
+        String opening = "<Spanner type='%s'><%s>%s</%s><next/></Spanner>";
+        String closing = "<Spanner type='%s'><prev/></Spanner>";
+        String footer = "</voice></Measure></Staff></Score></museScore>";
+        String[] kinds = {"LetRing", "PalmMute", "Rasgueado", "HarmonicMark"};
+        String[] labels = {"let ring", "P.M.", "rasg", ""};
+        double[] offsets = {9.21, 9.005, -2.079, -1.426};
+        for (int i = 0; i < kinds.length; i++) {
+            String kind = kinds[i], label = labels[i];
+            String start = opening.formatted(kind, kind, "", kind);
+            String end = closing.formatted(kind);
+            String music = start + note.repeat(3) + end + note + footer;
+            Scene scene = render(file, header.formatted("") + music);
+            var line = find(scene, ExtensionLine.class).get(0);
+            var text = find(scene, Label.class).stream().filter(l -> l.mark() == Mark.EXTENSION).toList();
+            var first = scene.anchors().get(0);
+            var last = scene.anchors().get(3);
+            if (line.below() != (i < 2) || Math.abs(line.y() - first.top() - offsets[i]) > .15
+                    || Math.abs(line.endX() - last.headX() + 1.4) > .001
+                    || line.line().width() != .11 || line.line().end().up() != .6 || line.line().end().down() != .6
+                    || !line.start() || !line.end()
+                    || !text.stream().map(l -> l.content().value()).toList().equals(label.isEmpty() ? List.of() : List.of(label)))
+                throw new AssertionError("Native guitar instruction " + kind);
+            String pref = Character.toLowerCase(kind.charAt(0)) + kind.substring(1);
+            Scene hidden = render(file, header.formatted("<" + pref + "ShowTabCommon>0</" + pref + "ShowTabCommon>") + music);
+            if (!find(hidden, ExtensionLine.class).isEmpty()
+                    || find(hidden, Label.class).stream().anyMatch(l -> l.mark() == Mark.EXTENSION)
+                    || hidden.anchors().size() != 4)
+                throw new AssertionError("Hidden guitar instruction " + kind);
+            String local = "<beginText>LOCAL</beginText><placement>above</placement><lineStyle>dotted</lineStyle>"
+                    + "<lineWidth>0.25</lineWidth><endHookType>1</endHookType><endHookHeight>0.7</endHookHeight>";
+            Scene authored = render(file, header.formatted("") + opening.formatted(kind, kind, local, kind)
+                    + note.repeat(3) + end + note + footer);
+            var authoredLine = find(authored, ExtensionLine.class).get(0);
+            if (authoredLine.below() || authoredLine.line().width() != .25
+                    || authoredLine.line().stroke().cap() != StrokePattern.Cap.ROUND
+                    || authoredLine.line().end().up() != 0 || authoredLine.line().end().down() != .7
+                    || find(authored, Label.class).stream().noneMatch(l -> l.content().value().equals("LOCAL")))
+                throw new AssertionError("Authored guitar instruction " + kind);
+            Scene shortSpan = render(file, header.formatted("") + start + note + end + note + footer);
+            if (!label.isEmpty() && (!find(shortSpan, ExtensionLine.class).isEmpty()
+                    || find(shortSpan, Label.class).stream().noneMatch(l -> l.content().value().equals(label))))
+                throw new AssertionError("Short guitar instruction must retain its words " + kind);
+        }
+        String start = opening.formatted("LetRing", "LetRing", "<placement>above</placement>", "LetRing");
+        String end = closing.formatted("LetRing");
+        String body = note.repeat(3) + end + note + footer;
+        Scene normal = render(file, header.formatted("") + start + body);
+        Scene styled = render(file, header.formatted("<letRingMinDistance>1.4</letRingMinDistance><letRingText>TEST</letRingText>"
+                + "<letRingLineWidth>0.2</letRingLineWidth><letRingFontSize>10</letRingFontSize>") + start + body);
+        var changed = find(styled, ExtensionLine.class).get(0);
+        if (changed.line().width() != .2 || find(styled, Label.class).stream().noneMatch(l -> l.content().value().equals("TEST")))
+            throw new AssertionError("Native let ring score style");
+        Scene shifted = render(file, header.formatted("") + start.replace("</LetRing>",
+                "<Segment><offset x='.4' y='-3'/></Segment></LetRing>") + body);
+        var prior = find(normal, ExtensionLine.class).get(0);
+        var moved = find(shifted, ExtensionLine.class).get(0);
+        if (Math.abs(moved.x() - prior.x() - .4) > .001 || Math.abs(moved.endX() - prior.endX() - .4) > .001
+                || Math.abs(moved.y() - shifted.anchors().get(0).top() + 3) > .001)
+            throw new AssertionError("Native guitar instruction segment offset");
+        String allStarts = "", allEnds = "";
+        for (String kind : kinds) {
+            allStarts += opening.formatted(kind, kind, "", kind);
+            allEnds += closing.formatted(kind);
+        }
+        Scene simultaneous = render(file, header.formatted("") + allStarts + note.repeat(3) + allEnds + note + footer);
+        if (find(simultaneous, ExtensionLine.class).size() != kinds.length)
+            throw new AssertionError("Different guitar instruction families must retain separate span identities");
+    }
+
+    private static void nativeVibrato(Path file) throws Exception {
+        String header = """
+                <museScore version="4.70"><Score><Style>%s</Style><Part><Staff id="1">
+                <StaffType group="tablature"><lines>6</lines></StaffType><defaultClef>TAB</defaultClef>
+                </Staff></Part><Staff id="1"><Measure><voice>
+                """;
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc>"
+                + "<string>0</string><fret>0</fret></Note></Chord>";
+        String opening = "<Spanner type='Vibrato'><Vibrato><subtype>%s</subtype>%s</Vibrato><next/></Spanner>";
+        String closing = "<Spanner type='Vibrato'><prev/></Spanner>";
+        String footer = "</voice></Measure></Staff></Score></museScore>";
+        String[] names = {"guitarVibrato", "guitarVibratoWide", "vibratoSawtooth", "vibratoSawtoothWide"};
+        int[] codes = {0xeab0, 0xeab1, 0xeabb, 0xeabc};
+        int[] longCounts = {16, 12, 3, 2}, shortCounts = {4, 3, 1, 1};
+        double[] advances = {.608, .820, 2.992, 4};
+        for (int i = 0; i < names.length; i++) {
+            for (int length : new int[]{1, 3}) {
+                String xml = header.formatted("") + opening.formatted(names[i], "") + note.repeat(length)
+                        + closing + note + footer;
+                Scene scene = render(file, xml);
+                final int code = codes[i];
+                var glyphs = find(scene, Glyph.class).stream().filter(g -> g.code() == code)
+                        .sorted(java.util.Comparator.comparingDouble(Glyph::x)).toList();
+                if (glyphs.size() != (length == 1 ? shortCounts[i] : longCounts[i]))
+                    throw new AssertionError("Native vibrato repeat count " + names[i] + ": " + glyphs.size());
+                double top = scene.anchors().get(0).top();
+                for (int j = 0; j < glyphs.size(); j++) {
+                    var glyph = glyphs.get(j);
+                    if (Math.abs(glyph.y() + glyph.reach(1) - top + 1.671) > .15
+                            || Math.abs(glyph.x() - glyphs.get(0).x() - j * advances[i]) > .001)
+                        throw new AssertionError("Native vibrato geometry " + names[i]);
+                }
+            }
+        }
+        String start = opening.formatted(names[0], "");
+        String body = note.repeat(3) + closing + note + footer;
+        Scene standard = render(file, header.formatted("") + start + body);
+        Scene gap = render(file, header.formatted("<vibratoMinDistance>1.7</vibratoMinDistance>") + start + body);
+        var original = find(standard, Glyph.class).stream().filter(g -> g.code() == codes[0]).findFirst().orElseThrow();
+        var changed = find(gap, Glyph.class).stream().filter(g -> g.code() == codes[0]).findFirst().orElseThrow();
+        double originalY = original.y() - standard.anchors().get(0).top();
+        double changedY = changed.y() - gap.anchors().get(0).top();
+        if (Math.abs(changedY - originalY + .7) > .001)
+            throw new AssertionError("Native vibrato minimum distance");
+        Scene below = render(file, header.formatted("<vibratoPlacement>1</vibratoPlacement>") + start + body);
+        var low = find(below, Glyph.class).stream().filter(g -> g.code() == codes[0]).findFirst().orElseThrow();
+        if (Math.abs(low.y() - low.reach(-1) - below.anchors().get(0).top() - 8.554) > .15)
+            throw new AssertionError("Native vibrato below the TAB staff");
+        for (String style : List.of("<vibratoPosAbove x='.4' y='-3'/>", "")) {
+            String segment = style.isEmpty() ? "<Segment><offset x='.4' y='-3'/></Segment>" : "";
+            Scene positioned = render(file, header.formatted(style) + opening.formatted(names[0],
+                    segment + "<color r='20' g='80' b='160'/>") + body);
+            var moved = find(positioned, Glyph.class).stream().filter(g -> g.code() == codes[0]).findFirst().orElseThrow();
+            if (Math.abs(moved.x() - original.x() - .4) > .001
+                    || Math.abs(moved.y() + moved.reach(1) - positioned.anchors().get(0).top() + 3) > .001
+                    || moved.argb() != 0xff1450a0)
+                throw new AssertionError("Native vibrato position and color");
+        }
+        Scene hidden = render(file, header.formatted("") + opening.formatted(names[0], "<visible>0</visible>") + body);
+        if (find(hidden, Glyph.class).stream().anyMatch(g -> NativeVibrato.glyph(g.code()) != null))
+            throw new AssertionError("Invisible native vibrato");
+        String split = "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>";
+        Scene continued = render(file, header.formatted("") + start + note.repeat(4) + split
+                + note.repeat(3) + closing + note + footer);
+        var waves = find(continued, Glyph.class).stream().filter(g -> NativeVibrato.glyph(g.code()) != null).toList();
+        if (waves.stream().map(Glyph::y).distinct().count() != 2 || continued.anchors().size() != 8)
+            throw new AssertionError("Native vibrato must continue across a system break");
+    }
+
     private static void tabTremolos(Path file) throws Exception {
         String header = """
                 <museScore version="4.70"><Score><Part><Staff id="1">
@@ -630,6 +834,9 @@ final class GuitarTest {
         tabDottedValues(file);
         tabDotAppearance(file);
         tabArticulations(file);
+        tabVisibility(file);
+        nativeTechniqueLines(file);
+        nativeVibrato(file);
         tabTremolos(file);
         tabAlternatingTremolos(file);
         tabLetRing(file);

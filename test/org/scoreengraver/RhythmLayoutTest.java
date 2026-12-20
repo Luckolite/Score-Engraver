@@ -11,9 +11,17 @@ final class RhythmLayoutTest {
         beamGroups();
         tupletBreaks();
         tupletAppearance();
+        nativeTupletStyles();
+        crossStaffTuplets();
+        nativeTupletGeometry();
+        nativeTupletSymbols();
+        beamedTupletNumberClearance();
+        scaledTupletObstacles();
         octavesAndTuplets();
         octaveScopes();
         legacyOctavePosition();
+        legacyOctaveSegments();
+        nativeOctaveOffsets();
     }
 
     private static void nativeCrossBeams() throws Exception {
@@ -141,6 +149,188 @@ final class RhythmLayoutTest {
     private static Scene.TupletMark firstTuplet(Scene scene) {
         return scene.ink().stream().filter(Scene.TupletMark.class::isInstance)
                 .map(Scene.TupletMark.class::cast).findFirst().orElseThrow();
+    }
+
+    private static void crossStaffTuplets() throws Exception {
+        String start = "<measure><attributes><divisions>3</divisions><staves>2</staves>"
+                + "<clef number='2'><sign>F</sign><line>4</line></clef></attributes>";
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<voice>1</voice><type>eighth</type><time-modification><actual-notes>3</actual-notes>"
+                + "<normal-notes>2</normal-notes></time-modification><staff>%d</staff>%s</note>";
+        String opening = "<notations><tuplet type='start' bracket='yes'/></notations>";
+        String closing = "<notations><tuplet type='stop'/></notations>";
+        for (int lastStaff : new int[]{1, 2}) {
+            String xml = start + note.formatted(1, opening) + note.formatted(2, "")
+                    + note.formatted(lastStaff, closing) + "</measure>";
+            var score = parse(xml);
+            var span = score.staves().get(0).get(0).tuplets().get(0);
+            check(span.route() != null && span.route().voices().size() == 2
+                    && span.end().equals(new Time(1, 1)), "cross-staff logical tuplet retains all members and duration");
+            var scene = Layout.engrave(score, 100);
+            var mark = firstTuplet(scene);
+            check(mark.bracket() && mark.label().equals("3")
+                    && scene.anchors().stream().allMatch(a -> a.x() > mark.left() && a.x() < mark.right()),
+                    "cross-staff bracket spans every rhythmic attack");
+        }
+        String independent = start + note.formatted(1, opening) + note.formatted(1, "")
+                + note.formatted(1, closing) + "<backup><duration>3</duration></backup>"
+                + note.formatted(2, opening) + note.formatted(2, "") + note.formatted(2, closing) + "</measure>";
+        var separate = parse(independent);
+        check(separate.staves().stream().allMatch(staff -> staff.get(0).tuplets().size() == 1
+                && staff.get(0).tuplets().get(0).route() == null), "independent staves may reuse tuplet numbers");
+        String boundary = start + note.formatted(1, opening) + "</measure>"
+                + "<measure><print new-system='yes'/>" + note.formatted(2, "") + note.formatted(2, closing) + "</measure>";
+        var splitScore = parse(boundary);
+        var routes = new CrossTuplets(splitScore);
+        var firstVisible = new java.util.BitSet();
+        var secondVisible = new java.util.BitSet();
+        routes.show(firstVisible, 0, 1);
+        routes.show(secondVisible, 1, 2);
+        check(firstVisible.cardinality() == 1 && firstVisible.get(0)
+                && secondVisible.cardinality() == 1 && secondVisible.get(1),
+                "cross-staff tuplet retains only the participating staff on each system");
+        var split = Layout.engrave(splitScore, 100);
+        var fragments = split.ink().stream().filter(Scene.TupletMark.class::isInstance)
+                .map(Scene.TupletMark.class::cast).toList();
+        check(fragments.size() == 2 && fragments.stream().filter(t -> t.label().equals("3")).count() == 1
+                && fragments.stream().allMatch(Scene.TupletMark::bracket),
+                "cross-staff tuplet carries its bracket across a system break");
+        String nestedOpen = "<notations><tuplet type='start' number='1' bracket='yes'/>"
+                + "<tuplet type='start' number='2' bracket='yes'/></notations>";
+        String nestedClose = "<notations><tuplet type='stop' number='2'/><tuplet type='stop' number='1'/></notations>";
+        var nested = parse(start + note.formatted(1, nestedOpen) + note.formatted(2, "") + note.formatted(2, nestedClose) + "</measure>");
+        check(nested.staves().get(0).get(0).tuplets().stream().filter(t -> t.route() != null).count() == 2,
+                "nested tuplets retain separate cross-staff routes");
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff id="1"><Measure><voice>
+                  <Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes><bracketType>0</bracketType></Tuplet>
+                  <Chord><BeamMode>begin</BeamMode><durationType>eighth</durationType><Note><pitch>67</pitch></Note></Chord>
+                  <Chord><staffMove>1</staffMove><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>60</pitch></Note></Chord>
+                  <Chord><staffMove>1</staffMove><BeamMode>end</BeamMode><durationType>eighth</durationType><Note><pitch>64</pitch></Note></Chord>
+                  <endTuplet/></voice></Measure></Staff>
+                  <Staff id="2"><Measure><voice><Clef><concertClefType>F</concertClefType></Clef></voice></Measure></Staff>
+                </Score></museScore>
+                """;
+        var nativeScore = nativeScore(nativeXml);
+        var nativeSpan = nativeScore.staves().get(0).get(0).tuplets().get(0);
+        check(nativeSpan.route() != null && nativeSpan.route().voices().containsKey(1),
+                "native moved chords participate in the logical tuplet");
+        var whollyMoved = nativeScore(nativeXml.replace("<Chord><BeamMode>begin</BeamMode>",
+                "<Chord><staffMove>1</staffMove><BeamMode>begin</BeamMode>"));
+        var visible = new java.util.BitSet();
+        new CrossTuplets(whollyMoved).show(visible, 0, 1);
+        check(visible.cardinality() == 1 && visible.get(1),
+                "a wholly moved native tuplet does not force an empty source staff to be printed");
+        var nativeMark = firstTuplet(Layout.engrave(nativeScore, 100));
+        check(!nativeMark.bracket() && nativeMark.label().equals("3"), "continuous cross-staff beam suppresses automatic bracket");
+        String forced = nativeXml.replace("<bracketType>0</bracketType>", "<bracketType>1</bracketType>")
+                .replace("<Score>", "<Score><Style><tupletDirection>1</tupletDirection>%s</Style>");
+        var crossFlat = firstTuplet(Layout.engrave(nativeScore(forced.formatted("<tupletMaxSlope>0</tupletMaxSlope>")), 100));
+        var crossRaised = firstTuplet(Layout.engrave(nativeScore(forced.formatted("<tupletMaxSlope>0</tupletMaxSlope>"
+                + "<tupletVStemDistance>1.5</tupletVStemDistance><tupletVHeadDistance>1.5</tupletVHeadDistance>")), 100));
+        check(crossFlat.bracket() && Math.abs(crossFlat.rise()) < 1e-8
+                && Math.abs(crossRaised.y() - crossFlat.y() + 1) < 1e-8, "cross-staff brackets preserve authored slope and clearance");
+    }
+
+    private static void scaledTupletObstacles() {
+        var mark = new Scene.TupletMark(3, 3, 17, 4, true, true, "3", true, true, -.5);
+        for (double factor : new double[]{.65, 1.25}) {
+            var scaled = (Scene.TupletMark) ScaledObstacles.collect(java.util.List.of(
+                    new Scene.Scaled(5, 7, factor, java.util.List.of(mark)))).get(0);
+            check(Math.abs(scaled.top() - (7 + factor * mark.top())) < 1e-8
+                    && Math.abs(scaled.bottom() - (7 + factor * mark.bottom())) < 1e-8
+                    && Math.abs(scaled.hook() - factor * mark.hook()) < 1e-8
+                    && Math.abs(scaled.appearance().bracketWidth() - factor * mark.appearance().bracketWidth()) < 1e-8,
+                    "scaled tuplet obstacles preserve the printed number and bracket bounds");
+        }
+    }
+
+    private static void beamedTupletNumberClearance() throws Exception {
+        String note = "<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type><stem>up</stem><time-modification><actual-notes>3</actual-notes>"
+                + "<normal-notes>2</normal-notes></time-modification><beam>%s</beam>%s</note>";
+        String xml = "<measure><attributes><divisions>3</divisions></attributes>"
+                + note.formatted("G", 4, "begin", "<notations><tuplet type='start' bracket='no' placement='above'/></notations>")
+                + note.formatted("B", 4, "continue", "")
+                + note.formatted("D", 5, "end", "<notations><tuplet type='stop'/></notations>") + "</measure>";
+        var scene = Layout.engrave(parse(xml), 100);
+        var number = firstTuplet(scene);
+        var beam = scene.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast)
+                .findFirst().orElseThrow();
+        double center = (number.left() + number.right()) / 2;
+        double outside = beam.yAt(center) + Math.min(0, beam.thickness());
+        check(!number.bracket() && number.above() && number.bottom() < outside
+                && outside - number.y() > 1 && outside - number.y() < 1.6,
+                "a number-only tuplet follows the beam at the label instead of its distant endpoints");
+    }
+
+    private static void nativeTupletSymbols() throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note></Chord>";
+        String input = "<museScore version='4.70'><programVersion>4.7.5</programVersion><Score><Style>"
+                + "<tupletUseSymbols>1</tupletUseSymbols><tupletNumberType>1</tupletNumberType>"
+                + "<tupletFontSize>%d</tupletFontSize></Style><Staff><Measure><voice>"
+                + "<Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes></Tuplet>"
+                + note.repeat(3) + "<endTuplet/></voice></Measure></Staff></Score></museScore>";
+        for (int size : new int[]{6, 15}) {
+            var scene = Layout.engrave(nativeScore(input.formatted(size)), 100);
+            var mark = firstTuplet(scene);
+            check(mark.label().equals("3:2") && mark.symbolScale() == 1
+                    && Math.abs(mark.halfLabel() * 2 - 2.904) < 1e-8,
+                    "native music-font tuplet ratio retains semantic digits and staff-relative size");
+            var svg = Svg.render(scene, new byte[0]);
+            check(svg.contains("&#59523;") && svg.contains("&#59530;") && svg.contains("&#59522;"),
+                    "tuplet symbols use the engraving font in the shared output");
+        }
+    }
+
+    private static void nativeTupletGeometry() throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>%d</pitch></Note></Chord>";
+        String template = "<museScore version='4.70'><programVersion>4.7.5</programVersion><Score><Style>"
+                + "<tupletDirection>%d</tupletDirection>%s</Style><Staff><Measure><voice>"
+                + "<Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes></Tuplet>"
+                + note.formatted(60) + note.formatted(64) + note.formatted(67)
+                + "<endTuplet/></voice></Measure></Staff></Score></museScore>";
+        var standard = firstTuplet(Layout.engrave(nativeScore(template.formatted(1, "")), 100));
+        var flat = firstTuplet(Layout.engrave(nativeScore(template.formatted(1,
+                "<tupletMaxSlope>0</tupletMaxSlope>")), 100));
+        check(Math.abs(flat.rise()) < 1e-8 && standard.rise() != 0, "authored native tuplet slope cap");
+        var inside = firstTuplet(Layout.engrave(nativeScore(template.formatted(1,
+                "<tupletOutOfStaff>0</tupletOutOfStaff>")), 100));
+        check(inside.y() > standard.y() && Math.abs(inside.rise()) > Math.abs(standard.rise()),
+                "native tuplets can follow the stems inside the staff");
+        var stems = firstTuplet(Layout.engrave(nativeScore(template.formatted(1,
+                "<tupletVStemDistance>1.5</tupletVStemDistance>")), 100));
+        check(Math.abs(standard.y() - stems.y() - 1) < .15, "authored stem-side tuplet clearance");
+        var below = firstTuplet(Layout.engrave(nativeScore(template.formatted(2, "")), 100));
+        var heads = firstTuplet(Layout.engrave(nativeScore(template.formatted(2,
+                "<tupletVHeadDistance>1.5</tupletVHeadDistance>")), 100));
+        check(heads.y() > below.y() + .15 && Math.abs(heads.rise()) > Math.abs(below.rise()),
+                "authored notehead-side tuplet clearance");
+    }
+
+    private static void nativeTupletStyles() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>%d</pitch></Note></Chord>";
+        String source = "<museScore version='4.70'><programVersion>4.7.5</programVersion><Score>%s"
+                + "<Staff><Measure><voice><Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes>"
+                + "%s</Tuplet>" + chord.formatted(60) + chord.formatted(64) + chord.formatted(67)
+                + "<endTuplet/></voice></Measure></Staff></Score></museScore>";
+        var mark = firstTuplet(Layout.engrave(nativeScore(source.formatted("", "")), 110));
+        check(mark.appearance().bracketWidth() == .1 && mark.hook() == .75
+                && !mark.appearance().bold() && mark.appearance().italic(), "native tuplet defaults");
+        String style = "<Style><tupletDirection>2</tupletDirection><tupletNumberType>1</tupletNumberType>"
+                + "<tupletBracketType>1</tupletBracketType><tupletBracketWidth>.25</tupletBracketWidth>"
+                + "<tupletBracketHookHeight>1.1</tupletBracketHookHeight><tupletFontSize>15</tupletFontSize>"
+                + "<tupletFontFace>Arial</tupletFontFace><tupletFontStyle>1</tupletFontStyle></Style>";
+        var styled = firstTuplet(Layout.engrave(nativeScore(source.formatted(style, "")), 110));
+        check(!styled.above() && styled.bracket() && styled.label().equals("3:2")
+                && styled.appearance().bracketWidth() == .25 && styled.hook() == -1.1,
+                "tuplet inherits native bracket and number settings");
+        check(styled.appearance().families().equals(java.util.List.of("Arial"))
+                && styled.appearance().bold() && !styled.appearance().italic()
+                && Math.abs(styled.appearance().numberScale() * 1.85 - 3) < 1e-8, "native tuplet font style");
+        var local = firstTuplet(Layout.engrave(nativeScore(source.formatted(style,
+                "<direction>1</direction><numberType>0</numberType><bracketType>2</bracketType>")), 110));
+        check(local.above() && !local.bracket() && local.label().equals("3"), "tuplet item overrides inherited settings");
     }
 
     private static void tupletAppearance() throws Exception {
@@ -409,6 +599,105 @@ final class RhythmLayoutTest {
                 && belowOctave.style().edgeAligned()
                 && belowOctave.style().glyphBaseline(true) == .05 * belowOctave.style().glyphScale(),
                 "legacy below-staff octave position uses the staff top as its origin");
+    }
+
+    private static void legacyOctaveSegments() throws Exception {
+        String chord = "<Chord><durationType>whole</durationType><Note><pitch>72</pitch><tpc>14</tpc></Note></Chord>";
+        String turn = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
+        String source = """
+                <museScore version="2.06"><Score><Staff id="1">
+                  <Measure><Ottava id="1"><subtype>8va</subtype>
+                    <Segment><subtype>1</subtype><pos x="10" y="-6"/></Segment>
+                    <Segment><subtype>2</subtype><pos x="5" y="-9"/></Segment>
+                    <Segment><subtype>3</subtype><pos x="5" y="-12"/></Segment>
+                  </Ottava>%s%s</Measure>
+                  <Measure>%s%s</Measure>
+                  <Measure>%s<endSpanner id="1"/></Measure>
+                </Staff></Score></museScore>
+                """.formatted(chord, turn, chord, turn, chord);
+        Score score = nativeScore(source);
+        var scene = Layout.engrave(score, 100);
+        var rules = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        var lines = Scene.leaves(scene.ink()).filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(lines.size() == 3, "three authored legacy octave fragments");
+        for (int i = 0; i < lines.size(); i++) {
+            var octave = lines.get(i);
+            check(Math.abs(octave.y() - rules.get(5 * i) + 6 + 3 * i) < 1e-8
+                    && octave.end() == (i == 2), "legacy fragment preserves its own vertical position");
+        }
+        var reflowed = Layout.engrave(Reflow.ALL.apply(score, false), 100);
+        var single = Scene.leaves(reflowed.ink()).filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(single.size() == 1 && single.get(0).end(), "reflow uses the first position for a joined octave bracket");
+    }
+
+    private static void nativeOctaveOffsets() throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style/>
+                  <Staff id="1"><Measure><voice>
+                    <Spanner type="Ottava"><Ottava><subtype>%s</subtype>%s</Ottava>
+                      <next><location><fractions>1/2</fractions></location></next></Spanner>
+                    %s
+                    <Spanner type="Ottava"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+                    %s
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        for (boolean below : new boolean[]{false, true}) {
+            String label = below ? "8vb" : "8va";
+            String offset = "<Segment><subtype>0</subtype><offset x='2' y='%s'/><off2 x='3' y='2'/></Segment>"
+                    .formatted(below ? "8" : "-8");
+            var base = Layout.engrave(nativeScore(source.formatted(label, "", note.repeat(2), note.repeat(2))), 100);
+            var shifted = Layout.engrave(nativeScore(source.formatted(label, offset, note.repeat(2), note.repeat(2))), 100);
+            var original = Scene.leaves(base.ink()).filter(Scene.Ottava.class::isInstance)
+                    .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+            var octave = Scene.leaves(shifted.ink()).filter(Scene.Ottava.class::isInstance)
+                    .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+            double top = shifted.anchors().get(0).top();
+            check(Math.abs(octave.x() - original.x() - 2) < 1e-8
+                    && Math.abs(octave.endX() - original.endX() - 5) < 1e-8,
+                    "native octave segment offset translates both ends and extends the terminal anchor");
+            check(Math.abs(octave.y() - top - (below ? 12 : -8)) < 1e-8 && octave.below() == below,
+                    "modern octave offset respects staff-edge coordinates");
+            String near = "<Segment><subtype>0</subtype><offset x='0' y='%s'/></Segment>".formatted(below ? "1" : "-1");
+            var automatic = Layout.engrave(nativeScore(source.formatted(label, near, note.repeat(2), note.repeat(2))), 100);
+            var autoLine = Scene.leaves(automatic.ink()).filter(Scene.Ottava.class::isInstance)
+                    .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+            check(Math.abs(autoLine.y() - automatic.anchors().get(0).top()
+                    - (original.y() - base.anchors().get(0).top())) < 1e-8, "native octave default autoplace avoids ink");
+            String manual = near.replace("<subtype>0</subtype>", "<subtype>0</subtype><autoplace>0</autoplace>");
+            var fixed = Layout.engrave(nativeScore(source.formatted(label, manual, note.repeat(2), note.repeat(2))), 100);
+            var fixedLine = Scene.leaves(fixed.ink()).filter(Scene.Ottava.class::isInstance)
+                    .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+            check(Math.abs(fixedLine.y() - fixed.anchors().get(0).top() - (below ? 5 : -1)) < 1e-8,
+                    "disabled segment autoplace honors the exact authored position");
+            String field = below ? "ottavaPosBelow" : "ottavaPosAbove";
+            String style = "<Style><" + field + " x='2' y='" + (below ? 8 : -8) + "'/></Style>";
+            String styledSource = source.replace("<Style/>", style);
+            var styled = Layout.engrave(nativeScore(styledSource.formatted(label, "", note.repeat(2), note.repeat(2))), 100);
+            var styledLine = Scene.leaves(styled.ink()).filter(Scene.Ottava.class::isInstance)
+                    .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+            check(Math.abs(styledLine.x() - original.x() - 2) < 1e-8
+                    && Math.abs(styledLine.endX() - original.endX() - 2) < 1e-8
+                    && Math.abs(styledLine.y() - styled.anchors().get(0).top() - (below ? 12 : -8)) < 1e-8,
+                    "native octave style placement applies to both anchors and staff edge");
+            String extension = "<Segment><subtype>0</subtype><off2 x='3' y='2'/></Segment>";
+            var extended = Layout.engrave(nativeScore(styledSource.formatted(label, extension, note.repeat(2), note.repeat(2))), 100);
+            var extendedLine = Scene.leaves(extended.ink()).filter(Scene.Ottava.class::isInstance)
+                    .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+            check(Math.abs(extendedLine.x() - styledLine.x()) < 1e-8
+                    && Math.abs(extendedLine.endX() - styledLine.endX() - 3) < 1e-8,
+                    "native segment without offset inherits its style coordinates");
+            String override = "<Segment><subtype>0</subtype><offset x='1' y='%s'/><off2 x='3' y='0'/></Segment>"
+                    .formatted(below ? "4" : "-4");
+            var overridden = Layout.engrave(nativeScore(styledSource.formatted(label, override, note.repeat(2), note.repeat(2))), 100);
+            var overrideLine = Scene.leaves(overridden.ink()).filter(Scene.Ottava.class::isInstance)
+                    .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+            check(Math.abs(overrideLine.x() - original.x() - 1) < 1e-8
+                    && Math.abs(overrideLine.endX() - original.endX() - 4) < 1e-8
+                    && Math.abs(overrideLine.y() - overridden.anchors().get(0).top() - (below ? 8 : -4)) < 1e-8,
+                    "native segment offset overrides its style anchor");
+        }
     }
 
     private static void octavesAndTuplets() throws Exception {

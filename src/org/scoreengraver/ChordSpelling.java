@@ -10,13 +10,26 @@ enum ChordSpelling {
     private static final String[] SYLLABLES = {"Do", "Re", "Mi", "Fa", "Sol", "La", "Si"};
 
     static ChordSpelling read(Element style) {
-        return switch (Xml.text(style, "chordSymbolSpelling")) {
+        String spelling = Xml.text(style, "chordSymbolSpelling");
+        if (!spelling.isEmpty()) return switch (spelling) {
             case "german" -> GERMAN;
             case "germanPure" -> GERMAN_PURE;
             case "solfeggio" -> SOLFEGGIO;
             case "french" -> FRENCH;
             default -> STANDARD;
         };
+        // Older scores stored mutually exclusive style flags before the
+        // dedicated chord spelling setting was introduced.
+        if (enabled(style, "useFullGermanNoteNames")) return GERMAN_PURE;
+        if (enabled(style, "useGermanNoteNames")) return GERMAN;
+        if (enabled(style, "useSolfeggioNoteNames")) return SOLFEGGIO;
+        if (enabled(style, "useFrenchNoteNames")) return FRENCH;
+        return STANDARD;
+    }
+
+    private static boolean enabled(Element style, String name) {
+        String value = Xml.text(style, name);
+        return value.equals("1") || value.equalsIgnoreCase("true");
     }
 
     String pitch(int degree, int alter, String suffix, int letterCase) {

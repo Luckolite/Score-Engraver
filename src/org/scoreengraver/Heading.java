@@ -93,6 +93,21 @@ final class Heading {
         return y == bottom ? edge : y;
     }
 
+    // A modern frame keeps clearance from projected notation. This is a soft
+    // preference because a tightly authored page may use that spare space.
+    static double frameInkClearance(List<SystemLayout.Frame> frames, List<Credits.Entry> opening, double staffClearance) {
+        var frame = frames.get(frames.size() - 1);
+        if (!frame.modernGaps() || !Double.isFinite(staffClearance)) return 0;
+        var entries = frames.size() == 1 && !opening.isEmpty() ? opening : frame.entries();
+        boolean content = !entries.isEmpty() || !frame.images().isEmpty() || !frame.horizontalChildren().isEmpty();
+        // Attribution rows already carry their own measured clearance below the title.
+        boolean attribution = entries.stream().anyMatch(entry -> entry.role() == Role.COMPOSER
+                || entry.role() == Role.ARRANGER || entry.role() == Role.LYRICIST || entry.role() == Role.RIGHTS);
+        if (!content || attribution) return 0;
+        double natural = Math.max(0, frame.bottomGap() - staffClearance);
+        return Math.max(0, Math.min(frame.bottomGap(), 2.5) - natural);
+    }
+
     // Stack from the following system upwards so adjacent frames retain file order.
     static double frames(List<Ink> ink, List<SystemLayout.Frame> frames, double edge,
                          Paper paper, double width, List<Credits.Entry> opening) {

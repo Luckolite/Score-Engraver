@@ -115,6 +115,10 @@ public final class SpanAudit {
                         }
                         if (d.extension() != null) {
                             Extension e = d.extension();
+                            // Native vibrato and trill lines emit repeat glyphs, checked by focused engraving suites.
+                            if (e.kind().family() == Extension.Kind.VIBRATO || NativeTrill.nativeKind(e.kind())) continue;
+                            // Native instructions can be label-only when the authored range is too short for dashes.
+                            if (e.kind() == Extension.Kind.NATIVE_TEXT) continue;
                             if (e.action() == Extension.Action.SINGLE || e.action() == Extension.Action.CHANGE) continue;
                             if (e.kind() == Extension.Kind.PEDAL_SIGNS) {
                                 signs.add(e.number());
@@ -193,7 +197,8 @@ public final class SpanAudit {
                 else if (ink instanceof Slide) kind = Kind.SLIDE;
                 else if (ink instanceof Hairpin) kind = Kind.HAIRPIN;
                 else if (ink instanceof Ottava) kind = Kind.OCTAVE;
-                else if (ink instanceof ExtensionLine line) kind = extensionKind(line.kind());
+                else if (ink instanceof ExtensionLine line && line.kind() != Extension.Kind.NATIVE_TEXT)
+                    kind = extensionKind(line.kind());
                 else continue;
                 actual.merge(kind, 1, Integer::sum);
             }
@@ -207,9 +212,11 @@ public final class SpanAudit {
     private static Kind extensionKind(Extension.Kind kind) {
         return switch (kind) {
             case PEDAL, PEDAL_HOOK, PEDAL_SIGNS, RELEASE -> Kind.PEDAL;
-            case TRILL, WAVE -> Kind.TRILL;
+            case TRILL, WAVE, NATIVE_TRILL, NATIVE_PRALL, NATIVE_UPPRALL, NATIVE_DOWNPRALL -> Kind.TRILL;
+            case VIBRATO, VIBRATO_WIDE, VIBRATO_SAWTOOTH, VIBRATO_SAWTOOTH_WIDE ->
+                    throw new IllegalArgumentException("Vibrato uses repeated glyphs");
             case FIGURE -> Kind.FIGURE;
-            case DASHES, SOLID, BRACKET -> Kind.TEXT;
+            case DASHES, SOLID, BRACKET, NATIVE_TEXT -> Kind.TEXT;
         };
     }
 

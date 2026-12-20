@@ -37,7 +37,7 @@ final class ScaledObstacles {
             return tab.placed(x + f * tab.x(), y + f * tab.y(), f);
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), x + f * t.left(), x + f * t.right(), y + f * t.y(),
-                    t.above(), t.bracket(), t.label(), t.leftHook(), t.rightHook(), f * t.rise(), t.appearance());
+                    t.above(), t.bracket(), t.label(), t.leftHook(), t.rightHook(), f * t.rise(), t.appearance().scaled(f));
         return null;
     }
 }

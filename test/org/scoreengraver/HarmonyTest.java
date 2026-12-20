@@ -26,12 +26,19 @@ public final class HarmonyTest {
         var svg = Svg.render(scene, new byte[0]);
         var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
         var runs = Xml.children(root, "text").stream()
-                .filter(e -> e.getAttribute("style").contains("sans-serif")).toList();
+                .filter(e -> e.getAttribute("style").contains("sans-serif") || chordGlyph(e.getTextContent())).toList();
         var text = new StringBuilder();
-        for (var run : runs) text.append(run.getTextContent());
+        for (var run : runs) {
+            String value = run.getTextContent();
+            text.append(chordGlyph(value) ? NotationComponents.caption(value.codePointAt(0)) : value);
+        }
         if (!labels.equals(List.of(expected)) || !text.toString().equals(expected))
             throw new AssertionError(expected + " vs " + labels + " and SVG " + text);
         return runs;
+    }
+
+    private static boolean chordGlyph(String value) {
+        return value.length() == 1 && value.charAt(0) >= 0xe870 && value.charAt(0) <= 0xe874;
     }
 
     private static void authoredHarmonyPositions() throws Exception {
@@ -236,6 +243,9 @@ public final class HarmonyTest {
         musicXmlComponentPositions();
         harmonyGroupAlignment();
         nativeJazzTypography();
+        nativeJazzSuffixes();
+        explicitChordGlyphs();
+        absoluteHarmonyComponents();
         nativeFonts();
         nativeFrames();
         chartFonts();
@@ -537,13 +547,165 @@ public final class HarmonyTest {
         for (int i = 0; i < texts.getLength(); i++) {
             Element text = (Element) texts.item(i);
             String value = text.getTextContent();
-            if (List.of("C", "m7", "♭5", "sus", "2").contains(value)) positions.put(value, textPosition(text));
+            if (List.of("C", "Cm7", "♭5", "sus", "2").contains(value)) positions.put(value, textPosition(text));
         }
-        if (positions.size() != 5 || Math.abs(positions.get("C")[1] - positions.get("m7")[1]) > .001
-                || positions.get("♭5")[1] >= positions.get("m7")[1] - .5
+        if (positions.size() != 5 || Math.abs(positions.get("C")[1] - positions.get("Cm7")[1]) > .001
+                || positions.get("♭5")[1] >= positions.get("Cm7")[1] - .5
                 || positions.get("2")[1] >= positions.get("sus")[1] - .5
                 || !svg.contains("MuseJazz Text"))
             throw new AssertionError("Jazz primary extension baseline, raised alteration and suspension");
+
+        var plain = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(
+                "<chordDescriptionFile>chords_std.xml</chordDescriptionFile>").getBytes(StandardCharsets.UTF_8))), null);
+        var plainDirections = plain.staves().get(0).get(0).directions();
+        if (plainDirections.stream().anyMatch(d -> d.harmonyStructure().typography() != HarmonyStructure.Typography.NATIVE_STANDARD)
+                || !plainDirections.get(0).style().families().equals(List.of("Edwin", "serif"))
+                || !plainDirections.stream().map(Score.Direction::value).toList().equals(directions.stream().map(Score.Direction::value).toList()))
+            throw new AssertionError("Explicit standard native descriptor retains text and serif preference");
+        String standardSvg = Svg.render(Layout.engrave(plain, 80), new byte[0]);
+        var standardDocument = Xml.parse(new ByteArrayInputStream(standardSvg.getBytes(StandardCharsets.UTF_8)));
+        var standardTexts = standardDocument.getElementsByTagName("text");
+        var standardPositions = new java.util.HashMap<String, double[]>();
+        for (int i = 0; i < standardTexts.getLength(); i++) {
+            Element text = (Element) standardTexts.item(i);
+            String value = text.getTextContent();
+            if (List.of("Cm7♭5", "Csus2").contains(value)) standardPositions.put(value, textPosition(text));
+        }
+        if (standardPositions.size() != 2 || !standardSvg.contains("Edwin")
+                || Math.abs(standardPositions.get("Cm7♭5")[1] - standardPositions.get("Csus2")[1]) > .001)
+            throw new AssertionError("Standard native chord suffixes print intact along the root baseline");
+    }
+
+    private static void nativeJazzSuffixes() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style><chordDescriptionFile>chords_jazz.xml</chordDescriptionFile></Style>
+                  <Staff><Measure><voice><Harmony><harmonyInfo><root>14</root><name>%s</name></harmonyInfo></Harmony>
+                    <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        record Suffix(String value, List<String> runs, int baselineRuns) {}
+        var controls = List.of(
+                new Suffix("6/9", List.of("C6/9"), 1),
+                new Suffix("add9", List.of("C", "add9"), 1),
+                new Suffix("madd9", List.of("Cm", "add9"), 1),
+                new Suffix("7sus4", List.of("C7", "sus", "4"), 2),
+                new Suffix("13sus4", List.of("C13", "sus", "4"), 2),
+                new Suffix("7(#9b13)", List.of("C7", "(♯9♭13)"), 1),
+                new Suffix("7b9#11", List.of("C7", "♭9♯11"), 1),
+                new Suffix("7alt", List.of("C7", "alt"), 1),
+                new Suffix("7no3", List.of("C7", "no3"), 1),
+                new Suffix("m(maj7)", List.of("Cm", "(maj7)"), 1),
+                new Suffix("mM7", List.of("Cm", "M7"), 1),
+                new Suffix("mΔ7", List.of("Cm", "Δ7"), 1));
+        for (var control : controls) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(control.value()).getBytes(StandardCharsets.UTF_8))), null);
+            var scene = Layout.engrave(score, 80);
+            var document = Xml.parse(new ByteArrayInputStream(Svg.render(scene, new byte[0]).getBytes(StandardCharsets.UTF_8)));
+            var texts = document.getElementsByTagName("text");
+            var runs = new java.util.ArrayList<Element>();
+            for (int i = 0; i < texts.getLength(); i++) {
+                Element text = (Element) texts.item(i);
+                if (control.runs().contains(text.getTextContent())) runs.add(text);
+            }
+            if (!runs.stream().map(Element::getTextContent).toList().equals(control.runs()))
+                throw new AssertionError("Jazz suffix spelling: " + control);
+            double baseline = textPosition(runs.get(0))[1];
+            for (int i = 0; i < runs.size(); i++) {
+                double y = textPosition(runs.get(i))[1];
+                if (i < control.baselineRuns() ? Math.abs(y - baseline) > .001 : y >= baseline - .5)
+                    throw new AssertionError("Jazz suffix baseline: " + control.value());
+            }
+        }
+    }
+
+    private static void explicitChordGlyphs() throws Exception {
+        String source = """
+                <score-partwise><part><measure><harmony font-family="Courier New" color="#902020">
+                  <root><root-step>C</root-step></root>
+                  <kind use-symbols="yes" stack-degrees="yes" bracket-degrees="yes" color="#008040">major-minor</kind>
+                  <degree><degree-value symbol="major" color="#2040cc">7</degree-value>
+                    <degree-alter>0</degree-alter><degree-type>alter</degree-type></degree>
+                  <degree><degree-value symbol="augmented">11</degree-value>
+                    <degree-alter>0</degree-alter><degree-type>add</degree-type></degree>
+                </harmony><note><rest/><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+        var direction = score.staves().get(0).get(0).directions().get(0);
+        if (!direction.value().equals("C-[△7,add+11]") || direction.stacks().size() != 1)
+            throw new AssertionError("SMuFL symbols do not alter harmonic spelling");
+        var symbols = direction.harmonyStructure().styles().stream().filter(r -> r.symbol() != null).map(HarmonyStructure.StyleRange::symbol).toList();
+        if (!symbols.equals(List.of(HarmonyStructure.QualitySymbol.MINOR, HarmonyStructure.QualitySymbol.MAJOR,
+                HarmonyStructure.QualitySymbol.AUGMENTED)))
+            throw new AssertionError("Retain authored quality symbols, including degree columns");
+        String svg = Svg.render(Layout.engrave(score, 80), new byte[0]);
+        for (int code : new int[]{0xe873, 0xe874, 0xe872})
+            if (!svg.contains("&#" + code + ";")) throw new AssertionError("Missing SMuFL chord symbol " + code);
+        if (!svg.contains("Courier New") || !svg.contains("#008040") || !svg.contains("#2040cc") || !svg.contains("DegreeFrame"))
+            throw new AssertionError("Symbol sizes/colors and surrounding text family survive in a degree stack");
+        var roman = check("IV△7", "<function>IV</function><kind use-symbols='yes'>major-seventh</kind>");
+        if (!roman.stream().anyMatch(e -> e.getTextContent().equals(Character.toString(0xe873))))
+            throw new AssertionError("Explicit Roman symbols use the same score glyphs");
+        for (String[] quality : List.of(new String[]{"diminished-seventh", "C°7", "0"},
+                new String[]{"half-diminished", "Cø", "1"}, new String[]{"augmented-seventh", "C+7", "2"})) {
+            var runs = check(quality[1], "<root><root-step>C</root-step></root><kind use-symbols='yes'>" + quality[0] + "</kind>");
+            int code = 0xe870 + Integer.parseInt(quality[2]);
+            if (runs.stream().noneMatch(e -> e.getTextContent().equals(Character.toString(code))))
+                throw new AssertionError("Missing explicit chord quality glyph " + quality[0]);
+        }
+    }
+
+    private static void absoluteHarmonyComponents() throws Exception {
+        String source = """
+                <score-partwise><part><measure><attributes><divisions>4</divisions></attributes>
+                  <harmony><root><root-step default-x="15" default-y="40" relative-x="5" relative-y="10">C</root-step>
+                    <root-alter default-x="40" default-y="35">1</root-alter></root>
+                    <kind use-symbols="yes" default-x="65" default-y="30" relative-x="5">major-seventh</kind>
+                    <degree><degree-value default-x="90" default-y="25">9</degree-value>
+                      <degree-alter>0</degree-alter><degree-type>add</degree-type></degree>
+                  </harmony><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type></note>
+                </measure></part></score-partwise>
+                """;
+        var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+        var direction = score.staves().get(0).get(0).directions().stream().filter(d -> d.mark() == HARMONY).findFirst().orElseThrow();
+        if (!direction.harmonyStructure().absoluteComponents() || !direction.value().equals("C♯△7add9"))
+            throw new AssertionError("Keep source chord components and their absolute origins");
+        var scene = Layout.engrave(score, 100);
+        var label = chordLabel(scene);
+        var anchor = scene.anchors().get(0);
+        if (label.harmonyStructure().absoluteComponents()
+                || !label.harmonyStructure().styles().stream().filter(r -> r.origin() != null).allMatch(r -> r.origin().resolved()))
+            throw new AssertionError("Resolve authored chord positions once the actual staff and beat are known");
+        String svg = Svg.render(scene, new byte[0]);
+        var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var texts = root.getElementsByTagName("text");
+        var points = new java.util.HashMap<String, double[]>();
+        for (int i = 0; i < texts.getLength(); i++) {
+            Element text = (Element) texts.item(i);
+            if (List.of("C", "♯", Character.toString(0xe873), "7", "9").contains(text.getTextContent()))
+                points.put(text.getTextContent(), textPosition(text));
+        }
+        for (var entry : java.util.Map.of("C", new double[]{2, 5}, "♯", new double[]{4, 3.5}, "9", new double[]{9, 2.5}).entrySet()) {
+            double[] point = points.get(entry.getKey()), expected = entry.getValue();
+            if (point == null || Math.abs(point[0] - anchor.x() - expected[0]) > .001
+                    || Math.abs(point[1] - anchor.top() + expected[1]) > .001)
+                throw new AssertionError("Absolute harmony origin: " + entry.getKey());
+        }
+        double[] triangle = points.get(Character.toString(0xe873)), seventh = points.get("7");
+        if (triangle == null || seventh == null || Math.abs(triangle[0] - anchor.x() - 7) > .03 || seventh[0] <= triangle[0] + .3)
+            throw new AssertionError("A multi-run quality component shares a single absolute origin without overlapping");
+        String composite = """
+                <score-partwise><part><measure><harmony arrangement="vertical">
+                  <root><root-step>C</root-step></root><kind>major</kind>
+                  <root><root-step default-x="35" default-y="50">G</root-step></root><kind>minor-seventh</kind>
+                </harmony><note><rest/><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+                """;
+        var arranged = MusicXml.read(new ByteArrayInputStream(composite.getBytes(StandardCharsets.UTF_8)));
+        var arrangedScene = Layout.engrave(arranged, 80);
+        var positions = chordTextPositions(arrangedScene);
+        var beat = arrangedScene.anchors().get(0);
+        if (Math.abs(positions.get("G")[0] - beat.x() - 3.5) > .001
+                || Math.abs(positions.get("G")[1] - beat.top() + 5) > .001)
+            throw new AssertionError("Absolute component positions survive vertical chord arrangement");
     }
 
     private static void nativeQualities() throws Exception {
@@ -956,6 +1118,15 @@ public final class HarmonyTest {
         check("2m", minor.replace("text='ii'", ""));
         check("iiMin", minor.replace("<kind>", "<kind text='Min'>"));
         check("viiø7", "<function>vii</function><kind>half-diminished</kind>");
+        var minorMajor = check("iiM65", "<function>ii</function><kind>major-minor</kind><inversion>1</inversion>");
+        check("IImM42", "<function>II</function><kind>major-minor</kind><inversion>3</inversion>");
+        check("iiM6/5", "<function>ii</function><kind>major-minor</kind><inversion text='6/5'>1</inversion>");
+        var majorGlyph = check("IV△65", "<function>IV</function><kind use-symbols='yes'>major-seventh</kind><inversion>1</inversion>");
+        check("viiø4/3", "<function>vii</function><kind use-symbols='yes'>half-diminished</kind><inversion text='4/3'>2</inversion>");
+        check("V43", "<function>V</function><kind use-symbols='yes'>dominant</kind><inversion>2</inversion>");
+        if (minorMajor.stream().noneMatch(e -> e.getTextContent().equals("M"))
+                || majorGlyph.stream().noneMatch(e -> e.getTextContent().equals(Character.toString(0xe873))))
+            throw new AssertionError("Explicit and inferred Roman seventh qualities share the inversion figures");
         check("V6/5", dominant + "<inversion text='6/5'>1</inversion>");
         var written = check("V6/5/ii", dominant + "<inversion text='6/5'>1</inversion>" + minor);
         if (!written.stream().map(Element::getTextContent).toList().equals(List.of("V", "6/5", "/", "ii")))

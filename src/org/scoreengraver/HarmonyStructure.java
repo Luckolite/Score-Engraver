@@ -10,14 +10,55 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
         this(arrangement, groups, styles, Typography.STANDARD);
     }
 
-    public enum Typography { STANDARD, JAZZ }
+    public enum Typography { STANDARD, NATIVE_STANDARD, JAZZ }
+
+    public enum QualitySymbol {
+        MAJOR("△", "csymMajorSeventh"), MINOR("-", "csymMinor"), AUGMENTED("+", "csymAugmented"),
+        DIMINISHED("°", "csymDiminished"), HALF_DIMINISHED("ø", "csymHalfDiminished");
+
+        final String text, smufl;
+        QualitySymbol(String text, String smufl) { this.text = text; this.smufl = smufl; }
+
+        static QualitySymbol read(String type) {
+            return switch (type) {
+                case "major" -> MAJOR;
+                case "minor", "major-minor" -> MINOR;
+                case "augmented" -> AUGMENTED;
+                case "diminished" -> DIMINISHED;
+                case "half-diminished" -> HALF_DIMINISHED;
+                default -> null;
+            };
+        }
+
+        static QualitySymbol forKind(String type) {
+            return read(type.equals("major-minor") || type.equals("half-diminished") ? type : type.split("-", 2)[0]);
+        }
+    }
 
 
-    public record StyleRange(int start, int end, Score.TextStyle style, double x, double lift) {
+    /** A source component may specify an origin relative to its note and staff top. */
+    public record ComponentOrigin(int anchor, Double defaultX, Double defaultY, double shiftX, double shiftLift, boolean resolved) {
+        public ComponentOrigin(int anchor, Double defaultX, Double defaultY) { this(anchor, defaultX, defaultY, 0, 0, false); }
+        public ComponentOrigin {
+            if (anchor < 0 || defaultX == null && defaultY == null || defaultX != null && !Double.isFinite(defaultX)
+                    || defaultY != null && !Double.isFinite(defaultY) || !Double.isFinite(shiftX) || !Double.isFinite(shiftLift))
+                throw new IllegalArgumentException("Invalid absolute chord component origin");
+        }
+        ComponentOrigin resolved(double x, double lift) { return new ComponentOrigin(anchor, defaultX, defaultY, x, lift, true); }
+    }
+
+    public record StyleRange(int start, int end, Score.TextStyle style, double x, double lift, QualitySymbol symbol, ComponentOrigin origin) {
         public StyleRange(int start, int end, Score.TextStyle style) { this(start, end, style, 0, 0); }
+        public StyleRange(int start, int end, Score.TextStyle style, double x, double lift) {
+            this(start, end, style, x, lift, null);
+        }
+        public StyleRange(int start, int end, Score.TextStyle style, double x, double lift, QualitySymbol symbol) {
+            this(start, end, style, x, lift, symbol, null);
+        }
 
         public StyleRange {
-            if (start < 0 || end <= start || !Double.isFinite(x) || !Double.isFinite(lift))
+            if (start < 0 || end <= start || !Double.isFinite(x) || !Double.isFinite(lift)
+                    || symbol != null && end - start != symbol.text.length())
                 throw new IllegalArgumentException("Invalid harmony style range");
             Objects.requireNonNull(style);
         }
@@ -76,18 +117,22 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
         return new HarmonyStructure(arrangement, groups, styles);
     }
 
-    static HarmonyStructure jazz(String value) {
-        return value.isEmpty() ? NONE : new HarmonyStructure(Arrangement.DEFAULT,
-                List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false)), List.of(), Typography.JAZZ);
+    static HarmonyStructure nativeTypography(String value, Typography typography) {
+        return value.isEmpty() || typography == Typography.STANDARD ? NONE : new HarmonyStructure(Arrangement.DEFAULT,
+                List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false)), List.of(), typography);
     }
 
     boolean arranged() { return !groups.isEmpty(); }
+    boolean absoluteComponents() { return styles.stream().anyMatch(range -> range.origin != null && !range.origin.resolved); }
 
     HarmonyStructure checked(String value) {
         if (!groups.isEmpty() && groups.get(groups.size() - 1).end > value.length())
             throw new IllegalArgumentException("Harmony ranges exceed the label");
         if (!styles.isEmpty() && styles.get(styles.size() - 1).end > value.length())
             throw new IllegalArgumentException("Harmony style ranges exceed the label");
+        for (var range : styles)
+            if (range.symbol != null && !value.startsWith(range.symbol.text, range.start))
+                throw new IllegalArgumentException("Harmony symbol range does not match its spelling");
         return this;
     }
 }

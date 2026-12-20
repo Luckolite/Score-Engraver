@@ -12,6 +12,8 @@ import static org.scoreengraver.Score.*;
 final class TupletLayout {
     private final List<Span> spans = new ArrayList<>();
 
+    private record NativeBracket(double y, double rise) {}
+
     private static final class Span {
         final Tuplet first;
         boolean continues, needsBracket;
@@ -34,6 +36,45 @@ final class TupletLayout {
             double delta = above ? lastChord.high() - firstChord.high() : lastChord.low() - firstChord.low();
             double limit = Math.min(1.5, width() * .2);
             return Math.max(-limit, Math.min(limit, delta));
+        }
+
+        NativeBracket nativeBracket(boolean above, List<Ink> ink, int from, double top, double height,
+                                    TupletAppearance appearance) {
+            if (firstChord == null || lastChord == null) return null;
+            double a = nativeEnd(firstChord, left + .55, above, ink, from, top, height, appearance);
+            double b = nativeEnd(lastChord, right - .55, above, ink, from, top, height, appearance);
+            if (first.continued() || continues || firstChord.event().step() == null || lastChord.event().step() == null)
+                return new NativeBracket(above ? Math.min(a, b) : Math.max(a, b), 0);
+            double cap = width() * appearance.geometry().maximumSlope();
+            double rise = Math.max(-cap, Math.min(cap, b - a));
+            double midpoint = above ? Math.min(a + rise / 2, b - rise / 2) : Math.max(a + rise / 2, b - rise / 2);
+            return new NativeBracket(midpoint, rise);
+        }
+
+        private static double nativeEnd(Chord chord, double x, boolean above, List<Ink> ink, int from,
+                                        double top, double height, TupletAppearance appearance) {
+            TupletGeometry geometry = appearance.geometry();
+            int sign = above ? -1 : 1;
+            double edge = top + (above ? chord.high() : chord.low()) + sign * .5 * chord.size();
+            double distance = geometry.headDistance();
+            if (chord.direction() == -sign && chord.event().stemmedValue() && !chord.event().style().placement().stemless()) {
+                double stem = beamEdge(chord, x, 0);
+                for (int i = from; i < ink.size(); i++) {
+                    if (ink.get(i) instanceof Line line && line.stem() && Math.abs(line.x() - stem) < .15
+                            && (line.endY() - line.y()) * sign > 0) {
+                        edge = line.endY();
+                        distance = geometry.stemDistance();
+                        break;
+                    }
+                }
+            }
+            double hook = appearance.hookHeight() + appearance.bracketWidth() / 2;
+            double endpoint = edge + sign * (distance + hook);
+            if (geometry.outsideStaff()) {
+                double staffLimit = (above ? top : top + height) + sign * (geometry.stemDistance() + hook);
+                endpoint = above ? Math.min(endpoint, staffLimit) : Math.max(endpoint, staffLimit);
+            }
+            return endpoint;
         }
 
         private static double beamEdge(Chord chord, double x, int side) {
@@ -66,6 +107,7 @@ final class TupletLayout {
 
     void collect(Bar bar, List<Chord> chords, ToDoubleFunction<Event> position) {
         for (Tuplet fragment : bar.tuplets()) {
+            if (fragment.route() != null) continue;
             Span target = null;
             if (fragment.continued())
                 for (Span s : spans) if (s.first.group() == fragment.group()) target = s;
@@ -91,54 +133,89 @@ final class TupletLayout {
             String label = span.first.continued() ? "" : style.label();
             if (span.width() <= 0 || !bracket && label.isEmpty()) continue;
             boolean above = style.side() == 0 ? span.direction >= 0 : style.side() > 0;
+            var appearance = style.appearance();
             double rise = bracket ? span.rise(above, ink, from) : 0;
+            NativeBracket nativeBracket = bracket && appearance.geometry() != null
+                    ? span.nativeBracket(above, ink, from, top, height, appearance) : null;
+            if (nativeBracket != null) rise = nativeBracket.rise();
             var placement = style.appearance().position();
             span.left += placement.x();
             span.right += placement.x();
             double edge = above ? top - Math.abs(rise) / 2 : top + height + Math.abs(rise) / 2;
-            // Project each obstacle back to the bracket midpoint along its slope.
-            DoubleUnaryOperator offset = x -> rise * ((x - span.left) / span.width() - .5);
-            for (int i = from; i < ink.size(); i++) {
-                Ink op = ink.get(i);
-                double low, high, left, right;
-                if (op instanceof Line l && l.x() >= span.left && l.x() <= span.right) {
-                    left = right = l.x();
-                    high = Math.min(l.y(), l.endY());
-                    low = Math.max(l.y(), l.endY());
-                } else if (op instanceof Beam b && Math.max(b.x(), b.endX()) > span.left
-                        && Math.min(b.x(), b.endX()) < span.right) {
-                    left = Math.max(span.left, Math.min(b.x(), b.endX()));
-                    right = Math.min(span.right, Math.max(b.x(), b.endX()));
-                    double a = b.yAt(left) - offset.applyAsDouble(left);
-                    double z = b.yAt(right) - offset.applyAsDouble(right);
-                    edge = above ? Math.min(edge, Math.min(a, z) + Math.min(0, b.thickness()))
-                            : Math.max(edge, Math.max(a, z) + Math.max(0, b.thickness()));
-                    continue;
-                } else if (op instanceof TupletMark t && t.left() < span.right && t.right() > span.left) {
-                    left = t.left();
-                    right = t.right();
-                    high = t.top();
-                    low = t.bottom();
-                } else if (op instanceof Glyph g && g.x() + 1.2 * g.scale() > span.left && g.x() < span.right) {
-                    left = g.x();
-                    right = left + 1.2 * g.scale();
-                    high = g.y() - g.reach(-1);
-                    low = g.y() + g.reach(1);
-                } else continue;
-                double a = offset.applyAsDouble(Math.max(span.left, left));
-                double b = offset.applyAsDouble(Math.min(span.right, right));
-                edge = above ? Math.min(edge, high - Math.max(a, b)) : Math.max(edge, low - Math.min(a, b));
+            double clearanceStart = span.left, clearanceEnd = span.right;
+            double gap = 1.2;
+            if (!bracket) {
+                var number = new TupletMark(span.first.actual(), span.left, span.right, 0, above, false,
+                        label, false, false, 0, appearance);
+                double center = (span.left + span.right) / 2;
+                double half = Math.min(span.width() / 2, number.halfLabel() + .15);
+                clearanceStart = center - half;
+                clearanceEnd = center + half;
+                gap = appearance.geometry() == null ? 1.25 : appearance.geometry().stemDistance() + .75;
             }
-            double extra = label.isEmpty() ? 0 : Math.max(0, .9 * (style.appearance().numberScale() - 1));
-            if (!above && Metronome.contains(label)) {
-                double size = TupletMark.labelSize(label, span.width(), style.appearance());
-                double reach = (Metronome.ascent(label) / Metronome.SIZE - .32) * size;
-                extra = Math.max(extra, reach - .9);
+            edge = clearanceEdge(ink, from, clearanceStart, clearanceEnd, rise, above, edge);
+            double extra = labelClearance(label, span.width(), style.appearance(), above, 1);
+            double natural = edge + (above ? -1 : 1) * (gap + extra);
+            if (nativeBracket != null) {
+                double obstruction = clearanceEdge(ink, from, span.left, span.right, rise, above,
+                        above ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY);
+                double clearance = appearance.hookHeight() + .25 + extra;
+                obstruction += (above ? -1 : 1) * clearance;
+                natural = above ? Math.min(nativeBracket.y() - extra, obstruction)
+                        : Math.max(nativeBracket.y() + extra, obstruction);
             }
-            double natural = edge + (above ? -1 : 1) * (1.2 + extra);
             double y = placement.baseline(natural, top, height, !above, 0, 0);
             ink.add(new TupletMark(span.first.actual(), span.left, span.right, y,
                     above, bracket, label, !span.first.continued(), !span.continues, rise, style.appearance()));
         }
+    }
+
+    static double labelClearance(String label, double width, TupletAppearance appearance, boolean above, double factor) {
+        if (TupletLabel.symbols(label, appearance)) return 0;
+        double extra = label.isEmpty() ? 0 : Math.max(0, .9 * (appearance.numberScale() - factor));
+        if (!above && Metronome.contains(label)) {
+            double size = TupletMark.labelSize(label, width, appearance);
+            double reach = (Metronome.ascent(label) / Metronome.SIZE - .32) * size;
+            extra = Math.max(extra, reach - .9 * factor);
+        }
+        return extra;
+    }
+
+    static double clearanceEdge(List<Ink> ink, int from, double start, double end, double rise,
+                                boolean above, double edge) {
+        // Project each obstacle back to the bracket midpoint along its slope.
+        DoubleUnaryOperator offset = x -> rise * ((x - start) / (end - start) - .5);
+        for (int i = from; i < ink.size(); i++) {
+            Ink op = ink.get(i);
+            double low, high, left, right;
+            if (op instanceof Line l && l.x() >= start && l.x() <= end) {
+                left = right = l.x();
+                high = Math.min(l.y(), l.endY());
+                low = Math.max(l.y(), l.endY());
+            } else if (op instanceof Beam b && Math.max(b.x(), b.endX()) > start
+                    && Math.min(b.x(), b.endX()) < end) {
+                left = Math.max(start, Math.min(b.x(), b.endX()));
+                right = Math.min(end, Math.max(b.x(), b.endX()));
+                double a = b.yAt(left) - offset.applyAsDouble(left);
+                double z = b.yAt(right) - offset.applyAsDouble(right);
+                edge = above ? Math.min(edge, Math.min(a, z) + Math.min(0, b.thickness()))
+                        : Math.max(edge, Math.max(a, z) + Math.max(0, b.thickness()));
+                continue;
+            } else if (op instanceof TupletMark t && t.left() < end && t.right() > start) {
+                left = t.left();
+                right = t.right();
+                high = t.top();
+                low = t.bottom();
+            } else if (op instanceof Glyph g && g.x() + 1.2 * g.scale() > start && g.x() < end) {
+                left = g.x();
+                right = left + 1.2 * g.scale();
+                high = g.y() - g.reach(-1);
+                low = g.y() + g.reach(1);
+            } else continue;
+            double a = offset.applyAsDouble(Math.max(start, left));
+            double b = offset.applyAsDouble(Math.min(end, right));
+            edge = above ? Math.min(edge, high - Math.max(a, b)) : Math.max(edge, low - Math.min(a, b));
+        }
+        return edge;
     }
 }

@@ -61,7 +61,7 @@ final class DiagramReader {
             }
             int row = fret - reader.first + 1;
             var fingerStyle = finger.isBlank() ? null : fingerStyle(fingerSource, standardFingerSize(finger, geometry), boardColor);
-            reader.dots.add(new Dot(index, row, finger, DotShape.ROUND, fingerStyle));
+            reader.dots.add(new Dot(index, row, finger, DotShape.ROUND, fingerStyle, finger.isBlank() ? FingerOffset.NONE : fingerOffset(fingerSource)));
             for (var barre : children(note, "barre")) {
                 Integer color = barre.hasAttribute("color") ? NoteColors.color(barre, NoteColors.BLACK) : null;
                 ends.computeIfAbsent(row, ignored -> new ArrayList<>())
@@ -74,15 +74,24 @@ final class DiagramReader {
         if (widestFinger != 0) {
             double size = Math.min(.95, .93 * geometry.stringGap() / widestFinger);
             Map<Integer, Score.TextStyle> overrides = new LinkedHashMap<>();
+            Map<Integer, FingerOffset> offsets = new LinkedHashMap<>();
             for (var entry : openSources.entrySet()) {
                 var style = fingerStyle(entry.getValue(), size, boardColor);
                 if (style != null) overrides.put(entry.getKey(), style);
+                var offset = fingerOffset(entry.getValue());
+                if (offset.visible()) offsets.put(entry.getKey(), offset);
             }
-            fingers = new Fingerings(openFingers, new Score.TextStyle(false, false, size), overrides);
+            fingers = new Fingerings(openFingers, new Score.TextStyle(false, false, size), overrides, offsets);
         }
         return reader.finish(false, new Legend(label, right, unplayed), 1, true, geometry, Spacing.DEFAULT)
                 .withPosition(new Position(LabelPlacement.musicXml(frame), false, true))
                 .withBoardColor(boardColor).withFingerings(fingers);
+    }
+
+    private static FingerOffset fingerOffset(Element item) {
+        if (item == null) return FingerOffset.NONE;
+        Double x = tenths(item, "relative-x"), y = tenths(item, "relative-y");
+        return x == null && y == null ? FingerOffset.NONE : new FingerOffset(x == null ? 0 : x, y == null ? 0 : -y);
     }
 
     private static Score.TextStyle fingerStyle(Element item, double size, int boardColor) {

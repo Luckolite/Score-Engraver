@@ -364,6 +364,44 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     private static void flag(List<Ink> ink, Stem stem, double x, double y) {
+        ink.add(flagGlyph(stem, x, y));
+    }
+
+    static Glyph isolatedFlag(Bar bar, Chord chord) {
+        if (chord.event().value() < 8) return null;
+        Stem stem = isolatedStem(bar, chord);
+        return stem == null ? null : flagGlyph(stem, stem.axis(), isolatedTip(bar, stem));
+    }
+
+    static Line isolatedShaft(Bar bar, Chord chord) {
+        Stem stem = isolatedStem(bar, chord);
+        return stem == null ? null : Line.stem(stem.axis(), stem.base(), isolatedTip(bar, stem), stem.width(), stem.note());
+    }
+
+    private static Stem isolatedStem(Bar bar, Chord chord) {
+        Event event = chord.event();
+        if (!event.visible() || event.grace() || !event.stemmedValue() || event.step() == null
+                || event.style().placement().stemless() || event.style().bridge() != null) return null;
+        var placement = event.style().placement();
+        var marks = new LinkedHashSet<String>();
+        for (Chord.Head head : chord.heads()) marks.addAll(bar.events().get(head.index()).marks());
+        double y = placement.chord().y() + placement.stem().y();
+        Event base = chord.stemNote(bar);
+        Double authored = placement.stemTip();
+        return new Stem(chord.origin(0) + placement.stem().x(), y + chord.high(), y + chord.low(),
+                chord.direction(), chord.size(), event, false, base, base.headScale(), chord.right() > 0,
+                authored == null ? null : authored + bar.ruleInset(), StemAttachment.from(marks));
+    }
+
+    private static double isolatedTip(Bar bar, Stem stem) {
+        double length = Math.max(stemLength(stem, false, 0, bar),
+                Math.max(TremoloLayout.minimum(stem, false, false) * stem.size(), StemAttachment.minimum(stem, false)));
+        double tip = stem.edge(stem.direction()) - stem.direction() * length;
+        var preferred = StemTips.authored(List.of(stem), 0, stem.axis(), 0, 0, stem.direction());
+        return preferred == null ? tip : preferred.baseline();
+    }
+
+    private static Glyph flagGlyph(Stem stem, double x, double y) {
         int sign = stem.direction();
         int code = 0xe240 + 2 * (Integer.numberOfTrailingZeros(stem.note.value()) - 3) + (sign < 0 ? 1 : 0);
         // A flag curls towards the heads on the right of the shaft,
@@ -373,7 +411,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double room = sign * (stem.edge(sign) - y) - .68 * stem.size;
             height = Math.max(.78 * stem.size, Math.min(stem.size, room / Glyph.FLAG_REACH));
         }
-        ink.add(new Glyph(code, x - stem.width() / 2, y, stem.size, false, height, stem.note.style().colors().flag()));
+        return new Glyph(code, x - stem.width() / 2, y, stem.size, false, height, stem.note.style().colors().flag());
     }
 
     static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline, double beamSize) {

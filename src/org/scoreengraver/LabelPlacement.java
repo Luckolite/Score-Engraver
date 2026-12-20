@@ -5,7 +5,11 @@ import static org.scoreengraver.Xml.*;
 
 /** Optional authored offsets for text labels, expressed in staff spaces. */
 public record LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
-                             boolean staffBottom, boolean automatic) {
+                             boolean staffBottom, boolean automatic, Double minimumDistance) {
+    public LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
+                          boolean staffBottom, boolean automatic) {
+        this(measureX, staffY, x, y, align, vertical, staffBottom, automatic, null);
+    }
     public LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
                           boolean staffBottom) {
         this(measureX, staffY, x, y, align, vertical, staffBottom, true);
@@ -20,9 +24,12 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
     public LabelPlacement {
         if (vertical == null) vertical = Vertical.BASELINE;
         if (!Double.isFinite(x + y) || staffY != null && !Double.isFinite(staffY)
-                || measureX != null && !Double.isFinite(measureX))
+                || measureX != null && !Double.isFinite(measureX)
+                || minimumDistance != null && (!(minimumDistance >= 0) || !Double.isFinite(minimumDistance)))
             throw new IllegalArgumentException("Invalid text placement");
     }
+
+    double minimumDistance(double fallback) { return minimumDistance == null ? fallback : minimumDistance; }
 
     static LabelPlacement musicXml(Element element) {
         Double measure = tenths(element, "default-x"), staff = tenths(element, "default-y");

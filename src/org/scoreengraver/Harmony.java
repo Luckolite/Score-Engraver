@@ -119,16 +119,34 @@ final class Harmony {
     }
 
     private static boolean hasComponentAppearance(Element element) {
-        return HarmonyFonts.hasXmlStyle(element) || element.hasAttribute("relative-x") || element.hasAttribute("relative-y");
+        return HarmonyFonts.hasXmlStyle(element) || element.hasAttribute("relative-x") || element.hasAttribute("relative-y")
+                || element.hasAttribute("default-x") || element.hasAttribute("default-y") || requestedQualitySymbol(element) != null;
+    }
+
+    private static HarmonyStructure.QualitySymbol requestedQualitySymbol(Element source) {
+        return switch (source.getTagName()) {
+            case "kind" -> "yes".equals(source.getAttribute("use-symbols"))
+                    ? HarmonyStructure.QualitySymbol.forKind(source.getTextContent().strip()) : null;
+            case "degree-value" -> HarmonyStructure.QualitySymbol.read(source.getAttribute("symbol"));
+            default -> null;
+        };
     }
 
     private static void styleRange(List<HarmonyStructure.StyleRange> result, int start, String text, Element source, TextStyle parent) {
         if (text.isEmpty() || source == null || !hasComponentAppearance(source)) return;
         TextStyle style = HarmonyFonts.musicXml(source, parent);
         Double x = tenths(source, "relative-x"), y = tenths(source, "relative-y");
+        Double defaultX = tenths(source, "default-x"), defaultY = tenths(source, "default-y");
         double dx = x == null ? 0 : x, lift = y == null ? 0 : y;
-        if (!style.equals(parent) || dx != 0 || lift != 0)
-            result.add(new HarmonyStructure.StyleRange(start, start + text.length(), style, dx, lift));
+        var origin = defaultX == null && defaultY == null ? null : new HarmonyStructure.ComponentOrigin(start, defaultX, defaultY);
+        var symbol = requestedQualitySymbol(source);
+        if (symbol != null && text.startsWith(symbol.text)) {
+            result.add(new HarmonyStructure.StyleRange(start, start + symbol.text.length(), style, dx, lift, symbol, origin));
+            start += symbol.text.length();
+            text = text.substring(symbol.text.length());
+        }
+        if (!text.isEmpty() && (!style.equals(parent) || dx != 0 || lift != 0 || origin != null))
+            result.add(new HarmonyStructure.StyleRange(start, start + text.length(), style, dx, lift, null, origin));
     }
 
     private static Fragment xmlPitch(Element pitch) {
@@ -230,7 +248,7 @@ final class Harmony {
         LabelPlacement position = diagram != null ? LabelPlacement.AUTO
                 : nestedPosition != null ? nestedPosition : defaults.positions().forItem(item, below);
         add(result, time, value, below, diagram, List.of(), style, defaults.align(), position,
-                defaults.fonts().jazz(item) ? HarmonyStructure.jazz(value) : HarmonyStructure.NONE);
+                HarmonyStructure.nativeTypography(value, defaults.fonts().typography(item)));
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
@@ -288,18 +306,44 @@ final class Harmony {
         FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
                 ? null : DiagramReader.musicXml(frames.get(0));
         boolean below = "below".equals(item.getAttribute("placement"));
-        if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
-        LabelPlacement position = diagram == null ? LabelPlacement.musicXml(item) : LabelPlacement.AUTO;
-        if (diagram == null && roots.size() == 1) {
-            Element kind = items.stream().filter(e -> e.getTagName().equals("kind")).findFirst().orElse(null);
-            if (kind != null && kind.hasAttribute("valign"))
-                position = new LabelPlacement(position.measureX(), position.staffY(), position.x(), position.y(), position.align(),
-                        LabelPlacement.musicXml(kind).vertical(), position.staffBottom(), position.automatic());
+        LabelPlacement position = LabelPlacement.musicXml(item);
+        HarmonyStructure structure = HarmonyStructure.authored(arrangement, structureGroups, ranges);
+        Element kind = roots.size() == 1 ? items.stream().filter(e -> e.getTagName().equals("kind")).findFirst().orElse(null) : null;
+        if (diagram != null) {
+            diagram = diagram.withChordStyle(style).withChordSide(below);
+            if (kind != null && kind.hasAttribute("halign")) {
+                Scene.Align authored = Credits.alignment(kind, null);
+                if (authored != null) diagram = diagram.withChordAlignment(authored);
+            }
+            LabelPlacement board = diagram.position().coordinates();
+            if ((authoredCoordinates(position) || structure.absoluteComponents()) && !groups.toString().isBlank()) {
+                boolean parentAbsolute = position.measureX() != null || position.staffY() != null;
+                if (parentAbsolute || structure.absoluteComponents() || authoredCoordinates(board)) {
+                    // A separately positioned chord uses the ordinary harmony
+                    // anchor; the grid retains its own authored coordinates.
+                    add(result, time, "", below, diagram, List.of());
+                    diagram = null;
+                } else {
+                    // The frame inherits a harmony-relative displacement when
+                    // it has no separate authored coordinates of its own.
+                    var inherited = new LabelPlacement(board.measureX(), board.staffY(), position.x(), position.y(),
+                            board.align(), board.vertical(), board.staffBottom(), board.automatic());
+                    diagram = diagram.withPosition(new FretDiagram.Position(inherited, diagram.position().gridBottom(),
+                            diagram.position().automatic()));
+                }
+            }
         }
+        if (diagram != null) position = LabelPlacement.AUTO;
+        else if (kind != null && kind.hasAttribute("valign"))
+            position = new LabelPlacement(position.measureX(), position.staffY(), position.x(), position.y(), position.align(),
+                    LabelPlacement.musicXml(kind).vertical(), position.staffBottom(), position.automatic());
         // A polychord retains its own alignment inside the combined label.
         add(result, time, groups.toString(), below, diagram, columns,
-                style, roots.size() == 1 ? align : HarmonyAlign.LEFT, position,
-                HarmonyStructure.authored(arrangement, structureGroups, ranges));
+                style, roots.size() == 1 ? align : HarmonyAlign.LEFT, position, structure);
+    }
+
+    private static boolean authoredCoordinates(LabelPlacement position) {
+        return position.measureX() != null || position.staffY() != null || position.x() != 0 || position.y() != 0;
     }
 
     private record ChordText(String value, int separatorStart, int bassStart, HarmonyStructure.Arrangement bassArrangement,
@@ -331,9 +375,15 @@ final class Harmony {
             return new ChordText(label);
         }
         String suffix = quality(kind, type);
-        if (roman && !kind.hasAttribute("text") && !"yes".equals(kind.getAttribute("use-symbols"))) {
+        if (roman && !kind.hasAttribute("text")) {
             int index = inversion == null || bass != null ? 0 : Integer.parseInt(inversion.getTextContent().strip());
-            suffix = RomanHarmony.suffix(pitchName, type, index, inversion != null && inversion.hasAttribute("text"), suffix);
+            boolean custom = inversion != null && inversion.hasAttribute("text");
+            var symbol = requestedQualitySymbol(kind);
+            if (symbol == null) suffix = RomanHarmony.suffix(pitchName, type, index, custom, suffix);
+            else if (index > 0 || custom) {
+                String figure = RomanHarmony.figure(type, index, custom);
+                if (figure != null) suffix = symbol.text + figure;
+            }
         }
         pitch.styles(ranges, offset, style);
         styleRange(ranges, offset + pitchName.length(), suffix, kind, style);
@@ -457,26 +507,19 @@ final class Harmony {
     }
 
     private static String symbol(String type) {
-        return switch (type) {
-            case "major" -> "△";
-            case "minor", "major-minor" -> "-";
-            case "augmented" -> "+";
-            case "diminished" -> "°";
-            case "half-diminished" -> "ø";
-            default -> "";
-        };
+        var symbol = HarmonyStructure.QualitySymbol.read(type);
+        return symbol == null ? "" : symbol.text;
     }
 
     private static String quality(Element kind, String type) {
         if (!"yes".equals(kind.getAttribute("use-symbols"))) return display(kind, quality(type));
-        String base = type.equals("major-minor") || type.equals("half-diminished") ? type : type.split("-", 2)[0];
-        String symbol = symbol(base);
-        if (symbol.isEmpty()) return display(kind, quality(type));
+        var symbol = HarmonyStructure.QualitySymbol.forKind(type);
+        if (symbol == null) return display(kind, quality(type));
         String extension = switch (type) {
             case "major", "minor", "augmented", "diminished", "half-diminished", "major-minor" -> "";
             default -> quality(type).replaceFirst("^[a-z]+", "");
         };
-        return symbol + display(kind, extension);
+        return symbol.text + display(kind, extension);
     }
 
     private static void add(List<Direction> result, Time time, String value, boolean below,

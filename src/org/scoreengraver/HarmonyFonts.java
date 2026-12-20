@@ -1,20 +1,30 @@
 package org.scoreengraver;
 
 import org.w3c.dom.Element;
+import org.scoreengraver.HarmonyStructure.Typography;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
 
 /** Relative sizing keeps letter, numeral and number-chart defaults independent. */
-record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville, boolean jazz) {
+record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville, Typography typography) {
     static final TextStyle BASE = TextStyle.standard(Mark.HARMONY);
-    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, false);
+    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, Typography.STANDARD);
 
     static HarmonyFonts read(Element style) {
-        String description = text(style, "chordDescriptionFile");
-        boolean jazz = description.replace('\\', '/').endsWith("/chords_jazz.xml") || description.equals("chords_jazz.xml");
-        TextStyle chord = jazz ? BASE.withFamilies(java.util.List.of("MuseJazz Text", "cursive", "Comic Sans MS", "sans-serif")) : BASE;
+        String description = text(style, "chordDescriptionFile").replace('\\', '/');
+        String file = description.substring(description.lastIndexOf('/') + 1);
+        Typography typography = switch (file) {
+            case "chords_std.xml" -> Typography.NATIVE_STANDARD;
+            case "chords_jazz.xml" -> Typography.JAZZ;
+            default -> Typography.STANDARD;
+        };
+        TextStyle chord = switch (typography) {
+            case NATIVE_STANDARD -> BASE.withFamilies(java.util.List.of("Edwin", "serif"));
+            case JAZZ -> BASE.withFamilies(java.util.List.of("MuseJazz Text", "cursive", "Comic Sans MS", "sans-serif"));
+            case STANDARD -> BASE;
+        };
         return new HarmonyFonts(read(style, "chordSymbolA", 10, chord), read(style, "chordSymbolB", 10, chord),
-                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE), jazz);
+                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE), typography);
     }
 
     private static TextStyle read(Element item, String prefix, double standard, TextStyle inherited) {
@@ -41,7 +51,7 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
         };
     }
 
-    boolean jazz(Element item) { return jazz && prefix(item).startsWith("chordSymbol"); }
+    Typography typography(Element item) { return prefix(item).startsWith("chordSymbol") ? typography : Typography.STANDARD; }
 
     TextStyle forItem(Element item) {
         return switch (prefix(item)) {

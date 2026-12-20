@@ -262,11 +262,11 @@ final class Directions {
     }
 
     static void nativeItem(Element item, Time time, List<Direction> result, NativeStyle defaults) {
-        nativeItem(item, time, result, defaults, MarkAppearance.NativeArticulation.STANDARD, 1);
+        nativeItem(item, time, result, defaults, MarkAppearance.NativeArticulation.STANDARD, Fermata.Native.STANDARD, 1);
     }
 
     static void nativeItem(Element item, Time time, List<Direction> result, NativeStyle defaults,
-                           MarkAppearance.NativeArticulation articulation, double chordScale) {
+                           MarkAppearance.NativeArticulation articulation, Fermata.Native fermata, double chordScale) {
         if ("0".equals(text(item, "visible"))) return;
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
@@ -286,8 +286,9 @@ final class Directions {
                     ExtensionReader.trill(time, below(EXTENSION, placement), result, NoteColors.nativeColor(item, NoteColors.BLACK),
                             articulation.magnification() * chordScale, articulation.distanceDelta());
                 } else if (subtype.startsWith("fermata") || item.getTagName().equals("Fermata")) {
-                    Direction hold = Fermata.nativeMark(item, subtype, placement, time);
+                    Direction hold = Fermata.nativeMark(item, subtype, placement, time, fermata);
                     if (!result.contains(hold)) result.add(hold);
+                    return;
                 } else if (subtype.equals("stringsOpenString"))
                     result.add(MarkAppearance.symbolDirection(time, OPEN_STRING, "open", below(OPEN_STRING, placement), item, 1, true));
                 else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
@@ -369,26 +370,67 @@ final class Directions {
         var span = OctaveSpan.standard(OCTAVE, label, lower);
         String opening = OctaveStyle.nativeLabel(defaults.style, label, numbers, false, display);
         String repeated = OctaveStyle.nativeLabel(defaults.style, label, numbers, true, display);
-        var position = nativeOctavePosition(item);
+        var fallback = nativeOctaveFallback(item, defaults.style, lower);
+        var positions = nativeOctaveSegments(item, lower, fallback);
+        var fallbackPosition = fallback == null ? null : modernOctavePosition(fallback, lower, false);
+        var position = fallbackPosition == null ? LabelPlacement.AUTO : fallbackPosition.position();
+        if (!positions.isEmpty()) position = positions.get(0).position();
         result.add(new Direction(time, OCTAVE, display, lower,
                 TextStyle.standard(OCTAVE).withColor(NoteColors.nativeColor(item, NoteColors.BLACK)))
                 .withOctave(OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale, opening, repeated,
-                        !position.automatic()))
+                        fallbackPosition, positions))
                 .withOctaveSpan(new OctaveSpan(number, "", span.octaves(), printed))
                 .positioned(position));
     }
 
-    // A 2.x segment stores the original vertical coordinate in staff spaces.
-    // Its horizontal coordinate is tied to the original line breaks.
-    private static LabelPlacement nativeOctavePosition(Element item) {
-        if (!item.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("2."))
-            return LabelPlacement.AUTO;
-        var segments = children(item, "Segment");
-        if (segments.isEmpty()) return LabelPlacement.AUTO;
-        var positions = children(segments.get(0), "pos");
-        if (positions.isEmpty() || !positions.get(0).hasAttribute("y")) return LabelPlacement.AUTO;
-        double y = Double.parseDouble(positions.get(0).getAttribute("y"));
-        return new LabelPlacement(null, y, 0, 0, null, LabelPlacement.Vertical.BASELINE, false, false);
+    private static NativeLinePositions.Segment nativeOctaveFallback(Element item, Element style, boolean below) {
+        String version = item.getOwnerDocument().getDocumentElement().getAttribute("version");
+        if (version.startsWith("2.")) return null;
+        var position = style == null ? null : NativeLinePositions.style(style, below ? "ottavaPosBelow" : "ottavaPosAbove");
+        if (position == null && version.startsWith("4."))
+            position = new NativeLinePositions.Segment(0, below ? 2.0 : -2.0, 0, true);
+        return position;
+    }
+
+    private static OctaveStyle.NativeSegment modernOctavePosition(NativeLinePositions.Segment segment, boolean below,
+                                                                 boolean authoredStaff) {
+        var position = new LabelPlacement(null, segment.y(), segment.x(), 0, null,
+                LabelPlacement.Vertical.BASELINE, below, segment.autoplace());
+        return new OctaveStyle.NativeSegment(position, segment.endX(), authoredStaff);
+    }
+
+    private static List<OctaveStyle.NativeSegment> nativeOctaveSegments(Element item, boolean below,
+                                                                       NativeLinePositions.Segment fallback) {
+        boolean legacy = item.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("2.");
+        var segments = new ArrayList<OctaveStyle.NativeSegment>();
+        boolean authored = false;
+        if (legacy) {
+            // Legacy segments store their vertical position from the staff top.
+            // The saved horizontal coordinate describes the original layout.
+            for (var segment : children(item, "Segment")) {
+                var positions = children(segment, "pos");
+                var position = LabelPlacement.AUTO;
+                if (!positions.isEmpty() && positions.get(0).hasAttribute("y")) {
+                    double y = Double.parseDouble(positions.get(0).getAttribute("y"));
+                    position = new LabelPlacement(null, y, 0, 0, null, LabelPlacement.Vertical.BASELINE, false, false);
+                    authored = true;
+                }
+                var end = children(segment, "off2").stream().findFirst().orElse(null);
+                double extension = NativeLinePositions.coordinate(end, "x");
+                authored |= extension != 0;
+                segments.add(new OctaveStyle.NativeSegment(position, extension));
+            }
+        } else {
+            var source = children(item, "Segment");
+            var parsed = NativeLinePositions.read(item, fallback);
+            for (int i = 0; i < parsed.size(); i++) {
+                Element segment = source.get(i);
+                boolean positioned = has(segment, "offset");
+                authored |= positioned || has(segment, "off2") || has(segment, "autoplace");
+                segments.add(modernOctavePosition(parsed.get(i), below, positioned));
+            }
+        }
+        return authored ? List.copyOf(segments) : List.of();
     }
 
     // Native HairPin spans share the same endpoint syntax for wedges and text lines.

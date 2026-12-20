@@ -16,6 +16,9 @@ final class NotationMarksTest {
         nativeRolls();
         authoredRolls();
         authoredFermatas();
+        nativeFermataAppearance();
+        gradualTempoSpans();
+        nativeTrillLines();
         nativeArticulationAppearance();
         clusterArticulations();
         rollsAndSlides();
@@ -364,6 +367,128 @@ final class NotationMarksTest {
                 .filter(l -> l.thickness() == .12 && l.x() == l.endX()).findFirst().orElseThrow();
         check(marks.get(0).y() < Math.min(stem.y(), stem.endY()) - .4
                 && marks.get(1).y() > voices.anchors().get(1).y() + 1.5, "clear upper stem and lower rest");
+    }
+
+    private static void nativeTrillLines() throws Exception {
+        String header = "<museScore version='4.70'><Score><Style>%s</Style><Staff id='1'><Measure><voice>";
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String opening = "<Spanner type='Trill'><Trill><subtype>%s</subtype>%s</Trill><next/></Spanner>";
+        String closing = "<Spanner type='Trill'><prev/></Spanner>";
+        String footer = "</voice></Measure></Staff></Score></museScore>";
+        String body = note.repeat(3) + closing + note + footer;
+        String[] names = {"trill", "prallprall", "upprall", "downprall"};
+        int[] prefix = {0xe566, 0xeaa4, 0xe59a, 0xe594};
+        int[] counts = {10, 11, 14, 13};
+        double[] bottoms = {-.555, -.968, -.554, -.555};
+        for (int i = 0; i < names.length; i++) {
+            var scene = Layout.engrave(nativeScore(header.formatted("") + opening.formatted(names[i], "") + body), 90);
+            var glyphs = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && NativeTrill.glyph(g.code()) != null)
+                    .map(Scene.Glyph.class::cast).toList();
+            check(glyphs.size() == counts[i] && glyphs.get(0).code() == prefix[i], "native trill opening and wave count " + names[i]);
+            var sign = glyphs.get(0);
+            check(Math.abs(sign.y() + sign.reach(1) - scene.anchors().get(0).top() - bottoms[i]) < .06,
+                    "native trill opening skyline placement " + names[i]);
+            int waveCode = i < 2 ? 0xeaa4 : 0xe59d;
+            var waves = glyphs.stream().filter(g -> g.code() == waveCode).toList();
+            double advance = i < 2 ? .88 : .688;
+            for (int j = 1; j < waves.size(); j++)
+                check(Math.abs(waves.get(j).x() - waves.get(j - 1).x() - advance) < .001,
+                        "native trill repeated-glyph spacing " + names[i]);
+            if (i >= 2) check(glyphs.get(glyphs.size() - 1).code() == 0xe59e, "native trill terminal stroke");
+            var accidental = Layout.engrave(nativeScore(header.formatted("") + opening.formatted(names[i],
+                    "<Accidental><subtype>accidentalSharp</subtype></Accidental>") + body), 90);
+            check(accidental.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe262
+                    && Math.abs(g.scale() - .6) < .001), "native trill auxiliary accidental");
+        }
+        var base = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill", "") + body), 90);
+        var changed = Layout.engrave(nativeScore(header.formatted("<trillMinDistance>1.2</trillMinDistance>") + opening.formatted("trill", "") + body), 90);
+        var first = base.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var gap = changed.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(Math.abs((first.y() - base.anchors().get(0).top()) - (gap.y() - changed.anchors().get(0).top()) - .7) < .001,
+                "native trill authored skyline distance");
+        var positioned = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill",
+                "<Segment><offset x='.3' y='-3'/></Segment><color r='20' g='80' b='160'/>") + body), 90);
+        var moved = positioned.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe566).map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(Math.abs(moved.x() - first.x() - .3) < .001 && Math.abs(moved.y() + moved.reach(1) - positioned.anchors().get(0).top() + 3) < .001
+                && moved.argb() == 0xff1450a0, "native trill authored position and color");
+        var hidden = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill", "<visible>0</visible>") + body), 90);
+        check(hidden.ink().stream().noneMatch(op -> op instanceof Scene.Glyph g && NativeTrill.glyph(g.code()) != null), "hidden trill line");
+        String split = "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>";
+        var continued = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("trill", "")
+                + note.repeat(4) + split + body), 90);
+        var waves = continued.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xeaa4)
+                .map(Scene.Glyph.class::cast).toList();
+        check(waves.stream().map(Scene.Glyph::y).distinct().count() == 2, "trill continues across system break");
+    }
+
+    private static void gradualTempoSpans() throws Exception {
+        String header = "<museScore version='4.70'><Score><Style>%s</Style><Staff id='1'><Measure><voice>";
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String opening = "<Spanner type='GradualTempoChange'><GradualTempoChange>%s</GradualTempoChange><next/></Spanner>";
+        String closing = "<Spanner type='GradualTempoChange'><prev/></Spanner>";
+        String body = note.repeat(3) + closing + note + "</voice></Measure></Staff></Score></museScore>";
+        var score = nativeScore(header.formatted("") + opening.formatted("<tempoChangeType>ritardando</tempoChangeType>") + body);
+        var scene = Layout.engrave(score, 90);
+        var line = scene.ink().stream().filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+        check(line.kind() == Extension.Kind.NATIVE_TEXT && line.line().width() == .15 && !line.below()
+                && Math.abs(line.y() - scene.anchors().get(0).top() + 2) < .001
+                && Math.abs(line.endX() - scene.anchors().get(3).headX() + 1.65) < .001, "native gradual tempo line");
+        check(scene.ink().stream().noneMatch(op -> op instanceof Scene.Label l && l.mark() == Mark.EXTENSION),
+                "native tempo subtype alone does not invent a printed label");
+        var authored = Layout.engrave(nativeScore(header.formatted("") + opening.formatted("<beginText>rit. molto</beginText>") + body), 90);
+        var label = authored.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == Mark.EXTENSION).findFirst().orElseThrow();
+        check(label.value().equals("rit. molto") && label.style().bold() && label.style().size() == 2.4
+                && Math.abs(label.y() - authored.anchors().get(0).top() + 2) < .001
+                && authored.ink().stream().noneMatch(Scene.ExtensionLine.class::isInstance), "short tempo instruction preserves its words");
+        var changed = Layout.engrave(nativeScore(header.formatted("<tempoChangeLineWidth>0.25</tempoChangeLineWidth>"
+                + "<tempoChangePosAbove x='0.4' y='-3'/>") + opening.formatted("") + body), 90);
+        var modified = changed.ink().stream().filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast).findFirst().orElseThrow();
+        check(modified.line().width() == .25 && Math.abs(modified.y() - changed.anchors().get(0).top() + 3) < .001
+                && Math.abs(modified.x() - line.x() - .4) < .001 && Math.abs(modified.endX() - line.endX() - .4) < .001,
+                "authored native tempo line style and position");
+    }
+
+    private static Scene nativeFermataStyle(String style, String local) throws Exception {
+        String xml = "<museScore version='4.70'><Score><Style>" + style + "</Style><Staff id='1'><Measure><voice>"
+                + "<Fermata><subtype>fermataAbove</subtype>" + local + "</Fermata>"
+                + "<Chord><durationType>quarter</durationType><StemDirection>up</StemDirection>"
+                + "<Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                + "<Fermata><subtype>fermataAbove</subtype></Fermata><Chord><small>1</small>"
+                + "<durationType>quarter</durationType><StemDirection>up</StemDirection>"
+                + "<Note><pitch>67</pitch><tpc>15</tpc></Note></Chord></voice></Measure></Staff></Score></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        return Layout.engrave(MuseScore.read(root, null), 100);
+    }
+
+    private static List<Scene.Glyph> fermataGlyphs(Scene scene) {
+        return Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Glyph g && (g.code() == 0xe4c0 || g.code() == 0xe4c1))
+                .map(Scene.Glyph.class::cast).toList();
+    }
+
+    private static void nativeFermataAppearance() throws Exception {
+        var normal = nativeFermataStyle("", "");
+        var spaced = nativeFermataStyle("<fermataMinDistance>1</fermataMinDistance>", "");
+        String authored = "<fermataPosAbove x='0.5' y='-1.5'/>";
+        var placed = nativeFermataStyle(authored, "");
+        var local = nativeFermataStyle(authored, "<offset x='0.2' y='-2'/>");
+        var holds = fermataGlyphs(normal);
+        check(holds.size() == 2 && holds.get(0).scale() == 1 && Math.abs(holds.get(1).scale() - .7) < .001,
+                "Cue-sized native fermata");
+        double y = holds.get(0).y() - normal.anchors().get(0).y();
+        check(Math.abs(fermataGlyphs(spaced).get(0).y() - spaced.anchors().get(0).y() - y + .6) < .001,
+                "Native authored fermata minimum distance");
+        var style = fermataGlyphs(placed).get(0);
+        var override = fermataGlyphs(local).get(0);
+        check(Math.abs(style.x() + Fermata.NORMAL.width / 2 - placed.anchors().get(0).headX() - .5) < .001
+                && style.y() - placed.anchors().get(0).y() < y - .5,
+                "Native authored fermata style position follows staff-relative offset");
+        check(Math.abs(override.x() + Fermata.NORMAL.width / 2 - local.anchors().get(0).headX() - .2) < .001
+                && Math.abs(override.y() - local.anchors().get(0).y() - y + 2) < .001,
+                "Local fermata offset overrides score style");
+        var xml = Layout.engrave(parse("<measure><note><cue/><pitch><step>G</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><type size='cue'>quarter</type><notations><fermata/></notations></note></measure>"), 100);
+        check(Math.abs(fermataGlyphs(xml).get(0).scale() - .7) < .001, "MusicXML cue fermata");
     }
 
     private static Scene articulationStyle(String style, String small, String tag, String subtype) throws Exception {

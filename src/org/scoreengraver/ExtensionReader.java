@@ -115,12 +115,6 @@ final class ExtensionReader {
                     defaults.pedals().line(span, below, true)), below, null);
             return;
         }
-        if (family == TRILL) {
-            var kind = text(span, "subtype").equals("prallprall") ? WAVE : TRILL;
-            add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT,
-                    DirectionLine.PLAIN.withColor(NoteColors.nativeColor(span, NoteColors.BLACK))), below, null);
-            return;
-        }
         var style = defaults.lines().line(span, below);
         var kind = style.stroke().solid() ? SOLID : DASHES;
         var base = TextStyle.standard(Mark.WORDS);

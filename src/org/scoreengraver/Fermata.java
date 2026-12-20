@@ -41,7 +41,37 @@ enum Fermata {
                 "inverted".equals(item.getAttribute("type")), item, 1, false);
     }
 
-    static Score.Direction nativeMark(Element item, String subtype, String placement, Score.Time time) {
+    record Native(boolean authored, double distance, Score.Offset above, Score.Offset below) {
+        static final Native STANDARD = new Native(false, .42, new Score.Offset(0, -.5), new Score.Offset(0, .5));
+
+        static Native read(Element styles, String version) {
+            boolean authored = version.startsWith("4.");
+            double distance = .4;
+            Score.Offset above = STANDARD.above, below = STANDARD.below;
+            for (Element style : Xml.children(styles, "Style")) {
+                authored |= Xml.has(style, "fermataMinDistance") || Xml.has(style, "fermataPosAbove") || Xml.has(style, "fermataPosBelow");
+                try {
+                    double gap = Xml.decimal(style, "fermataMinDistance", distance);
+                    if (gap >= 0 && Double.isFinite(gap)) distance = gap;
+                } catch (NumberFormatException ignored) { }
+                above = NativeNotes.offset(style, "fermataPosAbove", above);
+                below = NativeNotes.offset(style, "fermataPosBelow", below);
+            }
+            return authored ? new Native(true, distance, above, below) : STANDARD;
+        }
+
+        LabelPlacement placement(Element item, boolean lower) {
+            LabelPlacement local = LabelPlacement.nativeItem(item);
+            if (!authored) return local;
+            boolean automatic = Xml.number(item, "autoplace", 1) != 0;
+            if (Xml.has(item, "offset"))
+                return new LabelPlacement(null, null, local.x(), local.y(), local.align(), local.vertical(), false, automatic, distance);
+            Score.Offset source = lower ? below : above;
+            return new LabelPlacement(null, source.y(), source.x(), 0, local.align(), local.vertical(), lower, automatic, distance);
+        }
+    }
+
+    static Score.Direction nativeMark(Element item, String subtype, String placement, Score.Time time, Native style) {
         String name = subtype.replace("Above", "").replace("Below", "");
         Fermata shape = NORMAL;
         for (Fermata f : values()) if (name.equals(f.nativeName)) shape = f;
@@ -55,7 +85,8 @@ enum Fermata {
             if (next != null && next.getNodeName().equals("BarLine"))
                 mark = time.equals(Score.Time.ZERO) ? LEFT_FERMATA : RIGHT_FERMATA;
         }
-        return MarkAppearance.symbolDirection(time, mark, shape.xml, below, item, 1, true);
+        var direction = MarkAppearance.symbolDirection(time, mark, shape.xml, below, item, 1, true);
+        return style.authored ? direction.positioned(style.placement(item, below)) : direction;
     }
 
     double baseline(double top, boolean below, double scale) {

@@ -21,6 +21,8 @@ final class PageLayoutTest {
         continuationPageOverflow();
         sourceFirstPageOverflow();
         modernFrameOverflow();
+        nativeSystemClearance();
+        xmlSystemClearance();
         ensembleOverflow();
     }
 
@@ -147,7 +149,7 @@ final class PageLayoutTest {
         check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(10, 11, 12)),
                 "opening frame and skyline reserve an authored overflow turn");
         double staffTop = ((Scene.Line) pages.get(0).scene().ink().get(0)).y();
-        check(staffTop > paper.top() + 17 && staffTop < paper.top() + 19, "modern opening frame participates in vertical spread");
+        check(Math.abs(staffTop - paper.top() - 17) < 1e-6, "modern opening frame keeps its authored rule distance");
 
         String source = "<museScore version='4.70'><Score><Staff id='1'><VBox><height>10</height>"
                 + "<Text><style>title</style><text><font size='23'/>Study</text></Text></VBox><Measure><voice>"
@@ -157,7 +159,73 @@ final class PageLayoutTest {
         var title = Scene.leaves(page.ink()).filter(op -> op instanceof Scene.Caption c && c.role() == Credits.Role.TITLE)
                 .map(Scene.Caption.class::cast).findFirst().orElseThrow();
         check(Math.abs(title.y() - nativeScore.paper().top() - title.size() * .91) < .01,
-                "native title stays at page margin while frame-to-system gap expands");
+                "native title stays at page margin while the music keeps its frame gap");
+
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String system = "<Measure><voice>" + note + "</voice>%s</Measure>";
+        String twoRows = source.replace("<Measure><voice><Rest><durationType>whole</durationType></Rest></voice></Measure>",
+                system.formatted("<LayoutBreak><subtype>line</subtype></LayoutBreak>") + system.formatted(""));
+        double firstTop = -1;
+        for (int fill : new int[]{0, 6}) {
+            String styled = twoRows.replace("<Score>", "<Score><Style><maxPageFillSpread>" + fill + "</maxPageFillSpread></Style>");
+            var score = nativeScore(styled);
+            var rowsScene = Layout.pages(score, score.paper()).get(0).scene();
+            var rules = Scene.leaves(rowsScene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                    .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+            if (firstTop < 0) firstTop = rules.get(0);
+            check(Math.abs(rules.get(0) - firstTop) < 1e-6, "vertical fill cannot displace an opening title frame");
+            check(Math.abs(rules.get(5) - rules.get(4) - (fill == 0 ? 8.5 : 23.5)) < 1e-6,
+                    "fill spreads only the actual system boundary");
+        }
+    }
+
+    private static void nativeSystemClearance() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style>
+                  <enableVerticalSpread>0</enableVerticalSpread><minSystemDistance>0</minSystemDistance>
+                  <maxSystemDistance>0</maxSystemDistance><minVerticalDistance>%s</minVerticalDistance>
+                </Style><Staff id="1">
+                  <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>48</pitch><tpc>14</tpc></Note></Chord></voice>
+                    <LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>
+                  <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>79</pitch><tpc>15</tpc></Note></Chord></voice></Measure>
+                </Staff></Score></museScore>
+                """;
+        double low = 0;
+        for (double clearance : new double[]{.25, 5}) {
+            Score score = nativeScore(source.formatted(clearance));
+            var page = Layout.pages(score, score.paper()).get(0).scene();
+            var rules = Scene.leaves(page.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                    .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+            double gap = rules.get(5) - rules.get(4);
+            if (clearance < 1) {
+                low = gap;
+                check(gap < 7, "native minimum system distance is distinct from conservative turn reservation");
+            } else check(Math.abs(gap - low - 4.75) < 1e-6, "facing system ink follows the authored vertical clearance");
+        }
+    }
+
+    private static void xmlSystemClearance() throws Exception {
+        String first = """
+                <measure><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure>
+                """;
+        String second = """
+                <measure><print new-system="yes"><system-layout><system-distance>0</system-distance></system-layout></print>
+                  <note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure>
+                """;
+        Score score = parse(first + second);
+        var spacing = new Paper.VerticalSpacing(7, 7, 0, 0, 0, 2.5);
+        var paper = new Paper(100, 160, 4, 4, 6, 6, 1.75, null, spacing);
+        var prep = Layout.prepare(score, paper);
+        var lower = prep.boxes().get(1);
+        check(lower.placementGap(prep.boxes().get(0)) < lower.minimumGap(prep.boxes().get(0)),
+                "MusicXML system ink clearance is measured independently of the turn reservation");
+        var scene = prep.pages().get(0).scene();
+        var rules = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        check(rules.get(5) - rules.get(4) < 7, "authored small MusicXML system distance is respected");
     }
 
     private static void generatedPageOverflow() {

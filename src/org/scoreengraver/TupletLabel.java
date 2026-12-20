@@ -7,6 +7,27 @@ import static org.scoreengraver.Xml.*;
 final class TupletLabel {
     private TupletLabel() {}
 
+    static boolean symbols(String label, TupletAppearance appearance) {
+        return appearance.symbolScale() > 0 && !label.isEmpty()
+                && label.chars().allMatch(c -> c >= '0' && c <= '9' || c == ':');
+    }
+
+    static InstrumentDirection.Symbol symbol(int character) {
+        return InstrumentDirection.glyph(character == ':' ? 0xe88a : 0xe880 + character - '0');
+    }
+
+    static double symbolWidth(String label) {
+        return label.chars().mapToDouble(c -> symbol(c).width()).sum();
+    }
+
+    static double symbolScale(String label, double width, TupletAppearance appearance) {
+        return Math.min(appearance.symbolScale(), width * .8 / symbolWidth(label));
+    }
+
+    static double symbolHeight(String label) {
+        return label.chars().mapToDouble(c -> symbol(c).height()).max().orElse(0);
+    }
+
     static String musicXml(Element tuplet, int actual, int normal, Element note) {
         String numbers = tuplet.getAttribute("show-number");
         String types = tuplet.getAttribute("show-type");

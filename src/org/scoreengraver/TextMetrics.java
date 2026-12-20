@@ -75,6 +75,16 @@ final class TextMetrics {
         }).sum();
     }
 
+    /** Approximate proportional-serif ink around the baseline, in ems. */
+    static double inkAscent(String text) {
+        return text.codePoints().anyMatch(c -> Character.isUpperCase(c) || Character.isDigit(c)
+                || "bdfhklt".indexOf(c) >= 0) ? .75 : .5;
+    }
+
+    static double inkDescent(String text) {
+        return text.codePoints().anyMatch(c -> "gjpqy".indexOf(c) >= 0) ? .2 : 0;
+    }
+
     private static double advance(int c) {
         if ("ilj.,:;!'| ".indexOf(c) >= 0) return .34;
         if ("MWmw@%".indexOf(c) >= 0 || c >= 0x2e80) return 1;

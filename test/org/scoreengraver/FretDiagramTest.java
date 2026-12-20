@@ -22,6 +22,8 @@ final class FretDiagramTest {
         frameDimensions();
         multipleFingerings();
         authoredFrameFingerings();
+        frameFingerOffsets();
+        harmonyAndFrameAnchors();
         extendedBoard();
         outerStrings();
         nativeDiagramStyle();
@@ -351,6 +353,90 @@ final class FretDiagramTest {
         if (rotated.reach("", List.of()).right() < rotated.gridWidth() / 2 + styled.dotFingerings().get(0).width()
                 || rotated.dotFingerings().get(1).x() <= rotated.dotFingerings().get(0).x())
             throw new AssertionError("Rotate board without rotating or clipping authored fingering captions");
+    }
+
+    private static void frameFingerOffsets() throws Exception {
+        String source = """
+                <frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                  <frame-note><string>6</string><fret>0</fret><fingering %s>0</fingering></frame-note>
+                  <frame-note><string>1</string><fret>3</fret><fingering %s>4</fingering></frame-note>
+                </frame>
+                """;
+        var normal = DiagramReader.musicXml(parse(source.formatted("", "")));
+        var moved = DiagramReader.musicXml(parse(source.formatted(
+                "relative-x='-20' relative-y='-30'", "relative-x='25' relative-y='80'")));
+        if (!moved.fingerings().offset(0).equals(new FretDiagram.FingerOffset(-2, 3))
+                || !moved.dots().get(0).fingerOffset().equals(new FretDiagram.FingerOffset(2.5, -8)))
+            throw new AssertionError("Retain MusicXML fingering tenths and coordinate direction");
+        var a = normal.openFingerings().get(0);
+        var b = moved.openFingerings().get(0);
+        var c = normal.dotFingerings().get(0);
+        var d = moved.dotFingerings().get(0);
+        if (Math.abs(b.x() - a.x() + 2) > .001 || Math.abs(b.y() - a.y() - 3) > .001
+                || Math.abs(d.x() - c.x() - 2.5) > .001 || Math.abs(d.y() - c.y() + 8) > .001)
+            throw new AssertionError("Fingering offsets alter only the individual caption origin");
+        var ordinary = normal.reach("", List.of());
+        var displaced = moved.reach("", List.of());
+        if (displaced.left() <= ordinary.left() + 1.5 || displaced.right() <= ordinary.right() + 1.8
+                || moved.gridTop("") <= normal.gridTop("") + 3 || moved.height("") <= normal.height("") + 5)
+            throw new AssertionError("Reserve displaced fingerings on all sides of the board");
+        var scene = new Scene(28, 28, List.of(new Scene.Diagram(14, 1, "", moved)), List.of());
+        var texts = Xml.children(parse(Svg.render(scene, new byte[0])), "text");
+        double left = 14 - moved.gridWidth() / 2, bottom = 1 + moved.gridTop("") + moved.gridHeight();
+        for (var text : texts) {
+            var finger = text.getTextContent().equals("0") ? b : d;
+            if (Math.abs(Double.parseDouble(text.getAttribute("x")) - left - finger.x()) > .001
+                    || Math.abs(Double.parseDouble(text.getAttribute("y")) - bottom - finger.y()) > .001)
+                throw new AssertionError("Fingering renderer uses the measured caption origin");
+        }
+        var rotated = new FretDiagram(moved.firstFret(), moved.rows(), moved.markers(), moved.dots(), moved.barres(),
+                true, moved.legend(), moved.scale(), moved.nut(), moved.geometry(), moved.spacing(), moved.position(),
+                moved.argb(), moved.fingerings());
+        var normalRotated = new FretDiagram(normal.firstFret(), normal.rows(), normal.markers(), normal.dots(), normal.barres(), true);
+        if (Math.abs(rotated.dotFingerings().get(0).x() - normalRotated.dotFingerings().get(0).x() - 2.5) > .001
+                || Math.abs(rotated.dotFingerings().get(0).y() - normalRotated.dotFingerings().get(0).y() + 8) > .001
+                || rotated.gridTop("") <= normalRotated.gridTop("") + 4)
+            throw new AssertionError("Board rotation does not rotate authored caption offsets");
+    }
+
+    private static void harmonyAndFrameAnchors() throws Exception {
+        String source = """
+                <score-partwise><part><measure><harmony %s>
+                  <root><root-step>C</root-step></root><kind %s>major-seventh</kind>
+                  <frame %s><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                    <frame-note><string>6</string><fret>0</fret></frame-note>
+                    <frame-note><string>2</string><fret>3</fret></frame-note>
+                  </frame>
+                </harmony><note><rest/><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+                """;
+        var independent = MusicXml.read(parse(source.formatted("default-x='65' default-y='70'", "halign='left'",
+                "default-x='125' default-y='35' halign='center'")));
+        var directions = independent.staves().get(0).get(0).directions();
+        if (directions.size() != 2 || directions.get(0).diagram() == null || !directions.get(0).value().isBlank()
+                || directions.get(1).diagram() != null || !directions.get(1).value().equals("Cmaj7")
+                || directions.get(0).diagram().position().coordinates().measureX() != 12.5
+                || directions.get(1).placement().measureX() != 6.5
+                || directions.get(0).diagram().position().coordinates().staffY() != -3.5
+                || directions.get(1).placement().staffY() != -7)
+            throw new AssertionError("Separate authored chord and frame anchors and preserve their individual coordinates");
+        var diagramScene = Layout.engrave(independent, 80);
+        var board = firstDiagram(diagramScene);
+        var chord = Scene.leaves(diagramScene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == Score.Mark.HARMONY).findFirst().orElseThrow();
+        if (!board.name().isBlank() || Math.abs(board.x() - chord.x() - 6) > .001)
+            throw new AssertionError("Separate frame and chord render at their respective horizontal anchors");
+        var base = Layout.engrave(MusicXml.read(parse(source.formatted("", "", ""))), 80);
+        var shifted = Layout.engrave(MusicXml.read(parse(source.formatted("relative-x='20' relative-y='10'", "", ""))), 80);
+        var normalBoard = firstDiagram(base);
+        var shiftedBoard = firstDiagram(shifted);
+        double normalY = normalBoard.top() + normalBoard.frame().gridTop(normalBoard.name()) - base.anchors().get(0).top();
+        double shiftedY = shiftedBoard.top() + shiftedBoard.frame().gridTop(shiftedBoard.name()) - shifted.anchors().get(0).top();
+        if (!shiftedBoard.name().equals(normalBoard.name()) || Math.abs(shiftedBoard.x() - normalBoard.x() - 2) > .001
+                || Math.abs(shiftedY - normalY + 1) > .001)
+            throw new AssertionError("An otherwise unpositioned frame inherits the harmony-relative displacement");
+        var aligned = firstDiagram(Layout.engrave(MusicXml.read(parse(source.formatted("", "halign='right'", ""))), 80));
+        if (aligned.frame().legend().chordAlign() != Scene.Align.RIGHT)
+            throw new AssertionError("Preserve an explicitly aligned chord legend on its board");
     }
 
     private static void nativeFingerings() throws Exception {

@@ -64,8 +64,9 @@ final class ExtensionLines {
                     if (e.kind() == PEDAL_SIGNS) symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height,
                             OrnamentSigns.NONE, e.line().argb());
                     double prefix = d.value().isBlank() ? Symbol.of(e).width * e.appearance().scale()
-                            : d.content().width(d.style().size());
-                    double start = Math.max(left, Math.min(x - .55, right - prefix - .8));
+                            : lineWidth(d, d.content(), d.style().size());
+                    double offset = d.placement().minimumDistance() == null ? 0 : d.placement().x();
+                    double start = Math.max(left, Math.min(x - .55 + offset, right - prefix - .8));
                     open.put(key, new Span(d, start, e.action() == Extension.Action.START));
                 }
                 case CHANGE -> {
@@ -192,6 +193,15 @@ final class ExtensionLines {
             textLine(span, end, closed ? closing.line() : null, left, right, ink, ranges, top, height);
             return;
         }
+        if (NativeTrill.nativeKind(kind)) {
+            double stop = closed ? end - 1.4 + (span.first ? d.placement().x() : 0) : end;
+            NativeTrill.draw(d, span.first, closed, span.x, stop, right, ink, ranges, top, height);
+            return;
+        }
+        if (kind.family() == VIBRATO) {
+            vibrato(span, end, closed, left, right, ink, ranges, top, height);
+            return;
+        }
         Symbol mark = Symbol.of(d.extension());
         var appearance = d.extension().appearance();
         double prefix = span.first ? mark.width * appearance.scale() : 0;
@@ -243,13 +253,17 @@ final class ExtensionLines {
         var labels = d.extension().text();
         var prefix = span.first ? d.content() : labels.continuation();
         var suffix = labels.end();
+        boolean nativeInstruction = d.extension().kind() == NATIVE_TEXT;
+        boolean centered = nativeInstruction && d.placement().vertical() == LabelPlacement.Vertical.MIDDLE;
+        if (nativeInstruction && closing != null)
+            end = Math.max(span.x, end - (centered ? 1.4 : 1.65) + (span.first ? d.placement().x() : 0));
         boolean first = !prefix.value().isBlank();
         boolean last = closing != null && !suffix.value().isBlank();
         if (!labels.visible() && !first && !last) return;
 
         double size = d.style().size();
-        double lead = first ? prefix.width(size) : 0;
-        double tail = last ? suffix.width(size) : 0;
+        double lead = first ? lineWidth(d, prefix, size) : 0;
+        double tail = last ? lineWidth(d, suffix, size) : 0;
         double suffixX = Math.max(left, Math.min(end + .35, right - tail));
         // A long continuation can consume an entire short fragment. Move
         // words outward one row before sacrificing the line or either hook.
@@ -260,17 +274,57 @@ final class ExtensionLines {
         double extent = Math.min(right, Math.max(span.x + lead, last ? suffixX + tail : end));
         if (extent <= span.x) return;
         DirectionLine line = d.extension().line().fragment(span.first, closing);
-        double half = Math.max(.325, .625 * Math.max(first ? prefix.height(size) : 0, last ? suffix.height(size) : 0));
-        double above = Math.max(half, line.above() + line.width() / 2);
-        double below = Math.max(half, line.below() + line.width() / 2);
+        double half = nativeInstruction
+                ? Math.max(.325, Math.max(first ? centeredHalf(prefix, size) : 0, last ? centeredHalf(suffix, size) : 0))
+                : Math.max(.325, .625 * Math.max(first ? prefix.height(size) : 0, last ? suffix.height(size) : 0));
+        double asc = nativeInstruction && !centered
+                ? Math.max(first ? TextMetrics.inkAscent(prefix.value()) * prefix.height(size) : 0,
+                        last ? TextMetrics.inkAscent(suffix.value()) * suffix.height(size) : 0) : half;
+        double desc = nativeInstruction && !centered
+                ? Math.max(first ? TextMetrics.inkDescent(prefix.value()) * prefix.height(size) : 0,
+                        last ? TextMetrics.inkDescent(suffix.value()) * suffix.height(size) : 0) : half;
+        double above = Math.max(asc, line.above() + line.width() / 2);
+        double below = Math.max(desc, line.below() + line.width() / 2);
         double limit = edge(ranges, span.x, extent, d.below(), top, height);
-        double y = d.below() ? limit + .7 + above : limit - .7 - below;
-        if (labels.visible() && to > from)
+        double gap = d.placement().minimumDistance(.7);
+        double y = d.below() ? limit + gap + above : limit - gap - below;
+        if (nativeInstruction && span.first)
+            y = d.placement().baseline(y, top, height, d.below(), 0, 0);
+        if (labels.visible() && to > from && !(nativeInstruction && stackStart))
             ink.add(new ExtensionLine(d.extension().kind(), from, to, y, d.below(), span.first, closing != null,
                     List.of(), line));
         ranges.add(new Range(span.x, extent, y - above, y + below));
-        if (first) lineLabel(ink, ranges, d, prefix, span.x, lead, y, stackStart, left, right, top, height);
+        if (first) lineLabel(ink, ranges, d, prefix, span.x, lead, y, stackStart && !nativeInstruction, left, right, top, height);
         if (last) lineLabel(ink, ranges, d, suffix, suffixX, tail, y, stackEnd, left, right, top, height);
+    }
+
+    private static void vibrato(Span span, double end, boolean closed, double left, double right,
+                                List<Ink> ink, List<Range> ranges, double top, double height) {
+        Direction d = span.opening;
+        var pattern = NativeVibrato.kind(d.extension().kind());
+        double x = Math.max(left - pattern.left, Math.min(span.x, right - pattern.right));
+        double stop = closed ? end - 1.4 + (span.first ? d.placement().x() : 0) : end;
+        int count = Math.max(1, (int) Math.round((stop - x) / pattern.advance));
+        count = Math.min(count, Math.max(1, 1 + (int) Math.floor((right - x - pattern.right) / pattern.advance)));
+        double start = x + pattern.left, finish = x + (count - 1) * pattern.advance + pattern.right;
+        double edge = edge(ranges, start, finish, d.below(), top, height);
+        double gap = d.placement().minimumDistance(1);
+        double near = d.below() ? edge + gap : edge - gap;
+        if (span.first) near = d.placement().baseline(near, top, height, d.below(), 0, 0);
+        double baseline = d.below() ? near + pattern.ascent : near - pattern.descent;
+        int color = d.extension().line().argb();
+        for (int i = 0; i < count; i++) ink.add(new Glyph(pattern.code, x + i * pattern.advance, baseline, 1, color));
+        ranges.add(new Range(start, finish, baseline - pattern.ascent, baseline + pattern.descent));
+    }
+
+    private static double lineWidth(Direction direction, StyledText text, double size) {
+        if (direction.placement().minimumDistance() == null) return text.width(size);
+        double width = text.width(size, TextMetrics::instrumentEms);
+        return text.runs().isEmpty() && direction.style().bold() ? width * 1.1 : width;
+    }
+
+    private static double centeredHalf(StyledText text, double size) {
+        return (TextMetrics.inkAscent(text.value()) + TextMetrics.inkDescent(text.value())) * text.height(size) / 2;
     }
 
     private static void lineLabel(List<Ink> ink, List<Range> ranges, Direction d, StyledText words,
@@ -305,6 +359,9 @@ final class ExtensionLines {
             y = start + leading / 2;
             ranges.add(new Range(x, x + width, start, start + depth));
         }
-        ink.add(new Label(Mark.EXTENSION, words, x, y + .375 * size, style, rows, leading));
+        double baseline = d.placement().minimumDistance() == null ? .375 * size
+                : d.placement().vertical() == LabelPlacement.Vertical.MIDDLE
+                        ? (TextMetrics.inkAscent(words.value()) - TextMetrics.inkDescent(words.value())) * size / 2 : 0;
+        ink.add(new Label(Mark.EXTENSION, words, x, y + baseline, style, rows, leading));
     }
 }

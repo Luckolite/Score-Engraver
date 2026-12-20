@@ -16,8 +16,11 @@ final class StaffMoves {
         changes.computeIfAbsent(bar, k -> new ArrayList<>()).add(new Move(staff, staff + offset, first, end));
     }
 
+    private record TupletKey(int staff, int group) {}
+
     void apply(List<List<Bar>> staves) throws SAXException {
         var octaves = new OctavePlacement();
+        Map<TupletKey, Map<Integer, String>> tupletRoutes = new HashMap<>();
         for (var entry : changes.entrySet()) {
             int bar = entry.getKey();
             Map<Integer, int[]> targets = new HashMap<>();
@@ -44,6 +47,14 @@ final class StaffMoves {
             for (int staff : ordered) {
                 Bar source = staves.get(staff).get(bar);
                 int[] target = targets.get(staff);
+                for (Tuplet tuplet : source.tuplets()) {
+                    for (int i = 0; i < target.length; i++) {
+                        if (target[i] == staff || !tuplet.contains(source.events().get(i))) continue;
+                        var route = tupletRoutes.computeIfAbsent(new TupletKey(staff, tuplet.group()), ignored -> new HashMap<>());
+                        route.put(staff, tuplet.voice());
+                        route.put(target[i], staff + "/" + tuplet.voice());
+                    }
+                }
                 var linked = BeamLinks.nativeEvents(source, staff, target);
                 int[] indices = new int[target.length];
                 for (int i = 0; i < target.length; i++) {
@@ -67,6 +78,23 @@ final class StaffMoves {
                 Bar old = bars.get(bar);
                 bars.set(bar, new Bar(old.signatures(), old.before(), old.tabLines(),
                         events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy(), old.repeat(), old.tabStyle(), old.pitchedSpacing()));
+            }
+        }
+        if (!tupletRoutes.isEmpty()) {
+            for (int staff = 0; staff < staves.size(); staff++) {
+                List<Bar> bars = staves.get(staff);
+                for (int index = 0; index < bars.size(); index++) {
+                    Bar bar = bars.get(index);
+                    var routed = new ArrayList<Tuplet>();
+                    boolean changed = false;
+                    for (Tuplet tuplet : bar.tuplets()) {
+                        var voices = tupletRoutes.get(new TupletKey(staff, tuplet.group()));
+                        changed |= voices != null;
+                        routed.add(voices == null ? tuplet : tuplet.routed(new TupletRoute(staff, voices)));
+                    }
+                    if (changed) bars.set(index, new Bar(bar.signatures(), bar.before(), bar.tabLines(), bar.events(),
+                            bar.directions(), routed, bar.lines(), bar.stretch(), bar.courtesy(), bar.repeat(), bar.tabStyle(), bar.pitchedSpacing()));
+                }
             }
         }
         octaves.apply(staves);

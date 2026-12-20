@@ -38,15 +38,23 @@ final class NativeNotes {
         Element legacy = null;
         for (var node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (!(node instanceof Element child)) continue;
-            if (child.getTagName().equals("offset")) return point(child);
+            if (child.getTagName().equals("offset")) return point(child, Offset.ZERO);
             if (child.getTagName().equals("pos")) legacy = child;
         }
-        return legacy == null ? Offset.ZERO : point(legacy);
+        return legacy == null ? Offset.ZERO : point(legacy, Offset.ZERO);
     }
 
-    private static Offset point(Element item) {
-        double x = item.hasAttribute("x") ? Double.parseDouble(item.getAttribute("x")) : 0;
-        double y = item.hasAttribute("y") ? Double.parseDouble(item.getAttribute("y")) : 0;
+    static Offset offset(Element parent, String name, Offset fallback) {
+        for (Element item : children(parent, name)) {
+            try { return point(item, fallback); }
+            catch (IllegalArgumentException ignored) { }
+        }
+        return fallback;
+    }
+
+    private static Offset point(Element item, Offset fallback) {
+        double x = item.hasAttribute("x") ? Double.parseDouble(item.getAttribute("x")) : fallback.x();
+        double y = item.hasAttribute("y") ? Double.parseDouble(item.getAttribute("y")) : fallback.y();
         return x == 0 && y == 0 ? Offset.ZERO : new Offset(x, y);
     }
 
@@ -155,7 +163,8 @@ final class NativeNotes {
         return !"0".equals(text(item, "visible"));
     }
 
-    static List<String> marks(Element chord, boolean tablature, MarkAppearance.NativeArticulation style) {
+    static List<String> marks(Element chord, boolean tablature, MarkAppearance.NativeArticulation style,
+                              TabStyle.Visibility visibility) {
         List<String> result = new ArrayList<>();
         for (Element item : children(chord, null)) {
             if (item.getTagName().equals("Note")) {
@@ -175,7 +184,7 @@ final class NativeNotes {
                 continue;
             }
             if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;
-            if (!visible(item)) continue;
+            if (!visible(item) || !visibility.shows(item)) continue;
             String mark = Articulations.nativeMark(text(item, "subtype"));
             // Native TAB uses the direction to orient the glyph, while its
             // articulation row stays above the staff unless placed explicitly.

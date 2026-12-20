@@ -184,7 +184,7 @@ abstract class Drawing {
         if (t.bracket()) {
             if (appearance.color() != NoteColors.BLACK) color(appearance.color());
             double gap = value.isEmpty() ? 0 : Math.min((t.right() - t.left()) * .47, t.halfLabel() + .35);
-            begin("", .12, false, false);
+            begin("", appearance.bracketWidth(), false, false);
             for (int side : new int[]{-1, 1}) {
                 double start = side < 0 ? t.left() : t.right();
                 double inner = center + side * gap;
@@ -208,10 +208,23 @@ abstract class Drawing {
         if (!value.isEmpty()) {
             if (appearance.numberColor() != NoteColors.BLACK) color(appearance.numberColor());
             double baseline = t.y() + .32 * t.size();
-            if (Metronome.contains(value)) {
+            if (TupletLabel.symbols(value, appearance)) {
+                double factor = t.symbolScale();
+                double x = center - t.halfLabel();
+                for (int i = 0; i < value.length(); i++) {
+                    var symbol = TupletLabel.symbol(value.charAt(i));
+                    double y = t.y() + (symbol.height() / 2 - symbol.descent()) * factor;
+                    music(symbol.code(), x, y, 4 * factor);
+                    x += symbol.width() * factor;
+                }
+            } else if (Metronome.contains(value)) {
                 scale(center, baseline, t.size() / Metronome.SIZE);
                 text(value, 0, 0, Align.CENTER, new Type(Metronome.SIZE, appearance.bold(), appearance.italic()), false);
                 restore();
+            } else if (!appearance.families().isEmpty()) {
+                var font = new Score.TextStyle(appearance.bold(), appearance.italic(), t.size())
+                        .withFamilies(appearance.families()).withColor(appearance.numberColor());
+                styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, font))), center, baseline, Align.CENTER);
             } else text(value, center, baseline, Align.CENTER,
                     new Type(t.size(), appearance.bold(), appearance.italic()), false);
             if (appearance.numberColor() != NoteColors.BLACK) restore();
@@ -251,7 +264,7 @@ abstract class Drawing {
         switch (e.kind()) {
             case FIGURE -> segment(x, y, endX, y, .09);
             case TRILL, WAVE -> musicWave(x, y, endX, y, true);
-            case DASHES, SOLID, BRACKET -> {
+            case DASHES, SOLID, BRACKET, NATIVE_TEXT -> {
                 DirectionLine style = e.line();
                 double arrow = Math.min(.85, (endX - x) / 2);
                 double from = x + lineInset(style.start(), arrow);
@@ -332,7 +345,7 @@ abstract class Drawing {
                 label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85 * scale,
                         type.withSize(type.size() * scale)));
             } else music(glyph.code, start, o.y() + o.style().glyphBaseline(o.below()), OctaveGlyph.SIZE * scale);
-            start += OctaveGlyph.width(o.label()) * scale + .25;
+            start += OctaveGlyph.width(o.label()) * scale + (o.style().edgeAligned() ? .5 : .25);
         }
         if (!o.style().visible() || start >= o.endX()) return;
         var style = o.style().line();

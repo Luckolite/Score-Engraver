@@ -13,7 +13,7 @@ import static org.scoreengraver.FiguredBass.*;
 final class FigureLines {
     private record Row(boolean below, int index) {}
     private record Point(boolean below, double x) {}
-    private record Column(double x, double half, Direction direction) {}
+    private record Column(double x, double half, Direction direction, FigureStyle style, double baseline) {}
     private record Span(double x, boolean first, FigureStyle style, double baselineOffset, DirectionLine line) {
         Span continued(double start) { return new Span(start, false, style, baselineOffset, line); }
     }
@@ -38,7 +38,7 @@ final class FigureLines {
                 double half = halfWidth(d.value(), style);
                 double x = d.placement().left(item.x() - half, item.x(), item.measureStart(), half * 2, Align.CENTER) + half;
                 x = Math.max(left + half, Math.min(x, right - half));
-                columns.put(new Point(d.below(), item.x()), new Column(x, half, d));
+                columns.put(new Point(d.below(), item.x()), new Column(x, half, d, style, Double.NaN));
                 if (!d.below()) above = Math.max(above, style.height(d.value()));
             } else if (isFigure(d) && !d.below()) above = Math.max(above, style.height(row(d).index));
         }
@@ -52,6 +52,13 @@ final class FigureLines {
             double y = d.below() ? lower : upper;
             Column column = columns.get(new Point(d.below(), item.x()));
             if (d.mark() == Mark.FIGURED_BASS) {
+                FigureStyle style = d.figureStyle();
+                double baseline = baseline(d, y, staffTop, staffBottom);
+                if (style.absoluteComponents()) {
+                    style = resolveAbsolute(d.value(), style, column.x, baseline, item.x(), staffTop);
+                    column = new Column(column.x, halfWidth(d.value(), style), d, style, baseline);
+                    columns.put(new Point(d.below(), item.x()), column);
+                }
                 // Older files can omit the stop. Never run a held figure through a replacement digit.
                 if (!open.isEmpty()) {
                     String[] rows = d.value().split("\\n", -1);
@@ -62,8 +69,6 @@ final class FigureLines {
                         if (span != null) line(key, span, column.x - column.half - .25, y, true, ink, ranges);
                     }
                 }
-                FigureStyle style = d.figureStyle();
-                double baseline = baseline(d, y, staffTop, staffBottom);
                 ink.add(new Label(Mark.FIGURED_BASS, d.content(), column.x, baseline, d.style(), List.of(), 0, List.of(), style));
                 double inkTop = baseline - style.ascent(d.value());
                 ranges.add(new Range(column.x - column.half, column.x + column.half, inkTop, inkTop + style.height(d.value())));
@@ -77,7 +82,9 @@ final class FigureLines {
             } else if (d.extension().action() != Extension.Action.RESUME || !open.containsKey(row)) {
                 double start = column == null ? item.x() + d.placement().x() : column.x + column.half;
                 Direction source = column == null ? d : column.direction;
-                open.put(row, new Span(start + .2, true, source.figureStyle(), baseline(source, y, staffTop, staffBottom) - y, d.extension().line()));
+                FigureStyle style = column == null ? source.figureStyle() : column.style;
+                double baseline = column == null || Double.isNaN(column.baseline) ? baseline(source, y, staffTop, staffBottom) : column.baseline;
+                open.put(row, new Span(start + .2, true, style, baseline - y, d.extension().line()));
             }
         }
         open.forEach((row, span) -> line(row, span, right - .18, row.below ? lower : upper, false, ink, ranges));
@@ -95,7 +102,7 @@ final class FigureLines {
     private static void line(Row row, Span span, double end, double top, boolean last,
                              List<Ink> ink, List<Range> ranges) {
         if (end <= span.x + .2) return;
-        double y = top + span.baselineOffset + (row.index - 1) * span.style.leading() - span.style.lineInset();
+        double y = top + span.baselineOffset + (row.index - 1) * span.style.leading() - span.style.lineInset(row.index);
         ink.add(new ExtensionLine(Extension.Kind.FIGURE, span.x, end, y, row.below, span.first, last, List.of(), span.line));
         ranges.add(new Range(span.x, end, y - .2, y + .2));
     }

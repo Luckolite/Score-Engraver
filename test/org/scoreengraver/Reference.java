@@ -45,7 +45,7 @@ public final class Reference {
         };
         if (ink instanceof ExtensionLine line) return switch (line.kind()) {
             case PEDAL, PEDAL_HOOK -> "PedalSegment";
-            case DASHES, SOLID, BRACKET -> "TextLineSegment";
+            case DASHES, SOLID, BRACKET, NATIVE_TEXT -> "TextLineSegment";
             default -> ""; // Trill waves are repeated glyph paths in MuseScore. SpanAudit checks the line.
         };
         if (ink instanceof Ottava) return "OttavaSegment";
@@ -62,6 +62,7 @@ public final class Reference {
         if (ink instanceof Glyph g) {
             int code = g.code();
             if (code == 0xe22a) return "TremoloSingleChord";
+            if (NativeVibrato.glyph(code) != null) return "VibratoSegment";
             if (code >= 0xe240 && code <= 0xe24f) return "Hook";
             if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return "Parenthesis";
             if (Notehead.radius(code) > 0) return "Note";

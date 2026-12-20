@@ -48,7 +48,12 @@ public record Paper(double width, double height, double left, double right,
 
     /** Page-edge insets and system spacing in staff spaces, measured between staff rules. */
     public record VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
-                                  double fill, double systemWeight, StaffSpacing staves) {
+                                  double fill, double systemWeight, StaffSpacing staves, boolean spread) {
+        public VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
+                               double fill, double systemWeight, StaffSpacing staves) {
+            this(upper, lower, systemGap, maxGap, fill, systemWeight, staves, fill > 0);
+        }
+
         public VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
                                double fill, double systemWeight) {
             this(upper, lower, systemGap, maxGap, fill, systemWeight, null);
@@ -69,7 +74,7 @@ public record Paper(double width, double height, double left, double right,
             return new VerticalSpacing(decimal(style, "staffUpperBorder", DEFAULT.upper),
                     decimal(style, "staffLowerBorder", DEFAULT.lower), gap, Math.max(max, gap),
                     spread ? decimal(style, "maxPageFillSpread", DEFAULT.fill) : 0,
-                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread, modern || legacy));
+                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread, modern || legacy), spread);
         }
     }
 

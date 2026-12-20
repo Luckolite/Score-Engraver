@@ -3,14 +3,80 @@ package org.scoreengraver;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.EnumSet;
+import java.util.Set;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** Native tablature presentation. String and fret numbers retain their musical meaning. */
 public record TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
                        boolean numbers, boolean showRests, boolean stemsDown,
-                       boolean stemsThrough, boolean stemless, Minim minim, FretFont font, Durations durations) {
+                       boolean stemsThrough, boolean stemless, Minim minim, FretFont font, Durations durations,
+                       Visibility visibility) {
     public enum Repeat { CHANGE, SYSTEM, MEASURE, ALWAYS }
+
+    /** Native marks that have separate show/hide settings for TAB presets. */
+    public enum MarkFamily {
+        SLUR("slur"), FERMATA("fermata"), DYNAMIC("dynamics"), HAIRPIN("hairpin"),
+        ACCENT("accent"), STACCATO("staccato"), MORDENT("mordent"), TURN("turn"), GOLPE("golpe"),
+        LET_RING("letRing"), PALM_MUTE("palmMute"), HARMONIC_MARK("harmonicMark"), RASGUEADO("rasgueado");
+
+        private final String field;
+        MarkFamily(String field) { this.field = field; }
+    }
+
+    public record Visibility(Set<MarkFamily> hidden) {
+        static final Visibility ALL = new Visibility(Set.of());
+
+        public Visibility { hidden = Set.copyOf(hidden); }
+
+        static Visibility nativeScore(Element type, Element styles) {
+            // Simple presets share one style family. Custom names use the common settings.
+            String preset = text(type, "name");
+            String suffix = preset.matches("tab[4-8]StrSimple") ? "ShowTabSimple" : "ShowTabCommon";
+            var hidden = EnumSet.noneOf(MarkFamily.class);
+            for (Element style : children(styles, "Style"))
+                for (MarkFamily family : MarkFamily.values()) {
+                    String value = text(style, family.field + suffix);
+                    if (value.equals("0") || value.equals("false")) hidden.add(family);
+                    else if (value.equals("1") || value.equals("true")) hidden.remove(family);
+                }
+            return hidden.isEmpty() ? ALL : new Visibility(hidden);
+        }
+
+        boolean shows(MarkFamily family) { return !hidden.contains(family); }
+
+        boolean shows(Element item) {
+            if (hidden.isEmpty()) return true;
+            return switch (item.getTagName()) {
+                case "Fermata" -> shows(MarkFamily.FERMATA);
+                case "Dynamic" -> shows(MarkFamily.DYNAMIC);
+                case "Articulation", "Ornament" -> {
+                    String subtype = text(item, "subtype");
+                    if (subtype.startsWith("fermata")) yield shows(MarkFamily.FERMATA);
+                    if (subtype.equals("guitarGolpe")) yield shows(MarkFamily.GOLPE);
+                    String mark = Articulations.nativeMark(subtype);
+                    if (mark == null) yield true;
+                    yield switch (mark) {
+                        case "accent", "strong-accent", "accent-staccato", "marcato-staccato", "marcato-tenuto" ->
+                                shows(MarkFamily.ACCENT);
+                        case "staccato", "tenuto-staccato" -> shows(MarkFamily.STACCATO);
+                        case "mordent", "inverted-mordent" -> shows(MarkFamily.MORDENT);
+                        case "turn", "inverted-turn" -> shows(MarkFamily.TURN);
+                        default -> true;
+                    };
+                }
+                default -> true;
+            };
+        }
+    }
+
+    public TabStyle(double distance, boolean reversed, boolean onLines, boolean linesThrough,
+                    boolean numbers, boolean showRests, boolean stemsDown, boolean stemsThrough,
+                    boolean stemless, Minim minim, FretFont font, Durations durations) {
+        this(distance, reversed, onLines, linesThrough, numbers, showRests, stemsDown, stemsThrough,
+                stemless, minim, font, durations, Visibility.ALL);
+    }
 
     /** Rhythm signs above the strings are independent of the ordinary stems. */
     public enum DurationFace { MODERN, FRENCH, ITALIAN }
@@ -149,6 +215,7 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
         java.util.Objects.requireNonNull(minim);
         java.util.Objects.requireNonNull(font);
         java.util.Objects.requireNonNull(durations);
+        java.util.Objects.requireNonNull(visibility);
         if (!Double.isFinite(distance) || distance <= 0)
             throw new IllegalArgumentException("Invalid tablature line distance");
     }
@@ -162,7 +229,7 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
                     case 1 -> Minim.SHORT;
                     case 2 -> Minim.SLASHED;
                     default -> Minim.NONE;
-                }, FretFont.nativeScore(type, styles), Durations.nativeScore(type));
+                }, FretFont.nativeScore(type, styles), Durations.nativeScore(type), Visibility.nativeScore(type, styles));
     }
 
     // Native stemsDown controls detached stems. Through-stems follow

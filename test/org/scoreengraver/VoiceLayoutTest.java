@@ -10,6 +10,7 @@ import static org.scoreengraver.TestScores.*;
 final class VoiceLayoutTest {
     static void run() throws Exception {
         voices();
+        overlappingVoiceFlags();
         restPlacement();
         dotAppearance();
         wideDotClearance();
@@ -87,6 +88,42 @@ final class VoiceLayoutTest {
                 .map(Scene.Curve.class::cast).toList();
         check(ties.size() == 2 && ties.stream().allMatch(c -> Math.abs(c.leftLift()) <= .32 * (c.endX() - c.x())),
                 "gentle short tie continuations");
+    }
+
+    private static void overlappingVoiceFlags() throws Exception {
+        String note = "<note><pitch><step>%s</step>%s<octave>4</octave></pitch>"
+                + "<duration>%d</duration><voice>%d</voice><type>%s</type>%s</note>";
+        String backup = "<backup><duration>%d</duration></backup>";
+        String begin = "<measure><attributes><divisions>4</divisions></attributes>";
+        String headConflict = begin + note.formatted("F", "", 2, 1, "eighth", "") + backup.formatted(2)
+                + note.formatted("F", "", 4, 2, "quarter", "") + backup.formatted(4)
+                + note.formatted("F", "", 8, 3, "half", "") + "</measure>";
+        var heads = Layout.engrave(parse(headConflict), 100);
+        var flag = heads.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.flag())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(heads.anchors().get(2).headX() - .6 > VoicePlan.flagRight(flag),
+                "an eighth flag clears a displaced half-note head of another voice");
+        String dotConflict = begin + note.formatted("G", "<alter>1</alter>", 6, 1, "quarter", "<dot/><accidental>sharp</accidental>")
+                + backup.formatted(6) + note.formatted("F", "<alter>-1</alter>", 4, 2, "quarter", "<accidental>flat</accidental>")
+                + backup.formatted(4) + note.formatted("G", "", 2, 3, "eighth", "") + "</measure>";
+        var dots = Layout.engrave(parse(dotConflict), 100);
+        var dot = dots.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe1e7)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        var laterFlag = dots.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.flag())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(dot.x() > VoicePlan.flagRight(laterFlag), "an aligned augmentation dot clears a neighboring isolated flag");
+        for (String third : List.of("A", "F")) {
+            String signConflict = begin + note.formatted("A", "<alter>1</alter>", 6, 1, "quarter", "<dot/><accidental>sharp</accidental>")
+                    + backup.formatted(6) + note.formatted("A", "<alter>-1</alter>", 4, 2, "quarter", "<accidental>flat</accidental>")
+                    + backup.formatted(4) + note.formatted(third, "", 2, 3, "eighth", "") + "</measure>";
+            var scene = Layout.engrave(parse(signConflict), 100);
+            var sharp = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe262)
+                    .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+            var freeFlag = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.flag())
+                    .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+            check(freeFlag.x() > sharp.x() + Accidental.inkWidth(sharp.code()) * sharp.scale()
+                    || VoicePlan.flagRight(freeFlag) < sharp.x(), "split-unison accidental and flag retain separate horizontal positions");
+        }
     }
 
     private static void restPlacement() throws Exception {

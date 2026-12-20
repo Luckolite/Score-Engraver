@@ -179,7 +179,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 138,118/138,118 matched | Counts by staff row, height and size class in 164 comparable files |
 | MuseScore horizontal placement | 0.2335% mean absolute difference, 0.1432% median | Measured as a fraction of staff width across 138,118 matched noteheads |
-| MuseScore staff placement | 0.571 staff spaces mean absolute difference | 6,534 staff rows across 160 aligned scores |
+| MuseScore staff placement | 0.471 staff spaces mean absolute difference, 0.212 median | 6,534 staff rows across 160 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
 Two scores differ in overall symbol counts. MuseScore's MusicXML import

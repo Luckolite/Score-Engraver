@@ -17,6 +17,7 @@ final class SystemSpacingTest {
         nativeSpacingControls();
         legacyVerticalSpacing();
         writtenEnsembleSpacing();
+        zeroVerticalFill();
         flagClearance();
         lineEnding();
     }
@@ -92,10 +93,15 @@ final class SystemSpacingTest {
     }
 
     private static Score writtenEnsemble(int staves, int rows, boolean braced) throws Exception {
+        return writtenEnsemble(staves, rows, braced, "");
+    }
+
+    private static Score writtenEnsemble(int staves, int rows, boolean braced, String styles) throws Exception {
         String note = "<Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
         String line = "<Measure><voice>" + note + "</voice>%s</Measure>";
         String lineBreak = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
-        var definition = new StringBuilder("<museScore version='4.70'><Score>");
+        var definition = new StringBuilder("<museScore version='4.70'><Score><Style>")
+                .append(styles).append("</Style>");
         if (braced) definition.append("<Part>");
         for (int staff = 1; staff <= staves; staff++) {
             if (!braced) definition.append("<Part>");
@@ -136,6 +142,27 @@ final class SystemSpacingTest {
             check(Math.abs(staff - (braced ? 6.5 : 8.114)) < .2, "weighted inner staff spread");
             check(Math.abs(system - (braced ? 22.704 : 20.284)) < .5, "weighted system spread and brace cap");
         }
+    }
+
+    private static void zeroVerticalFill() throws Exception {
+        Score zero = writtenEnsemble(2, 3, false, "<maxPageFillSpread>0</maxPageFillSpread>");
+        Score fixed = writtenEnsemble(2, 3, false, "<enableVerticalSpread>0</enableVerticalSpread>");
+        check(zero.paper().spacing().spread() && zero.paper().spacing().fill() == 0
+                && !fixed.paper().spacing().spread(), "zero spread allowance is distinct from disabled spread");
+        for (Score score : List.of(zero, fixed)) {
+            var page = Layout.pages(score, score.paper()).get(0).scene();
+            var rules = Scene.leaves(page.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                    .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+            double staff = rules.get(5) - rules.get(4), system = rules.get(10) - rules.get(9);
+            check(Math.abs(staff - (score == zero ? 3.614 : 6.5)) < .15
+                    && Math.abs(system - (score == zero ? 9.033 : 15)) < .5,
+                    "zero fill keeps measured minimum gaps without disabling vertical spread");
+        }
+        Score solo = writtenEnsemble(1, 3, false, "<maxPageFillSpread>0</maxPageFillSpread>");
+        var page = Layout.pages(solo, solo.paper()).get(0).scene();
+        var rules = Scene.leaves(page.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        check(Math.abs(rules.get(5) - rules.get(4) - 8.5) < 1e-6, "no solo system spread allowance");
     }
 
     private static void lineEnding() throws Exception {
