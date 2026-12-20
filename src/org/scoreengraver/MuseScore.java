@@ -43,6 +43,7 @@ final class MuseScore {
         var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
         double cueScale = spacing(styles, "smallNoteMag", .1, 2, NoteSize.DEFAULT_CUE);
         double clefScale = spacing(styles, "smallClefMag", .1, 2, Clef.DEFAULT_CHANGE_SCALE);
+        var meterStyle = MeterStyle.nativeScore(styles);
         double smallStaff = .7;
         for (Element s : children(styles, "Style")) smallStaff = decimal(s, "smallStaffMag", smallStaff);
         int division = number(score, "Division", 480);
@@ -69,6 +70,7 @@ final class MuseScore {
             state.track.defaults = courtesy;
             state.track.firstTabOnly = firstTabOnly;
             state.track.clefScale = clefScale;
+            state.track.meterStyle(meterStyle);
             state.concert = concert;
             state.keyNaturals = keyNaturals;
             state.changes = changes.get(staff);
@@ -101,7 +103,8 @@ final class MuseScore {
                 Element instrument = instruments.isEmpty() ? part : instruments.get(0);
                 state.initialInstrument = Instrument.read(instrument, percussion);
                 state.changes = changes.get(part);
-                if (state.initialInstrument.drums() != null) state.track.clef(Time.ZERO, clef("PERC"));
+                if (state.initialInstrument.drums() != null && (defaultClef == null || !defaultClef.percussion()))
+                    state.track.clef(Time.ZERO, Clef.percussion(false));
             }
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, null)) {
@@ -377,7 +380,8 @@ final class MuseScore {
 
     private static Clef clef(String type) throws SAXException {
         return switch (type) {
-            case "PERC", "PERC2" -> Clef.of("percussion", 3, 0);
+            case "PERC", "PERC2" -> Clef.percussion(type.equals("PERC2"));
+            case "C4_8VB" -> Clef.of("C", 4, -1);
             case "TAB", "TAB4" -> Clef.of(type, 5, 0);
             case "G", "G8va", "G8vb", "G15ma", "G15mb", "F", "F8va", "F8vb", "F15ma", "F15mb" ->
                     Clef.of(type.substring(0, 1), type.startsWith("G") ? 2 : 4, switch (type.substring(1)) {

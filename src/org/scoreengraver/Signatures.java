@@ -185,12 +185,14 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     /** A hidden clef leaves the key and meter in their shared system columns. */
     static final class Header {
         private final Signatures[] signs;
+        private final SystemLayout.HeaderSpacing spacing;
         private boolean hasClef;
         private double late;
 
         Header(Score score, int first, java.util.BitSet opening) {
             // During line breaking the set of printed staves is not yet known.
             signs = new Signatures[score.staves().size()];
+            spacing = score.systemLayout().openingRules().spacing();
             for (int staff = 0; staff < signs.length; staff++) {
                 Signatures sign = signs[staff] = start(score, staff, first);
                 if (opening == null || opening.get(staff)) hasClef |= sign.clef();
@@ -204,13 +206,18 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         double width(int staff) {
             Signatures s = at(staff);
             double space = s.width() - s.lateWidth();
-            if (s.clef() || !s.meter() && s.keyWidth() == 0) return space;
-            return space + (hasClef ? CLEF_COLUMN : .68);
+            boolean key = s.keyWidth() > 0;
+            if (!s.clef()) {
+                if (!s.meter() && !key) return space;
+                space += hasClef ? CLEF_COLUMN : .68;
+            }
+            if (s.meter()) return space + spacing.timeShift(hasClef, key);
+            return space + (key ? spacing.keyShift(hasClef) : spacing.clefShift());
         }
 
         void draw(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
             Signatures s = at(staff);
-            s.drawHeader(ink, left, top, rule, multiple, hasClef);
+            s.drawHeader(ink, left, top, rule, multiple, hasClef, spacing);
             s.drawLateClef(ink, late, top);
         }
     }
@@ -266,23 +273,33 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
-    private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef) {
+    private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef,
+                            SystemLayout.HeaderSpacing spacing) {
         double edge = left + (rule ? .18 : 0);
         double origin = edge + .75;
-        if (clef()) placeClef(ink, origin, top);
+        if (clef()) placeClef(ink, origin + spacing.clefShift(), top);
         boolean soloTreble = !multiple && current.clef().glyph() == 0xe050;
         double keyLeft = hasClef ? origin + (soloTreble ? 3.31 : 3.41) : edge + .5;
-        drawKey(ink, keyLeft, top);
+        drawKey(ink, keyLeft + spacing.keyShift(hasClef), top);
         if (!meter()) return;
         double meterLeft;
         if (keyWidth() == 0) {
-            double tabAdvance = current.clef().compactTab() ? 2.12 : 2.7;
-            meterLeft = !hasClef ? edge + .6 : origin + (tab && !multiple ? tabAdvance : soloTreble ? 3.58 : 3.6);
+            if (!hasClef) meterLeft = edge + .6;
+            else if (multiple) meterLeft = origin + 3.6;
+            else meterLeft = origin + switch (current.clef().glyph()) {
+                case 0xe050 -> 3.58;
+                case 0xe069 -> 2.38;
+                case 0xe06a -> 2.19;
+                case 0xe06d -> 2.7;
+                case 0xe06e -> 2.12;
+                default -> 3.6;
+            };
         } else if (current.fifths() != 0 && cancellations() == 0) {
             boolean sharp = current.fifths() > 0;
             meterLeft = keyLeft + (Math.abs(current.fifths()) - 1) * (sharp ? 1.1 : 1.11)
                     + (sharp ? 1.92 : 1.76);
         } else meterLeft = keyLeft + keyWidth() + .75;
+        meterLeft += spacing.timeShift(hasClef, keyWidth() > 0);
         MeterLayout.draw(ink, current.meter(), meterLeft - .6, top + height / 2);
     }
 

@@ -13,8 +13,15 @@ final class DiagramPainter {
         double left = box.x() - frame.gridWidth() / 2;
         double padding = DegreeStack.padding(box.stacks());
         double top = box.top() + frame.gridTop(box.name()) + 2 * padding;
-        if (!box.name().isBlank())
-            HarmonyLayout.draw(pen, box.name(), box.x(), box.top() + HarmonyLayout.ASCENT + padding, Align.CENTER, box.stacks());
+        if (!box.name().isBlank()) {
+            Align align = frame.legend().chordAlign();
+            double anchor = switch (align) {
+                case LEFT -> left;
+                case CENTER -> box.x();
+                case RIGHT -> left + frame.gridWidth();
+            };
+            HarmonyLayout.draw(pen, box.name(), anchor, box.top() + HarmonyLayout.ASCENT + padding, align, box.stacks());
+        }
         // Only the board, its number and fingering follow diagram magnification.
         if (frame.scale() != 1) {
             pen.scale(left, top, frame.scale());
@@ -52,8 +59,9 @@ final class DiagramPainter {
             double y = row == 0 ? top : top + frame.nutInset() + row * frame.geometry().fretGap();
             pen.segment(left - .04, y, right + .04, y, row == 0 ? frame.topRule() : .08);
         }
+        double markerY = top - frame.markerOffset();
         for (int i = 0; i < frame.markers().size(); i++) {
-            double x = left + i * frame.geometry().stringGap(), y = top - frame.markerOffset();
+            double x = left + i * frame.geometry().stringGap(), y = markerY;
             pen.segment(x, top, x, bottom, .08);
             double radius = frame.markerRadius();
             switch (frame.markers().get(i)) {
@@ -71,9 +79,7 @@ final class DiagramPainter {
                 case NONE -> { }
             }
         }
-        for (Barre b : frame.barres())
-            capsule(pen, left + b.left() * frame.geometry().stringGap(), left + b.right() * frame.geometry().stringGap(),
-                    top + frame.fretCenter(b.fret()), frame.geometry().dotDiameter() * .425, true);
+        if (!frame.barres().isEmpty()) barres(pen, frame, left, top);
         for (Dot d : frame.dots()) {
             double x = left + d.string() * frame.geometry().stringGap();
             double y = top + frame.fretCenter(d.fret());
@@ -107,6 +113,45 @@ final class DiagramPainter {
                 }
             }
         }
+    }
+
+    private static void barres(Drawing pen, FretDiagram frame, double left, double top) {
+        Geometry g = frame.geometry();
+        int[] stopped = g.barreSlur() ? new int[frame.markers().size()] : null;
+        for (Barre b : frame.barres()) {
+            double x = left + b.left() * g.stringGap(), end = left + b.right() * g.stringGap();
+            double y = top + frame.fretCenter(b.fret());
+            if (stopped == null) {
+                capsule(pen, x, end, y, g.dotDiameter() * g.barreLineWidth() / 2, true);
+                continue;
+            }
+            for (int i = b.left(); i <= b.right(); i++) stopped[i] = Math.max(stopped[i], b.fret());
+            double edge = b.fret() == 1 ? top - frame.topRule() / 2 : y - g.fretGap() / 2 - .04;
+            arch(pen, x, end, edge - .12);
+        }
+        if (stopped == null) return;
+        // The arch replaces the band. Give each covered string its own stop
+        // unless the player is already fretting that string separately.
+        for (Dot dot : frame.dots()) stopped[dot.string()] = 0;
+        for (int i = 0; i < stopped.length; i++) {
+            if (stopped[i] == 0) continue;
+            double x = left + i * g.stringGap();
+            capsule(pen, x, x, top + frame.fretCenter(stopped[i]), g.dotDiameter() / 2, true);
+        }
+    }
+
+    private static void arch(Drawing pen, double left, double right, double y) {
+        double inset = Math.min(.16, (right - left) * .14);
+        left += inset;
+        right -= inset;
+        double span = right - left, rise = Math.min(.46, span * .55);
+        double inner = rise * .52;
+        pen.begin("BarreSlur", .02, true, false);
+        pen.move(left, y);
+        pen.cubic(left + span * .2, y - rise, right - span * .2, y - rise, right, y);
+        pen.cubic(right - span * .2, y - inner, left + span * .2, y - inner, left, y);
+        pen.close();
+        pen.end();
     }
 
     // A barre is a dot extended horizontally between two string centers.

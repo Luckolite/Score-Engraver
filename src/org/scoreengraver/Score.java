@@ -310,12 +310,15 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Clef scaledChange(double scale) {
             return scale == changeScale ? this : new Clef(bottomStep, glyph, line, hidden, repeat, scale);
         }
-        boolean percussion() { return glyph == 0xe069; }
+        boolean percussion() { return glyph == 0xe069 || glyph == 0xe06a; }
+        static Clef percussion(boolean alternate) {
+            return new Clef(DrumMap.CENTER - 4, alternate ? 0xe06a : 0xe069, 3);
+        }
         boolean tablature() { return glyph == 0xe06d || compactTab(); }
         boolean compactTab() { return glyph == 0xe06e; }
         static Clef of(String sign, int line, int octave) {
             if (sign.equals("none")) return of("G", 2, 0).hide();
-            if (sign.equals("percussion")) return new Clef(DrumMap.CENTER - 4, 0xe069, 3);
+            if (sign.equals("percussion")) return percussion(false);
             int reference = switch (sign) {
                 case "G" -> 32;
                 case "F" -> 24;
@@ -349,7 +352,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum MeterSeparator { NONE, HORIZONTAL, DIAGONAL, VERTICAL, ADJACENT }
 
     public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
-                        MeterSeparator separator, MeterLabel label, boolean hidden, AlternateMeter alternate) {
+                        MeterSeparator separator, MeterLabel label, boolean hidden, AlternateMeter alternate,
+                        MeterStyle style) {
+        public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
+                     MeterSeparator separator, MeterLabel label, boolean hidden, AlternateMeter alternate) {
+            this(beats, unit, symbol, groups, parts, separator, label, hidden, alternate, MeterStyle.DEFAULT);
+        }
         public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
                      MeterSeparator separator, MeterLabel label) {
             this(beats, unit, symbol, groups, parts, separator, label, false, null);
@@ -371,6 +379,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public Meter {
             if (beats < 1 || unit < 1) throw new IllegalArgumentException("Invalid meter");
             java.util.Objects.requireNonNull(separator);
+            java.util.Objects.requireNonNull(style);
             if (label != null && (!parts.isEmpty() || separator != MeterSeparator.NONE
                     || symbol != (label.lower().isEmpty() ? MeterSymbol.SINGLE_NUMBER : MeterSymbol.NUMERIC)))
                 throw new IllegalArgumentException("Incompatible meter label");

@@ -19,13 +19,14 @@ final class ClefDisplayTest {
                 List.of(44, 16, 4, 32, 17, 32, 20, 16));
 
         StringBuilder nativeXml = new StringBuilder("<museScore><Score><Staff id='1'>");
-        for (String type : List.of("G15ma", "G15mb", "F15mb", "F15ma", "G1", "F3", "F5"))
+        for (String type : List.of("G15ma", "G15mb", "F15mb", "F15ma", "G1", "F3", "F5", "C4_8VB"))
             nativeXml.append("<Measure><voice><Clef><concertClefType>").append(type)
                     .append("</concertClefType></Clef><Rest><durationType>measure</durationType></Rest></voice></Measure>");
         nativeXml.append("</Staff></Score></museScore>");
         expect(MuseScore.read(Xml.parse(stream(nativeXml.toString())), null),
-                List.of(0xe054, 0xe051, 0xe063, 0xe066, 0xe050, 0xe062, 0xe062),
-                List.of(44, 16, 4, 32, 32, 20, 16));
+                List.of(0xe054, 0xe051, 0xe063, 0xe066, 0xe050, 0xe062, 0xe062, 0xe05d),
+                List.of(44, 16, 4, 32, 32, 20, 16, 15));
+        percussionClefs();
 
         String notes = "<note><pitch><step>F</step><alter>1</alter><octave>3</octave></pitch>"
                 + "<duration>4</duration><type>whole</type></note>";
@@ -114,6 +115,29 @@ final class ClefDisplayTest {
         if (signs.size() != 2 || signs.get(0).scale() != scale || signs.get(1).scale() != 1)
             throw new AssertionError("Courtesy scale leaked into the next system " + signs);
         return signs.get(0);
+    }
+
+    private static void percussionClefs() throws Exception {
+        String xml = """
+                <museScore><Score><Part><Staff id="1"><StaffType group="percussion"><lines>1</lines></StaffType>
+                <defaultClef>%s</defaultClef></Staff></Part><Staff id="1"><Measure><voice>%s
+                <KeySig><concertKey>1</concertKey></KeySig><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        for (String type : List.of("PERC", "PERC2")) for (boolean explicit : List.of(false, true)) {
+            String change = explicit ? "<Clef><concertClefType>" + type + "</concertClefType></Clef>" : "";
+            Score score = MuseScore.read(Xml.parse(stream(xml.formatted(explicit ? "PERC" : type, change))), null);
+            var bar = score.staves().get(0).get(0);
+            boolean alternate = type.equals("PERC2");
+            var signs = Layout.engrave(score, 100).ink().stream().filter(Glyph.class::isInstance)
+                    .map(Glyph.class::cast).toList();
+            var clef = signs.stream().filter(g -> g.clefWidth() > 0).findFirst().orElseThrow();
+            var meter = signs.stream().filter(g -> g.code() == 0xe084).findFirst().orElseThrow();
+            if (bar.lines() != 1 || clef.code() != (alternate ? 0xe06a : 0xe069)
+                    || (clef.reach(-1) > 1.8) != alternate || signs.stream().anyMatch(g -> g.code() == 0xe262)
+                    || Math.abs(meter.x() - clef.x() - (alternate ? 2.19 : 2.38)) > .05)
+                throw new AssertionError("Percussion sign, staff lines or meter position changed");
+        }
     }
 
     private static void compactTab() throws Exception {

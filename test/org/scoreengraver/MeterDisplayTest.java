@@ -39,6 +39,7 @@ final class MeterDisplayTest {
         }
 
         inheritedVisibility();
+        nativeStyle();
         Meter hidden = read("<time print-object='no'><beats>5</beats><beat-type>8</beat-type></time>");
         check(hidden.hidden() && hidden.duration().equals(new Time(5, 2)), "invisible fraction still controls time");
         check(draw(hidden).size() == 1, "only the opening clef is visible");
@@ -56,6 +57,34 @@ final class MeterDisplayTest {
         var shortBeat = draw(read("<time symbol='note'><beats>3</beats><beat-type>1024</beat-type></time>"));
         check(shortBeat.stream().anyMatch(i -> i instanceof Scene.Glyph g && g.code() == 0xecb6
                 && g.y() + 6.98 * g.scale() <= 4.001), "shortest flag fits inside the staff");
+    }
+
+    private static void nativeStyle() throws Exception {
+        String xml = """
+                <museScore><Score><Style><timeSigNormalScale w="1.5" h="1.25"/>
+                <timeSigNormalNumDist>0.6</timeSigNormalNumDist><timeSigNormalY>1</timeSigNormalY>
+                </Style><Staff id="1"><Measure><voice><TimeSig><sigN>12</sigN><sigD>8</sigD></TimeSig>
+                <Rest><durationType>measure</durationType></Rest></voice>
+                <LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>
+                <Measure><voice><TimeSig><subtype>1</subtype><sigN>4</sigN><sigD>4</sigD></TimeSig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var bars = score.staves().get(0);
+        Meter first = bars.get(0).opening().meter();
+        check(first.duration().equals(new Time(6, 1)) && bars.get(1).events().get(0).duration().equals(new Time(4, 1)),
+                "meter dimensions must leave musical time unchanged");
+        var ink = draw(first).stream().filter(i -> i instanceof Scene.Glyph g && g.code() >= 0xe080)
+                .map(Scene.Glyph.class::cast).toList();
+        check(ink.size() == 3 && ink.get(0).y() == 1.375 && ink.get(2).y() == 4.625
+                && Math.abs(ink.get(1).x() - ink.get(0).x() - 1.34 * 1.5) < .001,
+                "scaled row separation, offset and number advances");
+        check(Math.abs(MeterLayout.width(first) - 1.4 - (1.34 + 1.78) * 1.5) < .001,
+                "reserve the scaled number width without scaling the side bearings");
+        var common = Layout.engrave(score, 110).ink().stream().filter(i -> i instanceof Scene.Glyph g
+                && g.code() == 0xe08a).map(Scene.Glyph.class::cast).toList();
+        check(common.size() == 2 && common.stream().allMatch(g -> g.scale() == 1.5 && g.verticalScale() == 1.25),
+                "style applies to meter changes and courtesy signs across a break");
     }
 
     private static void inheritedVisibility() throws Exception {

@@ -9,14 +9,20 @@ final class MeterLayout {
     private MeterLayout() {}
 
     static double width(Meter meter) {
-        double width = 1.4 + bodyWidth(meter);
+        double width = bodyWidth(meter);
         var alt = meter.alternate();
-        if (alt == null) return width;
-        return width + before(alt.relation()) + bodyWidth(alt.meter()) + after(alt.relation());
+        if (alt != null) width += before(alt.relation()) + bodyWidth(alt.meter()) + after(alt.relation());
+        return 1.4 + width * meter.style().width();
     }
 
     static void draw(List<Ink> ink, Meter meter, double x, double middle) {
         x += .6;
+        int first = ink.size();
+        notation(ink, meter, x, middle);
+        if (meter.style() != MeterStyle.DEFAULT) meter.style().apply(ink, first, x, middle);
+    }
+
+    private static void notation(List<Ink> ink, Meter meter, double x, double middle) {
         body(ink, meter, x, middle);
         var alt = meter.alternate();
         if (alt == null) return;

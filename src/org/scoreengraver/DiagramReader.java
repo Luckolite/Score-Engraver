@@ -64,9 +64,9 @@ final class DiagramReader {
     }
 
     record Defaults(int strings, int rows, boolean horizontal, boolean right, String suffix, double scale,
-                    boolean nut, boolean below, Geometry geometry) {
+                    boolean nut, boolean below, Geometry geometry, Scene.Align chordAlign) {
         Defaults(int strings, int rows, boolean horizontal) {
-            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT);
+            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT, Scene.Align.CENTER);
         }
 
         static Defaults read(Element root) {
@@ -80,7 +80,14 @@ final class DiagramReader {
                         new Geometry(decimal(style, "fretStringSpacing", Geometry.DEFAULT.stringGap()),
                                 decimal(style, "fretFretSpacing", Geometry.DEFAULT.fretGap()),
                                 decimal(style, "fretDotSpatiumSize", Geometry.DEFAULT.dotDiameter()),
-                                decimal(style, "fretNutThickness", Geometry.DEFAULT.nutWidth())));
+                                decimal(style, "fretNutThickness", Geometry.DEFAULT.nutWidth()),
+                                decimal(style, "barreLineWidth", Geometry.DEFAULT.barreLineWidth()),
+                                number(style, "barreAppearanceSlur", 0) != 0),
+                        switch (text(style, "chordAlignmentToFretboard")) {
+                            case "left" -> Scene.Align.LEFT;
+                            case "right" -> Scene.Align.RIGHT;
+                            default -> Scene.Align.CENTER;
+                        });
             return new Defaults(6, 4, false);
         }
     }
@@ -128,7 +135,7 @@ final class DiagramReader {
         }
         String label = reader.first == 1 ? "" : reader.first + defaults.suffix;
         return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal),
-                new Legend(label, defaults.right, "x"), decimal(item, "mag", defaults.scale),
+                new Legend(label, defaults.right, "x", defaults.chordAlign), decimal(item, "mag", defaults.scale),
                 number(item, "showNut", defaults.nut ? 1 : 0) != 0, defaults.geometry);
     }
 

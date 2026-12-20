@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -126,11 +127,13 @@ final class Expressions {
         if (octave != null) octave = new Shift(left, "", octave.below);
         items.sort(Comparator.comparingDouble(Located::x)
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
+        BitSet instrumentRows = null;
         for (Located item : items) {
             Mark mark = item.direction.mark();
-            if (mark == INSTRUMENT_SYMBOL)
-                InstrumentDirection.draw(item, ink, ranges, left, right, top, height);
-            else if (mark == BREATH)
+            if (mark == INSTRUMENT_SYMBOL) {
+                if (instrumentRows == null) instrumentRows = new BitSet();
+                InstrumentDirection.draw(item, ink, ranges, instrumentRows, left, right, top, height);
+            } else if (mark == BREATH)
                 Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
             else if (mark == LEGATO || mark == OPEN_STRING || mark == FINGERING || mark == BOW
                     || mark == STRING_TECHNIQUE || Fermata.isHold(mark))
@@ -153,6 +156,7 @@ final class Expressions {
             if (!figures.continues()) figures = null;
         }
         Dynamic above = null, below = null;
+        BitSet cueRows = null;
         open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true, null));
         for (int index = 0; index < items.size(); index++) {
             Located item = items.get(index);
@@ -219,7 +223,8 @@ final class Expressions {
                         x = Math.max(1, Math.min(anchor - width / 2 < left ? anchor - width : anchor - width / 2,
                                 right - width));
                     }
-                    double edge = edge(ranges, x, x + width, d.below(), top, height);
+                    boolean cue = !framed && (d.mark() == WORDS || d.mark() == EXPRESSION);
+                    double edge = edge(ranges, x, x + width, d.below(), top, height, cue ? cueRows : null);
                     if (d.mark() == REHEARSAL && x < left)
                         edge = d.below() ? Math.max(edge, top + height + HEADER_PADDING)
                                 : Math.min(edge, top - HEADER_PADDING);
@@ -240,9 +245,18 @@ final class Expressions {
                     double depth = InstrumentDirection.descent(d.value());
                     double leading = Math.max(Math.max(2.35, 1.25 * size), beatHeight + Math.max(.7, depth));
                     double span = (lines.size() - 1) * leading;
+                    double ascent = switch (d.mark()) {
+                        case TEMPO -> 2.75;
+                        case HARMONY -> HarmonyLayout.ASCENT;
+                        default -> Math.max(1.65, .8 * size);
+                    };
+                    double padding = DegreeStack.padding(d.stacks());
+                    double rise = padding + Math.max(ascent, beatHeight);
+                    double drop = padding + span + Math.max(.65, Math.max(depth, .25 * size));
+                    if (cue && cueRows != null)
+                        edge = cueEdge(ranges, cueRows, x, x + width, d.below(), edge, rise + drop, d.below() ? .4 : .35);
                     double y = d.below() ? edge + Math.max(2.05, Math.max(.8 * size, beatHeight) + .4)
                             : edge - Math.max(1, Math.max(depth, .25 * size) + .35) - span;
-                    double padding = DegreeStack.padding(d.stacks());
                     y += d.below() ? padding : -padding;
                     if (!rows.isEmpty()) {
                         ink.add(new Label(d.mark(), d.content(), x, y, d.style(), lines, leading));
@@ -251,12 +265,11 @@ final class Expressions {
                             if (!lines.get(i).value().isBlank())
                                 ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style(), List.of(), 0, d.stacks()));
                     }
-                    double ascent = switch (d.mark()) {
-                        case TEMPO -> 2.75;
-                        case HARMONY -> HarmonyLayout.ASCENT;
-                        default -> Math.max(1.65, .8 * size);
-                    };
-                    ranges.add(new Range(x - .25, x + width + .25, y - padding - Math.max(ascent, beatHeight), y + padding + span + Math.max(.65, Math.max(depth, .25 * size))));
+                    if (cue) {
+                        if (cueRows == null) cueRows = new BitSet();
+                        cueRows.set(ranges.size());
+                    }
+                    ranges.add(new Range(x - .25, x + width + .25, y - rise, y + drop));
                 }
             }
         }
@@ -342,10 +355,42 @@ final class Expressions {
     }
 
     static double edge(List<Range> ranges, double x, double end, boolean below, double top, double height) {
+        return edge(ranges, x, end, below, top, height, null);
+    }
+
+    static double edge(List<Range> ranges, double x, double end, boolean below,
+                       double top, double height, BitSet skip) {
         double edge = below ? top + height : top;
-        for (Range range : ranges) {
-            if (!range.intersects(x, end)) continue;
+        for (int i = 0; i < ranges.size(); i++) {
+            Range range = ranges.get(i);
+            if (!range.intersects(x, end) || skip != null && skip.get(i)) continue;
             edge = below ? Math.max(edge, range.bottom) : Math.min(edge, range.top);
+        }
+        return edge;
+    }
+
+    // Stagger overlapping cues. An earlier cue can sit farther from the staff
+    // than necessary at this onset, leaving a usable row closer to the notes.
+    static double cueEdge(List<Range> ranges, BitSet rows, double x, double end,
+                          boolean below, double edge, double extent, double gap) {
+        // Reserve the baseline gap on both sides of a candidate row.
+        double required = extent + 2 * gap - 1e-8;
+        int retry = -1;
+        for (int i = rows.nextSetBit(0); i >= 0; i = rows.nextSetBit(i + 1)) {
+            Range range = ranges.get(i);
+            double next = below ? range.bottom : range.top;
+            if (!range.intersects(x, end) || (below ? next <= edge : next >= edge)) continue;
+            double distance = below ? range.top - edge : edge - range.bottom;
+            if (distance >= required) {
+                if (retry < 0) retry = i;
+                continue;
+            }
+            edge = next;
+            // Only farther rows previously skipped could now overlap.
+            if (retry >= 0) {
+                i = retry - 1;
+                retry = -1;
+            }
         }
         return edge;
     }

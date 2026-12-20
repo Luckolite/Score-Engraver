@@ -6,6 +6,7 @@ import static org.scoreengraver.Score.*;
 
 final class DirectionWrapTest {
     static void run() {
+        staggeredCues();
         var marks = new Expressions();
         var ink = new ArrayList<Scene.Ink>();
         marks.reserveNumber(5, 3, 20, 1);
@@ -44,6 +45,46 @@ final class DirectionWrapTest {
         var manual = place(new Direction(Time.ZERO, Mark.WORDS, "Play softly\nthen fade", false), 37);
         require(manual.size() == 2 && manual.get(1).y() > manual.get(0).y());
         require(place(new Direction(Time.ZERO, Mark.EXPRESSION, "morendo", true), 23).get(0).rows().isEmpty());
+    }
+
+    private static void staggeredCues() {
+        for (boolean below : new boolean[]{false, true}) {
+            var marks = new Expressions();
+            var ink = new ArrayList<Scene.Ink>();
+            // Every cue overlaps its neighbour but clears the next one along.
+            for (int i = 0; i < 20; i++)
+                marks.add(new Direction(Time.ZERO, i % 2 == 0 ? Mark.WORDS : Mark.EXPRESSION,
+                        "cue " + i, below), 4 + 4 * i);
+            marks.finish(ink, 0, 2, 96, 20, 4, 100);
+            var labels = ink.stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+            require(labels.size() == 20);
+            double near = labels.get(0).y(), far = labels.get(1).y();
+            require(below ? near > 24 && far > near + 2.5 : near < 20 && far < near - 2.5);
+            for (int i = 2; i < labels.size(); i++)
+                require(Math.abs(labels.get(i).y() - labels.get(i % 2).y()) < .001);
+
+            // A stem pushes the first cue out. The second can fit inside it,
+            // but a third crossing both must clear the outer cue again.
+            ink.clear();
+            ink.add(new Scene.Line(4, 17.35, 4, 26.7, .15));
+            for (int i = 0; i < 3; i++)
+                marks.add(new Direction(Time.ZERO, Mark.WORDS, "cue " + i, below), i == 0 ? 4 : 7);
+            marks.finish(ink, 0, 2, 40, 20, 4, 50);
+            var staggered = ink.stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+            require(Math.abs(staggered.get(0).y() - far) < .001 && Math.abs(staggered.get(1).y() - near) < .001);
+            require(below ? staggered.get(2).y() > far + 2.5 : staggered.get(2).y() < far - 2.5);
+
+            // Same-onset cues still need separate rows outside the staff ink.
+            ink.clear();
+            ink.add(new Scene.Line(4, 16, 4, 28, .15));
+            for (int i = 0; i < 3; i++) marks.add(new Direction(Time.ZERO, Mark.WORDS, "cue " + i, below), 4);
+            marks.finish(ink, 0, 2, 40, 20, 4, 50);
+            double previous = below ? 28 : 16;
+            for (var part : ink) if (part instanceof Scene.Label label) {
+                require(below ? label.y() > previous + 1 : label.y() <= previous - 1);
+                previous = label.y();
+            }
+        }
     }
 
     private static List<Scene.Label> place(Direction d, double right) {

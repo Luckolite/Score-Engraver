@@ -25,6 +25,7 @@ final class InstrumentDirectionTest {
     }
 
     static void run() throws Exception {
+        denseSymbols();
         var scene = Layout.engrave(ScoreFiles.read(Path.of("examples/instrument-directions.musicxml")), 145);
         harp(scene);
         var marks = glyphs(scene);
@@ -103,5 +104,26 @@ final class InstrumentDirectionTest {
         var scene = Layout.engrave(score, 85);
         if (glyphs(scene).stream().anyMatch(g -> g.code() >= 0xe680 && g.code() <= 0xe683))
             throw new AssertionError("Unexpected pedal diagram for written changes");
+    }
+
+    private static void denseSymbols() {
+        for (boolean below : new boolean[]{false, true}) {
+            var expressions = new Expressions();
+            var ink = new java.util.ArrayList<Ink>();
+            for (int i = 0; i < 20; i++)
+                expressions.add(new Score.Direction(Score.Time.ZERO, Score.Mark.INSTRUMENT_SYMBOL,
+                        "pictXyl", below), 8 + i * 2.8);
+            expressions.add(new Score.Direction(Score.Time.ZERO, Score.Mark.WORDS, "cue", below), 9);
+            expressions.finish(ink, 0, 0, 78, 20, 4, 85);
+            var signs = ink.stream().filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+            if (signs.size() != 20 || signs.stream().map(Glyph::y).distinct().count() != 2)
+                throw new AssertionError("Dense instrument cues should alternate rows " + signs);
+            double inner = signs.get(0).y(), outer = signs.get(1).y();
+            if (below ? inner < 26 || outer < inner + 2.9 : inner > 19.6 || outer > inner - 2.9)
+                throw new AssertionError("Instrument cue clearance");
+            var cue = ink.stream().filter(Label.class::isInstance).map(Label.class::cast).findFirst().orElseThrow();
+            if (below ? cue.y() <= outer + 1 : cue.y() >= outer - 2.5)
+                throw new AssertionError("Text must still clear instrument signs");
+        }
     }
 }

@@ -160,7 +160,8 @@ final class Harmony {
                 : number(item, "rootCase", 0) == 1;
         boolean lowerBass = defaults.automatic() ? defaults.bassLower() : number(item, "bassCase", 0) == 1;
         int root = number(info, "root", -2);
-        int bassTpc = number(info, "bass", -2);
+        // Older direct Harmony records spell the slash-bass field "base".
+        int bassTpc = number(info, nested.isEmpty() && !has(info, "bass") ? "base" : "bass", -2);
         if ((root >= -1 || bassTpc >= -1) && "2".equals(text(item, "harmonyType")))
             numbers.add(new Nashville(result.size(), root, name, bassTpc));
         String bass = nativePitch(bassTpc, lowerBass);

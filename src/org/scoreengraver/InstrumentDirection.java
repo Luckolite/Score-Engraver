@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,7 @@ final class InstrumentDirection {
 
     static {
         Percussion.register(SYMBOLS);
+        Fingering.register(SYMBOLS);
         StringTechnique.SIGNS.forEach((name, s) -> SYMBOLS.put(name,
                 new Symbol(s.code(), s.width(), s.ascent() + s.descent(), s.descent(), s.left())));
         ranks("RH3", 0xe8a0, "Piccolo Clarinet UpperTremolo8 LowerTremolo8 Bassoon Oboe Violin ImitationMusette "
@@ -70,6 +72,8 @@ final class InstrumentDirection {
 
     // Keep inline signs meaningful when copying a cue from the PDF.
     static String caption(int code) {
+        String finger = Fingering.caption(code);
+        if (finger != null) return finger;
         return switch (NAMES.get(code)) {
             case "pictXyl" -> "xylophone";
             case "pictMar" -> "marimba";
@@ -185,7 +189,7 @@ final class InstrumentDirection {
         return value.equals("-------") ? "" : "harp:" + value;
     }
 
-    static void draw(Located item, List<Ink> ink, List<Range> ranges,
+    static void draw(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
                      double left, double right, double top, double height) {
         var direction = item.direction();
         String key = direction.value();
@@ -197,8 +201,10 @@ final class InstrumentDirection {
         double width = harp ? 8 : accordion ? 3.13 : symbol.width * scale;
         double depth = harp ? 3 : accordion ? 3.13 : symbol.height * scale;
         double x = Math.max(left, Math.min(right - width, item.x() - width / 2));
-        double limit = edge(ranges, x - .2, x + width + .2, direction.below(), top, height);
-        double y = direction.below() ? limit + .55 + depth : limit - .55;
+        double gap = .55;
+        double limit = edge(ranges, x - .2, x + width + .2, direction.below(), top, height, rows);
+        limit = cueEdge(ranges, rows, x - .2, x + width + .2, direction.below(), limit, depth, gap);
+        double y = direction.below() ? limit + gap + depth : limit - gap;
         if (harp) {
             ink.add(new Glyph(0xe683, x + 3, y, 1));
             for (int i = 0; i < 7; i++) {
@@ -215,6 +221,7 @@ final class InstrumentDirection {
                 }
             }
         } else ink.add(new Glyph(symbol.code, x - symbol.left * scale, y - symbol.descent * scale, scale));
+        rows.set(ranges.size());
         ranges.add(new Range(x - .15, x + width + .15, y - depth, y));
     }
 }

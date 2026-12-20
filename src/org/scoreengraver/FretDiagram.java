@@ -6,12 +6,17 @@ import java.util.List;
 public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
                           boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry) {
     /** Board measurements in staff spaces, before applying local magnification. */
-    public record Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth) {
+    public record Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth,
+                           double barreLineWidth, boolean barreSlur) {
         static final Geometry DEFAULT = new Geometry(.78, .91, .58, .27);
+
+        public Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth) {
+            this(stringGap, fretGap, dotDiameter, nutWidth, .85, false);
+        }
 
         public Geometry {
             if (!(stringGap > 0 && fretGap > 0 && dotDiameter > 0 && nutWidth >= 0
-                    && Double.isFinite(stringGap + fretGap + dotDiameter + nutWidth)))
+                    && barreLineWidth >= 0 && Double.isFinite(stringGap + fretGap + dotDiameter + nutWidth + barreLineWidth)))
                 throw new IllegalArgumentException("Invalid diagram measurements");
         }
     }
@@ -27,10 +32,15 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
 
     /** Display-only text is separate from the fret used to locate dots and barres. */
-    public record Legend(String position, boolean right, String unplayed) {
+    public record Legend(String position, boolean right, String unplayed, Scene.Align chordAlign) {
+        public Legend(String position, boolean right, String unplayed) {
+            this(position, right, unplayed, Scene.Align.CENTER);
+        }
+
         public Legend {
             java.util.Objects.requireNonNull(position);
             java.util.Objects.requireNonNull(unplayed);
+            java.util.Objects.requireNonNull(chordAlign);
         }
 
         static Legend standard(int firstFret) {
@@ -79,7 +89,10 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     double fretSpan() { return nutInset() + rows * geometry.fretGap; }
     double fretCenter(int row) { return nutInset() + (row - .5) * geometry.fretGap; }
     double markerRadius() { return Math.max(.1, .4 * geometry.stringGap - .05); }
-    double markerOffset() { return Math.max(.65, topRule() / 2 + markerRadius() + .19); }
+    double markerOffset() {
+        double gap = geometry.barreSlur && barres.stream().anyMatch(b -> b.fret == 1) ? .62 : .19;
+        return Math.max(.65, topRule() / 2 + markerRadius() + gap);
+    }
     double gridWidth() { return scale * (horizontal ? fretSpan() : stringSpan()); }
     double gridHeight() { return scale * (horizontal ? stringSpan() : fretSpan()); }
     private boolean fingered() { return dots.stream().anyMatch(d -> !d.finger.isBlank()); }
@@ -98,7 +111,11 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     double halfWidth(String name) { return halfWidth(name, List.of()); }
     double halfWidth(String name, List<DegreeStack> stacks) {
-        return Math.max(gridWidth() / 2 + sideBearing() * scale, HarmonyLayout.width(name, stacks) / 2);
+        double half = gridWidth() / 2;
+        double width = HarmonyLayout.width(name, stacks);
+        // An edge-aligned name can extend past the opposite end of the board.
+        double overhang = legend.chordAlign == Scene.Align.CENTER ? width / 2 : width - half;
+        return Math.max(half + sideBearing() * scale, overhang);
     }
     double gridTop(String name) {
         double above = !horizontal ? markerOffset() + markerRadius() + .32 : legend.right && !legend.position.isBlank() ? 1.65 : .5;

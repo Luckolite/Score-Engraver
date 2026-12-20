@@ -75,25 +75,45 @@ final class StaffLayoutTest {
             check(a.get(2).top() - a.get(1).top() == 11, "brace retains preferred gap");
         }
 
+        // Facing stems leave room within the rule gap. Changing only the
+        // native ink clearance should enlarge it only when that room runs out.
+        String facing = """
+                <museScore><Score><Style><staffDistance>6.5</staffDistance>
+                <minVerticalDistance>%s</minVerticalDistance></Style>
+                <Staff id="1"><Measure><voice><Chord><StemDirection>down</StemDirection>
+                <durationType>quarter</durationType><Note><pitch>60</pitch></Note>
+                </Chord></voice></Measure></Staff>
+                <Staff id="2"><Measure><voice><Chord><StemDirection>up</StemDirection>
+                <durationType>quarter</durationType><Note><pitch>74</pitch></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        for (double clearance : new double[]{.5, 1, 2}) {
+            var source = nativeScore(facing.formatted(clearance));
+            var anchors = Layout.pages(source, source.paper()).get(0).scene().anchors();
+            double gap = anchors.get(1).top() - anchors.get(0).top() - 4;
+            check(gap == Math.max(6.5, 5.5 + clearance), "independent staff and ink spacing " + gap);
+        }
         var upper = new Skyline(100, 0, 4);
         var lower = new Skyline(100, 10, 14);
+        check(upper.staffShift(lower, 0, .5) == -4, "written page clearance");
         upper.note(8, 10, 6.5, 0, 4);
         lower.note(8, 10, 7.5, 10, 14);
-        check(upper.staffShift(lower, 0) == -3.5, "normal clearance within a written page");
+        check(upper.staffShift(lower, 0, 1) == -3.5, "one-space clearance below the ledger threshold");
         upper.note(8, 10, 7, 0, 4);
-        check(upper.staffShift(lower, 0) == -2.5, "third ledger line below upper staff");
+        check(upper.staffShift(lower, 0, .5) == -2.5, "third ledger line below upper staff");
+        check(upper.staffShift(lower, 0, 3) == -1.5, "preserve larger authored ink clearance");
         upper = new Skyline(100, 0, 4);
         lower.note(8, 10, 7, 10, 14);
-        check(upper.staffShift(lower, 0) == -2.5 && upper.staffShift(lower, 1.5) == -4,
+        check(upper.staffShift(lower, 0, 1) == -2.5 && upper.staffShift(lower, 1.5, .5) == -4,
                 "third ledger line above lower staff and compression floor");
         upper.include(40, 50, 0, 9);
-        check(upper.staffShift(lower, 0) == .75, "remote ledger does not push distant text down");
+        check(upper.staffShift(lower, 0, 1) == .75, "remote ledger does not push distant text down");
         var fragment = new Skyline(100, 10, 14);
         fragment.note(44, 46, 7, 10, 14);
         lower.merge(fragment);
-        check(upper.staffShift(lower, 0) == 1.75, "merged ledger retains local clearance");
+        check(upper.staffShift(lower, 0, 1) == 1.75, "merged ledger retains local clearance");
         lower.move(1.75);
-        check(upper.staffShift(lower, 0) == 0, "clearance accounts for staff movement");
+        check(upper.staffShift(lower, 0, 1) == 0, "clearance accounts for staff movement");
 
         String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
         String style = "<staffDistance>9</staffDistance><akkoladeDistance>7</akkoladeDistance>"

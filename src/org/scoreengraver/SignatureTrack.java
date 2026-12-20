@@ -55,9 +55,17 @@ final class SignatureTrack {
         change(time).key = printKey || value.hidden() ? value : new KeySignature(value.fifths(), value.naturals(),
                 value.cancelled(), value.steps(), true, value.octaves());
     }
+    void meterStyle(MeterStyle style) {
+        if (style != MeterStyle.DEFAULT) meter(Time.ZERO, current.meter(), style);
+    }
     void meter(Time time, Meter value) {
-        change(time).meter = printMeter || value.hidden() ? value : new Meter(value.beats(), value.unit(),
-                value.symbol(), value.groups(), value.parts(), value.separator(), value.label(), true, value.alternate());
+        meter(time, value, openingMeter().style());
+    }
+    private void meter(Time time, Meter value, MeterStyle style) {
+        boolean hidden = !printMeter || value.hidden();
+        change(time).meter = hidden == value.hidden() && style == value.style() ? value
+                : new Meter(value.beats(), value.unit(), value.symbol(), value.groups(), value.parts(),
+                        value.separator(), value.label(), hidden, value.alternate(), style);
     }
 
     void afterBarline(Time time, boolean after) { change(time).afterBarline = after; }

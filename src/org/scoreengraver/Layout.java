@@ -218,7 +218,7 @@ public final class Layout {
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
                 double factor = score.systemLayout().staffSize(staff, first);
-                double clearance = 2 - tighten;
+                double clearance = fixedPages ? .5 : 2 - tighten;
                 if (staff > leading && occupied.get(staff)) {
                     Double gap = score.systemLayout().staffGap(first, staff);
                     int above = occupied.previousSetBit(staff - 1);
@@ -230,9 +230,9 @@ public final class Layout {
                     else if (spacing != null) {
                         double reduction = adjustment == null ? 0 : adjustment.reduction();
                         gap = spacing.gap(braced, Math.max(tighten, reduction));
-                        // The header reserves two spaces above and below each staff.
-                        // Narrow pairs can use this padding up to the ink clearance floor.
-                        clearance = Math.max(spacing.clearance(), Math.min(clearance, gap - 2 * Expressions.HEADER_PADDING));
+                        // The rule gap and the minimum distance between facing ink
+                        // are independent. The skyline already includes the header.
+                        clearance = spacing.clearance();
                     }
                     if (flexible && adjustment != null && adjustment.ordinaryFloor() > 0)
                         gap = Math.max(gap == null ? 0 : gap, adjustment.ordinaryFloor());
@@ -374,8 +374,7 @@ public final class Layout {
                 }
                 double needed;
                 if (staff == leading) needed = previousBottom + 4 - edge;
-                else if (fixedPages) needed = previous.staffShift(skyline, tighten);
-                else needed = clearance - previous.separation(skyline);
+                else needed = previous.staffShift(skyline, tighten, clearance);
                 // On compressed pages even sixteenth-space rounding can add a page.
                 // Keep exact clearance when moving the complete staff and its anchors.
                 needed = Math.max(needed, cross.clearance(staff, tops, sections));

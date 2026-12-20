@@ -14,6 +14,7 @@ final class FingeringTest {
     }
 
     static void run() throws Exception {
+        explicitSigns();
         var study = Layout.engrave(ScoreFiles.read(Path.of("examples/fingering.musicxml")), 100);
         var labels = fingers(study);
         var expected = List.of("1⁀2", "(4)", "3", "5‿3", "0", "p", "2", "i", "m", "a");
@@ -50,5 +51,30 @@ final class FingeringTest {
                 """;
         var chord = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), 70);
         if (fingers(chord).size() != 2) throw new AssertionError("Unexpected chord fingering or hidden string");
+    }
+
+    private static void explicitSigns() throws Exception {
+        String xml = """
+                <museScore><Score><Staff><Measure><voice>
+                <StaffText><text>on <sym>guitarString10</sym></text></StaffText>
+                <Chord><durationType>quarter</durationType><Note><pitch>65</pitch>
+                  <Fingering><text><sym>fingering2Italic</sym></text></Fingering>
+                  <Symbol><name>fingeringQLower</name></Symbol>
+                </Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch>
+                  <Fingering><style>string_number</style><text><sym>guitarString13</sym></text></Fingering>
+                  <Fingering><text>[7/9]</text></Fingering>
+                </Note></Chord></voice></Measure></Staff></Score></museScore>""";
+        var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var scene = Layout.engrave(MuseScore.read(root, null), 88);
+        var labels = fingers(scene);
+        if (labels.stream().noneMatch(l -> l.value().equals("13") && l.style().enclosure().visible()))
+            throw new AssertionError("String number must have one circle " + labels);
+        var svg = Svg.render(scene, new byte[0]);
+        for (int code : new int[] {0xe84a, 0xed82, 0xed8e, 0xed2a, 0xed25, 0xed2e, 0xed27, 0xed2b})
+            if (!svg.contains("&#" + code + ";")) throw new AssertionError("Explicit fingering " + code);
+        if (!Metronome.unicode("\ued82").equals("2") || !Metronome.unicode("\ue84a").equals("10")
+                || !Metronome.unicode("\ued8e").equals("q"))
+            throw new AssertionError("Text equivalents for explicit fingering symbols");
     }
 }

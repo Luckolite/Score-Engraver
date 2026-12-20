@@ -20,10 +20,11 @@ final class HarmonyLayout {
     // A number chart may join the root and extension (e.g. 57).
     // Restrict adjacent digits to chord intervals to keep unrelated numbers intact.
     private static final Pattern CHORD = Pattern.compile(
-            "([A-Ga-g][♭♯]?: )?([A-Ga-g]|[♭♯]{0,3}[1-7](?=(?:[245679]|11|13)?(?:[^0-9/]|/[A-Ga-g]|$)))"
+            "([A-Ga-g][♭♯]?: )?([♭♯]{0,2}[A-Ga-g]|[♭♯]{0,3}[1-7]"
+            + "(?=(?:[245679]|11|13)?(?:[^0-9/]|/[♭♯]{0,2}[A-Ga-g]|$)))"
             + "([♭♯#b]{0,2})(maj|min|dim|aug|sus|m|M|ø|°|△|[-+])?"
             + "((?:add|omit|no|maj|sus|alt|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
-            + "(?:/([A-Ga-g])([♭♯#b]{0,2}))?");
+            + "(?:(/| on )([♭♯]{0,2}[A-Ga-g])([♭♯#b]{0,2}))?");
     private static final Pattern NUMERIC_BASS = Pattern.compile("([♭♯]{0,3}[1-7][^/]*)/([1-7])([♭♯]{0,3})");
     private static final Type ROOT = new Type(Face.SANS, 2.15, false, false);
     private static final Type ALTER = new Type(Face.SANS, 1.85, false, false);
@@ -118,11 +119,21 @@ final class HarmonyLayout {
             width = right + (framed ? .57 : .14);
         }
 
+        private void pitch(String name, String suffix) {
+            int start = name.length() - 1;
+            if (start > 0) add(name.substring(0, start), ALTER, .32);
+            add(name.substring(start), ROOT, 0);
+            add(suffix, ALTER, .32);
+        }
+
         void chord(String name) {
             if (name.isEmpty()) return;
             if (name.startsWith("/") && CHORD.matcher(name.substring(1)).matches()) {
                 slash();
                 name = name.substring(1);
+            } else if (name.startsWith(" on ") && CHORD.matcher(name.substring(4)).matches()) {
+                add(" on ", QUALITY, 0);
+                name = name.substring(4);
             }
             var numeric = name.indexOf('/') >= 0 ? NUMERIC_BASS.matcher(name) : null;
             boolean numbered = numeric != null && numeric.matches();
@@ -134,18 +145,16 @@ final class HarmonyLayout {
                 return;
             }
             add(chord.group(1), QUALITY, 0);
-            add(chord.group(2), ROOT, 0);
-            add(chord.group(3), ALTER, .32);
+            pitch(chord.group(2), chord.group(3));
             add(chord.group(4), QUALITY, 0);
             add(chord.group(5), EXTENSION, .66);
             if (numbered) {
                 slash();
-                add(numeric.group(2), ROOT, 0);
-                add(numeric.group(3), ALTER, .32);
+                pitch(numeric.group(2), numeric.group(3));
             } else if (chord.group(6) != null) {
-                slash();
-                add(chord.group(6), ROOT, 0);
-                add(chord.group(7), ALTER, .32);
+                if (chord.group(6).equals("/")) slash();
+                else add(chord.group(6), QUALITY, 0);
+                pitch(chord.group(7), chord.group(8));
             }
         }
     }

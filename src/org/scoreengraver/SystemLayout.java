@@ -12,8 +12,48 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
                            Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
                            StaffSpacers spacers, OpeningRules openingRules) {
+    /** Left bearings and spaces between the clef, key and time signature. */
+    public record HeaderSpacing(double clef, double key, double time, double clefKey, double clefTime, double keyTime) {
+        static final HeaderSpacing DEFAULT = new HeaderSpacing(.75, .5, .63, .75, 1, 1);
+
+        public HeaderSpacing {
+            if (!(clef >= 0 && key >= 0 && time >= 0 && clefKey >= 0 && clefTime >= 0 && keyTime >= 0)
+                    || !Double.isFinite(clef + key + time + clefKey + clefTime + keyTime))
+                throw new IllegalArgumentException("Invalid signature spacing");
+        }
+
+        static HeaderSpacing nativeScore(Element style) {
+            return new HeaderSpacing(distance(style, "clefLeftMargin", DEFAULT.clef),
+                    distance(style, "keysigLeftMargin", DEFAULT.key), distance(style, "timesigLeftMargin", DEFAULT.time),
+                    distance(style, "clefKeyDistance", DEFAULT.clefKey), distance(style, "clefTimesigDistance", DEFAULT.clefTime),
+                    distance(style, "keyTimesigDistance", DEFAULT.keyTime));
+        }
+
+        private static double distance(Element style, String name, double fallback) {
+            double value = decimal(style, name, fallback);
+            return Double.isFinite(value) && value >= 0 ? value : fallback;
+        }
+
+        // Preserve the glyph-specific optical bearings of the default layout.
+        double clefShift() { return clef - DEFAULT.clef; }
+        double keyShift(boolean hasClef) {
+            return hasClef ? clefShift() + (clefKey - DEFAULT.clefKey) : key - DEFAULT.key;
+        }
+        double timeShift(boolean hasClef, boolean hasKey) {
+            if (hasKey) return keyShift(hasClef) + (keyTime - DEFAULT.keyTime);
+            return hasClef ? clefShift() + (clefTime - DEFAULT.clefTime) : time - DEFAULT.time;
+        }
+    }
+
     /** Start rules depend on the printed staves. Repeat settings affect inherited signs only. */
-    public record OpeningRules(boolean single, boolean multiple, boolean repeatClef, boolean repeatKey) {
+    public record OpeningRules(boolean single, boolean multiple, boolean repeatClef, boolean repeatKey,
+                               HeaderSpacing spacing) {
+        public OpeningRules {
+            java.util.Objects.requireNonNull(spacing);
+        }
+        public OpeningRules(boolean single, boolean multiple, boolean repeatClef, boolean repeatKey) {
+            this(single, multiple, repeatClef, repeatKey, HeaderSpacing.DEFAULT);
+        }
         public OpeningRules(boolean single, boolean multiple) { this(single, multiple, true, true); }
         static final OpeningRules DEFAULT = new OpeningRules(false, true);
 
@@ -21,7 +61,8 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             for (Element style : children(styles, "Style"))
                 return new OpeningRules(number(style, "startBarlineSingle", 0) != 0,
                         number(style, "startBarlineMultiple", 1) != 0,
-                        number(style, "genClef", 1) != 0, number(style, "genKeysig", 1) != 0);
+                        number(style, "genClef", 1) != 0, number(style, "genKeysig", 1) != 0,
+                        HeaderSpacing.nativeScore(style));
             return DEFAULT;
         }
 

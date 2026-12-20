@@ -173,7 +173,7 @@ At default settings, three scores needed extra page turns. Combining [staff fitt
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore staff placement | 0.955 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
+| MuseScore staff placement | 0.624 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,

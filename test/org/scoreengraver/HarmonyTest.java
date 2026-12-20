@@ -74,11 +74,25 @@ public final class HarmonyTest {
                 <degree><degree-value symbol="major">7</degree-value><degree-alter>0</degree-alter>
                   <degree-type>alter</degree-type></degree>
                 """);
-        check("B♭m7 on ♯F", """
+        var namedBass = check("B♭m7 on ♯F", """
                 <root><root-step text="B♭">B</root-step><root-alter print-object="no">-1</root-alter></root>
                 <kind text="m7">minor-seventh</kind><inversion>2</inversion>
                 <bass><bass-separator> on </bass-separator><bass-step>F</bass-step><bass-alter location="left">1</bass-alter></bass>
                 """);
+        if (!namedBass.stream().map(Element::getTextContent).toList().equals(List.of("B", "♭", "m", "7", " on ", "♯", "F")))
+            throw new AssertionError("Authored bass separator or accidental order");
+        var prefixed = check("♭Cm7/♯F", """
+                <root><root-step>C</root-step><root-alter location="left">-1</root-alter></root>
+                <kind>minor-seventh</kind>
+                <bass><bass-step>F</bass-step><bass-alter location="left">1</bass-alter></bass>
+                """);
+        if (prefixed.size() != 7) throw new AssertionError("Leading accidentals must stay separate");
+        double baseline = Double.parseDouble(prefixed.get(1).getAttribute("y"));
+        for (var run : prefixed) {
+            boolean raised = List.of("♭", "♯", "7").contains(run.getTextContent());
+            if ((Double.parseDouble(run.getAttribute("y")) < baseline) != raised)
+                throw new AssertionError("Accidental or extension baseline");
+        }
         check("♭VII6", """
                 <numeral><numeral-root text="VII">7</numeral-root><numeral-alter>-1</numeral-alter></numeral>
                 <kind>major</kind><inversion text="6">1</inversion>
@@ -101,11 +115,13 @@ public final class HarmonyTest {
         denseChart();
         diagramLegend();
         diagramShapes();
+        barreStyles();
+        diagramAlignment();
         nativeDiagramStyle();
         nativeNumbers();
         nativeSides("", List.of("V7"));
         nativeSides("<harmonyPlacement>1</harmonyPlacement><romanNumeralPlacement>0</romanNumeralPlacement>"
-                + "<nashvilleNumberPlacement>1</nashvilleNumberPlacement>", List.of("C", "57"));
+                + "<nashvilleNumberPlacement>1</nashvilleNumberPlacement>", List.of("C/F", "57"));
         nativeSpelling("", List.of("F♭♭m7/G", "Cmaj7/F♭♭", "N.C."));
         nativeSpelling("<automaticCapitalization>0</automaticCapitalization>", List.of("f♭♭m7/G", "Cmaj7/f♭♭", "N.C."));
         nativeSpelling("<lowerCaseMinorChords>1</lowerCaseMinorChords><lowerCaseBassNotes>1</lowerCaseBassNotes>",
@@ -147,7 +163,7 @@ public final class HarmonyTest {
     private static void nativeSides(String style, List<String> below) throws Exception {
         String source = """
                 <museScore version="4.00"><Score><Style>%s</Style><Staff><Measure><voice>
-                  <Harmony><root>14</root></Harmony><Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><root>14</root><base>15</base><bass>13</bass></Harmony><Rest><durationType>quarter</durationType></Rest>
                   <Harmony><harmonyType>1</harmonyType><name>V7</name></Harmony>
                   <Rest><durationType>quarter</durationType></Rest>
                   <Harmony><harmonyType>2</harmonyType><name>57</name></Harmony>
@@ -171,7 +187,7 @@ public final class HarmonyTest {
                   <Harmony><rootCase>1</rootCase><bassCase>2</bassCase><harmonyInfo>
                     <root>-1</root><name>m7</name><bass>15</bass>
                   </harmonyInfo></Harmony><Rest><durationType>quarter</durationType></Rest>
-                  <Harmony><root>14</root><name>maj7</name><bass>-1</bass><bassCase>1</bassCase></Harmony>
+                  <Harmony><root>14</root><name>maj7</name><base>-1</base><bassCase>1</bassCase></Harmony>
                   <Rest><durationType>quarter</durationType></Rest>
                   <Harmony><name>N.C.</name></Harmony><Rest><durationType>half</durationType></Rest>
                 </voice></Measure></Staff></Score></museScore>
@@ -218,6 +234,53 @@ public final class HarmonyTest {
         var svg = Svg.render(scene, new byte[0]);
         if (!svg.contains("scale(1.5)") || !svg.contains(">5fr.</text>") || !box.frame().legend().right())
             throw new AssertionError("Right-hand fret legend and magnification");
+    }
+
+    private static void diagramAlignment() throws Exception {
+        String name = "Cmaj7/G";
+        double width = HarmonyLayout.width(name, List.of());
+        for (var align : Scene.Align.values()) {
+            String input = """
+                    <Score><Style><chordAlignmentToFretboard>%s</chordAlignmentToFretboard><fretMag>1.25</fretMag></Style>
+                      <FretDiagram><strings>4</strings></FretDiagram>
+                    </Score>
+                    """.formatted(align.name().toLowerCase(java.util.Locale.ROOT));
+            var root = Xml.parse(new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)));
+            var frame = DiagramReader.nativeItem(Xml.children(root, "FretDiagram").get(0), DiagramReader.Defaults.read(root));
+            var scene = new Scene(30, 20, List.of(new Scene.Diagram(15, 1, name, frame)), List.of());
+            var svg = Xml.parse(new ByteArrayInputStream(Svg.render(scene, new byte[0]).getBytes(StandardCharsets.UTF_8)));
+            double left = Double.parseDouble(Xml.children(svg, "text").get(0).getAttribute("x"));
+            double expected = 15 - switch (align) {
+                case LEFT -> frame.gridWidth() / 2;
+                case CENTER -> width / 2;
+                case RIGHT -> width - frame.gridWidth() / 2;
+            };
+            double reach = Math.max(15 - left, left + width - 15);
+            if (Math.abs(left - expected) > 1e-6 || frame.halfWidth(name) < reach - 1e-6)
+                throw new AssertionError("Diagram name extent: " + align);
+        }
+    }
+
+    private static void barreStyles() throws Exception {
+        String input = """
+                <Score><Style><barreLineWidth>0.45</barreLineWidth><barreAppearanceSlur>%d</barreAppearanceSlur></Style>
+                  <FretDiagram><fretDiagram>
+                    <string no="2"><dot fret="3">square</dot></string>
+                    <barre start="1" end="4">1</barre>
+                  </fretDiagram></FretDiagram>
+                </Score>
+                """;
+        for (int slur = 0; slur <= 1; slur++) {
+            var root = Xml.parse(new ByteArrayInputStream(input.formatted(slur).getBytes(StandardCharsets.UTF_8)));
+            var frame = DiagramReader.nativeItem(Xml.children(root, "FretDiagram").get(0), DiagramReader.Defaults.read(root));
+            var scene = new Scene(20, 20, List.of(new Scene.Diagram(10, 1, "", frame)), List.of());
+            var svg = Svg.render(scene, new byte[0]);
+            // Four covered strings, one with its own square stop at a higher fret.
+            if (frame.geometry().barreLineWidth() != .45 || svg.contains("BarreSlur") != (slur == 1)
+                    || svg.split("FretDiagram").length - 1 != (slur == 1 ? 3 : 1)
+                    || !svg.contains("FretSquare"))
+                throw new AssertionError("Barre appearance and implied stops");
+        }
     }
 
     private static void diagramShapes() throws Exception {

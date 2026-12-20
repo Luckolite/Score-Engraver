@@ -23,10 +23,9 @@ final class Skyline {
 
     // A third-ledger note can sit halfway between the staves. Keep its
     // wider clearance local so it cannot enlarge a distant text gap.
-    double staffShift(Skyline next, double tighten) {
-        double normal = Math.max(.5, 1 - tighten);
-        if (ledgers == null && next.ledgers == null) return normal - separation(next);
-        double wide = Math.max(.5, 2 - tighten);
+    double staffShift(Skyline next, double tighten, double normal) {
+        double wide = 2 - tighten;
+        if (normal >= wide || ledgers == null && next.ledgers == null) return normal - separation(next);
         double shift = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < COLUMNS; i++) {
             boolean ledger = ledgers != null && (ledgers[i] & LOW) != 0

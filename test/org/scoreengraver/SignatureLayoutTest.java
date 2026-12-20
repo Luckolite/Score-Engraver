@@ -14,6 +14,7 @@ final class SignatureLayoutTest {
         staffSigns();
         staffBarlines();
         hiddenClefSpace();
+        headerSpacing();
         clefSide();
         courtesySignatures();
         boundarySignatures();
@@ -89,6 +90,31 @@ final class SignatureLayoutTest {
             double dots = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044)
                     .mapToDouble(op -> ((Scene.Glyph) op).x()).max().orElseThrow();
             check(bass.x() > dots + .4, "clef clears forward repeat dots");
+        }
+    }
+
+    private static void headerSpacing() throws Exception {
+        String xml = """
+                <museScore><Score><Style>%s</Style><Part>
+                <Staff id="1"><StaffType group="pitched"><clef>%d</clef></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice><KeySig><concertKey>%d</concertKey></KeySig>
+                <TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig><Rest><durationType>measure</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String style = """
+                <clefLeftMargin>1</clefLeftMargin><keysigLeftMargin>1</keysigLeftMargin>
+                <timesigLeftMargin>1.5</timesigLeftMargin><clefKeyDistance>1</clefKeyDistance>
+                <clefTimesigDistance>2</clefTimesigDistance><keyTimesigDistance>2</keyTimesigDistance>
+                """;
+        for (int clef : List.of(0, 1)) for (int key : List.of(0, 2)) {
+            var base = nativeScore(xml.formatted("", clef, key));
+            var spaced = nativeScore(xml.formatted(style, clef, key));
+            double advance = key != 0 ? 1.5 : clef != 0 ? 1.25 : .87;
+            double delta = firstMeterX(Layout.engrave(spaced, 110)) - firstMeterX(Layout.engrave(base, 110));
+            double reserved = new Signatures.Header(spaced, 0, null).width(0)
+                    - new Signatures.Header(base, 0, null).width(0);
+            check(Math.abs(delta - advance) < .001 && Math.abs(reserved - advance) < .001,
+                    "header spacing reserves only the margin and distances between printed signs");
         }
     }
 

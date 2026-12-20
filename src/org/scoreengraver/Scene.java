@@ -196,6 +196,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xe050, 0xe051, 0xe052, 0xe053, 0xe054, 0xe05c, 0xe05d,
                         0xe062, 0xe063, 0xe064, 0xe065, 0xe066 -> 2.8;
                 case 0xe069 -> 1.53;
+                case 0xe06a -> 1.25;
                 case 0xe06d -> 1.65;
                 case 0xe06e -> 1.11;
                 default -> 0;
@@ -213,6 +214,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xe063, 0xe064 -> side < 0 ? 1.05 : 2.98;
                 case 0xe065, 0xe066 -> side < 0 ? 1.98 : 2.54;
                 case 0xe069 -> 1;
+                case 0xe06a -> side < 0 ? 1.85 : 1.86;
                 case 0xe06d -> side < 0 ? 3.06 : 3;
                 case 0xe06e -> side < 0 ? 2.02 : 2.04;
                 default -> .8;
@@ -246,6 +248,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 return extent * scale;
             }
             // Flags hang towards the head. Extra strokes extend beyond the stem tip.
+            if (code >= 0xe080 && code <= 0xe09f) return .8 * verticalScale;
             if (!flag()) return .8 * scale;
             int inward = (code & 1) == 0 ? 1 : -1;
             int level = (code - 0xe240) / 2;

@@ -234,10 +234,11 @@ A single system stays at the top because there are no gaps to expand.
 Balanced spacing skips those pages when looking for a previous gap. A single-page
 score uses natural spacing. Written distances and ink clearance still take priority.
 
-On scores with written page turns and no native staff spacing style, the layout
-reserves one space between adjacent staff envelopes inside each system. A note
-reaching the third ledger line toward the other staff increases that allowance
-to two spaces. Tight pages can still compress to preserve a written turn.
+Native scores set the preferred distance between staff lines separately from
+the minimum clearance between marks. On pages with written turns and no native
+spacing style, the layout reserves half a space between facing marks. Notes at
+the third ledger line or farther toward the other staff request at least two
+spaces locally. Tight pages can still compress to preserve a written turn.
 
 ### Final system width
 
@@ -359,6 +360,8 @@ and `Svg.render(scene, font)`.
   2/4 + 3/8 and 3/8 + 2/4. MuseScore 4.7.5 imported only the
   final fraction of each signature. Native meter labels can use numeric rows,
   addition, multiplication, parentheses, common fractions and common or cut time.
+  Native time signatures also retain independent horizontal and vertical
+  scaling, row separation and vertical offset.
   Unsupported text falls back to the stored meter. MusicXML single-number, note and dotted-note
   symbols and all five fraction separators are shown in the
   [meter display example](../examples/meter-display.musicxml). These
@@ -573,6 +576,8 @@ and `Svg.render(scene, font)`.
   numbers in SVG and PDF. MuseScore diagrams inherit the score's
   `fretOrientation` unless a diagram specifies its own `orientation`.
   Horizontal grids place the nut on the left and keep labels upright.
+  Native diagrams preserve straight or arched barres, their width and the
+  alignment of the chord name against the left, center or right of the grid.
   See [the four-chord example](../examples/frames.musicxml).
 * Tuplets keeps MusicXML sounding durations separate from printed ratios and
   scales native notes by each enclosing group's ratio. TupletLayout joins
@@ -837,6 +842,8 @@ and `Svg.render(scene, font)`.
   with boundary whitespace or explicit whitespace preservation are treated
   as one phrase unless the next word has its own position. SVG and PDF
   retain bold, italic and size changes. Expressions preserves explicit line breaks.
+  Adjacent staff directions can reuse a row once the preceding label clears.
+  Instrument symbols use the same spacing rule in a separate set of rows.
   Long, unframed single-line directions near the right edge wrap at word boundaries
   to keep the first line close to its beat. A wrapped Scene.Label retains its
   original content and stores the display rows and line spacing separately.
