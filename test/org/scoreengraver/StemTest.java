@@ -49,6 +49,10 @@ final class StemTest {
 
     static void run(Path file) throws Exception {
         beamClearance();
+        Glyph highClef = new Glyph(0xe053, 0, 0, .75);
+        near(highClef.clefWidth(), 2.1);
+        near(highClef.reach(-1), 5.28 * .75);
+        near(new Glyph(0xe052, 0, 0, .75).reach(1), 3.52 * .75);
         var ledgers = new LedgerLines();
         ledgers.add(4, 3, 5, -1, 1);
         ledgers.add(2.4, 1.4, 3.4, -1, 1);

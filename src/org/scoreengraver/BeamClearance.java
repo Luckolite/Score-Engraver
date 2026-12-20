@@ -21,26 +21,11 @@ record BeamClearance(double x, double endX, double top, double bottom) {
     }
 
     private static BeamClearance bounds(Glyph g) {
-        if (g.noteAccidental()) {
-            double gap = .14 * g.scale();
-            return new BeamClearance(g.x(), g.x() + Accidental.advance(g.code()) * g.scale(),
-                    g.y() - g.reach(-1) - gap, g.y() + g.reach(1) + gap);
-        }
-        return switch (g.code()) {
-            case 0xe050 -> clef(g, 4.40, 2.64);
-            case 0xe052 -> clef(g, 4.40, 3.52);
-            case 0xe053 -> clef(g, 5.28, 2.64);
-            case 0xe05c -> clef(g, 2.03, 2.03);
-            case 0xe062 -> clef(g, 1.05, 2.54);
-            case 0xe064 -> clef(g, 1.05, 2.98);
-            case 0xe065 -> clef(g, 1.98, 2.54);
-            default -> null;
-        };
-    }
-
-    private static BeamClearance clef(Glyph g, double ascent, double descent) {
-        return new BeamClearance(g.x(), g.x() + 2.8 * g.scale(),
-                g.y() - (ascent + .14) * g.scale(), g.y() + (descent + .14) * g.scale());
+        double width = g.noteAccidental() ? Accidental.advance(g.code()) * g.scale() : g.clefWidth();
+        if (width == 0) return null;
+        double gap = .14 * g.scale();
+        return new BeamClearance(g.x(), g.x() + width,
+                g.y() - g.reach(-1) - gap, g.y() + g.reach(1) + gap);
     }
 
     static double fit(List<Ink> ink, List<BeamClearance> signs, int strips, int sign) {

@@ -889,8 +889,8 @@ public final class Layout {
                         ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, .11));
                     }
                     if (section == first) Signatures.start(score, staff, first).draw(ink, left / factor, top);
-                    if (stop == end) plan.trailer.warning(ink, bars, end, plan.right, top, factor);
                     int inkStart = ink.size();
+                    if (stop == end) plan.trailer.warning(ink, bars, end, plan.right, top, factor);
                     var tuplets = new TupletLayout();
                     for (int i = section; i < stop; i++) {
                         Grid grid = grids.get(i);

@@ -153,7 +153,29 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
 
         boolean rest() { return code >= 0xe4e3 && code <= 0xe4ed; }
 
+        // Staff-space bounds include the octave numerals above and below a clef.
+        double clefWidth() {
+            return scale * switch (code) {
+                case 0xe050, 0xe052, 0xe053, 0xe05c, 0xe062, 0xe064, 0xe065 -> 2.8;
+                case 0xe069 -> 1.53;
+                case 0xe06d -> 1.65;
+                default -> 0;
+            };
+        }
+
         double reach(int side) {
+            if (code >= 0xe050 && code <= 0xe06d) return verticalScale * switch (code) {
+                case 0xe050 -> side < 0 ? 4.40 : 2.64;
+                case 0xe052 -> side < 0 ? 4.40 : 3.52;
+                case 0xe053 -> side < 0 ? 5.28 : 2.64;
+                case 0xe05c -> 2.03;
+                case 0xe062 -> side < 0 ? 1.05 : 2.54;
+                case 0xe064 -> side < 0 ? 1.05 : 2.98;
+                case 0xe065 -> side < 0 ? 1.98 : 2.54;
+                case 0xe069 -> 1;
+                case 0xe06d -> side < 0 ? 3.06 : 3;
+                default -> .8;
+            };
             if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return .724 * verticalScale;
             if (noteAccidental) return scale * switch (code) {
                 case 0xe260, 0xe264, 0xe266, 0xe280, 0xe281 -> side < 0 ? 1.76 : .71;

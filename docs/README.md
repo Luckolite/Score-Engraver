@@ -348,7 +348,8 @@ and `Svg.render(scene, font)`.
   space at both ordinary barlines and system breaks. Repeat signs retain
   their own space. Layout checks each affected chord before widening
   the rhythmic gaps, including on compressed lines. Lyrics and chord
-  diagrams retain their end clearance. Cancellation naturals appear once. MuseScore style
+  diagrams retain their end clearance. Beams and text use the full clef
+  height, including octave numbers. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Underlay tracks each staff, voice, verse and side of the staff

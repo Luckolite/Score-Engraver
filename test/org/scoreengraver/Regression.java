@@ -1815,6 +1815,15 @@ public final class Regression {
     }
 
     private static void sharedWarningSpace() throws Exception {
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        var octaveClef = new Scene.Glyph(0xe053, 18, 13, .75);
+        ink.add(octaveClef);
+        var text = new Expressions();
+        text.add(new Score.Direction(Score.Time.ZERO, Score.Mark.SYSTEM_TEXT, "rit.", false), 19.5);
+        text.finish(ink, 0, 0, 30, 10, 4, 30);
+        var rit = ink.stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .findFirst().orElseThrow();
+        check(rit.y() < octaveClef.y() - octaveClef.reach(-1) - .5, "text clears the clef octave numeral");
         String first = "<measure><attributes><divisions>4</divisions><staves>2</staves>"
                 + "<clef number='1'><sign>G</sign><line>2</line></clef>"
                 + "<clef number='2'><sign>F</sign><line>4</line></clef></attributes>";

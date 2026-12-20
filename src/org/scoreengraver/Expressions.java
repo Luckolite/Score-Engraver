@@ -91,7 +91,8 @@ final class Expressions {
                 var ornament = Articulations.ornament(g.code());
                 double width = ornament == null ? 1.4 : ornament.width();
                 if (g.noteAccidental()) width = Math.max(width, Accidental.advance(g.code()));
-                ranges.add(new Range(g.x(), g.x() + width * g.scale(), g.y() - g.reach(-1), g.y() + g.reach(1)));
+                ranges.add(new Range(g.x(), g.x() + Math.max(g.clefWidth(), width * g.scale()),
+                        g.y() - g.reach(-1), g.y() + g.reach(1)));
             } else if (op instanceof BendStroke b) {
                 double half = Math.max(.3, .75 * TextMetrics.ems(b.label()));
                 ranges.add(new Range(Math.min(b.x(), b.endX() - half), b.endX() + half,
