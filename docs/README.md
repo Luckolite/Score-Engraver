@@ -356,6 +356,9 @@ and `Svg.render(scene, font)`.
   diagrams retain their end clearance. Beams and text use the full clef
   height, including octave numbers. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
+  [Key changes](../examples/key-changes.musicxml) respect native keySigNaturals
+  and MusicXML cancel placement on either side of the new key or before
+  the barline. By default, a change to no sharps or flats prints naturals.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Underlay tracks each staff, voice, verse and side of the staff
   separately. Chord diagrams have their own rows. During line breaking and
@@ -521,6 +524,13 @@ and `Svg.render(scene, font)`.
   the staff and fret diagrams. HarmonyLayout raises accidentals and extensions
   while keeping the root and slash bass aligned. Multiple groups appear side
   by side. Unrecognized names keep their original text.
+  [Functional harmony](../examples/functional-harmony.musicxml) prints
+  explicit Roman functions such as V7/ii with stacked inversion figures.
+  Local numeral-key annotations remain unsupported.
+* [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as
+  searchable PDF text. Music symbols show plucking fingers, substitutions
+  and alternate choices. These groups retain their label in the scene but
+  print as outlines without a PDF text layer.
 * [StringTechnique](../examples/string-techniques.musicxml) uses the music
   font for bowing, harmonics, thumb position, snap pizzicato and stopped
   notes. An open string and a harmonic on the same note can share a circle.
@@ -719,7 +729,10 @@ and `Svg.render(scene, font)`.
   and page breaks. A wavy-line stop includes the attached note. Native
   text lines use linked musical locations to pair overlapping spans. Their
   vertical, slanted and double hooks and open or filled arrows appear only
-  at the original endpoints. Native pedals and trills on the same staff
+  at the original endpoints. Continuation and end labels are independent
+  of the opening words. Hiding the stroke retains its labels. A short line
+  can move its words to a separate row to preserve the hooks.
+  Native pedals and trills on the same staff
   still require nonoverlapping spans of each kind.
   [Pedal Study](../examples/pedal-study.musicxml) shows MusicXML damper and
   sostenuto signs in full and abbreviated forms. A release star can replace
@@ -849,8 +862,8 @@ ending at the next downbeat close on the preceding system. The library
 check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
 fragments, plus one let-ring arc. No final-bar ties remained open.
 The audit also checks pedal, trill and text line fragments.
-The private library had none of these three types. Seven additional test
-inputs covered eleven pedal, three trill and seventeen text line fragments.
+The private library had none of these three types. Eight additional test
+inputs covered eleven pedal, four trill and twenty text line fragments.
 Counts alone cannot verify the shape or location of each span.
 
 Use `java -cp build org.scoreengraver.SlurAudit build/paths.txt` to sample slur

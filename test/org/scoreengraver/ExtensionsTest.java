@@ -151,6 +151,20 @@ final class ExtensionsTest {
         require(after.start().equals(DirectionLine.End.NONE) && after.end().up() == 1.25);
         require(after.width() == .18 && after.stroke().equals(before.stroke()));
         require(Math.abs(after.stroke().ink() - .9) < 1e-6 && Math.abs(after.stroke().gap() - .54) < 1e-6);
+
+        String words = source.replace("<lineStyle>dotted", "<lineVisible>0</lineVisible><lineStyle>dotted")
+                .replace("<placement>below", "<continueText>sempre</continueText><endText>fine</endText><placement>below");
+        Files.writeString(file, words);
+        pages = Layout.pages(ScoreFiles.read(file), 120, 100);
+        require(lines(pages.get(0).scene()).size() == 2);
+        var last = pages.get(1).scene();
+        var labels = last.ink().stream().filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(label -> label.mark() == Score.Mark.EXTENSION).toList();
+        require(labels.size() == 2 && labels.get(0).content().value().equals("sempre")
+                && labels.get(1).content().value().equals("fine"));
+        var segment = lines(last).get(0);
+        require(segment.endX() > segment.x() && labels.get(1).x() > segment.endX());
+        require(labels.get(0).y() > labels.get(1).y() && labels.get(0).x() == segment.x());
     }
 
     static void run(Path file) throws Exception {

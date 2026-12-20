@@ -164,7 +164,7 @@ public final class MusicXml {
                         }
                     }
                     case "staff-details" -> staffLines = number(item, "staff-lines", staffLines);
-                    case "key" -> track.key(time, number(item, "fifths", 0));
+                    case "key" -> track.key(time, KeySignature.musicXml(item));
                     case "time" -> track.meter(time, MeterReader.musicXml(item, track.openingMeter()));
                     case "clef" -> {
                         String sign = text(item, "sign");

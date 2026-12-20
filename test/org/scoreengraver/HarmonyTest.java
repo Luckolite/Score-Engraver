@@ -14,7 +14,7 @@ public final class HarmonyTest {
         String source = """
                 <score-partwise version="4.0">
                   <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
-                  <part id="P1"><measure number="1"><attributes><divisions>4</divisions></attributes>
+                  <part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key></attributes>
                     <harmony>%s</harmony><note><rest/><duration>16</duration><type>whole</type></note>
                   </measure></part>
                 </score-partwise>
@@ -97,6 +97,26 @@ public final class HarmonyTest {
         if (!label.getTextContent().equals("C")
                 || Math.abs(Double.parseDouble(label.getAttribute("x")) + frame.halfWidth(name) - diagram.x()) > 1e-6)
             throw new AssertionError("Fret diagram chord centering");
+        roman();
         System.out.println("Harmony checks passed");
+    }
+
+    private static void roman() throws Exception {
+        String dominant = "<numeral><numeral-root text='V'>5</numeral-root></numeral><kind>dominant</kind>";
+        String minor = "<numeral><numeral-root text='ii'>2</numeral-root></numeral><kind>minor</kind>";
+        check("V7/ii", dominant + minor);
+        check("V7/ii", "<function>V</function><kind>dominant</kind><function>ii</function><kind>minor</kind>");
+        check("2m", minor.replace("text='ii'", "text='2'"));
+        check("2m", minor.replace("text='ii'", ""));
+        check("iiMin", minor.replace("<kind>", "<kind text='Min'>"));
+        check("viiø7", "<function>vii</function><kind>half-diminished</kind>");
+        check("V6/5", dominant + "<inversion text='6/5'>1</inversion>");
+        check("V43", dominant + "<inversion>2</inversion>");
+        check("V42", dominant + "<inversion>3</inversion>");
+        check("ii64", minor + "<inversion>2</inversion>");
+        var figures = check("V65/ii", dominant + "<inversion>1</inversion>" + minor);
+        if (!figures.get(1).getAttribute("x").equals(figures.get(2).getAttribute("x"))
+                || Double.parseDouble(figures.get(1).getAttribute("y")) >= Double.parseDouble(figures.get(2).getAttribute("y")))
+            throw new AssertionError("Inversion figures share one column");
     }
 }

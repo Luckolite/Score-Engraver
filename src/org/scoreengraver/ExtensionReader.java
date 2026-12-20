@@ -100,7 +100,9 @@ final class ExtensionReader {
         var kind = style.stroke().solid() ? SOLID : DASHES;
         var base = TextStyle.standard(Mark.WORDS);
         var label = new Direction(time, Mark.WORDS, NativeText.read(span, "beginText", base), below, base, -1, null);
-        add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT, style), below, label);
+        var words = new Extension.LineText(NativeText.read(span, "continueText", base),
+                NativeText.read(span, "endText", base), number(span, "lineVisible", 1) != 0);
+        add(out, time, new Extension(kind, START, number, PedalSign.DEFAULT, style, words), below, label);
     }
 
     static void nativeSpan(Element item, Time time, List<Direction> out) {

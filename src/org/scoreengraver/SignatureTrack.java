@@ -8,14 +8,14 @@ import static org.scoreengraver.Score.*;
 final class SignatureTrack {
     private static final class Change {
         Clef clef;
-        Integer fifths;
+        KeySignature key;
         Meter meter;
         boolean showClef = true, showKey = true, showMeter = true;
 
 
         Signature apply(Signature old) {
             return new Signature(clef == null ? old.clef() : clef,
-                    fifths == null ? old.fifths() : fifths, meter == null ? old.meter() : meter);
+                    key == null ? old.key() : key, meter == null ? old.meter() : meter);
         }
     }
 
@@ -31,7 +31,7 @@ final class SignatureTrack {
     }
 
     void clef(Time time, Clef value) { change(time).clef = value; }
-    void key(Time time, int value) { change(time).fifths = value; }
+    void key(Time time, KeySignature value) { change(time).key = value; }
     void meter(Time time, Meter value) { change(time).meter = value; }
 
     void showClef(Time time, boolean show) { change(time).showClef = show; }
@@ -61,7 +61,7 @@ final class SignatureTrack {
             if (first || closing) {
                 Courtesy prior = first ? opening : carried;
                 Courtesy flags = new Courtesy(change.clef == null ? prior.clef() : change.showClef,
-                        change.fifths == null ? prior.key() : change.showKey,
+                        change.key == null ? prior.key() : change.showKey,
                         change.meter == null ? prior.meter() : change.showMeter);
                 if (first) opening = flags;
                 else carried = flags;

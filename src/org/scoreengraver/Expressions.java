@@ -277,6 +277,7 @@ final class Expressions {
     private static void technique(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {
         Direction d = item.direction;
         if (StringTechnique.draw(ink, ranges, d, item.x, top, height)) return;
+        if (d.mark() == FINGERING && Fingering.place(ink, ranges, d, item.x, top, height)) return;
         boolean finger = d.mark() == FINGERING || d.mark() == LEGATO;
         Fermata hold = finger ? null : Fermata.shape(d.value());
         double width = finger ? d.value().length() * .92 : hold.width;

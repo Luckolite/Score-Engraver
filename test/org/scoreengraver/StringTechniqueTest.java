@@ -18,6 +18,7 @@ final class StringTechniqueTest {
     }
 
     static void run() throws Exception {
+        FingeringTest.run();
         var score = ScoreFiles.read(Path.of("examples/string-techniques.musicxml"));
         var study = Layout.engrave(score, 110);
         var marks = signs(study);

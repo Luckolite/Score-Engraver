@@ -108,9 +108,8 @@ final class Directions {
             for (Element group : children(notation, "technical")) {
                 for (Element mark : children(group, null)) {
                     if ("no".equals(mark.getAttribute("print-object"))) continue;
-                    String placement = mark.getAttribute("placement");
                     switch (mark.getTagName()) {
-                        case "fingering", "pluck" -> add(result, time, FINGERING, mark.getTextContent(), placement);
+                        case "fingering", "pluck" -> Fingering.musicXml(mark, time, result, start);
                         default -> StringTechnique.musicXml(mark, time, result, start);
                     }
                 }

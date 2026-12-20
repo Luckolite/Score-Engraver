@@ -43,6 +43,7 @@ public final class SpanAudit {
         for (var staff : score.staves()) {
             var open = new HashMap<Key, ArrayDeque<Start>>();
             var signs = new java.util.HashSet<String>();
+            var hiddenLines = new java.util.HashSet<String>();
             for (int row = 0; row < systems.size(); row++) {
                 var system = systems.get(row);
                 for (int i = system.first(); i < system.end(); i++) {
@@ -89,6 +90,13 @@ public final class SpanAudit {
                             }
                             boolean start = !e.action().closes();
                             Kind kind = extensionKind(e.kind());
+                            if (e.kind().family() == Extension.Kind.DASHES) {
+                                if (start && !e.text().visible()) {
+                                    hiddenLines.add(e.number());
+                                    continue;
+                                }
+                                if (!start && hiddenLines.remove(e.number())) continue;
+                            }
                             if (kind == Kind.PEDAL && !start && signs.remove(e.number())) continue;
                             boolean previous = !start && d.eventIndex() < 0 && i == system.first()
                                     && d.time().equals(Time.ZERO);

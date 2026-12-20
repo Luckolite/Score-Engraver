@@ -28,6 +28,8 @@ final class MuseScore {
         var directionStyle = Directions.NativeStyle.read(styles);
         var lyricFonts = LyricFonts.Native.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
+        int keyNaturals = children(styles, "Style").stream().mapToInt(s -> number(s, "keySigNaturals", 0))
+                .findFirst().orElse(0);
         var courtesy = new Courtesy(true, true, true);
         for (Element s : children(styles, "Style"))
             courtesy = new Courtesy(number(s, "genCourtesyClef", 1) != 0, number(s, "genCourtesyKeysig", 1) != 0,
@@ -63,6 +65,7 @@ final class MuseScore {
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
             state.concert = concert;
+            state.keyNaturals = keyNaturals;
             state.changes = changes.get(staff);
             if (staves.size() < definitions.size()) {
                 Element definition = definitions.get(staves.size());
@@ -138,6 +141,7 @@ final class MuseScore {
         private final int staff;
         private final java.util.Set<String> ottavas = new java.util.HashSet<>();
         private int barIndex;
+        private int keyNaturals;
 
         private final DiagramReader.Defaults diagramDefaults;
         private final Directions.NativeStyle directionStyle;
@@ -351,7 +355,8 @@ final class MuseScore {
                     track.showKey(cursor, number(item, "showCourtesySig", 1) != 0);
                     int key = number(item, "concertKey", number(item, "accidental", 0));
                     // Equal written and concert signatures omit actualKey, even for a transposing part.
-                    track.key(cursor, interval(cursor).chromatic() == 0 ? key : number(item, "actualKey", key));
+                    int written = interval(cursor).chromatic() == 0 ? key : number(item, "actualKey", key);
+                    track.key(cursor, KeySignature.nativeScore(written, keyNaturals));
                 }
             }
         }

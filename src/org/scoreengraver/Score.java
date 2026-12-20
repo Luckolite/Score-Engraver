@@ -133,7 +133,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, OCTAVE, OCTAVE_END, EXTENSION }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
-    public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line) {
+    public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
+                            LineText text) {
+        public record LineText(StyledText continuation, StyledText end, boolean visible) {
+            static final LineText DEFAULT = new LineText(new StyledText(""), new StyledText(""), true);
+        }
+
+        public Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line) {
+            this(kind, action, number, sign, line, LineText.DEFAULT);
+        }
+
         public enum PedalSign { DEFAULT, NONE, PED, P, SOST, S, LIFT }
         public Extension(Kind kind, Action action, String number, PedalSign sign) {
             this(kind, action, number, sign, DirectionLine.standard(kind));
@@ -342,10 +351,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Signature(Clef clef, int fifths, Meter meter) {
-        public Signature {
-            if (fifths < -7 || fifths > 7) throw new IllegalArgumentException("Unsupported key signature");
+    public record Signature(Clef clef, KeySignature key, Meter meter) {
+        public Signature(Clef clef, int fifths, Meter meter) {
+            this(clef, new KeySignature(fifths), meter);
         }
+
+        public int fifths() { return key.fifths(); }
     }
 
     public enum TupletBracket { AUTO, SHOW, HIDE }

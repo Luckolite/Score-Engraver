@@ -17,7 +17,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         Signature prior = index == 0 ? null : bars.get(index - 1).closing();
         if (system && prior != null && b.courtesy().key() && prior.fifths() != b.opening().fifths()) {
             // Cancellation naturals already appeared at the previous line end.
-            prior = new Signature(prior.clef(), b.opening().fifths(), prior.meter());
+            prior = new Signature(prior.clef(), b.opening().key(), prior.meter());
         }
         return new Signatures(prior, b.opening(), system, b.height(), b.tab());
     }
@@ -37,17 +37,17 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         Signature old = bars.get(end - 1).closing(), now = next.opening();
         Courtesy show = next.courtesy();
         Signature visible = new Signature(show.clef() ? now.clef() : old.clef(),
-                show.key() ? now.fifths() : old.fifths(), show.meter() ? now.meter() : old.meter());
+                show.key() ? now.key() : old.key(), show.meter() ? now.meter() : old.meter());
         return new Signatures(old, visible, false, next.height(), next.tab());
     }
 
     /** Shared columns on either side of a barline, including end-of-system warnings. */
-    record Boundary(double before, double keys, double time, boolean doubleRule, double entry) {
-        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0);
+    record Boundary(double before, double keys, double time, boolean doubleRule, double entry, double naturals) {
+        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0, 0);
 
         static Boundary at(Score score, int end, boolean warning) {
             if (end == 0 || end == score.staves().get(0).size()) return EMPTY;
-            double before = 0, keys = 0, time = 0, entryWidth = 0;
+            double before = 0, keys = 0, time = 0, entryWidth = 0, naturals = 0;
             for (int staff = 0; staff < score.staves().size(); staff++) {
                 var bars = score.staves().get(staff);
                 double factor = score.systemLayout().staffSize(staff, warning ? end - 1 : end);
@@ -57,16 +57,18 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 }
                 Signatures s = warning ? preview(bars, end) : opening(bars, end, false);
                 before = Math.max(before, s.clefWidth() * factor);
-                keys = Math.max(keys, s.keyWidth() * factor);
+                double leading = s.beforeBarline() ? KEY_SLOT * s.cancellations() : 0;
+                if (leading > 0) naturals = Math.max(naturals, (leading + GAP) * factor);
+                keys = Math.max(keys, (s.keyWidth() - leading) * factor);
                 time = Math.max(time, s.meterWidth() * factor);
             }
-            if (before + keys + time + entryWidth == 0) return EMPTY;
+            if (before + naturals + keys + time + entryWidth == 0) return EMPTY;
             boolean extra = warning && keys > 0 && !score.form().rules().containsKey(end);
-            return new Boundary(before + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra, entryWidth);
+            return new Boundary(before + naturals + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra, entryWidth, naturals);
         }
 
         // Only the clef is staff-local. A double rule still occupies every staff.
-        double clefSpace() { return before - (doubleRule ? Barlines.DOUBLE_SPACE : 0); }
+        double clefSpace() { return before - naturals - (doubleRule ? Barlines.DOUBLE_SPACE : 0); }
 
         boolean warnsClef(List<Bar> bars, int end) {
             return clefSpace() > 0 && preview(bars, end).clef();
@@ -97,7 +99,10 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
         private void draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor) {
             s.drawClef(ink, clef / factor, top);
-            s.drawKey(ink, key / factor, top);
+            if (s.beforeBarline()) {
+                s.drawNaturals(ink, (clef + clefSpace()) / factor + GAP / 2, top);
+                s.drawFifths(ink, key / factor, top);
+            } else s.drawKey(ink, key / factor, top);
             s.drawMeter(ink, (key + keys) / factor, top);
         }
     }
@@ -110,8 +115,11 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private int cancellations() {
         if (previous == null || !key()) return 0;
-        int old = previous.fifths(), next = current.fifths();
-        return old * next <= 0 ? Math.abs(old) : Math.max(0, Math.abs(old) - Math.abs(next));
+        return current.key().cancellationCount(previous.fifths());
+    }
+
+    private boolean beforeBarline() {
+        return current.key().naturals() == KeySignature.Naturals.BEFORE_BARLINE && cancellations() > 0;
     }
 
     private double clefWidth() { return clef() ? system ? 4.5 : 3.1 : 0; }
@@ -164,27 +172,38 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private void drawKey(List<Ink> ink, double x, double top) {
-        Clef c = current.clef();
-        if (key()) {
-            // Use the spare bearing after a full clef, leaving inline changes
-            // and warnings aligned with their barline columns.
-            if (system) x -= .16;
-            int cancel = cancellations();
-            if (cancel > 0) {
-                int old = previous.fifths();
-                for (int i = Math.abs(old) - cancel; i < Math.abs(old); i++) {
-                    ink.add(new Glyph(0xe261, x, top + keyHeight(c, old, i), 1));
-                    x += KEY_SLOT;
-                }
-            }
-            boolean sharp = current.fifths() > 0;
-            int code = sharp ? 0xe262 : 0xe260;
-            double step = Accidental.advance(code) + (sharp ? .1 : .2);
-            for (int i = 0; i < Math.abs(current.fifths()); i++) {
-                ink.add(new Glyph(code, x, top + keyHeight(c, current.fifths(), i), 1));
-                x += step;
-            }
+        if (!key()) return;
+        // Use the spare bearing after a full clef, leaving inline changes
+        // and warnings aligned with their barline columns.
+        if (system) x -= .16;
+        if (previous != null && current.key().trailing(previous.fifths())) {
+            drawNaturals(ink, drawFifths(ink, x, top), top);
+        } else {
+            drawFifths(ink, drawNaturals(ink, x, top), top);
         }
+    }
+
+    private double drawNaturals(List<Ink> ink, double x, double top) {
+        int count = cancellations();
+        if (count == 0) return x;
+        Integer explicit = current.key().cancelled();
+        int old = explicit == null ? previous.fifths() : explicit;
+        for (int i = Math.abs(old) - count; i < Math.abs(old); i++) {
+            ink.add(new Glyph(0xe261, x, top + keyHeight(current.clef(), old, i), 1));
+            x += KEY_SLOT;
+        }
+        return x;
+    }
+
+    private double drawFifths(List<Ink> ink, double x, double top) {
+        boolean sharp = current.fifths() > 0;
+        int code = sharp ? 0xe262 : 0xe260;
+        double step = Accidental.advance(code) + (sharp ? .1 : .2);
+        for (int i = 0; i < Math.abs(current.fifths()); i++) {
+            ink.add(new Glyph(code, x, top + keyHeight(current.clef(), current.fifths(), i), 1));
+            x += step;
+        }
+        return x;
     }
 
     private double meterInset() {

@@ -2011,6 +2011,7 @@ public final class Regression {
         }
         MeterLabelTest.run();
         MeterDisplayTest.run();
+        KeySignatureTest.run();
         StringTechniqueTest.run();
     }
 

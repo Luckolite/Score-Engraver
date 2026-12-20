@@ -84,7 +84,8 @@ final class Harmony {
         if ("no".equals(item.getAttribute("print-object"))) return;
         Time time = cursor.plus(new Time(number(item, "offset", 0), divisions));
         // Each root starts a separate harmony-chord group with its own degrees and bass.
-        var groups = new StringJoiner(" | ");
+        var groups = new ArrayList<String>();
+        boolean functions = true;
         var items = children(item, null);
         int start = 0;
         for (int i = 1; i <= items.size(); i++) {
@@ -92,17 +93,21 @@ final class Harmony {
                 case "root", "numeral", "function" -> true;
                 default -> false;
             }) {
-                groups.add(chord(items.subList(start, i)));
+                var root = items.get(start);
+                String pitch = xmlPitch(root);
+                boolean roman = !root.getTagName().equals("root") && RomanHarmony.root(pitch);
+                functions &= roman;
+                groups.add(chord(items.subList(start, i), pitch, roman));
                 start = i;
             }
         }
         var frames = children(item, "frame");
         FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
                 ? null : DiagramReader.musicXml(frames.get(0));
-        add(result, time, groups.toString(), "", "", "below".equals(item.getAttribute("placement")), diagram);
+        add(result, time, String.join(functions ? "/" : " | ", groups), "", "", "below".equals(item.getAttribute("placement")), diagram);
     }
 
-    private static String chord(List<Element> group) {
+    private static String chord(List<Element> group, String pitchName, boolean roman) {
         Element root = group.get(0), kind = null, inversion = null, bass = null;
         var degrees = new ArrayList<Element>();
         for (Element item : group) {
@@ -113,10 +118,15 @@ final class Harmony {
                 case "degree" -> degrees.add(item);
             }
         }
-        if (kind == null) return xmlPitch(root);
+        if (kind == null) return pitchName;
         String type = kind.getTextContent().strip();
         if (type.equals("none")) return display(kind, "N.C.");
-        StringBuilder label = new StringBuilder(xmlPitch(root)).append(quality(kind, type));
+        String suffix = quality(kind, type);
+        if (roman && !kind.hasAttribute("text") && !"yes".equals(kind.getAttribute("use-symbols"))) {
+            int index = inversion == null || bass != null ? 0 : Integer.parseInt(inversion.getTextContent().strip());
+            suffix = RomanHarmony.suffix(pitchName, type, index, inversion != null && inversion.hasAttribute("text"), suffix);
+        }
+        StringBuilder label = new StringBuilder(pitchName).append(suffix);
         boolean round = "yes".equals(kind.getAttribute("parentheses-degrees"));
         boolean square = "yes".equals(kind.getAttribute("bracket-degrees"));
         var marks = new StringJoiner(round || square ? "," : "");

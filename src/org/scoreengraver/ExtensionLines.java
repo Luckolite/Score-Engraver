@@ -128,31 +128,25 @@ final class ExtensionLines {
         boolean lift = closed && closing.sign() == Extension.PedalSign.LIFT;
         var d = span.opening;
         var kind = d.extension().kind();
-        DirectionLine line = d.extension().line();
-        if (kind == BRACKET || kind.family() == DASHES)
-            line = line.fragment(span.first, closed ? closing.line() : null);
-        boolean text = span.first && !d.value().isBlank();
-        double size = text ? d.content().height(d.style().size()) : 0;
+        if (kind == BRACKET || kind.family() == DASHES) {
+            textLine(span, end, closed ? closing.line() : null, right, ink, ranges, top, height);
+            return;
+        }
         Symbol mark = Symbol.of(d.extension());
-        double prefix = !span.first ? 0 : text ? d.content().width(d.style().size()) : mark.width;
+        double prefix = span.first ? mark.width : 0;
         // A star replaces the closing hook. Keep its centre on the release
         // beat unless the system edge would clip it.
         double liftX = Math.min(end - Symbol.LIFT.width / 2, right - Symbol.LIFT.width);
         double lineEnd = lift ? liftX - .35 : end;
         double extent = Math.max(span.x + prefix, lift ? liftX + Symbol.LIFT.width : end);
         if (extent <= span.x) return;
-        double depth = kind.family() == PEDAL ? PEDAL_DEPTH : text ? 1.25 * size : prefix > 0 ? mark.depth() : .65;
+        double depth = kind.family() == PEDAL ? PEDAL_DEPTH : prefix > 0 ? mark.depth() : .65;
         double edge = edge(ranges, span.x, extent, d.below(), top, height);
-        double above = Math.max(depth / 2, line.above() + line.width() / 2);
-        double below = Math.max(depth / 2, line.below() + line.width() / 2);
-        double y = d.below() ? edge + .7 + above : edge - .7 - below;
-        double bottom = y + depth / 2;
-        if (prefix > 0) {
-            if (text) ink.add(new Label(Mark.EXTENSION, d.content(), span.x, bottom - size * .25, d.style()));
-            else mark.draw(ink, span.x, bottom);
-        }
+        double bottom = d.below() ? edge + .7 + depth : edge - .7;
+        double y = bottom - depth / 2;
+        if (prefix > 0) mark.draw(ink, span.x, bottom);
         double start = span.x + (prefix == 0 ? 0 : prefix + .35);
-        ranges.add(new Range(span.x, extent, y - above, y + below));
+        ranges.add(new Range(span.x, extent, bottom - depth, bottom));
         if (lift) {
             if (liftX < start) symbol(Symbol.LIFT, end, d.below(), ink, ranges, span.x, right, top, height);
             else Symbol.LIFT.draw(ink, liftX, bottom);
@@ -160,7 +154,55 @@ final class ExtensionLines {
         if (lineEnd > start) {
             if (kind.family() == PEDAL) y = d.below() ? bottom : bottom - depth;
             var offsets = span.changes.stream().filter(x -> x > start && x < lineEnd).map(x -> x - start).toList();
-            ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, closed && !lift, offsets, line));
+            ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, closed && !lift, offsets));
         }
+    }
+
+    private static void textLine(Span span, double end, DirectionLine closing, double right,
+                                 List<Ink> ink, List<Range> ranges, double top, double height) {
+        Direction d = span.opening;
+        var labels = d.extension().text();
+        var prefix = span.first ? d.content() : labels.continuation();
+        var suffix = labels.end();
+        boolean first = !prefix.value().isBlank();
+        boolean last = closing != null && !suffix.value().isBlank();
+        if (!labels.visible() && !first && !last) return;
+
+        double size = d.style().size();
+        double lead = first ? prefix.width(size) : 0;
+        double tail = last ? suffix.width(size) : 0;
+        double suffixX = Math.min(end + .35, right - tail);
+        // A long continuation can consume an entire short fragment. Move
+        // words outward one row before sacrificing the line or either hook.
+        boolean stackEnd = last && suffixX - .35 < span.x + .85;
+        double to = last && !stackEnd ? suffixX - .35 : end;
+        boolean stackStart = first && span.x + lead + .35 > to - .85;
+        double from = first && !stackStart ? span.x + lead + .35 : span.x;
+        double extent = Math.max(span.x + lead, last ? suffixX + tail : end);
+        if (extent <= span.x) return;
+        DirectionLine line = d.extension().line().fragment(span.first, closing);
+        double half = Math.max(.325, .625 * Math.max(first ? prefix.height(size) : 0, last ? suffix.height(size) : 0));
+        double above = Math.max(half, line.above() + line.width() / 2);
+        double below = Math.max(half, line.below() + line.width() / 2);
+        double limit = edge(ranges, span.x, extent, d.below(), top, height);
+        double y = d.below() ? limit + .7 + above : limit - .7 - below;
+        if (labels.visible() && to > from)
+            ink.add(new ExtensionLine(d.extension().kind(), from, to, y, d.below(), span.first, closing != null,
+                    List.of(), line));
+        ranges.add(new Range(span.x, extent, y - above, y + below));
+        if (first) lineLabel(ink, ranges, d, prefix, span.x, lead, y, stackStart, top, height);
+        if (last) lineLabel(ink, ranges, d, suffix, suffixX, tail, y, stackEnd, top, height);
+    }
+
+    private static void lineLabel(List<Ink> ink, List<Range> ranges, Direction d, StyledText words,
+                                  double x, double width, double y, boolean stacked, double top, double height) {
+        double size = words.height(d.style().size());
+        if (stacked) {
+            double half = size * .625;
+            double limit = edge(ranges, x, x + width, d.below(), top, height);
+            y = d.below() ? limit + .35 + half : limit - .35 - half;
+            ranges.add(new Range(x, x + width, y - half, y + half));
+        }
+        ink.add(new Label(Mark.EXTENSION, words, x, y + .375 * size, d.style()));
     }
 }

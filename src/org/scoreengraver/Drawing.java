@@ -352,6 +352,7 @@ abstract class Drawing {
             styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, label.style()))), label.x(), y, Align.LEFT);
             return;
         }
+        if (label.mark() == Score.Mark.FINGERING && Fingering.draw(this, value, label.x(), y)) return;
         if (label.mark() == Score.Mark.HARMONY) {
             HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT);
             return;
