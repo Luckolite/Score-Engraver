@@ -17,7 +17,8 @@ final class LegacyBeams {
         Map<String, List<Element>> groups = new HashMap<>();
         for (int i = 0; i < tags.getLength(); i++) {
             Element beam = (Element) tags.item(i);
-            if (!(beam.getParentNode() instanceof Element chord) || !chord.getTagName().equals("Chord")) continue;
+            if (!(beam.getParentNode() instanceof Element chord)
+                    || !(chord.getTagName().equals("Chord") || chord.getTagName().equals("Rest"))) continue;
             String id = beam.getTextContent().trim();
             if (id.isEmpty()) continue;
             groups.computeIfAbsent(id, k -> new ArrayList<>()).add(chord);

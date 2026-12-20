@@ -423,6 +423,11 @@ and `Svg.render(scene, font)`.
   `fan` and native `growLeft` and `growRight` change printed geometry only.
   Native groups also honor stem direction and `noSlope`. On a single staff
   the centre of a manually positioned beam follows the saved fragment heights.
+* [Beams over rests](../examples/beamed-rests.musicxml) follow explicit
+  MusicXML beam tags and native rest beam modes. Rests reserve space under
+  the beam without receiving a stem. An unmarked rest breaks the group.
+  The printed span includes explicitly marked leading and trailing rests,
+  even when a MusicXML importer discards those endpoint instructions.
 * BeamPlan resolves shared stem direction before Chord places heads and marks.
   In 4/4, an attack sustained across beat three can complete a group of
   eighth notes on either side. Notation collects articulations across the

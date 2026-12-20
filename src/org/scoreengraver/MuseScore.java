@@ -275,11 +275,13 @@ final class MuseScore {
                         if (!item.getTagName().equals("Chord")) {
                             Placement placed = notePlacement(item, Placement.DEFAULT, dots);
                             NoteSize size = NoteSize.nativeSize(item, null, cueScale);
-                            Style rest = placed == Placement.DEFAULT && size == NoteSize.NORMAL ? Style.DEFAULT
-                                    : new Style(BeamMode.AUTO, false, List.of(), null, List.of(), null,
-                                            null, Notehead.NORMAL, false, placed, null, null, size);
+                            BeamMode mode = beamMode(item);
+                            Style rest = placed == Placement.DEFAULT && size == NoteSize.NORMAL && mode == BeamMode.AUTO
+                                    && shape == BeamShape.AUTO ? Style.DEFAULT
+                                    : new Style(mode, false, List.of(), null, List.of(), null, null, Notehead.NORMAL,
+                                            false, placed, null, null, size, HeadParentheses.NONE, shape);
                             events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,
-                                    direction, false, 0, visible(item), List.of(), List.of(), rest));
+                                    direction, false, 0, visible(item), beams.getOrDefault(item, List.of()), List.of(), rest));
                         } else {
                             boolean first = true;
                             var marks = marks(item);
@@ -442,14 +444,8 @@ final class MuseScore {
         return placement.note(position, dots, side, dotSide);
     }
 
-    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
-                               Placement placement, int dotCount, Tremolo tremolo,
-                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
-                               HeadParentheses group, BeamShape beamShape) throws SAXException {
-        placement = notePlacement(note, placement, dotCount);
-        Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
-        placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
-        BeamMode mode = switch (text(chord, "BeamMode")) {
+    private static BeamMode beamMode(Element chord) {
+        return switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
             case "mid" -> BeamMode.JOIN;
             case "no" -> BeamMode.SINGLE;
@@ -457,6 +453,16 @@ final class MuseScore {
             case "begin32" -> BeamMode.BREAK_TERTIARY;
             default -> BeamMode.AUTO;
         };
+    }
+
+    private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
+                               Placement placement, int dotCount, Tremolo tremolo,
+                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
+                               HeadParentheses group, BeamShape beamShape) throws SAXException {
+        placement = notePlacement(note, placement, dotCount);
+        Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
+        placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
+        BeamMode mode = beamMode(chord);
         Roll roll = null;
         for (Element arpeggio : children(chord, "Arpeggio")) {
             if (visible(arpeggio)) {

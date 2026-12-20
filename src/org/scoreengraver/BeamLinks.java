@@ -18,6 +18,7 @@ final class BeamLinks {
         if (beam.equals("begin")) pending.put(e.voice(), new ArrayList<>());
         List<Attack> group = pending.get(e.voice());
         if (group == null) return;
+        if (BeamPlan.markedRest(e) && beam.equals("continue")) return;
         if (beam.isEmpty() || e.style().placement().stemless() || !e.visible() || e.step() == null || e.value() < 8) {
             pending.remove(e.voice());
             return;

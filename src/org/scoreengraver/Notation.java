@@ -17,7 +17,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double base() {
             return edge(-direction) + baseNote.style().head().stemBase(direction) * baseSize;
         }
-        double axis() { return x + direction * Chord.stemOffset(baseNote) * size; }
+        boolean rest() { return note.step() == null; }
+        double axis() { return rest() ? x : x + direction * Chord.stemOffset(baseNote) * size; }
         static double axis(double x, int direction, double size) { return x + direction * Chord.STEM_OFFSET * size; }
     }
 
@@ -80,6 +81,12 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     BendLayout.place(ink, note, measure.tab(), origin + h.offset(), y, top);
             }
             if (parentheses != null) parentheses.draw(ink, measure, chord, x, baseY);
+            if (BeamPlan.markedRest(e) && !measure.tab()) {
+                // A rest can bound a strip and reserve clearance without printing a shaft.
+                var offset = placement.head();
+                groups.computeIfAbsent(chord.group(), k -> new ArrayList<>()).add(new Stem(x + offset.x(),
+                        high + offset.y(), low + offset.y(), chord.direction(), size, e, false, e, size, false));
+            }
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
             if (measure.tab()) {
@@ -177,7 +184,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         if (current.note.beams().size() > level) return current.note.beams().get(level);
         if (index + 1 < group.size() && linked(group.get(index + 1), level)) return "continue";
         if (index > 0 && linked(current, level) && levels(group.get(index - 1)) > level) return "end";
-        return index == 0 ? "forward hook" : "backward hook";
+        if (index == 0) return "forward hook";
+        // At an exact subdivision start, point an isolated inner hook into its beat.
+        if (index + 1 < group.size() && (1L << level) % current.note.onset().denominator() == 0)
+            return "forward hook";
+        return "backward hook";
     }
 
     /** Outward stems shorten towards the staff edge. Keep room for flags and inner beams. */
@@ -217,8 +228,13 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         Stem first = group.get(0), last = group.get(group.size() - 1);
         int sign = first.direction;
         double start = first.axis();
-        double slope = last.x == first.x ? 0 : Math.max(-.22, Math.min(.22,
-                (last.edge(sign) - first.edge(sign)) * .5 / (last.x - first.x)));
+        int a = 0, b = group.size() - 1;
+        while (a <= b && group.get(a).rest()) a++;
+        if (a > b) return;
+        while (group.get(b).rest()) b--;
+        Stem from = group.get(a), to = group.get(b);
+        double slope = to.x == from.x ? 0 : Math.max(-.22, Math.min(.22,
+                (to.edge(sign) - from.edge(sign)) * .5 / (to.x - from.x)));
         BeamShape shape = first.note.style().beamShape();
         if (shape.flat()) slope = 0;
         boolean pair = TremoloLayout.alternating(group);
@@ -229,12 +245,22 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         }
         double baseline = sign * Double.POSITIVE_INFINITY;
         double beamSize = first.size;
-        for (Stem s : group) beamSize = Math.max(beamSize, s.size);
+        int depth = 0;
         for (Stem s : group) {
-            double length = Math.max(stemLength(s, group.size() > 1, top),
-                    TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
-            if (!pair && group.size() > 1 && shape.expanded())
-                length = Math.max(length, 2.35 * s.size + shape.clearance(levels(s), beamSize));
+            beamSize = Math.max(beamSize, s.size);
+            if (!s.rest()) depth = Math.max(depth, levels(s));
+        }
+        for (Stem s : group) {
+            double length;
+            if (s.rest()) {
+                var rest = new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(s.note.value()), 0, 0, s.size);
+                length = rest.reach(-sign) + .35 * s.size + .5 * beamSize + shape.clearance(depth, beamSize);
+            } else {
+                length = Math.max(stemLength(s, group.size() > 1, top),
+                        TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
+                if (!pair && group.size() > 1 && shape.expanded())
+                    length = Math.max(length, 2.35 * s.size + shape.clearance(levels(s), beamSize));
+            }
             double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
@@ -253,6 +279,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double inset = group.size() > 1 && !pair ? sign * .25 * beamSize : 0;
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
+            if (s.rest()) continue;
             double x = s.axis(), y = baseline + slope * (x - start);
             if (s.note.value() != 1) ink.add(new Line(x, s.base(), x, y + inset, s.width(), true));
             if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
@@ -277,7 +304,19 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline, double beamSize) {
-        int depth = group.stream().mapToInt(Notation::levels).max().orElseThrow();
+        // Interior rests have no stem to attach a secondary hook to.
+        List<Stem> attacks = null;
+        int depth = 0;
+        for (int i = 0; i < group.size(); i++) {
+            Stem stem = group.get(i);
+            if (stem.rest() && i > 0 && i + 1 < group.size()) {
+                if (attacks == null) attacks = new ArrayList<>(group.subList(0, i));
+                continue;
+            }
+            if (!stem.rest()) depth = Math.max(depth, levels(stem));
+            if (attacks != null) attacks.add(stem);
+        }
+        if (attacks != null) group = attacks;
         Stem first = group.get(0), lastStem = group.get(group.size() - 1);
         BeamShape shape = first.note.style().beamShape();
         double left = first.axis() - first.width() / 2, right = lastStem.axis() + lastStem.width() / 2;
@@ -287,6 +326,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (level >= levels(s)) continue;
                 double x = s.axis();
                 String type = segment(group, i, level);
+                if (s.rest() && type.endsWith("hook")) continue;
                 double end;
                 if (type.equals("forward hook")) end = x + 1.2;
                 else if (type.equals("backward hook")) end = x - 1.2;

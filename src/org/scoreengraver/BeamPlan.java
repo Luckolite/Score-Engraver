@@ -16,6 +16,15 @@ final class BeamPlan {
     private final Map<Lane, Previous> active = new HashMap<>();
     private int sequence;
 
+    static boolean markedRest(Event event) {
+        if (event.step() != null || !event.visible() || event.value() < 8) return false;
+        return switch (event.style().mode()) {
+            case START, JOIN, BREAK_SECONDARY, BREAK_TERTIARY -> true;
+            case SINGLE -> false;
+            case AUTO -> !event.beams().isEmpty();
+        };
+    }
+
     Member add(Event event, int direction, Bar bar) {
         var lane = new Lane(event.voice(), event.grace() ? event.onset() : null);
         if (event.style().placement().stemless()) {
@@ -41,10 +50,21 @@ final class BeamPlan {
             return member;
         }
         String beam = event.beams().isEmpty() ? "" : event.beams().get(0);
-        boolean eligible = event.visible() && event.step() != null && event.value() >= 8
+        boolean rest = markedRest(event);
+        boolean eligible = event.visible() && (event.step() != null || rest) && event.value() >= 8
                 && event.style().bridge() == null;
         boolean join = eligible && previous != null && !beam.equals("begin")
                 && compatible(previous.event, event, bar);
+        if (!join && rest && event.stem() == 0) {
+            // A leading rest borrows the following attack's stem side.
+            for (Event next : bar.events()) {
+                if (next.onset().compareTo(event.onset()) <= 0 || !next.voice().equals(event.voice())
+                        || !next.visible() || next.grace() || next.step() == null) continue;
+                if (next.stem() != 0) direction = next.stem();
+                else if (!bar.tab()) direction = Chord.height(bar, next) >= 2 ? 1 : -1;
+                break;
+            }
+        }
         Member member = join ? previous.member : new Member(sequence++, direction);
         if (eligible && !beam.equals("end")) active.put(lane, new Previous(event, member));
         else active.remove(lane);
