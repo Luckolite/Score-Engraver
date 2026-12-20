@@ -12,8 +12,37 @@ import static org.scoreengraver.Xml.*;
 /** Printed credits take precedence over catalogue metadata, independently for each role. */
 public final class Credits {
     public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, FOOTER, MEASURE, INSTRUMENT, LYRIC }
+    static Scene.Align alignment(Element words, Scene.Align fallback) {
+        return switch (words.hasAttribute("halign") ? words.getAttribute("halign") : words.getAttribute("justify")) {
+            case "left" -> Scene.Align.LEFT;
+            case "center" -> Scene.Align.CENTER;
+            case "right" -> Scene.Align.RIGHT;
+            default -> fallback;
+        };
+    }
+
+    /** Page coordinates in staff spaces, measured from the upper left. */
+    public record Position(Double x, Double y, Scene.Align align, double baselineFraction) {
+        static Position read(Element words, Paper paper) {
+            Double x = tenths(words, "default-x"), y = tenths(words, "default-y");
+            Double dx = tenths(words, "relative-x"), dy = tenths(words, "relative-y");
+            if (x == null && y == null) return null;
+            if (x != null && dx != null) x += dx;
+            if (y != null) y = paper.height() - y - (dy == null ? 0 : dy);
+            Scene.Align align = alignment(words, null);
+            double fraction = switch (words.getAttribute("valign")) {
+                case "top" -> 0;
+                case "middle" -> .5;
+                case "bottom" -> 1;
+                default -> .91;
+            };
+            return new Position(x, y, align, fraction);
+        }
+    }
+
     /** Sizes stay in physical points until the destination paper is known. */
-    public record Entry(Role role, StyledText content, double points) {
+    public record Entry(Role role, StyledText content, double points, Position position) {
+        public Entry(Role role, StyledText content, double points) { this(role, content, points, null); }
         public Entry(Role role, String text, double points) { this(role, new StyledText(text), points); }
         public String text() { return content.value(); }
     }
@@ -47,6 +76,10 @@ public final class Credits {
     }
 
     private void add(Role role, StyledText content, double points) {
+        add(role, content, points, null);
+    }
+
+    private void add(Role role, StyledText content, double points, Position position) {
         if (content.value().isBlank()) return;
         if (content.runs().size() == 1) {
             var style = content.runs().get(0).style();
@@ -55,7 +88,7 @@ public final class Credits {
                 content = new StyledText(content.value());
         }
         var lines = entries.computeIfAbsent(role, key -> new ArrayList<>());
-        var entry = new Entry(role, content, points);
+        var entry = new Entry(role, content, points, position);
         if (!lines.contains(entry)) lines.add(entry);
     }
 
@@ -69,6 +102,10 @@ public final class Credits {
     }
 
     static List<Entry> musicXml(Element root) {
+        return musicXml(root, Paper.musicXml(root));
+    }
+
+    static List<Entry> musicXml(Element root, Paper paper) {
         var printed = new Credits();
         for (Element credit : children(root, "credit")) {
             String page = credit.getAttribute("page");
@@ -86,7 +123,8 @@ public final class Credits {
                         .withDecoration(TextDecoration.musicXml(run));
                 text.append(run.getTextContent(), style);
             }
-            printed.add(role, text.build(new TextStyle(false, false, size)), size);
+            printed.add(role, text.build(new TextStyle(false, false, size)), size,
+                    role == Role.RIGHTS ? null : Position.read(runs.get(0), paper));
         }
         var fallback = new Credits();
         for (Element work : children(root, "work")) fallback.add("title", text(work, "work-title"));

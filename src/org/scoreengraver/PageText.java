@@ -75,12 +75,8 @@ public final class PageText {
             Element first = runs.get(0);
             boolean bottom = type.equals("footer") || type.equals("page number")
                     && first.getAttribute("valign").equals("bottom");
-            Align align = switch (first.hasAttribute("halign") ? first.getAttribute("halign") : first.getAttribute("justify")) {
-                case "left" -> Align.LEFT;
-                case "right" -> Align.RIGHT;
-                case "center" -> Align.CENTER;
-                default -> type.equals("page number") ? (page % 2 == 0 ? Align.LEFT : Align.RIGHT) : Align.CENTER;
-            };
+            Align align = Credits.alignment(first, type.equals("page number")
+                    ? (page % 2 == 0 ? Align.LEFT : Align.RIGHT) : Align.CENTER);
             var value = new StringBuilder();
             for (Element run : runs) value.append(run.getTextContent());
             pages.computeIfAbsent(page, k -> new ArrayList<>()).add(

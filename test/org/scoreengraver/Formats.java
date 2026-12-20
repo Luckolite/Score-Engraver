@@ -30,6 +30,31 @@ final class Formats {
             <type>quarter</type></note></measure></part></score-partwise>
             """;
 
+    private static void positionedCredits() throws Exception {
+        String xml = XML.replace("<part>", """
+                <defaults><page-layout><page-height>1600</page-height><page-width>1000</page-width>
+                </page-layout></defaults>
+                <credit><credit-type>title</credit-type><credit-words default-x="400" relative-x="10"
+                  default-y="1500" relative-y="10" halign="center" valign="top">Etude</credit-words></credit>
+                <credit><credit-type>subtitle</credit-type><credit-words default-x="400"
+                  default-y="1500" valign="top">Study</credit-words></credit>
+                <credit><credit-type>composer</credit-type><credit-words default-x="1100"
+                  default-y="1400" justify="right">A. Writer</credit-words></credit>
+                <part>
+                """);
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var page = Layout.pages(score, score.paper()).get(0).scene();
+        var labels = page.ink().stream().filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .collect(java.util.stream.Collectors.toMap(Scene.Caption::role, c -> c));
+        var title = labels.get(Credits.Role.TITLE);
+        var subtitle = labels.get(Credits.Role.SUBTITLE);
+        var composer = labels.get(Credits.Role.COMPOSER);
+        require(title.x() == 41 && Math.abs(title.y() - .91 * title.size() - 9) < 1e-6);
+        require(subtitle.y() - .91 * subtitle.size() >= 9 + title.size());
+        require(composer.align() == Scene.Align.RIGHT && composer.x() == 96);
+        require(Math.abs(composer.y() - 20) < 1e-6 && page.anchors().get(0).top() > composer.y());
+    }
+
     private static void credits(Path file) throws Exception {
         String xml = XML.replace("<part>", """
                 <work><work-title>Metadata only</work-title></work>
@@ -530,6 +555,7 @@ final class Formats {
             UnderlayTest.run(file);
             systemLayout(file);
             credits(file);
+            positionedCredits();
             FrameTest.run(file);
             staffChanges(file);
             runningText(file);

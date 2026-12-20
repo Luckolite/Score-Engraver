@@ -45,6 +45,14 @@ final class Xml {
         return value.isEmpty() ? fallback : Integer.parseInt(value);
     }
 
+    static Double tenths(Element mark, String name) {
+        String raw = mark.getAttribute(name);
+        if (raw.isBlank()) return null;
+        double value = Double.parseDouble(raw) / 10;
+        if (!Double.isFinite(value)) throw new IllegalArgumentException("Invalid MusicXML coordinate");
+        return value;
+    }
+
     static double decimal(Element element, String name, double fallback) {
         String value = text(element, name);
         return value.isBlank() ? fallback : Double.parseDouble(value);

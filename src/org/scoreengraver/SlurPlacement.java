@@ -80,14 +80,6 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         return point.specified() ? new SlurPlacement(Map.of(), point) : NONE;
     }
 
-    private static Double tenths(Element mark, String name) {
-        String raw = mark.getAttribute(name);
-        if (raw.isBlank()) return null;
-        double value = Double.parseDouble(raw) / 10;
-        if (!Double.isFinite(value)) throw new IllegalArgumentException("Invalid slur coordinate");
-        return value;
-    }
-
     static SlurPlacement nativeScore(Element definition, boolean legacy) {
         var result = new HashMap<Integer, Segment>();
         for (Element element : children(definition, "SlurSegment")) {

@@ -51,8 +51,10 @@ MusicXML words, lyrics and credits preserve underline, overline and strike-throu
 including parallel rules in PDF. SVG uses browser text decorations, rendering a
 requested triple rule as a double rule. MuseScore inline underline and strike-through
 are supported. [Text decorations](../examples/text-decorations.musicxml) illustrates these markings.
-Font widths are estimated independently of the installed fonts. Exact credit
-positions and other MuseScore macros remain unsupported.
+Font widths are estimated independently of the installed fonts. First-page MusicXML
+titles and bylines use the first credit word’s page coordinates and alignment
+where they fit. Individual text runs do not have independent positions.
+Additional MuseScore macros remain unsupported.
 
 Supply a local [Bravura](https://github.com/steinbergmedia/bravura) font.
 The SVG embeds the supplied font. Keep the font's license and copyright notice
@@ -571,6 +573,9 @@ and `Svg.render(scene, font)`.
   keep bold, italic and point-size changes within a line. Heading converts
   points to staff spaces for the selected paper, wraps at whitespace and
   scales an oversized word as a unit. Titles default to regular weight.
+  MusicXML `default-x` and `default-y` include corresponding relative offsets.
+  The page margins constrain horizontal placement. Upper-half anchors reserve
+  room above the music, and overlapping lines move down to clear earlier text.
   Font families still depend on the output device. Rights text follows
   the final system.
 * [MuseScore frames](../examples/sections.mscx) on the first staff use

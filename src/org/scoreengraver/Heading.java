@@ -7,7 +7,7 @@ import static org.scoreengraver.Credits.Role;
 
 /** Typeset the title block in physical point sizes, reserving space before pagination. */
 final class Heading {
-    private final double left, right, unitsPerPoint;
+    private final double left, right, top, capacity, unitsPerPoint;
     private final List<Credits.Entry> credits;
 
     Heading(List<Credits.Entry> credits, Paper paper, double width) {
@@ -16,6 +16,8 @@ final class Heading {
 
     private Heading(List<Credits.Entry> credits, Paper paper, double width, Paper.Margins margins) {
         this.credits = credits;
+        top = paper.top();
+        capacity = paper.capacity();
         left = paper.left() + margins.left() / paper.spaceMm();
         right = width - paper.right() - margins.right() / paper.spaceMm();
         if (left >= right) throw new IllegalArgumentException("Frame margins exceed printable width");
@@ -26,17 +28,67 @@ final class Heading {
         return above(ink, edge, 0, 2, false);
     }
 
+    // Resolve page anchors before pagination. A wrapped or overlapping line
+    // displaces only the following text in its horizontal range.
+    private double positioned(List<Ink> ink, double edge, double reserved, double byline, List<Row> rows) {
+        record Box(double left, double right, double bottom) {}
+        var boxes = new ArrayList<Box>();
+        int start = ink.size();
+        double depth = 0, natural = 0;
+        Role previous = null;
+        for (var row : rows) {
+            if (row.role != previous && (row.role == Role.LYRICIST || row.role == Role.COMPOSER
+                    || row.role == Role.ARRANGER && previous != Role.COMPOSER)) natural = byline;
+            previous = row.role;
+            var pos = row.position;
+            Align align = pos != null && pos.align() != null ? pos.align() : switch (row.role) {
+                case LYRICIST -> Align.LEFT;
+                case COMPOSER, ARRANGER -> Align.RIGHT;
+                default -> Align.CENTER;
+            };
+            double fraction = switch (align) {
+                case LEFT -> 0;
+                case CENTER -> .5;
+                case RIGHT -> 1;
+            };
+            double width = row.text.width(row.size);
+            double anchor = pos != null && pos.x() != null ? pos.x() : left + fraction * (right - left);
+            double x = Math.max(left, Math.min(right - width, anchor - fraction * width));
+            double y = natural;
+            natural += row.size * 1.23;
+            if (pos != null && pos.y() != null) {
+                double requested = pos.y() - top - pos.baselineFraction() * row.size;
+                if (requested + row.size < capacity / 2) y = Math.max(0, requested);
+            }
+            for (var prior : boxes)
+                if (prior.left < x + width && x < prior.right) y = Math.max(y, prior.bottom);
+            boxes.add(new Box(x, x + width, y + row.size * 1.06));
+            ink.add(new Caption(row.role, row.text, x + fraction * width, y + row.size * .91, row.size, align));
+            depth = Math.max(depth, y + row.size * 1.23);
+        }
+        // Absorb small offsets in the normal gap before moving the music.
+        double origin = edge - Math.max(reserved, depth + .5);
+        StaffShift.move(ink.subList(start, ink.size()), new ArrayList<>(), origin);
+        return origin;
+    }
+
     private double above(List<Ink> ink, double edge, double minimum, double gap, boolean section) {
         double bottom = edge - gap;
         // Work upwards from the music. The two attribution columns share their top.
         var lyrics = lines(Role.LYRICIST);
         var music = lines(Role.COMPOSER, Role.ARRANGER);
-        double y = bottom - Math.max(height(lyrics), height(music));
-        draw(ink, lyrics, left, y, Align.LEFT);
-        draw(ink, music, right, y, Align.RIGHT);
         var titles = section ? lines(Role.TITLE, Role.SUBTITLE, Role.RIGHTS) : lines(Role.TITLE, Role.SUBTITLE);
-        if (y < bottom && !titles.isEmpty()) y -= .55;
-        y = Math.min(y - height(titles), bottom - minimum);
+        double byline = bottom - Math.max(height(lyrics), height(music));
+        double separation = byline < bottom && !titles.isEmpty() ? .55 : 0;
+        double y = Math.min(byline - separation - height(titles), bottom - minimum);
+        if (credits.stream().anyMatch(c -> c.position() != null)) {
+            var rows = new ArrayList<>(titles);
+            rows.addAll(lyrics);
+            rows.addAll(music);
+            return positioned(ink, edge, edge - y, byline - y, rows);
+        }
+        draw(ink, lyrics, left, byline, Align.LEFT);
+        draw(ink, music, right, byline, Align.RIGHT);
         draw(ink, titles, (left + right) / 2, y, Align.CENTER);
         return y == bottom ? edge : y;
     }
@@ -83,7 +135,7 @@ final class Heading {
         return edge + 2 + height(rights);
     }
 
-    private record Row(Role role, StyledText text, double size) {}
+    private record Row(Role role, StyledText text, double size, Credits.Position position) {}
 
     private static double height(List<Row> rows) {
         return rows.stream().mapToDouble(row -> row.size * 1.23).sum();
@@ -110,7 +162,7 @@ final class Heading {
                 var content = entry.content().scaled(unitsPerPoint);
                 for (var line : content.wrap(width, size)) {
                     double scale = Math.min(1, width / line.width(size));
-                    rows.add(new Row(role, line.scaled(scale), line.height(size) * scale));
+                    rows.add(new Row(role, line.scaled(scale), line.height(size) * scale, entry.position()));
                 }
             }
         }
