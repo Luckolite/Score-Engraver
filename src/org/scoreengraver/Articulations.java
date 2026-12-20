@@ -160,9 +160,11 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         for (int i = first; i < ink.size(); i++) {
             if (!(ink.get(i) instanceof Glyph g)) continue;
             Symbol other = symbol(g.code());
-            if (other == null || g.x() >= left + symbol.width || g.x() + other.width <= left) continue;
-            double near = side * g.y() - (side > 0 ? other.ascent : other.descent);
-            double far = side * g.y() + (side > 0 ? other.descent : other.ascent);
+            if (other == null && !g.noteAccidental()) continue;
+            double width = other == null ? Accidental.advance(g.code()) * g.scale() : other.width;
+            if (g.x() >= left + symbol.width || g.x() + width <= left) continue;
+            double near = side * g.y() - g.reach(-side);
+            double far = side * g.y() + g.reach(side);
             if (edge + height + .32 > near && edge < far + .32) {
                 edge = far + .32;
                 i = first - 1; // The new row may meet a previously cleared mark.
@@ -193,6 +195,9 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         for (String mark : marks) {
             int split = mark.indexOf(':');
             String name = mark.substring(split + 1);
+            int separator = name.indexOf('|');
+            var signs = OrnamentSigns.parse(name, separator);
+            if (separator >= 0) name = name.substring(0, separator);
             double center = x;
             if (name.startsWith("delayed-")) {
                 center = delayedCenter(chords, position, measureEnd);
@@ -205,9 +210,14 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 default -> 0;
             };
             Symbol s = SYMBOLS.get(cross == 0 ? name : name.replace("mordent", "prall"));
+            if (name.equals("accidental-mark") && !signs.signs().isEmpty())
+                s = new Symbol(0, signs.width(), 0, 0);
             if (s == null) continue;
             if (cross != 0) s = new Symbol(s.code, s.width, Math.max(1.33, s.ascent), Math.max(.25, s.descent));
-            int side = split < 0 ? (s.ornament() ? -1 : automatic) : mark.startsWith("above:") ? -1 : 1;
+            int side = split < 0 ? (s.ornament() || s.code == 0 ? -1 : automatic) : mark.startsWith("above:") ? -1 : 1;
+            double ascent = s.ascent, descent = s.descent, glyphLeft = center - s.width / 2;
+            if (!signs.signs().isEmpty()) s = new Symbol(s.code, Math.max(s.width, signs.width()),
+                    ascent + signs.depth(false), descent + signs.depth(true));
             double left = center - s.width / 2;
             double edge = side < 0 ? -above : below;
             for (int i = first; i < ink.size(); i++) {
@@ -232,9 +242,10 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 edge = Math.max(edge, obstacle + .42);
             }
             edge = clearMarks(ink, first, s, left, side, edge);
-            double y = side * edge + (s.ornament() && side > 0 ? s.ascent : side * s.descent);
-            ink.add(new Glyph(s.code + (side > 0 && !s.ornament() ? 1 : 0), left, y, 1));
-            if (cross != 0) ink.add(new Glyph(0xe59f, left + cross, y, 1));
+            double y = side * edge + (side > 0 && (s.ornament() || s.code == 0) ? s.ascent : side * s.descent);
+            if (s.code != 0) ink.add(new Glyph(s.code + (side > 0 && !s.ornament() ? 1 : 0), glyphLeft, y, 1));
+            if (cross != 0) ink.add(new Glyph(0xe59f, glyphLeft + cross, y, 1));
+            signs.draw(ink, center, y - ascent, y + descent);
             double next = edge + Math.max(1, s.ascent + s.descent + .36);
             if (side < 0) above = -next;
             else below = next;

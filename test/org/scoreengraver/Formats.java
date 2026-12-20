@@ -537,9 +537,37 @@ final class Formats {
         require(Math.abs(dots.get(1).y() - dots.get(0).y() - .25) < .001);
     }
 
+    private static void timewise(Path file) throws Exception {
+        Path duet = Path.of("examples/timewise.musicxml");
+        String source = Files.readString(duet);
+        Score score = ScoreFiles.read(duet);
+        var upper = score.staves().get(0);
+        var lower = score.staves().get(1);
+        require(upper.size() == 2 && lower.size() == 2);
+        // The first measure lists the cello first. Staff order follows the part list.
+        require(upper.get(0).events().get(0).step() == 37 && lower.get(0).events().get(0).step() == 21);
+        require(upper.get(1).events().get(0).duration().equals(new Time(3, 1)));
+        require(lower.get(1).events().get(1).onset().equals(new Time(1, 1)));
+        var scene = Layout.engrave(score, 100);
+        require(scene.anchors().size() == 6 && Scene.leaves(scene.ink()).anyMatch(Scene.Curve.class::isInstance));
+        archive(file, "music/duet.xml", source);
+        require(Layout.engrave(ScoreFiles.read(file), 100).equals(scene));
+        for (String bad : java.util.List.of(source.replaceFirst("<part id=\"L\"", "<part id=\"H\""),
+                source.replaceFirst("<part id=\"L\"", "<part id=\"other\""),
+                source.replaceFirst("(?s)<part id=\"L\">.*?</part>", ""))) {
+            try {
+                MusicXml.read(new ByteArrayInputStream(bad.getBytes(StandardCharsets.UTF_8)));
+                throw new AssertionError("Timewise part mismatch accepted");
+            } catch (org.xml.sax.SAXException expected) {
+                require(expected.getMessage().contains("measure 1"));
+            }
+        }
+    }
+
     static void run() throws Exception {
         Path file = Files.createTempFile("engraver-", ".score");
         try {
+            timewise(file);
             dotOffsets(file);
             ExtensionsTest.run(file);
             TremoloTest.run(file);

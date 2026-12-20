@@ -11,7 +11,7 @@ import org.w3c.dom.Node;
 import org.xml.sax.SAXException;
 import static org.scoreengraver.Score.*;
 
-/** Partwise MusicXML. Each part shares one time cursor across voices and staves. */
+/** Partwise and timewise MusicXML. Each part shares one time cursor across voices and staves. */
 public final class MusicXml {
     private MusicXml() {}
 
@@ -20,7 +20,8 @@ public final class MusicXml {
     }
 
     static Score read(Element root) throws SAXException {
-        if (!root.getTagName().equals("score-partwise")) throw new SAXException("Expected score-partwise");
+        if (root.getTagName().equals("score-timewise")) root = Timewise.partwise(root);
+        else if (!root.getTagName().equals("score-partwise")) throw new SAXException("Expected MusicXML score");
         var beamSupport = children(root, "identification").stream()
                 .flatMap(i -> children(i, "encoding").stream())
                 .flatMap(e -> children(e, "supports").stream())
@@ -351,6 +352,7 @@ public final class MusicXml {
         }
         String stemType = text(e, "stem");
         if ("none".equals(stemType)) placement = placement.withRhythm(true, null);
+        placement = placement.withPrint(NotePrint.of(e.getAttribute("print-dot")), NotePrint.of(e.getAttribute("print-leger")));
         int stem = switch (stemType) { case "up" -> 1; case "down" -> -1; default -> 0; };
         Roll roll = null;
         Tremolo tremolo = null;
@@ -383,6 +385,11 @@ public final class MusicXml {
                     for (var technique : children(group, null)) endpoint(technique, endpoints, part, voice, slurs, divisions, false);
                     continue;
                 }
+                if (group.getTagName().equals("accidental-mark")) {
+                    if (!"no".equals(group.getAttribute("print-object")))
+                        marks.add(OrnamentSigns.standalone(group));
+                    continue;
+                }
                 for (Element mark : children(group, null)) {
                     if ("no".equals(mark.getAttribute("print-object"))) continue;
                     if (mark.getTagName().equals("tremolo")) {
@@ -391,11 +398,13 @@ public final class MusicXml {
                     }
                     String side = mark.getAttribute("placement");
                     String name = mark.getTagName();
-                    if (name.equals("breath-mark") || name.equals("caesura")) continue;
+                    if (name.equals("breath-mark") || name.equals("caesura") || name.equals("accidental-mark")
+                            || name.equals("trill-mark") || name.equals("wavy-line")) continue;
                     if (name.equals("detached-legato")) {
                         marks.add(Articulations.placed("staccato", side));
                         name = "tenuto";
                     } else name = Articulations.musicXml(mark);
+                    if (group.getTagName().equals("ornaments")) name = OrnamentSigns.following(mark).attach(name);
                     marks.add(Articulations.placed(name, side));
                 }
             }

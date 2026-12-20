@@ -32,10 +32,10 @@ record TieFit(double top, double spacing, int lines) {
         double x = outer && direction != from.stem() ? from.headX() + .18 : last + .8;
         double y = from.y() - (outer ? direction * .4 : 0);
         double release = high == low ? x : last + .8;
-        if (note.dots() > 0) {
+        if (note.printedDots() > 0) {
             for (Ink item : line.obstacles()) {
                 if (item instanceof Glyph dot && dot.code() == 0xe1e7 && dot.x() > last
-                        && dot.x() < last + 1.5 + .55 * note.dots() && dot.y() >= high - 1 && dot.y() <= low + 1) {
+                        && dot.x() < last + 1.5 + .55 * note.printedDots() && dot.y() >= high - 1 && dot.y() <= low + 1) {
                     double after = dot.x() + .6 * dot.scale();
                     release = Math.max(release, after);
                     if (!outer || Math.abs(dot.y() - y) < .9) x = Math.max(x, after);

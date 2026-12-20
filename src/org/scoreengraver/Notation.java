@@ -50,6 +50,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double size = chord.size();
             LinkedHashSet<String> marks = null;
             HeadParentheses.Layout parentheses = null;
+            double ledgerHigh = Double.POSITIVE_INFINITY, ledgerLow = Double.NEGATIVE_INFINITY;
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 Offset head = note.style().placement().head();
@@ -59,7 +60,14 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         && note.duration().equals(measure.opening().meter().duration());
                 double origin = (fullRest ? center : x) + head.x();
                 anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
-                if (!note.visible()) continue;
+                if (note.printedLedger()) {
+                    ledgerHigh = Math.min(ledgerHigh, h.y());
+                    ledgerLow = Math.max(ledgerLow, h.y());
+                }
+                if (!note.visible()) {
+                    if (!h.shared() && note.printedDots() > 0) dots(note, chord, h, origin, y);
+                    continue;
+                }
                 for (Endpoint endpoint : note.style().endpoints())
                     if (endpoint.kind().connectsHeads()) curves.slideHead(bar, h.index(), x, chord);
                 // MusicXML can repeat a chord marking or attach it only to an inner note.
@@ -87,12 +95,20 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 groups.computeIfAbsent(chord.group(), k -> new ArrayList<>()).add(new Stem(x + offset.x(),
                         high + offset.y(), low + offset.y(), chord.direction(), size, e, false, e, size, false));
             }
+            if (!measure.tab()) {
+                double reach = (.92 + Chord.extraRadius(e)) * size;
+                double left = x + chord.left() - reach, right = x + chord.right() + reach;
+                for (double y = measure.ruleInset() - 1; y >= ledgerHigh; y--)
+                    ledgers.add(column, left, right, y + baseY, size);
+                for (double y = 5 - measure.ruleInset(); y <= ledgerLow; y++)
+                    ledgers.add(column, left, right, y + baseY, size);
+            }
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
             if (measure.tab()) {
                 if (!placement.stemless() && e.value() > 1) {
                     double base = top + measure.height() + .75;
-                    for (int i = 0; i < e.dots(); i++)
+                    for (int i = 0; i < e.printedDots(); i++)
                         ink.add(new Glyph(0xe1e7, x + .65 + Chord.DOT_ADVANCE * i, base + 1.4, 1));
                     if (e.value() == 2) {
                         ink.add(new Line(x, base, x, base + 1.75, Chord.STEM_WIDTH, true));
@@ -103,12 +119,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 }
                 continue;
             }
-            double reach = (.92 + Chord.extraRadius(e)) * size;
-            double left = x + chord.left() - reach, right = x + chord.right() + reach;
-            for (double y = baseY + measure.ruleInset() - 1; y >= high; y--)
-                ledgers.add(column, left, right, y, size);
-            for (double y = baseY + 5 - measure.ruleInset(); y <= low; y++)
-                ledgers.add(column, left, right, y, size);
             int direction = chord.direction();
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
             if (placement.stemless()) continue;
@@ -144,8 +154,12 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (h.accidental() != 0)
                 note.sign().draw(ink, origin + chord.left() + h.accidental(), y, size);
         }
-        if (h.shared()) return;
-        for (int i = 0; i < note.dots(); i++) {
+        if (!h.shared()) dots(note, chord, h, origin, y);
+    }
+
+    private void dots(Event note, Chord chord, Chord.Head h, double origin, double y) {
+        double size = note.headScale();
+        for (int i = 0; i < note.printedDots(); i++) {
             Offset offset = note.style().placement().dot(i);
             ink.add(new Glyph(0xe1e7, origin + h.dotX(chord, i) + offset.x(),
                     y + (h.dotY() - h.y()) + offset.y(), size));

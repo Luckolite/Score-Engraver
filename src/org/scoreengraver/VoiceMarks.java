@@ -44,7 +44,7 @@ final class VoiceMarks {
         for (int i : column) {
             for (var h : chords.get(i).heads()) {
                 var e = bar.events().get(h.index());
-                if (e.visible() && (!e.accidental().isEmpty() || e.dots() > 0)) marked = true;
+                if (e.visible() && !e.accidental().isEmpty() || e.printedDots() > 0) marked = true;
             }
         }
         if (!marked) return;
@@ -85,7 +85,7 @@ final class VoiceMarks {
         for (var n : notes) {
             double radius = n.note.style().head().printedRadius(n.note.value());
             dotColumn = Math.max(dotColumn, n.x + radius + .36);
-            if (n.head.dotShift() > 0 && n.note.dots() > 0)
+            if (n.head.dotShift() > 0 && n.note.printedDots() > 0)
                 dotColumn = Math.max(dotColumn, n.x - n.head.offset() + n.head.dotX(n.chord, 0));
         }
         var dots = new ArrayList<Dot>();
@@ -96,18 +96,18 @@ final class VoiceMarks {
             for (var h : chord.heads()) {
                 var note = bar.events().get(h.index());
                 double dx = 0, y = h.dotY();
-                if (note.visible() && !h.shared() && note.dots() > 0) {
+                if (!h.shared() && note.printedDots() > 0) {
                     var p = note.style().placement();
                     double x = chord.shift() + p.headX() + h.dotX(chord, 0);
                     if (p.dots().isEmpty()) {
                         dx = Math.max(0, dotColumn - x);
-                        while (occupied(dots, x + dx, y + p.headY(), note.dots()))
+                        while (occupied(dots, x + dx, y + p.headY(), note.printedDots()))
                             y += p.dotSide().step(chord.direction());
                     }
-                    for (int dot = 0; dot < note.dots(); dot++)
+                    for (int dot = 0; dot < note.printedDots(); dot++)
                         dots.add(new Dot(x + dx + Chord.DOT_ADVANCE * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
                     after = Math.max(after, chord.right() + chord.shift() + p.headX() + h.dotShift() + dx
-                            + Chord.dotReserve(note) + Chord.DOT_ADVANCE * note.dots());
+                            + Chord.dotReserve(note) + Chord.DOT_ADVANCE * note.printedDots());
                 }
                 heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
                         h.dotShift() + dx, y, h.shared()));

@@ -3,6 +3,12 @@
 An independent, offline music engraving engine in Java 17. Early development.
 The source is licensed under Apache-2.0. No external engraving runtime is required.
 
+The MusicXML reader accepts both partwise and [timewise scores](../examples/timewise.musicxml),
+including compressed MXL. In a timewise score, the part list sets staff order.
+Each measure must contain every declared part once. Use an empty part for
+silence. The reader reports the measure number for missing, unknown or
+duplicate parts.
+
 ## Run locally
 
 From the repository root in PowerShell with JDK 17 or newer:
@@ -485,7 +491,8 @@ and `Svg.render(scene, font)`.
   and Haydn ornaments. Delayed turns use the next attack in the same
   voice or the barline. Soft accents, spiccato, stress and combined marks
   use their own glyphs. Their widths and heights
-  also inform slur clearance and text placement.
+  also inform slur clearance and text placement. [Ornament accidentals](../examples/ornament-accidentals.musicxml)
+  stack above or below their own sign without changing the note’s pitch.
 * Curves pairs endpoints across systems. SlurFit adjusts tapered cubic curves to
   clear noteheads, stems, beams, articulations and nested spans. Longer phrases
   use proportionally shorter control arms to keep the endpoints rounded.
@@ -547,7 +554,9 @@ and `Svg.render(scene, font)`.
   print as outlines without a PDF text layer. Standalone string numbers
   appear in circles. A string paired with a fret supplies tablature instead.
   MusicXML notation groups with print-object="no" leave sibling groups
-  and note durations intact.
+  and note durations intact. The print-dot and print-leger attributes
+  control dots and ledger lines independently of the notehead. Hiding
+  a dot preserves the written rhythm and beam grouping.
 * [StringTechnique](../examples/string-techniques.musicxml) uses the music
   font for bowing, harmonics, thumb position, snap pizzicato and stopped
   notes. An open string and a harmonic on the same note can share a circle.

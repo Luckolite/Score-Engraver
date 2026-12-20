@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 import static org.scoreengraver.Scene.*;
 
@@ -61,6 +62,49 @@ final class OrnamentTest {
             }
         }
         delayed();
+        accidentals();
+    }
+
+    private static List<Glyph> signs(Scene scene) {
+        return Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(Glyph::noteAccidental).toList();
+    }
+
+    private static void accidentals() throws Exception {
+        var file = Path.of("examples/ornament-accidentals.musicxml");
+        var scene = Layout.engrave(ScoreFiles.read(file), 145);
+        var signs = signs(scene);
+        if (signs.size() != 13 || signs.stream().filter(g -> g.code() == 0xe262).count() != 6
+                || signs.stream().filter(g -> g.code() == 0xe260).count() != 7)
+            throw new AssertionError("Unexpected auxiliary accidentals " + signs);
+        for (Glyph mark : marks(scene)) {
+            if (mark.code() != 0xe568 && mark.code() != 0xe567) continue;
+            double x = mark.x() + .92;
+            if (x > scene.anchors().get(2).headX()) continue;
+            var pair = signs.stream().filter(g -> Math.abs(g.x() + Accidental.advance(g.code()) * g.scale() / 2 - x) < .01)
+                    .toList();
+            if (pair.size() != 2 || pair.stream().noneMatch(g -> g.code() == 0xe262
+                    && g.y() + g.reach(1) < mark.y() - mark.reach(-1))
+                    || pair.stream().noneMatch(g -> g.code() == 0xe260 && g.y() - g.reach(-1) > mark.y()))
+                throw new AssertionError("Accidentals must stay above and below their own turn " + pair);
+        }
+        var last = scene.anchors().get(11);
+        if (signs.stream().noneMatch(g -> Math.abs(g.x() + Accidental.advance(g.code()) * g.scale() / 2 - last.headX()) < .01
+                && g.y() - g.reach(-1) > last.top() + 4)) throw new AssertionError("Standalone flat below staff");
+
+        String note = "<note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><type>whole</type>";
+        String xml = "<score-partwise><part><measure>" + note + """
+                <notations><ornaments><trill-mark/><accidental-mark>natural</accidental-mark>
+                  <wavy-line type="start"/><accidental-mark placement="below">quarter-flat</accidental-mark>
+                </ornaments></notations></note></measure><measure><print new-page="yes"/>
+                """ + note + """
+                <notations><ornaments><wavy-line type="stop"/></ornaments></notations>
+                <notations print-object="no"><accidental-mark>sharp</accidental-mark></notations></note>
+                </measure></part></score-partwise>""";
+        var pages = Layout.pages(MusicXml.read(input(xml)), 80, 90);
+        if (pages.size() != 2 || !signs(pages.get(0).scene()).stream().map(Glyph::code).toList().equals(List.of(0xe261, 0xe280))
+                || !signs(pages.get(1).scene()).isEmpty())
+            throw new AssertionError("Trill accidentals must print once at the opening");
     }
 
     private static void delayed() throws Exception {

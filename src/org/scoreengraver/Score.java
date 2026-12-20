@@ -134,7 +134,15 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
-                            LineText text) {
+                            LineText text, OrnamentSigns ornamentSigns) {
+        public Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line, LineText text) {
+            this(kind, action, number, sign, line, text, OrnamentSigns.NONE);
+        }
+
+        Extension withSigns(OrnamentSigns signs) {
+            return signs.signs().isEmpty() ? this : new Extension(kind, action, number, sign, line, text, signs);
+        }
+
         public record LineText(StyledText continuation, StyledText end, boolean visible) {
             static final LineText DEFAULT = new LineText(new StyledText(""), new StyledText(""), true);
         }
@@ -537,9 +545,37 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     /** Explicit sides are independent of stem direction. Positive extension lengthens a free stem. */
+    /** Explicit dot or ledger visibility can override the note's print-object value. */
+    public enum NotePrint {
+        AUTO, YES, NO;
+
+        static NotePrint of(String attribute) {
+            return switch (attribute) {
+                case "yes" -> YES;
+                case "no" -> NO;
+                default -> AUTO;
+            };
+        }
+
+        boolean show(boolean visible) { return this == YES || this == AUTO && visible; }
+    }
+
     public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                             HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
-                            boolean stemless, Integer fixedLine) {
+                            boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
+                         HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
+                         boolean stemless, Integer fixedLine) {
+            this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep, stemless, fixedLine,
+                    NotePrint.AUTO, NotePrint.AUTO);
+        }
+
+        Placement withPrint(NotePrint dot, NotePrint ledger) {
+            if (dot == printDot && ledger == printLedger) return this;
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
+                    stemless, fixedLine, dot, ledger);
+        }
+
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                          HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep) {
             this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep, false, null);
@@ -549,7 +585,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement withRhythm(boolean hideStem, Integer line) {
             if (hideStem == stemless && java.util.Objects.equals(line, fixedLine)) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    hideStem, line);
+                    hideStem, line, printDot, printLedger);
         }
 
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
@@ -567,18 +603,21 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         public Placement {
             dots = List.copyOf(dots);
-            if (headSide == null || dotSide == null || !Double.isFinite(stemExtension))
+            if (headSide == null || dotSide == null || printDot == null || printLedger == null
+                    || !Double.isFinite(stemExtension))
                 throw new IllegalArgumentException("Invalid engraving override");
         }
 
         Placement note(Offset head, List<Offset> dots, HeadSide headSide, DotSide dotSide) {
             if (head == Offset.ZERO && dots.isEmpty() && headSide == HeadSide.AUTO && dotSide == DotSide.AUTO)
                 return this;
-            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep, stemless, fixedLine);
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
+                    stemless, fixedLine, printDot, printLedger);
         }
 
         Placement withRestStep(int step) {
-            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step, stemless, fixedLine);
+            return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step,
+                    stemless, fixedLine, printDot, printLedger);
         }
 
         Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
@@ -670,6 +709,9 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (writtenAlteration != (int) writtenAlteration) throw new ArithmeticException("Fractional alteration " + writtenAlteration);
             return (int) writtenAlteration;
         }
+
+        int printedDots() { return dots > 0 && style.placement.printDot.show(visible) ? dots : 0; }
+        boolean printedLedger() { return step != null && style.placement.printLedger.show(visible); }
 
         public String accidental() { return sign.display() == Accidental.Display.HIDDEN ? "" : sign.name(); }
 

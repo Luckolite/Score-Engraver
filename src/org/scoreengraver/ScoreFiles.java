@@ -30,7 +30,7 @@ public final class ScoreFiles {
 
     private static Score read(Element root, Element style) throws SAXException {
         return switch (root.getTagName()) {
-            case "score-partwise" -> MusicXml.read(root);
+            case "score-partwise", "score-timewise" -> MusicXml.read(root);
             case "museScore" -> MuseScore.read(root, style);
             default -> throw new SAXException("Unsupported score root " + root.getTagName());
         };

@@ -242,17 +242,17 @@ public final class Layout {
                 Time end = chord.event().onset().plus(chord.event().duration());
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
-                if (!measure.tab() && chord.event().step() != null) {
-                    if (chord.high() <= measure.ruleInset() - 1) metrics.ledger(2 * staff);
-                    if (chord.low() >= 5 - measure.ruleInset()) metrics.ledger(2 * staff + 1);
-                }
                 if (end.compareTo(duration) > 0) duration = end;
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
                     for (Lyric lyric : note.style().lyrics())
                         underlay.lyric(column, staff, note.voice(), lyric, size);
+                    if (!measure.tab() && note.printedLedger()) {
+                        if (head.y() <= measure.ruleInset() - 1) metrics.ledger(2 * staff);
+                        if (head.y() >= 5 - measure.ruleInset()) metrics.ledger(2 * staff + 1);
+                    }
+                    if (note.printedDots() > 0) metrics.dotted = true;
                     if (!note.visible()) continue;
-                    if (note.dots() > 0) metrics.dotted = true;
                     if (note.style().roll() != null) rolled.add(column);
                     if (note.style().bend() != null)
                         metrics.reserveAfter((chord.after() + BendLayout.reserve(note, measure.tab())) * size);

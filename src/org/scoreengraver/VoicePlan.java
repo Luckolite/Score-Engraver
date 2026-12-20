@@ -86,7 +86,7 @@ final class VoicePlan {
                                 && note.style().parentheses().equals(other.style().parentheses())
                                 && note.style().head() == other.style().head() && note.headScale() == other.headScale()
                                 && note.alteration() == other.alteration() && note.value() == other.value()
-                                && note.dots() == other.dots() && note.duration().equals(other.duration())
+                                && note.printedDots() == other.printedDots() && note.duration().equals(other.duration())
                                 && chord.direction() != prior.direction()) {
                             shared.add(a.index());
                             continue;

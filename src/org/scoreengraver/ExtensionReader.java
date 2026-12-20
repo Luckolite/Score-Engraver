@@ -76,13 +76,15 @@ final class ExtensionReader {
             switch (wave.getAttribute("type")) {
                 case "start" -> {
                     boolean below = "below".equals((trill == null ? wave : trill).getAttribute("placement"));
-                    add(out, time, trill == null ? WAVE : TRILL, START, number, below, null);
+                    var extension = new Extension(trill == null ? WAVE : TRILL, START, number);
+                    add(out, time, extension.withSigns(OrnamentSigns.following(trill, wave)), below, null);
                     trill = null;
                 }
                 case "stop" -> add(out, time, TRILL, END, number, false, null);
             }
         }
-        if (trill != null) trill(time, "below".equals(trill.getAttribute("placement")), out);
+        if (trill != null) add(out, time, new Extension(TRILL, SINGLE, "").withSigns(OrnamentSigns.following(trill)),
+                "below".equals(trill.getAttribute("placement")), null);
     }
 
     private static boolean printed(Element item) {

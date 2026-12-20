@@ -45,7 +45,7 @@ final class ExtensionLines {
             var key = new Key(e.kind().family(), e.number());
             double x = Math.max(left, Math.min(right, item.x()));
             switch (e.action()) {
-                case SINGLE -> symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height);
+                case SINGLE -> symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height, e.ornamentSigns());
                 case START, RESUME -> {
                     if (e.kind() == PEDAL_SIGNS) symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height);
                     double prefix = d.value().isBlank() ? Symbol.of(e).width : d.content().width(d.style().size());
@@ -114,12 +114,19 @@ final class ExtensionLines {
 
     private static void symbol(Symbol mark, double x, boolean below, List<Ink> ink, List<Range> ranges,
                                double left, double right, double top, double height) {
+        symbol(mark, x, below, ink, ranges, left, right, top, height, OrnamentSigns.NONE);
+    }
+
+    private static void symbol(Symbol mark, double x, boolean below, List<Ink> ink, List<Range> ranges,
+                               double left, double right, double top, double height, OrnamentSigns signs) {
         double width = mark.width;
         x = Math.max(left, Math.min(x - width / 2, right - width));
         double limit = edge(ranges, x, x + width, below, top, height);
-        double bottom = below ? limit + .7 + mark.depth() : limit - .7;
+        double above = signs.depth(false), under = signs.depth(true);
+        double bottom = below ? limit + .7 + mark.depth() + above : limit - .7 - under;
         mark.draw(ink, x, bottom);
-        ranges.add(new Range(x, x + width, bottom - mark.depth(), bottom));
+        signs.draw(ink, x + width / 2, bottom - mark.depth(), bottom);
+        ranges.add(new Range(x, x + width, bottom - mark.depth() - above, bottom + under));
     }
 
     private static void fragment(Span span, double end, Extension closing, double left, double right,
@@ -142,11 +149,15 @@ final class ExtensionLines {
         if (extent <= span.x) return;
         double depth = kind.family() == PEDAL ? PEDAL_DEPTH : prefix > 0 ? mark.depth() : .65;
         double edge = edge(ranges, span.x, extent, d.below(), top, height);
-        double bottom = d.below() ? edge + .7 + depth : edge - .7;
+        var signs = span.first ? d.extension().ornamentSigns() : OrnamentSigns.NONE;
+        double above = signs.depth(false), under = signs.depth(true);
+        double bottom = d.below() ? edge + .7 + depth + above : edge - .7 - under;
         double y = bottom - depth / 2;
         if (prefix > 0) mark.draw(ink, span.x, bottom);
         double start = span.x + (prefix == 0 ? 0 : prefix + .35);
-        ranges.add(new Range(span.x, extent, bottom - depth, bottom));
+        double signWidth = prefix > 0 ? prefix : Math.min(2, extent - span.x);
+        signs.draw(ink, span.x + signWidth / 2, bottom - depth, bottom);
+        ranges.add(new Range(span.x, extent, bottom - depth - above, bottom + under));
         if (lift) {
             if (liftX < start) symbol(Symbol.LIFT, end, d.below(), ink, ranges, span.x, right, top, height);
             else Symbol.LIFT.draw(ink, liftX, bottom);

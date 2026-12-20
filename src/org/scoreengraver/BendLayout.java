@@ -14,7 +14,7 @@ final class BendLayout {
 
     private static double inset(Event note, boolean tab) {
         if (tab) return tabInset(note.style().fret().number());
-        return 1.05 + .55 * note.dots();
+        return 1.05 + .55 * note.printedDots();
     }
 
     static double reserve(Event note, boolean tab) {

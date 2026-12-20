@@ -2038,6 +2038,7 @@ public final class Regression {
         MeterDisplayTest.run();
         KeySignatureTest.run();
         ClefDisplayTest.run();
+        NotePrintTest.run();
         StringTechniqueTest.run();
         OrnamentTest.run();
     }

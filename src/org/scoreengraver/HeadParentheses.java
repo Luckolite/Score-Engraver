@@ -62,7 +62,7 @@ public record HeadParentheses(boolean left, boolean right, int group) {
             double radius = note.style().head().inkRadius(note.value()) * scale;
             double a = center - radius, b = center + radius;
             if (h.accidental() != 0) a = Math.min(a, origin + chord.left() + h.accidental());
-            for (int i = 0; i < note.dots(); i++)
+            for (int i = 0; i < note.printedDots(); i++)
                 b = Math.max(b, origin + h.dotX(chord, i) + note.style().placement().dot(i).x() + .4 * scale);
             bounds.left = Math.min(bounds.left, a);
             bounds.right = Math.max(bounds.right, b);

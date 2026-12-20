@@ -51,7 +51,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
 
     static double signClearance(Event e, double y, Bar bar) {
         boolean ledger = y <= bar.ruleInset() - 1 || y >= 5 - bar.ruleInset();
-        return extraRadius(e) + (ledger ? .2 : 0);
+        return extraRadius(e) + (ledger && e.printedLedger() ? .2 : 0);
     }
     private record Attack(String voice, Time onset, int grace) {}
     record Head(int index, double offset, double y, double accidental, double dotShift, double dotY, boolean shared) {
@@ -130,7 +130,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         for (Head h : heads) {
             Event note = bar.events().get(h.index);
             Placement p = note.style().placement();
-            if (note.visible() && note.dots() > 0 && p.dots().isEmpty())
+            if (note.visible() && note.printedDots() > 0 && p.dots().isEmpty())
                 shiftDots = Math.max(shiftDots, edge - p.head().x() - h.dotX(this, 0));
         }
         if (shiftDots == 0) return this;
@@ -201,11 +201,16 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             int i = indices.get(j);
             Event note = notes.get(i);
             double y = height(bar, note);
+            Placement placement = note.style().placement();
             if (!note.visible()) {
-                heads.add(new Head(i, 0, y, 0, 0, y, false));
+                double dotY = placement.dotSide().row(y);
+                if (note.printedDots() > 0) {
+                    while (!dots.add(dotY)) dotY += placement.dotSide().step(direction);
+                    after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * note.printedDots()));
+                }
+                heads.add(new Head(i, 0, y, 0, 0, dotY, false));
                 continue;
             }
-            Placement placement = note.style().placement();
             var parentheses = note.style().parentheses();
             if (parentheses.left()) opening = Math.max(opening, HeadParentheses.PAD * note.headScale());
             if (parentheses.right()) closing = Math.max(closing, HeadParentheses.PAD * note.headScale());
@@ -239,10 +244,10 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             double sign = bar.tab() || note.style().placement().fixedLine() != null || note.accidental().isEmpty()
                     ? 0 : lanes.place(y, note.sign(), signClearance(note, y, bar)) * size;
             double dotY = placement.dotSide().row(y);
-            if (note.dots() > 0) {
+            if (note.printedDots() > 0) {
                 int step = placement.dotSide().step(direction);
                 while (!dots.add(dotY)) dotY += step;
-                for (int dot = 0; dot < note.dots(); dot++)
+                for (int dot = 0; dot < note.printedDots(); dot++)
                     after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * (dot + 1)) + placement.dot(dot).x());
             }
             heads.add(new Head(i, offset, y, sign, 0, dotY, false));
