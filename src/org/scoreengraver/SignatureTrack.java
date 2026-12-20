@@ -125,8 +125,7 @@ final class SignatureTrack {
         }
         pending.clear();
         boolean tab = result.firstEntry().getValue().clef().tablature();
-        boolean percussion = result.firstEntry().getValue().clef().percussion();
-        int count = tab ? (lines == 0 ? 6 : lines) : percussion && lines != 0 ? lines : 5;
+        int count = lines == 0 ? (tab ? 6 : 5) : lines;
         return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch,
                 new Courtesy(defaults.clef() && opening.clef(), defaults.key() && opening.key(),
                         defaults.meter() && opening.meter(), opening.clefAfterBarline()), null, tab ? tabStyle : TabStyle.STANDARD);

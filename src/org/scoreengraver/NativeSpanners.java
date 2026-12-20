@@ -105,7 +105,7 @@ final class NativeSpanners {
             int id = links.begin(here, next.isEmpty() ? null : here.relative(next.get(0)));
             if (number(item, "visible", 1) == 0 || number(line, "visible", 1) == 0) continue;
             if (hairpin) {
-                if (Directions.nativeHairpin(line, time, out, id)) textHairpins.add(id);
+                if (Directions.nativeHairpin(line, time, out, id, defaults.hairpins())) textHairpins.add(id);
             } else ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
         }
         return true;

@@ -62,7 +62,7 @@ final class Underlay {
 
         void harmony(Column column, int staff, Direction direction, double factor) {
             if (direction.mark() == Score.Mark.HARMONY && direction.diagram() == null) {
-                double width = HarmonyLayout.width(direction.value(), direction.stacks());
+                double width = HarmonyLayout.width(direction.value(), direction.stacks(), direction.style());
                 if (width > 0) add(column, new Row(staff, null, direction.below()),
                         new Mark(.5 * factor, Math.max(0, width - .5) * factor, false));
                 return;

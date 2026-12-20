@@ -50,7 +50,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     }
 
     static double signClearance(Event e, double y, Bar bar) {
-        boolean ledger = y <= bar.ruleInset() - 1 || y >= 5 - bar.ruleInset();
+        boolean ledger = y <= bar.ruleInset() - 1 || y >= bar.firstLowerLedger();
         return extraRadius(e) + (ledger && e.printedLedger() ? .2 : 0);
     }
     private record Attack(String voice, Time onset, int grace) {}
@@ -81,7 +81,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
 
     static List<Chord> plan(Bar bar) { return plan(bar, null); }
 
-    static List<Chord> plan(Bar bar, Set<Time> upFlags) {
+    static List<Chord> plan(Bar bar, Set<Time> upFlags) { return plan(bar, upFlags, null); }
+
+    static List<Chord> plan(Bar bar, Set<Time> upFlags, Map<Integer, Integer> sides) {
         Map<Attack, List<Integer>> groups = new LinkedHashMap<>();
         for (int i = 0; i < bar.events().size(); i++) {
             Event e = bar.events().get(i);
@@ -91,7 +93,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         List<Chord> result = new ArrayList<>();
         var plan = new BeamPlan();
         var voices = new VoicePlan(bar);
-        for (var indices : groups.values()) result.add(place(bar, indices, plan, voices));
+        for (var indices : groups.values()) result.add(place(bar, indices, plan, voices, sides));
         if (!bar.tab()) clearFlags(bar, result, upFlags);
         voices.resolve(bar, result);
         return result;
@@ -154,7 +156,10 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         Integer fixed = note.style().placement().fixedLine();
         if (fixed != null) return bar.ruleInset() + fixed * .5;
         Integer step = note.step() == null ? note.style().placement().restStep() : note.step();
-        if (step == null) return note.value() == 1 ? 1 : 2;
+        if (step == null) {
+            double middle = Math.ceil(bar.height() / 2);
+            return note.value() == 1 ? Math.max(0, middle - 1) : middle;
+        }
         return 4 - .5 * (step - bar.at(note.onset()).clef().bottomStep());
     }
 
@@ -163,7 +168,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 && !a.style().unpitched() && !b.style().unpitched() && a.alteration() != b.alteration();
     }
 
-    private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices) {
+    private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices,
+                               Map<Integer, Integer> sides) {
         List<Event> notes = bar.events();
         Event first = notes.get(indices.get(0));
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY, size = 0;
@@ -185,7 +191,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         boolean up = first.grace() || !middleNote && high + low >= 4;
         int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
-        int direction = member.direction();
+        int direction = sides == null ? member.direction() : sides.getOrDefault(member.group(), member.direction());
         if (size == 0) size = first.chordScale();
         // Start at the stem base and alternate sides for each run of seconds.
         if (indices.size() > 1)

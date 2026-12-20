@@ -13,7 +13,7 @@ import static org.scoreengraver.Score.Mark.*;
 /** Keeps horizontal placement tied to the score grid and stacks overlapping marks vertically. */
 final class Expressions {
     static final double HEADER_PADDING = 2;
-    private record Dynamic(double at, double left, double right, double baseline) {
+    private record Dynamic(double at, double left, double right, double baseline, double incomingLimit) {
         static Dynamic place(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
                              double left, double right, double top, double height) {
             Direction d = item.direction;
@@ -44,11 +44,11 @@ final class Expressions {
             } else ink.add(new Label(DYNAMIC, d.content(), x + inset, y, d.style()));
             rows.set(ranges.size());
             ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + descent));
-            return new Dynamic(item.x, x, x + width, y);
+            return new Dynamic(item.x, x, x + width, y, item.incomingLimit);
         }
     }
     private record Pin(boolean below, boolean growing, double x, boolean continuation, Dynamic start, WedgeStyle style) {}
-    record Located(Direction direction, double x, double minimumX) {}
+    record Located(Direction direction, double x, double minimumX, double incomingLimit) {}
     record Range(double left, double right, double top, double bottom) {
         boolean intersects(double start, double end) { return start < right && end > left; }
     }
@@ -76,6 +76,10 @@ final class Expressions {
     }
 
     void add(Direction direction, double x, double minimumX) {
+        add(direction, x, minimumX, Double.POSITIVE_INFINITY);
+    }
+
+    void add(Direction direction, double x, double minimumX, double incomingLimit) {
         if (direction.mark() == FIGURED_BASS || FigureLines.isFigure(direction)) {
             if (figures == null) figures = new FigureLines();
         } else if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
@@ -85,7 +89,7 @@ final class Expressions {
                 if (old.x == x && old.direction.mark() == direction.mark() && old.direction.below() == direction.below()
                         && old.direction.value().equals(direction.value())) return;
         }
-        items.add(new Located(direction, x, minimumX));
+        items.add(new Located(direction, x, minimumX, incomingLimit));
     }
 
     record Extent(double top, double bottom, Skyline skyline) {}
@@ -268,9 +272,10 @@ final class Expressions {
                     double depth = InstrumentDirection.descent(d.value());
                     double leading = Math.max(Math.max(2.35, 1.25 * size), beatHeight + Math.max(.7, depth));
                     double span = (lines.size() - 1) * leading;
+                    double chordScale = d.mark() == HARMONY ? HarmonyFonts.scale(d.style()) : 1;
                     double ascent = switch (d.mark()) {
                         case TEMPO -> 2.75;
-                        case HARMONY -> HarmonyLayout.ASCENT;
+                        case HARMONY -> HarmonyLayout.ASCENT * chordScale;
                         default -> Math.max(1.65, .8 * size);
                     };
                     double padding = DegreeStack.padding(d.stacks());
@@ -280,7 +285,10 @@ final class Expressions {
                         edge = cueEdge(ranges, cueRows, x, x + width, d.below(), edge, rise + drop, d.below() ? .4 : .35);
                     double y = d.below() ? edge + Math.max(2.05, Math.max(.8 * size, beatHeight) + .4)
                             : edge - Math.max(1, Math.max(depth, .25 * size) + .35) - span;
-                    y += d.below() ? padding : -padding;
+                    if (chordScale != 1) {
+                        drop = .65 * chordScale;
+                        y = d.below() ? edge + rise + .1 : edge - drop - .35;
+                    } else y += d.below() ? padding : -padding;
                     if (!rows.isEmpty()) {
                         ink.add(new Label(d.mark(), d.content(), x, y, d.style(), lines, leading));
                     } else {
@@ -367,7 +375,7 @@ final class Expressions {
         }
         int length = line.value().length();
         return switch (d.mark()) {
-            case HARMONY -> HarmonyLayout.width(line.value(), d.stacks());
+            case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style());
             case TEMPO -> 1.1 * length;
             case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
                     line.width(textSize(d)) + InstrumentDirection.extraWidth(line.value(), textSize(d));
@@ -455,13 +463,14 @@ final class Expressions {
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,
                               Dynamic target, WedgeStyle finish, double top, double height) {
-        double start = pin.start == null ? pin.x : pin.start.right + .9;
-        double stop = target == null ? end : target.left - .9;
+        double start = pin.start == null ? pin.x : pin.start.right + pin.style.dynamicGap();
+        double stop = target == null ? end : target.left - pin.style.dynamicGap();
         // Keep very short wedges on a separate row if the two signs leave no room.
         if (stop - start < .75) {
             start = pin.x;
             stop = end;
         }
+        if (target != null && pin.x < target.incomingLimit) stop = Math.min(stop, target.incomingLimit);
         if (stop - start < .25) return;
         double limit = edge(ranges, start, stop, pin.below, top, height);
         // Only the true open end takes the MusicXML spread. Native heights apply throughout.
@@ -471,6 +480,7 @@ final class Expressions {
         boolean circle = pin.growing ? !pin.continuation && pin.style.niente()
                 : !continues && (pin.style.niente() || finish.niente());
         double extent = Math.max(wide, circle ? .27 : 0) + Math.max(0, pin.style.width() - .13) / 2;
+        if (pin.style.wavy()) extent += .18;
         Dynamic adjacent = target == null ? pin.start : target;
         double y = limit + (pin.below ? 1 : -1) * (1.1 + extent);
         if (adjacent != null) {
@@ -482,7 +492,7 @@ final class Expressions {
         // narrow end has a small gap instead of a closed point.
         double left = pin.growing ? (pin.continuation ? narrow : 0) : wide;
         double right = pin.growing ? wide : (continues ? narrow : 0);
-        ink.add(new Hairpin(start, stop, y, left, right, circle, pin.style.width(), pin.style.stroke()));
+        ink.add(new Hairpin(start, stop, y, left, right, circle, pin.style.width(), pin.style.stroke(), pin.style.wavy()));
         ranges.add(new Range(start, stop, y - extent, y + extent));
     }
 }

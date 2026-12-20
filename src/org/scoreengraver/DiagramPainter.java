@@ -20,7 +20,9 @@ final class DiagramPainter {
                 case CENTER -> box.x();
                 case RIGHT -> left + frame.gridWidth();
             };
-            HarmonyLayout.draw(pen, box.name(), anchor, box.top() + HarmonyLayout.ASCENT + padding, align, box.stacks());
+            var style = frame.legend().chordStyle();
+            double baseline = box.top() + HarmonyLayout.ASCENT * HarmonyFonts.scale(style) + padding;
+            HarmonyLayout.draw(pen, box.name(), anchor, baseline, align, box.stacks(), style);
         }
         // Only the board, its number and fingering follow diagram magnification.
         if (frame.scale() != 1) {

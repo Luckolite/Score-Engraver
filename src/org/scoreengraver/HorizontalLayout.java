@@ -221,6 +221,8 @@ final class HorizontalLayout {
             double size = Math.max(1, score.systemLayout().staffSize(staff, bar));
             if (measure.stretch() != 1) stretch = measure.stretch();
             before = before.combine(measure.before());
+            if (bar > 0 && measure.lines() != score.staves().get(staff).get(bar - 1).lines())
+                before = before.combine(Break.SYSTEM);
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
                 widths.merge(time, inline(measure, time).width() * size, Math::max);
@@ -271,7 +273,7 @@ final class HorizontalLayout {
                         underlay.lyric(column, staff, note.voice(), lyric, size);
                     if (!measure.tab() && note.printedLedger()) {
                         if (head.y() <= measure.ruleInset() - 1) metrics.ledger(2 * staff);
-                        if (head.y() >= 5 - measure.ruleInset()) metrics.ledger(2 * staff + 1);
+                        if (head.y() >= measure.firstLowerLedger()) metrics.ledger(2 * staff + 1);
                     }
                     if (note.printedDots() > 0) metrics.dotted = true;
                     if (head.accidental() != 0) metrics.accidental = true;

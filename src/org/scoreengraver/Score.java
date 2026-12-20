@@ -534,10 +534,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public Signature at(Time time) { return signatures.floorEntry(time).getValue(); }
         public Signature opening() { return signatures.firstEntry().getValue(); }
         public Signature closing() { return signatures.lastEntry().getValue(); }
-        double ruleInset() { return tab() ? 0 : (5 - lines) * .5; }
+        double ruleInset() { return lines != 5 && !tab() && opening().clef().percussion() ? (5 - lines) * .5 : 0; }
+        double firstLowerLedger() { return ruleInset() + lines; }
         public boolean tab() { return tabLines > 0; }
         double ruleSpacing() { return tab() ? tabStyle.distance() : 1; }
-        public double height() { return tab() ? (tabLines - 1) * ruleSpacing() : 4; }
+        public double height() { return tab() ? (tabLines - 1) * ruleSpacing() : lines - 1 + 2 * ruleInset(); }
     }
 
     public enum CurveKind {

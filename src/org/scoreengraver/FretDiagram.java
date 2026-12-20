@@ -55,7 +55,11 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
 
     /** Display-only text is separate from the fret used to locate dots and barres. */
-    public record Legend(String position, boolean right, String unplayed, Scene.Align chordAlign) {
+    public record Legend(String position, boolean right, String unplayed, Scene.Align chordAlign, Score.TextStyle chordStyle) {
+        public Legend(String position, boolean right, String unplayed, Scene.Align chordAlign) {
+            this(position, right, unplayed, chordAlign, HarmonyFonts.BASE);
+        }
+
         public Legend(String position, boolean right, String unplayed) {
             this(position, right, unplayed, Scene.Align.CENTER);
         }
@@ -64,6 +68,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
             java.util.Objects.requireNonNull(position);
             java.util.Objects.requireNonNull(unplayed);
             java.util.Objects.requireNonNull(chordAlign);
+            java.util.Objects.requireNonNull(chordStyle);
         }
 
         static Legend standard(int firstFret) {
@@ -105,6 +110,12 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
             if (barre.left < 0 || barre.right >= markers.size() || barre.left >= barre.right
                     || barre.fret < 1 || barre.fret > rows)
                 throw new IllegalArgumentException("Barre outside fret diagram");
+    }
+
+    FretDiagram withChordStyle(Score.TextStyle style) {
+        if (style.equals(legend.chordStyle)) return this;
+        var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, style);
+        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, label, scale, nut, geometry, spacing);
     }
 
     double topRule() { return nut && firstFret == 1 ? Math.max(.08, geometry.nutWidth) : .08; }
@@ -167,7 +178,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
                 else left = Math.max(left, labeled);
             }
         }
-        double width = HarmonyLayout.width(name, stacks);
+        double width = HarmonyLayout.width(name, stacks, legend.chordStyle);
         double start = switch (legend.chordAlign) {
             case LEFT -> -half;
             case CENTER -> -width / 2;
@@ -194,7 +205,8 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
                 : markerOffset() + markerRadius() + .32;
         if (name.isBlank()) return above * scale;
         double edge = horizontal ? .04 : topRule() / 2;
-        return Math.max(2.5 + above * scale, HarmonyLayout.ASCENT + spacing.chord + edge * scale);
+        double label = HarmonyFonts.scale(legend.chordStyle);
+        return Math.max(2.5 * label + above * scale, HarmonyLayout.ASCENT * label + spacing.chord + edge * scale);
     }
     double height(String name) {
         double below = horizontal ? extraRim() + (legend.right || legend.position.isBlank() ? .5 : 1.65)

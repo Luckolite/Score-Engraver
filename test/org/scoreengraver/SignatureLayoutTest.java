@@ -16,6 +16,7 @@ final class SignatureLayoutTest {
         hiddenClefSpace();
         headerSpacing();
         clefBearings();
+        meterBearings();
         clefSide();
         courtesySignatures();
         boundarySignatures();
@@ -91,6 +92,30 @@ final class SignatureLayoutTest {
             double dots = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044)
                     .mapToDouble(op -> ((Scene.Glyph) op).x()).max().orElseThrow();
             check(bass.x() > dots + .4, "clef clears forward repeat dots");
+        }
+    }
+
+    private static void meterBearings() throws Exception {
+        String xml = """
+                <museScore version="%s"><Score><Part><Staff id="1"><defaultClef>G8va</defaultClef></Staff></Part>
+                <Staff id="1"><Measure><voice><KeySig><concertKey>-3</concertKey></KeySig>
+                <TimeSig><subtype>%d</subtype><sigN>%d</sigN><sigD>%d</sigD></TimeSig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        for (boolean legacy : List.of(false, true)) for (int type : List.of(0, 1, 2)) {
+            int unit = type == 2 ? 2 : 4;
+            var score = nativeScore(xml.formatted(legacy ? "2.06" : "4.70", type, unit, unit));
+            var glyphs = Layout.engrave(score, 110).ink().stream().filter(Scene.Glyph.class::isInstance)
+                    .map(Scene.Glyph.class::cast).toList();
+            var flats = glyphs.stream().filter(g -> g.code() == 0xe260).toList();
+            double clef = glyphs.stream().filter(g -> g.code() == 0xe053).findFirst().orElseThrow().x();
+            double time = glyphs.stream().filter(g -> g.code() >= 0xe080 && g.code() <= 0xe08b)
+                    .findFirst().orElseThrow().x();
+            double gap = legacy ? 1.89 : type == 0 ? 1.76 : 1.815;
+            check(flats.size() == 3 && Math.abs(flats.get(0).x() - clef - (legacy ? 3.56 : 3.31)) < .001
+                    && Math.abs(flats.get(2).x() - flats.get(0).x() - (legacy ? 2.4 : 2.22)) < .001
+                    && Math.abs(time - flats.get(2).x() - gap) < .001,
+                    "meter bearings follow the key's printed advance and the time symbol");
         }
     }
 

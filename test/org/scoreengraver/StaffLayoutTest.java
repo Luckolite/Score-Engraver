@@ -16,6 +16,8 @@ final class StaffLayoutTest {
         verticalSpacing();
         authoredStaffVisibility();
         staffSizes();
+        impliedStaffSizes();
+        pitchedStaffLines();
     }
 
     private static long openingRules(List<Scene.Ink> ink) {
@@ -329,6 +331,56 @@ final class StaffLayoutTest {
         var fragments = phrased.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
         check(fragments.size() == 2 && fragments.get(0).endX() < fragments.get(1).x(),
                 "slur continues only over printed staff fragments");
+    }
+
+    private static void pitchedStaffLines() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        String measure = "<measure><attributes><staff-details><staff-lines>%d</staff-lines></staff-details></attributes>"
+                + note + "</measure>";
+        String nativeXml = """
+                <museScore><Score><Part><Staff id="1"><StaffType group="pitched"><lines>%d</lines></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice><Chord><durationType>whole</durationType>
+                <Note><pitch>67</pitch><tpc>15</tpc></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        for (int n = 1; n <= 7; n++) {
+            for (var score : List.of(parse(measure.formatted(n)), nativeScore(nativeXml.formatted(n)))) {
+                var scene = Layout.engrave(score, 100);
+                var head = scene.anchors().get(0);
+                var rules = scene.ink().stream().filter(x -> x instanceof Scene.Line l && l.thickness() == .11).toList();
+                check(rules.size() == n && Math.abs(head.y() - ((Scene.Line) rules.get(0)).y() - 3) < 1e-6,
+                        "treble note measured from the first written staff line");
+                check(scene.ink().stream().filter(x -> x instanceof Scene.Line l && l.y() == l.endY()
+                        && l.thickness() == .16).count() == Math.max(0, 4 - n), "ledgers below the last written rule");
+            }
+        }
+        var keyed = Layout.engrave(parse(measure.formatted(1).replace("<attributes>",
+                "<attributes><key><fifths>7</fifths></key>")), 100);
+        check(keyed.ink().stream().filter(x -> x instanceof Scene.Line l && l.y() == l.endY()
+                && l.thickness() == .16).count() == 9, "key and note ledgers on a single line");
+        var change = Layout.engrave(parse(measure.formatted(3) + "<measure>" + note + "</measure>"
+                + measure.formatted(5)), 180);
+        check(change.anchors().get(0).top() == change.anchors().get(1).top()
+                && change.anchors().get(1).top() < change.anchors().get(2).top(), "staff line inheritance and change");
+    }
+
+    private static void impliedStaffSizes() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        String xml = """
+                <measure><attributes><staff-details><staff-type>%s</staff-type>%s</staff-details></attributes>%s</measure>
+                <measure><attributes><staff-details><staff-lines>5</staff-lines></staff-details></attributes>%s</measure>
+                <measure><attributes><staff-details><staff-type>regular</staff-type></staff-details></attributes>%s</measure>
+                """;
+        for (String type : List.of("regular", "alternate", "cue", "ossia", "editorial")) {
+            boolean reduced = !(type.equals("regular") || type.equals("alternate"));
+            for (boolean explicit : List.of(false, true)) {
+                String size = explicit ? "<staff-size>83</staff-size>" : "";
+                var score = parse(xml.formatted(type, size, note, note, note));
+                var anchors = Layout.engrave(score, 120).anchors();
+                double expected = explicit ? .83 : reduced ? .7 : 1;
+                check(anchors.stream().map(Scene.Anchor::staffScale).toList().equals(List.of(expected, expected, 1.0)),
+                        "staff type, explicit size, inheritance and restoration");
+            }
+        }
     }
 
     private static void staffSizes() throws Exception {

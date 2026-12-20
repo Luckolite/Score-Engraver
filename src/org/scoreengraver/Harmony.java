@@ -29,7 +29,7 @@ final class Harmony {
     }
 
     record Defaults(DiagramReader.Defaults diagrams, boolean automatic, boolean minorLower, boolean bassLower,
-                    boolean standardBelow, boolean romanBelow, boolean nashvilleBelow) {
+                    boolean standardBelow, boolean romanBelow, boolean nashvilleBelow, HarmonyFonts fonts) {
         private static boolean placement(Element element, String name, boolean fallback) {
             return switch (text(element, name)) {
                 case "below", "1" -> true;
@@ -53,8 +53,8 @@ final class Harmony {
                 return new Defaults(diagrams, number(style, "automaticCapitalization", 1) != 0,
                         number(style, "lowerCaseMinorChords", 0) != 0, number(style, "lowerCaseBassNotes", 0) != 0,
                         placement(style, "harmonyPlacement", false), placement(style, "romanNumeralPlacement", true),
-                        placement(style, "nashvilleNumberPlacement", false));
-            return new Defaults(diagrams, true, false, false, false, true, false);
+                        placement(style, "nashvilleNumberPlacement", false), HarmonyFonts.read(style));
+            return new Defaults(diagrams, true, false, false, false, true, false, HarmonyFonts.DEFAULT);
         }
     }
 
@@ -174,7 +174,9 @@ final class Harmony {
             numbers.add(new Nashville(result.size(), root, name, bassTpc));
         String bass = nativePitch(bassTpc, lowerBass);
         String value = nativePitch(root, lowerRoot) + name + (bass.isEmpty() ? "" : "/" + bass);
-        add(result, time, value, below, diagram, List.of());
+        TextStyle style = defaults.fonts().forItem(item);
+        if (diagram != null) diagram = diagram.withChordStyle(style);
+        add(result, time, value, below, diagram, List.of(), style);
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
@@ -349,9 +351,14 @@ final class Harmony {
 
     private static void add(List<Direction> result, Time time, String value, boolean below,
                             FretDiagram diagram, List<DegreeStack> columns) {
+        add(result, time, value, below, diagram, columns, HarmonyFonts.BASE);
+    }
+
+    private static void add(List<Direction> result, Time time, String value, boolean below,
+                            FretDiagram diagram, List<DegreeStack> columns, TextStyle style) {
         if (!value.isBlank() || diagram != null)
             result.add(new Direction(time, Mark.HARMONY, new StyledText(value), below,
-                    TextStyle.standard(Mark.HARMONY), -1, diagram, null, null, columns));
+                    style, -1, diagram, null, null, columns));
     }
 
     private static String quality(String kind) {

@@ -14,7 +14,8 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
         this(fifths, naturals, cancelled, steps, hidden, octaves, Spacing.DEFAULT);
     }
 
-    public record Spacing(double accidental, double natural) {
+    public record Spacing(double accidental, double natural, boolean legacy) {
+        public Spacing(double accidental, double natural) { this(accidental, natural, false); }
         static final Spacing DEFAULT = new Spacing(.3, .4);
 
         public Spacing {
@@ -22,16 +23,29 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
                 throw new IllegalArgumentException("Invalid key spacing");
         }
 
-        static Spacing nativeScore(Element root) {
+        static Spacing nativeScore(Element root, boolean legacy) {
             for (var style : children(root, "Style")) {
                 double a = decimal(style, "keysigAccidentalDistance", DEFAULT.accidental);
                 double n = decimal(style, "keysigNaturalDistance", DEFAULT.natural);
-                if (a >= 0 && n >= 0 && Double.isFinite(a + n)) return new Spacing(a, n);
+                if (a >= 0 && n >= 0 && Double.isFinite(a + n)) return new Spacing(a, n, legacy);
             }
-            return DEFAULT;
+            return legacy ? new Spacing(DEFAULT.accidental, DEFAULT.natural, true) : DEFAULT;
         }
 
         double adjustment() { return accidental - DEFAULT.accidental; }
+
+        // Older scores use wider flats. The gap between signs is independent
+        // of that advance and still follows the authored style.
+        double advance(boolean sharp) {
+            double base = legacy ? (sharp ? 1.11 : 1.20) : (sharp ? 1.10 : 1.11);
+            return base + adjustment();
+        }
+
+        double meterDistance(boolean sharp, Score.MeterSymbol symbol) {
+            if (legacy) return sharp ? 2 : 1.89;
+            double gap = sharp ? 1.92 : 1.76;
+            return symbol == Score.MeterSymbol.COMMON || symbol == Score.MeterSymbol.CUT ? gap + .055 : gap;
+        }
     }
 
     /** One-based position in the current or cancelling signature, in printed order. */

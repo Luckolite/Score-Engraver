@@ -65,7 +65,7 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
         return base.withEnclosure(nativeFrame(item, "frame", base.enclosure()));
     }
 
-    private static Enclosure nativeFrame(Element e, String prefix, Enclosure base) {
+    static Enclosure nativeFrame(Element e, String prefix, Enclosure base) {
         Shape shape = switch (number(e, prefix + "Type", -1)) {
             case 0 -> Shape.NONE;
             case 1 -> Shape.RECTANGLE;

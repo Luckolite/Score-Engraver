@@ -67,25 +67,8 @@ abstract class Drawing {
             else if (op instanceof TupletMark t) tuplet(t);
             else if (op instanceof ExtensionLine e) extension(e);
             else if (op instanceof Ottava o) octave(o);
-            else if (op instanceof Hairpin h) {
-                double x = h.x(), end = h.endX();
-                if (h.niente()) {
-                    double size = Math.min(4, (end - x) * 4 / .9);
-                    double advance = .536 * size / 4;
-                    boolean left = h.leftGap() == 0;
-                    music(0xe541, left ? x : end - advance, h.y(), size);
-                    if (left) x += advance;
-                    else end -= advance;
-                }
-                var stroke = h.stroke();
-                if (!stroke.solid()) stroke = stroke.fitted(Math.hypot(end - x, h.leftGap() - h.rightGap()));
-                begin("", h.width(), false, stroke);
-                for (int side : new int[]{1, -1}) {
-                    move(x, h.y() + side * h.leftGap());
-                    line(end, h.y() + side * h.rightGap());
-                }
-                end();
-            } else if (op instanceof TabNumber t) {
+            else if (op instanceof Hairpin h) hairpin(h);
+            else if (op instanceof TabNumber t) {
                 text(t.text(), t.x(), t.y() + .53, Align.CENTER,
                         new Type(Face.SANS, 1.48, false, false), !t.style().linesThrough());
             } else if (op instanceof MultiRest r) multiRest(r);
@@ -153,6 +136,31 @@ abstract class Drawing {
         }
         if (!value.isEmpty())
             text(value, center, t.y() + .32 * t.size(), Align.CENTER, new Type(t.size(), true, true), false);
+    }
+
+    private void hairpin(Hairpin h) {
+        double x = h.x(), end = h.endX();
+        if (h.niente()) {
+            double size = Math.min(4, (end - x) * 4 / .9);
+            double advance = .536 * size / 4;
+            boolean left = h.leftGap() == 0;
+            music(0xe541, left ? x : end - advance, h.y(), size);
+            if (left) x += advance;
+            else end -= advance;
+        }
+        if (h.wavy()) {
+            for (int side : new int[]{1, -1})
+                wave("HairpinWave", x, h.y() + side * h.leftGap(), end, h.y() + side * h.rightGap(), 1.15, .56);
+            return;
+        }
+        var stroke = h.stroke();
+        if (!stroke.solid()) stroke = stroke.fitted(Math.hypot(end - x, h.leftGap() - h.rightGap()));
+        begin("", h.width(), false, stroke);
+        for (int side : new int[]{1, -1}) {
+            move(x, h.y() + side * h.leftGap());
+            line(end, h.y() + side * h.rightGap());
+        }
+        end();
     }
 
     private void extension(ExtensionLine e) {
@@ -394,7 +402,7 @@ abstract class Drawing {
         }
         if (label.mark() == Score.Mark.FINGERING && Fingering.draw(this, value, label.x(), y)) return;
         if (label.mark() == Score.Mark.HARMONY) {
-            HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT, label.stacks());
+            HarmonyLayout.draw(this, value, label.x(), y, Align.LEFT, label.stacks(), label.style());
             return;
         }
         var glyph = label.mark() == Score.Mark.DYNAMIC ? DynamicGlyph.find(value) : null;

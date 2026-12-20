@@ -116,6 +116,7 @@ public final class HarmonyTest {
         denseChart();
         FretDiagramTest.run();
         nativeNumbers();
+        nativeFonts();
         nativeQualities();
         nativeSides("", List.of("V7"));
         nativeSides("<harmonyPlacement>1</harmonyPlacement><romanNumeralPlacement>0</romanNumeralPlacement>"
@@ -143,6 +144,37 @@ public final class HarmonyTest {
         var labels = score.staves().get(0).get(0).directions().stream().map(Score.Direction::value).toList();
         if (!labels.equals(List.of("cDIM7", "Comit3", "cMin7", "CMAJ7")))
             throw new AssertionError("Chord quality capitalization: " + labels);
+    }
+
+    private static void nativeFonts() throws Exception {
+        String source = """
+                <museScore version="4.00"><Score><Style>
+                  <chordSymbolAFontSize>15</chordSymbolAFontSize><chordSymbolAFontStyle>3</chordSymbolAFontStyle>
+                  <romanNumeralFontSize>9</romanNumeralFontSize><nashvilleNumberFontSize>15</nashvilleNumberFontSize>
+                </Style><Staff><Measure><voice>
+                  <Harmony><root>14</root><name>m7</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <FretDiagram><Harmony><root>14</root><name>m7</name></Harmony></FretDiagram>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><harmonyType>1</harmonyType><name>V65</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                  <Harmony><harmonyType>2</harmonyType><root>15</root><name>7</name></Harmony>
+                  <Rest><durationType>quarter</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var directions = score.staves().get(0).get(0).directions();
+        var style = directions.get(0).style();
+        var grid = directions.get(1).diagram();
+        var svg = Svg.render(Layout.engrave(score, 110), new byte[0]);
+        if (!style.bold() || !style.italic() || !style.equals(grid.legend().chordStyle()) || grid.scale() != 1
+                || !svg.contains("italic bold") || svg.split("scale\\(1.5\\)").length != 3
+                || !svg.contains("scale(0.75)") || !svg.contains("scale(1.25)"))
+            throw new AssertionError("Independent chord, diagram, numeral and number-chart scales");
+        double width = HarmonyLayout.width("Cm7", List.of(), style);
+        if (Math.abs(grid.halfWidth("Cm7") - width / 2) > 1e-6
+                || width <= HarmonyLayout.width("Cm7", List.of()) * 1.5)
+            throw new AssertionError("Scaled diagram label must reserve the full bold width");
     }
 
     private static void nativeNumbers() throws Exception {
@@ -273,6 +305,17 @@ public final class HarmonyTest {
         if (numeric.size() != 3 || !numeric.get(1).getTextContent().equals("5")
                 || Double.parseDouble(numeric.get(2).getAttribute("y")) >= Double.parseDouble(numeric.get(1).getAttribute("y")))
             throw new AssertionError("Number chart extensions rise above the root");
+        String chart = dominant.replace("text='V'", "text='5'").replace("</numeral>", local + "</numeral>");
+        var bass = check("B♭: 57/♭3", chart + """
+                <bass><bass-step text="3">E</bass-step><bass-alter location="left">-1</bass-alter></bass>
+                """);
+        if (!bass.stream().map(Element::getTextContent).toList().equals(List.of("B♭: ", "5", "7", "/", "♭", "3")))
+            throw new AssertionError("Keyed number chart with left-hand alteration");
+        var on = check("B♭: 57 on 3♯", chart + """
+                <bass><bass-separator> on </bass-separator><bass-step text="3">E</bass-step><bass-alter>1</bass-alter></bass>
+                """);
+        if (!on.stream().map(Element::getTextContent).toList().equals(List.of("B♭: ", "5", "7", " on ", "3", "♯")))
+            throw new AssertionError("Numbered bass with explicit separator");
         check("♭6maj7", "<numeral><numeral-root>6</numeral-root><numeral-alter>-1</numeral-alter></numeral>"
                 + "<kind>major-seventh</kind>");
         check("V65/ii", applied.replace("<numeral-key>", "<numeral-key print-object='no'>"));

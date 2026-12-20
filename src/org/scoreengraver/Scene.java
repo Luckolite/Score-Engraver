@@ -159,7 +159,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public record Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
-                          double width, StrokePattern stroke) implements Ink {
+                          double width, StrokePattern stroke, boolean wavy) implements Ink {
+        public Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
+                       double width, StrokePattern stroke) {
+            this(x, endX, y, leftGap, rightGap, niente, width, stroke, false);
+        }
         public Hairpin(double x, double endX, double y, double leftGap, double rightGap) {
             this(x, endX, y, leftGap, rightGap, false, WedgeStyle.PLAIN.width(), StrokePattern.SOLID);
         }

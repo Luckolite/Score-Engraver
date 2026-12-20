@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 import static org.scoreengraver.Drawing.Face;
 import static org.scoreengraver.Drawing.Type;
 import static org.scoreengraver.Scene.Align;
+import static org.scoreengraver.Score.TextStyle;
 
 /** Measure and place chord symbols identically over a staff and over a fret diagram. */
 final class HarmonyLayout {
@@ -19,13 +20,15 @@ final class HarmonyLayout {
     // number belongs to the extension (6/9), not the inversion.
     // A number chart may join the root and extension (e.g. 57).
     // Restrict adjacent digits to chord intervals to keep unrelated numbers intact.
+    private static final String KEY = "[A-Ga-g][♭♯]?: ";
     private static final Pattern CHORD = Pattern.compile(
-            "([A-Ga-g][♭♯]?: )?([♭♯]{0,2}[A-Ga-g]|[♭♯]{0,3}[1-7]"
+            "(" + KEY + ")?([♭♯]{0,2}[A-Ga-g]|[♭♯]{0,3}[1-7]"
             + "(?=(?:[245679]|11|13)?(?:[^0-9/]|/[♭♯]{0,2}[A-Ga-g]|$)))"
             + "([♭♯#b]{0,2})((?i:maj|min|dim|aug|sus|(?:ma|mi|o)(?=[0-9]))|m|M|ø|°|△|Δ|[-+])?"
             + "((?:(?i:add|omit|no|maj|sus|alt)|[0-9♯♭#b+°△(),\\[\\]-]|/(?=\\d))*+)"
             + "(?:(/| on )([♭♯]{0,2}[A-Ga-g])([♭♯#b]{0,2}))?");
-    private static final Pattern NUMERIC_BASS = Pattern.compile("([♭♯]{0,3}[1-7][^/]*)/([1-7])([♭♯]{0,3})");
+    private static final Pattern NUMERIC_BASS = Pattern.compile(
+            "((?:" + KEY + ")?[♭♯]{0,3}[1-7][^/]*)(/| on )([♭♯]{0,3}[1-7])([♭♯]{0,3})");
     private static final Type ROOT = new Type(Face.SANS, 2.15, false, false);
     private static final Type ALTER = new Type(Face.SANS, 1.85, false, false);
     private static final Type QUALITY = new Type(Face.SANS, 1.96, false, false);
@@ -59,14 +62,17 @@ final class HarmonyLayout {
         ArrayList<Frame> frames;
         double width;
 
-        Line(boolean painting) {
+        final double weight;
+
+        Line(boolean painting, TextStyle style) {
             runs = painting ? new ArrayList<>(6) : null;
+            weight = style.bold() ? 1.1 : 1;
         }
 
         void add(String text, Type type, double lift) {
             if (text == null || text.isEmpty()) return;
             if (runs != null) runs.add(new Run(text, type, width, lift));
-            for (int i = 0; i < text.length(); i++) width += advance(text.charAt(i)) * type.size();
+            for (int i = 0; i < text.length(); i++) width += advance(text.charAt(i)) * type.size() * weight;
         }
 
         private void slash() {
@@ -135,26 +141,25 @@ final class HarmonyLayout {
                 add(" on ", QUALITY, 0);
                 name = name.substring(4);
             }
-            var numeric = name.indexOf('/') >= 0 ? NUMERIC_BASS.matcher(name) : null;
+            var numeric = name.indexOf('/') >= 0 || name.contains(" on ") ? NUMERIC_BASS.matcher(name) : null;
             boolean numbered = numeric != null && numeric.matches();
             var chord = CHORD.matcher(numbered ? numeric.group(1) : name);
             if (!chord.matches()) {
                 if (roman(name)) return;
                 if (runs != null) runs.add(new Run(name, ROOT, width, 0));
-                width += TextMetrics.ems(name) * ROOT.size();
+                width += TextMetrics.ems(name) * ROOT.size() * weight;
                 return;
             }
             add(chord.group(1), QUALITY, 0);
             pitch(chord.group(2), chord.group(3));
             add(chord.group(4), QUALITY, 0);
             add(chord.group(5), EXTENSION, .66);
-            if (numbered) {
-                slash();
-                pitch(numeric.group(2), numeric.group(3));
-            } else if (chord.group(6) != null) {
-                if (chord.group(6).equals("/")) slash();
-                else add(chord.group(6), QUALITY, 0);
-                pitch(chord.group(7), chord.group(8));
+            var bass = numbered ? numeric : chord;
+            int separator = numbered ? 2 : 6;
+            if (bass.group(separator) != null) {
+                if (bass.group(separator).equals("/")) slash();
+                else add(bass.group(separator), QUALITY, 0);
+                pitch(bass.group(separator + 1), bass.group(separator + 2));
             }
         }
     }
@@ -195,8 +200,8 @@ final class HarmonyLayout {
         line.chord(name.substring(offset));
     }
 
-    private static Line layout(String name, boolean painting, List<DegreeStack> stacks) {
-        var line = new Line(painting);
+    private static Line layout(String name, boolean painting, List<DegreeStack> stacks, TextStyle style) {
+        var line = new Line(painting, style);
         int offset = 0;
         for (DegreeStack stack : stacks) {
             groups(line, name.substring(offset, stack.start()));
@@ -207,17 +212,32 @@ final class HarmonyLayout {
         return line;
     }
 
-    static double width(String name, List<DegreeStack> stacks) { return layout(name, false, stacks).width; }
+    static double width(String name, List<DegreeStack> stacks) {
+        return width(name, stacks, HarmonyFonts.BASE);
+    }
 
-    static void draw(Drawing pen, String name, double x, double y, Align align, List<DegreeStack> stacks) {
-        var line = layout(name, true, stacks);
+    static double width(String name, List<DegreeStack> stacks, TextStyle style) {
+        return layout(name, false, stacks, style).width * HarmonyFonts.scale(style);
+    }
+
+    static void draw(Drawing pen, String name, double x, double y, Align align, List<DegreeStack> stacks, TextStyle style) {
+        var line = layout(name, true, stacks, style);
+        double scale = HarmonyFonts.scale(style);
+        if (scale != 1) {
+            pen.scale(x, y, scale);
+            x = y = 0;
+        }
         double left = switch (align) {
             case CENTER -> x - line.width / 2;
             case RIGHT -> x - line.width;
             case LEFT -> x;
         };
         if (line.frames != null) for (var frame : line.frames) frame.draw(pen, left, y - .8);
-        for (Run run : line.runs)
-            pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, run.type, false);
+        for (Run run : line.runs) {
+            Type type = run.type;
+            if (style.bold() || style.italic()) type = new Type(type.face(), type.size(), style.bold(), style.italic());
+            pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, type, false);
+        }
+        if (scale != 1) pen.restore();
     }
 }

@@ -8,6 +8,9 @@ import static org.scoreengraver.Score.*;
 final class WedgeTest {
     static void run() throws Exception {
         nativeLines();
+        wavy();
+        inheritedStyle();
+        dynamicSpacing();
         var score = TestScores.parse("""
                 <measure>
                 <direction><direction-type><wedge type="crescendo" niente="yes" spread="36" line-type="dashed"
@@ -55,6 +58,94 @@ final class WedgeTest {
         var sign = Scene.leaves(Layout.engrave(plain, 90).ink()).filter(Hairpin.class::isInstance)
                 .map(Hairpin.class::cast).findFirst().orElseThrow();
         require(!sign.niente() && sign.leftGap() == .6 && sign.rightGap() == 0 && sign.stroke().solid());
+    }
+
+    private static void dynamicSpacing() throws Exception {
+        var score = TestScores.nativeScore("""
+                <museScore><Score><Style>
+                <autoplaceHairpinDynamicsDistance>0.5</autoplaceHairpinDynamicsDistance>
+                <dynamicsPlacement>0</dynamicsPlacement><dynamicsFrameType>2</dynamicsFrameType>
+                <dynamicsFramePadding>0.28</dynamicsFramePadding>
+                </Style><Staff><Measure><voice>
+                <Dynamic><subtype>mf</subtype></Dynamic>
+                <Spanner type="HairPin"><HairPin><subtype>1</subtype></HairPin></Spanner>
+                <Rest><durationType>quarter</durationType></Rest>
+                <Spanner type="HairPin"><prev/></Spanner>
+                <Dynamic><subtype>p</subtype><direction>down</direction><frameType>0</frameType></Dynamic>
+                </voice></Measure></Staff></Score></museScore>""");
+        var directions = score.staves().get(0).get(0).directions();
+        var inherited = directions.get(0);
+        var override = directions.get(3);
+        require(!inherited.below() && inherited.style().enclosure().shape() == Enclosure.Shape.CIRCLE
+                && inherited.style().enclosure().padding() == .28);
+        require(override.below() && !override.style().enclosure().visible());
+        var joined = TestScores.parse("""
+                <measure><attributes><staves>2</staves></attributes>
+                <note><rest/><duration>1</duration><type>quarter</type></note></measure>
+                <measure><note><rest/><duration>1</duration><type>quarter</type></note></measure>""");
+        for (var rule : List.of(Form.Rule.NONE, Form.Rule.SINGLE, Form.Rule.DOUBLE, Form.Rule.FINAL)) {
+            var form = new Form(java.util.Map.of(1, rule), java.util.Set.of(), List.of());
+            var bars = new Barlines(form, 0, 2, 0, false);
+            bars.set(1, 30, Signatures.Boundary.EMPTY);
+            var marks = new Expressions();
+            var ink = new ArrayList<Ink>();
+            marks.add(new Direction(Time.ZERO, Mark.DYNAMIC, "mf", true), 9);
+            marks.add(directions.get(1), 9);
+            marks.add(directions.get(2), 31.6);
+            bars.direction(marks, new Direction(Time.ZERO, Mark.DYNAMIC, "p", true), 31.6, 1, 0, joined, 1);
+            marks.finish(ink, 0, 0, 50, 20, 4, 60);
+            var pin = ink.stream().filter(Hairpin.class::isInstance).map(Hairpin.class::cast).findFirst().orElseThrow();
+            require(Math.abs(pin.x() - (9 + DynamicGlyph.MF.width() / 2 + .5)) < .001);
+            if (rule == Form.Rule.NONE)
+                require(Math.abs(pin.endX() - (31.6 - DynamicGlyph.P.width() / 2 - .5)) < .001);
+            else require(pin.endX() < 30 - Barlines.closing(form, 1));
+        }
+    }
+
+    private static void inheritedStyle() throws Exception {
+        var score = TestScores.nativeScore("""
+                <museScore><Score><Style>
+                <hairpinHeight>1.15</hairpinHeight><hairpinContHeight>0.4</hairpinContHeight>
+                <hairpinLineWidth>0.12</hairpinLineWidth><hairpinPlacement>0</hairpinPlacement>
+                <hairpinLineStyle>dashed</hairpinLineStyle><hairpinDashLineLen>3</hairpinDashLineLen>
+                <hairpinLineLineStyle>dotted</hairpinLineLineStyle><hairpinFontSize>11</hairpinFontSize>
+                <hairpinDecrescText>decresc.</hairpinDecrescText><hairpinDecrescContText>(less)</hairpinDecrescContText>
+                </Style><Staff><Measure><voice>
+                <Spanner type="HairPin"><HairPin><subtype>1</subtype></HairPin></Spanner>
+                <Rest><durationType>quarter</durationType></Rest><Spanner type="HairPin"><prev/></Spanner>
+                <Spanner type="HairPin"><HairPin><subtype>3</subtype></HairPin></Spanner>
+                <Rest><durationType>quarter</durationType></Rest><Spanner type="HairPin"><prev/></Spanner>
+                <Spanner type="HairPin"><HairPin><subtype>0</subtype><direction>down</direction>
+                <hairpinHeight>2.4</hairpinHeight><lineWidth>0.21</lineWidth><lineStyle>solid</lineStyle>
+                </HairPin></Spanner>
+                <Rest><durationType>quarter</durationType></Rest><Spanner type="HairPin"><prev/></Spanner>
+                </voice></Measure></Staff></Score></museScore>""");
+        var list = score.staves().get(0).get(0).directions();
+        var pin = list.get(0).wedge();
+        require(!list.get(0).below() && pin.height() == 1.15 && pin.continuation() == .4);
+        require(pin.width() == .12 && pin.stroke().ink() == .36);
+        var line = list.get(2);
+        require(line.value().equals("decresc.") && line.style().size() == 2.2 && !line.below());
+        require(line.extension().text().continuation().value().equals("(less)"));
+        require(line.extension().line().stroke().gap() == .24);
+        var local = list.get(4);
+        require(local.below() && local.wedge().height() == 2.4 && local.wedge().width() == .21);
+        require(local.wedge().stroke().solid() && local.wedge().continuation() == .4);
+    }
+
+    private static void wavy() throws Exception {
+        var score = TestScores.parse("""
+                <measure>
+                <direction><direction-type><wedge type="diminuendo" line-type="wavy"/></direction-type></direction>
+                <note><rest/><duration>1</duration><type>quarter</type></note>
+                <direction><direction-type><wedge type="stop" niente="yes"/></direction-type></direction>
+                <note><rest/><duration>1</duration><type>quarter</type></note>
+                </measure>""");
+        var marks = score.staves().get(0).get(0).directions();
+        require(marks.get(0).wedge().wavy());
+        split(marks.get(0), marks.get(1), false, .25);
+        String svg = Svg.render(Layout.engrave(score, 90), new byte[0]);
+        require(svg.split("HairpinWave").length == 3 && svg.contains("&#" + 0xe541 + ";"));
     }
 
     private static void nativeLines() throws Exception {
@@ -121,6 +212,7 @@ final class WedgeTest {
         require((growing ? last.leftGap() : first.rightGap()) == continued);
         require(first.stroke().equals(last.stroke()) && first.stroke().equals(start.wedge().stroke()));
         require(first.width() == start.wedge().width() && last.width() == first.width());
+        require(first.wavy() == start.wedge().wavy() && last.wavy() == first.wavy());
     }
 
     private static void require(boolean condition) {

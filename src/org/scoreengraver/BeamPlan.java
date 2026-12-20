@@ -39,11 +39,13 @@ final class BeamPlan {
         if (previous != null && startsPair(previous.event)) {
             active.remove(lane);
             Event start = previous.event;
-            if (event.visible() && event.step() != null && event.style().bridge() == null
-                    && (tremolo == null ? start.style().tremolo().kind() == Tremolo.Kind.PAIR
-                            : tremolo.kind() == Tremolo.Kind.STOP)
-                    && start.onset().plus(start.duration()).equals(event.onset())) return previous.member;
+            if (endsPair(start, event) && start.onset().plus(start.duration()).equals(event.onset()))
+                return previous.member;
             previous = null;
+        }
+        if (tremolo != null && tremolo.kind() == Tremolo.Kind.STOP) {
+            active.remove(lane);
+            return new Member(sequence++, direction);
         }
         if (startsPair(event)) {
             Member member = new Member(sequence++, direction);
@@ -70,6 +72,13 @@ final class BeamPlan {
         if (eligible && !beam.equals("end")) active.put(lane, new Previous(event, member));
         else active.remove(lane);
         return member;
+    }
+
+    static boolean endsPair(Event start, Event event) {
+        var mark = event.style().tremolo();
+        return event.visible() && event.step() != null && event.style().bridge() == null
+                && (mark == null ? start.style().tremolo().kind() == Tremolo.Kind.PAIR
+                        : mark.kind() == Tremolo.Kind.STOP);
     }
 
     private static boolean startsPair(Event event) {

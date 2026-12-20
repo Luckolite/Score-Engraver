@@ -69,9 +69,27 @@ final class Barlines {
     }
 
     void direction(Expressions marks, Score.Direction d, double at, int bar, int staff, Score score, double factor) {
-        if (d.mark() == Score.Mark.DYNAMIC)
-            marks.add(d, at, dynamicStart(bar, staff, d.below(), score) / factor + .35);
-        else marks.add(d, at);
+        if (d.mark() != Score.Mark.DYNAMIC) {
+            marks.add(d, at);
+            return;
+        }
+        double start = dynamicStart(bar, staff, d.below(), score);
+        // A wedge arriving at a joined downbeat must finish before the rule,
+        // even if the requested dynamic gap would carry it into the next bar.
+        double limit = Double.POSITIVE_INFINITY;
+        if (Double.isFinite(start) && d.time().equals(Score.Time.ZERO)) {
+            int i = bar - first;
+            double reach = switch (rule(i)) {
+                case SINGLE -> LIGHT / 2;
+                case HEAVY -> HEAVY;
+                case HEAVY_DOUBLE -> 2 * HEAVY + SEPARATION;
+                case DOUBLE -> 2 * LIGHT + SEPARATION;
+                case BACKWARD, FINAL, REVERSE -> LIGHT + HEAVY + SEPARATION;
+                case NONE -> 0;
+            };
+            limit = (positions[i] - reach) / factor - .2;
+        }
+        marks.add(d, at, start / factor + .35, limit);
     }
 
     private double dynamicStart(int bar, int staff, boolean below, Score score) {

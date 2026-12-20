@@ -54,11 +54,48 @@ final class TremoloTest {
                 "native move retains alternating whole notes without stems");
     }
 
+    private static void barlines(Path file, String xml, String start, String end) throws Exception {
+        String boundary = "</measure><measure>";
+        String meter = "<attributes><time><beats>1</beats><beat-type>4</beat-type></time></attributes>";
+        Files.writeString(file, xml.formatted(meter + start + boundary + end));
+        var pair = Layout.engrave(ScoreFiles.read(file), 65);
+        require(strokes(pair, Stroke.ALTERNATING).size() == 3 && pair.anchors().size() == 2,
+                "preserve both attacks of a tremolo across a barline");
+        for (String next : List.of("<print new-system='yes'/>" + end,
+                end.replace("<type>", "<voice>2</voice><type>"),
+                end.replace("<note>", "<note print-object='no'>"),
+                "<note><rest/><duration>1</duration><type>quarter</type></note>" + end)) {
+            Files.writeString(file, xml.formatted(meter + start + boundary + next));
+            require(strokes(Layout.engrave(ScoreFiles.read(file), 65), Stroke.ALTERNATING).isEmpty(),
+                    "never join across a system break, voice change, hidden endpoint or rest");
+        }
+        String beam = note("eighth", "").replace("<notations>", "<beam>%s</beam><notations>");
+        String shortBar = "<attributes><divisions>2</divisions><time><beats>1</beats><beat-type>8</beat-type></time></attributes>";
+        Files.writeString(file, xml.formatted(shortBar + beam.formatted("begin") + boundary
+                + beam.formatted("continue").replace(">D<", ">B<") + boundary + beam.formatted("end")));
+        var group = Layout.engrave(ScoreFiles.read(file), 65);
+        require(strokes(group, Stroke.BEAM).size() == 1 && group.anchors().size() == 3,
+                "keep an explicit beam intact through two barlines");
+        Files.writeString(file, """
+                <museScore><Score><Staff id="1"><Measure><voice>
+                  <Chord><durationType>whole</durationType><duration>1/2</duration>
+                    <TremoloTwoChord><subtype>c16</subtype></TremoloTwoChord><Note><pitch>65</pitch></Note></Chord>
+                </voice></Measure><Measure><voice>
+                  <Chord><durationType>whole</durationType><duration>1/2</duration><Note><pitch>50</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var nativePair = Layout.engrave(ScoreFiles.read(file), 65);
+        require(strokes(nativePair, Stroke.ALTERNATING).size() == 2
+                && nativePair.ink().stream().noneMatch(i -> i instanceof Line l && l.stem()),
+                "retain the unmarked native whole note across a barline");
+    }
+
     static void run(Path file) throws Exception {
         String xml = "<score-partwise><part><measure>%s</measure></part></score-partwise>";
         String start = note("half", "<tremolo type='start'>3</tremolo>");
         String end = note("half", "<tremolo type='stop'>3</tremolo>");
         crossStaff(file, xml, start, end);
+        barlines(file, xml, start, end);
         String music = note("quarter", "<tremolo>2</tremolo>") + start + end
                 + note("quarter", "<tremolo type='unmeasured'>0</tremolo>");
         String chord = "<Chord><durationType>%s</durationType>%s<Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>";

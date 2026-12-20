@@ -49,7 +49,7 @@ final class StaffShift {
         if (op instanceof Ottava o)
             return new Ottava(o.label(), o.x() + dx, o.endX() + dx, o.y() + dy, o.below(), o.end());
         if (op instanceof Hairpin h) return new Hairpin(h.x() + dx, h.endX() + dx, h.y() + dy, h.leftGap(), h.rightGap(),
-                h.niente(), h.width(), h.stroke());
+                h.niente(), h.width(), h.stroke(), h.wavy());
         throw new IllegalStateException("Unexpected staff primitive " + op.getClass());
     }
 }

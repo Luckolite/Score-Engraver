@@ -9,7 +9,8 @@ import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
-record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves, double factor) {
+record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves,
+                double factor, BarlineGroups joins) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
                 Event baseNote, double baseSize, boolean displacedRight) {
         double width() { return Chord.STEM_WIDTH * size; }
@@ -23,6 +24,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     void draw(Bar measure, List<Chord> chords, double center, double measureEnd, ToDoubleFunction<Event> position) {
+        if (joins != null) chords = joins.align(bar, measure, chords);
         int first = ink.size();
         List<Articulations> pending = new ArrayList<>();
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
@@ -100,7 +102,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 double left = x + chord.left() - reach, right = x + chord.right() + reach;
                 for (double y = measure.ruleInset() - 1; y >= ledgerHigh; y--)
                     ledgers.add(column, left, right, y + baseY, size);
-                for (double y = 5 - measure.ruleInset(); y <= ledgerLow; y++)
+                for (double y = measure.firstLowerLedger(); y <= ledgerLow; y++)
                     ledgers.add(column, left, right, y + baseY, size);
             }
             if (e.step() == null || !Double.isFinite(high)) continue;
@@ -125,7 +127,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             int direction = chord.direction();
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
             if (placement.stemless()) continue;
-            if (e.value() == 1 && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()) continue;
+            if (e.value() == 1 && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()
+                    && (joins == null || !joins.includes(bar, chord.group()))) continue;
             Offset stemOffset = placement.stem();
             Event base = chord.stemNote(measure);
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
@@ -134,7 +137,10 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             else cross.add(bar, staff, top, stem, factor);
         }
         var signs = BeamClearance.collect(ink, first);
-        for (var group : groups.values()) flush(ink, group, top, signs, measure);
+        for (var entry : groups.entrySet()) {
+            if (joins == null || !joins.collect(bar, entry.getKey(), entry.getValue(), signs, ink, top, measure))
+                flush(ink, entry.getValue(), top, signs, measure);
+        }
         ledgers.draw(ink, first);
         for (var marks : pending) marks.draw(ink, first, chords, top, position, measureEnd);
         tuplets.collect(measure, chords, position);
@@ -240,7 +246,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         flush(ink, group, top, List.of(), null);
     }
 
-    private static void flush(List<Ink> ink, List<Stem> group, double top, List<BeamClearance> signs, Bar measure) {
+    static void flush(List<Ink> ink, List<Stem> group, double top, List<BeamClearance> signs, Bar measure) {
         if (group.isEmpty()) return;
         Stem first = group.get(0), last = group.get(group.size() - 1);
         int sign = first.direction;
@@ -282,7 +288,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
-        if (!pair && group.size() > 1) {
+        if (pair) {
+            int strips = ink.size();
+            TremoloLayout.pair(ink, first, last, baseline, slope);
+            if (!signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
+        } else if (group.size() > 1) {
             var heights = shape.heights();
             double left = start - first.width() / 2, right = last.axis() + last.width() / 2;
             if (heights != null && right > left) {
@@ -317,7 +327,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13));
             }
         }
-        if (pair) TremoloLayout.pair(ink, first, last, baseline, slope);
         group.clear();
     }
 

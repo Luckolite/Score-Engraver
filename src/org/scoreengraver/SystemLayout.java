@@ -210,7 +210,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
         void staffDetails(Element attributes, int measure, int firstStaff, int count) {
             for (Element detail : children(attributes, "staff-details")) {
-                double size = decimal(detail, "staff-size", -1) / 100;
+                // An explicit percentage overrides the staff type. Other
+                // details, such as tuning, leave the current scale alone.
+                double implied = switch (text(detail, "staff-type")) {
+                    case "cue", "ossia", "editorial" -> 70;
+                    case "regular", "alternate" -> 100;
+                    default -> -1;
+                };
+                double size = decimal(detail, "staff-size", implied) / 100;
                 StaffDisplay display = !"no".equals(detail.getAttribute("print-object")) ? StaffDisplay.SHOW
                         : !"no".equals(detail.getAttribute("print-spacing")) ? StaffDisplay.CUTAWAY : StaffDisplay.HIDE;
                 int number = attributeNumber(detail);

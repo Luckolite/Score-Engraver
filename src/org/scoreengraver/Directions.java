@@ -190,14 +190,18 @@ final class Directions {
     }
 
     record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, DirectionLine.Defaults lines,
-                       DirectionLine.Defaults pedals) {
+                       DirectionLine.Defaults pedals, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
+                       Enclosure dynamicFrame) {
         static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
-                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL);
+                DirectionLine.Defaults.PLAIN, DirectionLine.Defaults.PEDAL, WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE);
 
         static NativeStyle read(Element styles) {
             boolean numbers = children(styles, "Style").stream().anyMatch(s -> number(s, "ottavaNumbersOnly", 0) != 0);
+            var style = children(styles, "Style").stream().findFirst().orElse(null);
             return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers, DirectionLine.Defaults.read(styles),
-                    DirectionLine.Defaults.PEDAL.read(styles, "pedal"));
+                    DirectionLine.Defaults.PEDAL.read(styles, "pedal"), WedgeStyle.Defaults.read(styles),
+                    style != null && text(style, "dynamicsPlacement").equals("0"),
+                    style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE));
         }
     }
 
@@ -234,7 +238,9 @@ final class Directions {
             case "Dynamic" -> {
                 String subtype = text(item, "subtype");
                 var style = TextStyle.standard(DYNAMIC);
-                if (has(item, "frameType")) style = Enclosure.nativeItem(item, style);
+                if ((placement.isBlank() || placement.equals("auto")) && defaults.dynamicsAbove()) placement = "above";
+                if (defaults.dynamicFrame().visible() || has(item, "frameType"))
+                    style = style.withEnclosure(Enclosure.nativeFrame(item, "frame", defaults.dynamicFrame()));
                 if (has(item, "text")) {
                     var words = NativeText.read(item, style);
                     if (!words.value().isEmpty()) {
@@ -294,11 +300,10 @@ final class Directions {
     }
 
     // Native HairPin spans share the same endpoint syntax for wedges and text lines.
-    private static final DirectionLine.Defaults TEXT_PIN = new DirectionLine.Defaults("dashed", 0, .13, 5, 5);
-
-    static boolean nativeHairpin(Element pin, Time time, List<Direction> out, int id) {
+    static boolean nativeHairpin(Element pin, Time time, List<Direction> out, int id, WedgeStyle.Defaults defaults) {
         String side = text(pin, "direction");
-        if (side.isBlank()) side = text(pin, "placement");
+        if (side.isBlank() || side.equals("auto")) side = text(pin, "placement");
+        if (side.isBlank()) side = defaults.below() ? "below" : "above";
         String subtype = text(pin, "subtype");
         if (!subtype.equals("2") && !subtype.equals("3")) {
             Mark mark = switch (subtype) {
@@ -306,15 +311,18 @@ final class Directions {
                 case "1" -> DIMINUENDO;
                 default -> null;
             };
-            if (mark != null) wedge(out, time, mark, Integer.toString(id), side, WedgeStyle.nativeItem(pin));
+            if (mark != null) wedge(out, time, mark, Integer.toString(id), side, WedgeStyle.nativeItem(pin, defaults));
             return false;
         }
         boolean lower = below(CRESCENDO, side);
-        var line = TEXT_PIN.line(pin, lower);
-        var style = NativeText.font(pin, "beginFont", new TextStyle(false, true, 2), false);
+        var line = defaults.words().line(pin, lower);
+        var style = NativeText.font(pin, "beginFont", defaults.font(), false);
+        boolean growing = subtype.equals("2");
         var start = has(pin, "beginText") ? NativeText.read(pin, "beginText", style)
-                : new StyledText(subtype.equals("2") ? "cresc." : "dim.");
-        var words = new Extension.LineText(NativeText.read(pin, "continueText", style),
+                : growing ? defaults.crescendo() : defaults.diminuendo();
+        var continuation = has(pin, "continueText") ? NativeText.read(pin, "continueText", style)
+                : growing ? defaults.crescContinuation() : defaults.dimContinuation();
+        var words = new Extension.LineText(continuation,
                 NativeText.read(pin, "endText", style), number(pin, "lineVisible", 1) != 0);
         var kind = line.stroke().solid() ? Extension.Kind.SOLID : Extension.Kind.DASHES;
         var span = new Extension(kind, Extension.Action.START, "hairpin:" + id,

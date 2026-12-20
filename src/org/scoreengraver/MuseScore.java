@@ -30,7 +30,8 @@ final class MuseScore {
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         int keyNaturals = children(styles, "Style").stream().mapToInt(s -> number(s, "keySigNaturals", 0))
                 .findFirst().orElse(0);
-        var keySpacing = KeySignature.Spacing.nativeScore(styles);
+        boolean legacy = root.getAttribute("version").startsWith("2.");
+        var keySpacing = KeySignature.Spacing.nativeScore(styles, legacy);
         boolean firstTabOnly = children(styles, "Style").stream()
                 .noneMatch(s -> number(s, "hideTabClefAfterFirst", 1) == 0);
         var courtesy = new Courtesy(true, true, true);
@@ -66,7 +67,7 @@ final class MuseScore {
             var state = new Staff(moves, staves.size(), harmonyDefaults, directionStyle, spanners, lyricFonts);
             state.division = division;
             state.cueScale = cueScale;
-            if (root.getAttribute("version").startsWith("2."))
+            if (legacy)
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
             state.track.firstTabOnly = firstTabOnly;
@@ -91,13 +92,13 @@ final class MuseScore {
                     if (mag > 0 && Double.isFinite(mag) && mag != 1)
                         sizes.computeIfAbsent(staves.size(), key -> new java.util.TreeMap<>()).put(0, mag);
                     if ("tablature".equals(type.getAttribute("group"))) {
-                        state.staffLines = number(type, "lines", 6);
+                        state.staffLines = 6;
                         state.track.tabStyle = TabStyle.nativeScore(type);
                         if (defaultClef == null || !defaultClef.tablature()) defaultClef = clef("TAB");
                     } else if ("percussion".equals(type.getAttribute("group"))) {
                         percussion = true;
-                        state.staffLines = number(type, "lines", 5);
                     }
+                    state.staffLines = number(type, "lines", state.staffLines);
                 }
                 if (defaultClef != null) state.track.clef(Time.ZERO, defaultClef);
                 var part = (Element) definition.getParentNode();
@@ -134,7 +135,7 @@ final class MuseScore {
         }
         moves.apply(staves);
         var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build(),
-                SystemLayout.OpeningRules.nativeScore(styles, root.getAttribute("version").startsWith("2.")));
+                SystemLayout.OpeningRules.nativeScore(styles, legacy));
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles), Credits.nativeScore(score, layout.framesAt(0)),

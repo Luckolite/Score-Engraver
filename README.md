@@ -91,7 +91,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 - **[Accidentals](examples/accidentals.musicxml)** — Keep reminders in parentheses or brackets, space stacked signs beside chords and follow ties across barlines.
 - **[Unisons in two voices](examples/unisons.musicxml)** — Share a head for matching notes and separate conflicting spellings such as F and F♯ at the same beat.
 - **[Microtones](examples/microtones.musicxml)** — Print quarter tones, arrow accidentals, Turkish comma signs and Persian koron and sori.
-- **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords on one staff or [across staves](examples/cross-tremolos.musicxml), and unmeasured buzz rolls.
+- **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords on one staff (including across barlines) or [across staves](examples/cross-tremolos.musicxml), and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
 - **[Phrasing and dynamics](examples/phrases.musicxml)** — Fit tapered slurs around notes and beams, [between voices](examples/voices.musicxml) or [across piano staves](examples/hands.musicxml). Preserve [dotted and dashed curves](examples/threads.musicxml) and authored curve shapes from [MuseScore](examples/manual-slur.mscx) or [MusicXML](examples/xml-slur-coordinates.musicxml). Carry ties, hairpins and octave lines across systems. Keep enclosures around single and compound dynamic markings.
 - **[Clefs](examples/clef-registers.musicxml)** — Read octave and double-octave signs, French violin, baritone and sub-bass clefs. Print additional MusicXML clefs without changing the pitches that follow.
@@ -173,7 +173,7 @@ At default settings, three scores needed extra page turns. Combining [staff fitt
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore horizontal placement | 0.2021% mean absolute difference, 0.1297% median | Measured as a fraction of staff width across 133,481 matched noteheads |
+| MuseScore horizontal placement | 0.2017% mean absolute difference, 0.1297% median | Measured as a fraction of staff width across 133,481 matched noteheads |
 | MuseScore staff placement | 0.616 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
@@ -188,7 +188,7 @@ All 158 files with comparable staff rows matched every notehead by row,
 written height and size class. Page turns also matched in 148 files.
 In a six-page piano score with changing meters, all 27 systems and page
 turns matched. The median horizontal difference across its 1,651 noteheads
-was 0.54% of the staff width. The largest difference was 4.47%.
+was 0.50% of the staff width. The largest difference was 4.42%.
 
 The ten remaining page-turn differences cover five pairs of editions. Two
 files have automatic turns throughout. The other eight retain all written

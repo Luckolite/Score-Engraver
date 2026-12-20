@@ -533,14 +533,15 @@ and `Svg.render(scene, font)`.
   attacks shorten the overhang on each side of a crowded gap. A following
   ledger can also give space to an upward flag, including on a grace note.
 * Tremolo stores the stroke count separately from note duration. BeamPlan
-  pairs consecutive attacks in the same voice and measure. MuseScore marks
+  pairs consecutive attacks in the same voice. MuseScore marks
   the first chord of a pair. MusicXML supplies both endpoints. TremoloLayout
   leaves space for flags and beams and draws strokes as filled polygons,
   including on stemless whole notes. Buzz rolls use the SMuFL buzz glyph.
   [Cross-staff tremolos](../examples/cross-tremolos.musicxml) use the
   space between opposing stems. The layout reserves room for the full
-  stack of strokes and keeps whole notes stemless. Pairing stops at
-  the barline.
+  stack of strokes and keeps whole notes stemless. On one staff, BarlineGroups
+  carries alternating tremolos and explicitly joined beams across barlines
+  within a system. A rest, voice change or system break ends the connection.
 * Breath places four breath marks and four caesura styles at note releases.
   The widest simultaneous sign sets the gap across staves. Grace notes
   retain their order and the pause adds no beats to the measure.
@@ -624,7 +625,8 @@ and `Svg.render(scene, font)`.
   explicit Roman functions such as V7/ii with stacked inversion figures.
   [Number charts](../examples/number-chart.musicxml) raise chord extensions
   above numeric roots. Local major and minor keys apply to their own
-  numeral group.
+  numeral group. HarmonyFonts reads separate native size, bold and italic
+  settings for letter names, Roman numerals, number charts and diagram labels.
 * [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as
   searchable PDF text. Music symbols show plucking fingers, substitutions
   and alternate choices. These groups retain their label in the scene but
@@ -780,6 +782,8 @@ and `Svg.render(scene, font)`.
   system sets a minimum. A `vspacerFixed` replaces the preferred gap, subject
   to clearance for headers and music. When space is tight, the planner
   can reduce the upper and lower staff borders to preserve system spacing.
+* Pitched staves support one to seven lines. Changes to the line count
+  move ledger lines, rests and barline ends with the visible staff.
 * Layout shares horizontal positions across staves and balances system widths.
   When a key signature leads directly into the music at a system opening,
   the first attack can use half a staff space of extra separation, plus
@@ -890,12 +894,13 @@ and `Svg.render(scene, font)`.
   Bravura ink bounds include left overhangs and descenders. Between joined
   staves, a dynamic clears the opening rule while retaining its original
   onset for alignment with hairpins and expression text. Hairpins leave
-  0.9 staff spaces beside a dynamic at the same onset and align with its
+  0.9 staff spaces beside a dynamic by default. Native scores can specify
+  a different gap. The arms clear intervening barlines and align with
   lowercase letters when the notes allow. A short wedge can move to a
   separate row to keep both signs legible. Other fonts may need different
   bounds. Unrecognized dynamics use bold italic text.
 * WedgeStyle preserves the open height, circled tip and dashed or dotted
-  arms of a hairpin. A split wedge carries the circle only on its closed
+  arms of a hairpin, including native wavy strokes. A split wedge carries the circle only on its closed
   end. Native text crescendos and diminuendos keep their labels and
   continuation lines.
 * StaffShift moves notation

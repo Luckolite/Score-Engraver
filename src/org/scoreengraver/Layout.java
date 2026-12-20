@@ -86,13 +86,13 @@ public final class Layout {
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span,
                          int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets,
-                         Barlines barlines, Curves curves, double factor) {
+                         Barlines barlines, Curves curves, double factor, BarlineGroups joins) {
         int noteStart = anchors.size();
         if (bar.repeat() != null) {
             MeasureRepeats.draw(ink, anchors, bar, staff, i, top, origin / factor, span / factor,
                     barlines.center(i + 1, false) / factor);
         } else {
-            new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor).draw(bar, grid.chords().get(staff),
+            new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor, joins).draw(bar, grid.chords().get(staff),
                     (origin + span / 2) / factor, (origin + span) / factor,
                     event -> (origin + grid.offsets().get(new Column(event)).at(scale)) / factor);
         }
@@ -287,6 +287,7 @@ public final class Layout {
                     if (stop == end) plan.trailer().warning(ink, bars, end, plan.right(),
                             Barlines.closing(score.form(), end), top, factor);
                     var tuplets = new TupletLayout();
+                    var joins = BarlineGroups.plan(grids, bars, staff, section, stop);
                     for (int i = section; i < stop; i++) {
                         Grid grid = grids.get(i);
                         if (i != first && grid.prefix() != Signatures.Boundary.EMPTY) {
@@ -322,7 +323,7 @@ public final class Layout {
                             i += restCount - 1;
                         } else {
                             measure(bars.get(i), grid, scale, origin, span, staff, i, top, lyrics.get(staff), marks,
-                                    tuplets, barlines, curves.get(staff), factor);
+                                    tuplets, barlines, curves.get(staff), factor, joins);
                         }
                     }
                     if (stop < end) {
@@ -435,7 +436,8 @@ public final class Layout {
             // Keep the five-line coordinate grid for note placement, even on
             // reduced drum staves. Barline ends follow the visible rules.
             for (int staff = 0; staff < count; staff++) {
-                double inset = Math.min(1, score.staves().get(staff).get(first).ruleInset())
+                var bar = score.staves().get(staff).get(first);
+                double inset = (bar.height() == 0 ? -2 : Math.min(1, bar.ruleInset()))
                         * score.systemLayout().staffSize(staff, first);
                 tops[staff] += inset;
                 bottoms[staff] -= inset;
