@@ -11,12 +11,17 @@ final class DiagramPainter {
     static void draw(Drawing pen, Diagram box) {
         FretDiagram frame = box.frame();
         double left = box.x() - frame.gridWidth() / 2;
-        double right = left + frame.gridWidth();
         double padding = DegreeStack.padding(box.stacks());
         double top = box.top() + frame.gridTop(box.name()) + 2 * padding;
-        double bottom = top + frame.gridHeight();
         if (!box.name().isBlank())
             HarmonyLayout.draw(pen, box.name(), box.x(), box.top() + HarmonyLayout.ASCENT + padding, Align.CENTER, box.stacks());
+        // Only the board, its number and fingering follow diagram magnification.
+        if (frame.scale() != 1) {
+            pen.scale(left, top, frame.scale());
+            left = top = 0;
+        }
+        double right = left + frame.gridWidth() / frame.scale();
+        double bottom = top + frame.gridHeight() / frame.scale();
         // Rotate only the fretboard. Chord names, position numbers and fingers stay upright.
         if (frame.horizontal()) {
             pen.rotate(left, bottom, -Math.PI / 2);
@@ -26,7 +31,8 @@ final class DiagramPainter {
         String number = frame.legend().position();
         if (!number.isBlank()) {
             Type type = new Type(1.17, false, false);
-            if (frame.horizontal()) pen.text(number, left + FRET / 2, bottom + 1.32, Align.CENTER, type, false);
+            if (frame.horizontal()) pen.text(number, left + FRET / 2,
+                    frame.legend().right() ? top - .45 : bottom + 1.32, Align.CENTER, type, false);
             else if (frame.legend().right()) pen.text(number, right + .4, top + .82, Align.LEFT, type, false);
             else pen.text(number, left - .4, top + .82, Align.RIGHT, type, false);
         }
@@ -37,13 +43,14 @@ final class DiagramPainter {
             double y = frame.horizontal() ? bottom - d.string() * STRING + .32 * size : bottom + .94;
             pen.text(d.finger(), x, y, Align.CENTER, new Type(size, false, false), false);
         }
+        if (frame.scale() != 1) pen.restore();
     }
 
     private static void grid(Drawing pen, FretDiagram frame, double left, double top) {
         double right = left + frame.stringSpan(), bottom = top + frame.fretSpan();
         for (int row = 0; row <= frame.rows(); row++) {
             double y = top + row * FRET;
-            pen.segment(left - .04, y, right + .04, y, row == 0 && frame.firstFret() == 1 ? .27 : .08);
+            pen.segment(left - .04, y, right + .04, y, row == 0 && frame.firstFret() == 1 && frame.nut() ? .27 : .08);
         }
         for (int i = 0; i < frame.markers().size(); i++) {
             double x = left + i * STRING, y = top - .65;

@@ -4,7 +4,12 @@ import java.util.List;
 
 /** String zero is leftmost on vertical grids and bottommost on horizontal grids. */
 public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
-                          boolean horizontal, Legend legend) {
+                          boolean horizontal, Legend legend, double scale, boolean nut) {
+    public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
+                       boolean horizontal, Legend legend) {
+        this(firstFret, rows, markers, dots, barres, horizontal, legend, 1, true);
+    }
+
     /** Display-only text is separate from the fret used to locate dots and barres. */
     public record Legend(String position, boolean right, String unplayed) {
         public Legend {
@@ -36,6 +41,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     public FretDiagram {
         java.util.Objects.requireNonNull(legend);
+        if (!(scale > 0 && Double.isFinite(scale))) throw new IllegalArgumentException("Invalid diagram magnification");
         markers = List.copyOf(markers);
         dots = List.copyOf(dots);
         barres = List.copyOf(barres);
@@ -53,8 +59,8 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     static final double STRING = .78, FRET = .91;
     double stringSpan() { return STRING * (markers.size() - 1); }
     double fretSpan() { return rows * FRET; }
-    double gridWidth() { return horizontal ? fretSpan() : stringSpan(); }
-    double gridHeight() { return horizontal ? stringSpan() : fretSpan(); }
+    double gridWidth() { return scale * (horizontal ? fretSpan() : stringSpan()); }
+    double gridHeight() { return scale * (horizontal ? stringSpan() : fretSpan()); }
     private boolean fingered() { return dots.stream().anyMatch(d -> !d.finger.isBlank()); }
 
     private double sideBearing() {
@@ -71,11 +77,14 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     double halfWidth(String name) { return halfWidth(name, List.of()); }
     double halfWidth(String name, List<DegreeStack> stacks) {
-        return Math.max(gridWidth() / 2 + sideBearing(), HarmonyLayout.width(name, stacks) / 2);
+        return Math.max(gridWidth() / 2 + sideBearing() * scale, HarmonyLayout.width(name, stacks) / 2);
     }
-    double gridTop(String name) { return (name.isBlank() ? 0 : 2.5) + (horizontal ? .5 : 1.2); }
+    double gridTop(String name) {
+        double above = !horizontal ? 1.2 : legend.right && !legend.position.isBlank() ? 1.65 : .5;
+        return (name.isBlank() ? 0 : 2.5) + above * scale;
+    }
     double height(String name) {
-        double below = horizontal ? (legend.position.isBlank() ? .5 : 1.65) : (fingered() ? 1.2 : .15);
-        return gridTop(name) + gridHeight() + below;
+        double below = horizontal ? (legend.right || legend.position.isBlank() ? .5 : 1.65) : (fingered() ? 1.2 : .15);
+        return gridTop(name) + gridHeight() + below * scale;
     }
 }

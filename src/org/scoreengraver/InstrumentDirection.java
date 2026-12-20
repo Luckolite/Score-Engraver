@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.w3c.dom.Element;
@@ -13,22 +14,92 @@ import static org.scoreengraver.Xml.*;
 final class InstrumentDirection {
     private InstrumentDirection() {}
 
-    record Symbol(int code, double width, double height, double descent) {
+    record Symbol(int code, double width, double height, double descent, double left) {
+        Symbol(int code, double width, double height, double descent) { this(code, width, height, descent, 0); }
         Symbol(int code, double width, double height) { this(code, width, height, 0); }
     }
-    private static final Map<String, Symbol> SYMBOLS = Map.ofEntries(
-            entry("stringsMuteOn", new Symbol(0xe616, 1.56, .79)),
-            entry("stringsMuteOff", new Symbol(0xe617, 1.56, .79)),
+    private static final Map<String, Symbol> SYMBOLS = new HashMap<>(Map.ofEntries(
             entry("pluckedDamp", new Symbol(0xe638, 1.3, 1.3)),
             entry("pluckedDampAll", new Symbol(0xe639, 1.39, 1.38)),
             entry("miscEyeglasses", new Symbol(0xec62, 4.66, 2)),
             entry("analyticsHauptstimme", new Symbol(0xe860, 2.83, 3)),
             entry("analyticsNebenstimme", new Symbol(0xe861, 2.83, 3.01)),
             entry("analyticsStartStimme", new Symbol(0xe862, 1.2, 3)),
-            entry("analyticsEndStimme", new Symbol(0xe863, 1.2, 3)));
+            entry("analyticsEndStimme", new Symbol(0xe863, 1.2, 3))));
+    private static final Map<Integer, Symbol> GLYPHS = new HashMap<>();
+    private static final Map<Integer, String> NAMES = new HashMap<>();
+
+    static {
+        Percussion.register(SYMBOLS);
+        StringTechnique.SIGNS.forEach((name, s) -> SYMBOLS.put(name,
+                new Symbol(s.code(), s.width(), s.ascent() + s.descent(), s.descent(), s.left())));
+        ranks("RH3", 0xe8a0, "Piccolo Clarinet UpperTremolo8 LowerTremolo8 Bassoon Oboe Violin ImitationMusette "
+                + "AuthenticMusette Organ Harmonium Bandoneon Accordion Master TwoChoirs TremoloLower8ve "
+                + "TremoloUpper8ve DoubleTremoloLower8ve DoubleTremoloUpper8ve FullFactory");
+        ranks("RH4", 0xe8b4, "Soprano Alto Tenor Master SoftBass SoftTenor BassAlto");
+        ranks("LH2", 0xe8bb, "8Round 16Round 8Plus16Round MasterRound MasterPlus16Round FullMasterRound");
+        ranks("LH3", 0xe8c1, "8Square 2Square Double8Square 2Plus8Square TuttiSquare");
+        SYMBOLS.forEach((name, symbol) -> {
+            GLYPHS.put(symbol.code(), symbol);
+            NAMES.put(symbol.code(), name);
+        });
+    }
+
+    private static void ranks(String hand, int code, String stops) {
+        for (String stop : stops.split(" ")) {
+            SYMBOLS.put("accdn" + hand + "Ranks" + stop, stop.endsWith("Square")
+                    ? new Symbol(code, 2.56, 3.14) : new Symbol(code, 3.13, 3.13));
+            code++;
+        }
+    }
+
+    static Symbol glyph(int code) {
+        return code >= 0xe5e1 && code <= 0xec62 ? GLYPHS.get(code) : null;
+    }
+
+    static String characters() {
+        var codes = new StringBuilder();
+        GLYPHS.keySet().forEach(codes::appendCodePoint);
+        return codes.toString();
+    }
+
+    static String inline(String name) {
+        var symbol = find(name);
+        return symbol == null ? "" : Character.toString(symbol.code());
+    }
+
+    // Keep inline signs meaningful when copying a cue from the PDF.
+    static String caption(int code) {
+        return switch (NAMES.get(code)) {
+            case "pictXyl" -> "xylophone";
+            case "pictMar" -> "marimba";
+            default -> NAMES.get(code).replaceFirst("^(pict|misc|strings|plucked)", "")
+                    .replaceFirst("^accdn", "accordion ")
+                    .replaceAll("(?<=[a-z])(?=[A-Z])", " ").toLowerCase(java.util.Locale.ROOT);
+        };
+    }
+
+    static double descent(String text) {
+        double depth = 0;
+        for (int i = 0; i < text.length(); i++) {
+            var symbol = glyph(text.charAt(i));
+            if (symbol != null) depth = Math.max(depth, symbol.descent());
+        }
+        return depth * Metronome.SIZE / 4;
+    }
+
+    // The music run is drawn at a fixed height regardless of the surrounding font size.
+    static double extraWidth(String text, double size) {
+        double extra = 0;
+        for (int i = 0; i < text.length(); i++) {
+            var symbol = glyph(text.charAt(i));
+            if (symbol != null) extra += Math.max(0, symbol.width() * Metronome.SIZE / 4 - size);
+        }
+        return extra;
+    }
 
     private static Symbol find(String name) {
-        return name.startsWith("pict") ? Percussion.symbol(name) : SYMBOLS.get(name);
+        return SYMBOLS.get(name);
     }
 
     static void musicXml(Element item, Time time, List<Direction> out, String placement) {
@@ -64,7 +135,16 @@ final class InstrumentDirection {
     static boolean nativeItem(Element item, Time time, List<Direction> out, String placement) {
         String symbol;
         if (item.getTagName().equals("HarpPedalDiagram")) {
-            if (number(item, "isDiagram", 1) == 0) return false;
+            if (number(item, "isDiagram", 1) == 0) {
+                // A written change lists only moved pedals. pedalState still holds all seven.
+                var style = TextStyle.standard(Mark.WORDS).withSize(1.5);
+                var words = NativeText.read(item, style);
+                if (words.value().isEmpty()) return false;
+                if (words.runs().isEmpty()) words = new StyledText(words.value().replace(" \n", "\n"));
+                boolean below = placement.isBlank() || placement.equals("below") || placement.equals("down");
+                out.add(new Direction(time, Mark.WORDS, words, below, style, -1, null));
+                return true;
+            }
             symbol = pedals(item, true);
         } else if (item.getTagName().equals("Symbol")) {
             symbol = text(item, "name");
@@ -134,7 +214,7 @@ final class InstrumentDirection {
                     ink.add(new Glyph(0xe8ca, x + 1.316 + dx, y - 1.316 + (row - 1) * .97, 1));
                 }
             }
-        } else ink.add(new Glyph(symbol.code, x, y - symbol.descent * scale, scale));
+        } else ink.add(new Glyph(symbol.code, x - symbol.left * scale, y - symbol.descent * scale, scale));
         ranges.add(new Range(x - .15, x + width + .15, y - depth, y));
     }
 }

@@ -190,6 +190,7 @@ public final class MusicXml {
                         if ("no".equals(print)) clef = clef.hide();
                         else if (sign.equals("TAB") && print.isEmpty()) clef = clef.firstOnly();
                         track.clef(time, clef);
+                        track.afterBarline(time, "yes".equals(item.getAttribute("after-barline")));
                     }
                 }
             }

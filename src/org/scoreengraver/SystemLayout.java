@@ -12,14 +12,16 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
                            Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
                            StaffSpacers spacers, OpeningRules openingRules) {
-    /** Start rules depend on the printed staves at each system opening. */
-    public record OpeningRules(boolean single, boolean multiple) {
+    /** Start rules depend on the printed staves. Repeat settings affect inherited signs only. */
+    public record OpeningRules(boolean single, boolean multiple, boolean repeatClef, boolean repeatKey) {
+        public OpeningRules(boolean single, boolean multiple) { this(single, multiple, true, true); }
         static final OpeningRules DEFAULT = new OpeningRules(false, true);
 
         static OpeningRules nativeScore(Element styles) {
             for (Element style : children(styles, "Style"))
                 return new OpeningRules(number(style, "startBarlineSingle", 0) != 0,
-                        number(style, "startBarlineMultiple", 1) != 0);
+                        number(style, "startBarlineMultiple", 1) != 0,
+                        number(style, "genClef", 1) != 0, number(style, "genKeysig", 1) != 0);
             return DEFAULT;
         }
 

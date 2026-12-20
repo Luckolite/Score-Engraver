@@ -24,12 +24,36 @@ final class GuitarTest {
                 || letters.get(2).fret() != 10 || !letters.get(0).style().linesThrough())
             throw new AssertionError("Lettered frets must preserve fret numbers");
         checkStrings(scene, -1, 1, 9);
+        String onLines = tab.replace("<onLines>0</onLines>", "");
+        checkStems(render(file, onLines), 1.05, 3.05, 11.05, 4.2);
+        var implicit = render(file, tab.replace("<showRests>0</showRests>", ""));
+        if (!find(implicit, Glyph.class).equals(find(scene, Glyph.class)))
+            throw new AssertionError("Native TAB hides rests unless requested");
+        String separate = onLines.replace("</StaffType>", "<stemsThrough>0</stemsThrough></StaffType>");
+        checkStems(render(file, separate), 11, 11, 11, 3);
+        checkStems(render(file, separate.replace("</StaffType>", "<stemsDown>0</stemsDown></StaffType>")),
+                -1, -1, -1, -3);
+        var hidden = render(file, onLines.replace("</StaffType>", "<stemless>1</stemless></StaffType>"));
+        if (find(hidden, Line.class).stream().anyMatch(Line::stem) || find(hidden, TabNumber.class).size() != 3)
+            throw new AssertionError("Stemless tablature must retain frets");
         Scene reverse = render(file, tab.replace("<onLines>0</onLines>", "<upsideDown>1</upsideDown>")
                 .replace("<useNumbers>0</useNumbers>", "").replace("<showRests>0", "<showRests>1"));
         checkStrings(reverse, 10, 8, 0);
         if (!find(reverse, TabNumber.class).get(2).text().equals("10")
                 || find(reverse, Glyph.class).size() != find(scene, Glyph.class).size() + 1)
             throw new AssertionError("Numeric frets and explicit rest visibility");
+    }
+
+    private static void checkStems(Scene scene, double first, double second, double last, double length) {
+        var stems = find(scene, Line.class).stream().filter(Line::stem).toList();
+        double top = scene.anchors().get(0).top();
+        double[] starts = {first, second, last};
+        if (stems.size() != starts.length) throw new AssertionError("Missing tablature stems");
+        for (int i = 0; i < starts.length; i++)
+            if (Math.abs(stems.get(i).y() - top - starts[i]) > 1e-6)
+                throw new AssertionError("Wrong tablature stem base " + stems.get(i));
+        if (Math.abs(stems.get(0).endY() - stems.get(0).y() - length) > 1e-6)
+            throw new AssertionError("Wrong tablature stem length");
     }
 
     private static void checkStrings(Scene scene, double... expected) {

@@ -5,7 +5,12 @@ import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
 
 /** A staff header or a compact change before the corresponding note column. */
-record Signatures(Signature previous, Signature current, boolean system, double height, boolean tab) {
+record Signatures(Signature previous, Signature current, boolean system, double height, boolean tab,
+                  boolean repeatClef, boolean repeatKey, Clef lateClef) {
+    Signatures(Signature previous, Signature current, boolean system, double height, boolean tab) {
+        this(previous, current, system, height, tab, true, true, null);
+    }
+
     static final double GAP = .5;
     // Keep a common planning width for aligned meters and courtesy changes.
     private static final double KEY_SLOT = 1.1;
@@ -14,13 +19,28 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private static final int[] FLATS = {4, 7, 3, 6, 2, 5, 1};
 
     static Signatures opening(List<Bar> bars, int index, boolean system) {
+        return opening(bars, index, system, SystemLayout.OpeningRules.DEFAULT);
+    }
+
+    private static Signatures opening(List<Bar> bars, int index, boolean system, SystemLayout.OpeningRules rules) {
         Bar b = bars.get(index);
         Signature prior = index == 0 ? null : bars.get(index - 1).closing();
-        if (system && prior != null && b.courtesy().key() && !prior.key().sameKey(b.opening().key())) {
+        boolean changedKey = prior != null && !prior.key().sameKey(b.opening().key());
+        if (system && changedKey && b.courtesy().key()) {
             // Cancellation naturals already appeared at the previous line end.
             prior = new Signature(prior.clef(), b.opening().key(), prior.meter());
         }
-        return new Signatures(prior, b.opening(), system, b.height(), b.tab());
+        // The incoming clef takes effect after the header, including after a
+        // system break. Place the preceding key signs against the outgoing clef.
+        Signature start = b.opening();
+        Clef late = null;
+        if (prior != null && b.courtesy().clefAfterBarline() && !start.clef().hidden()
+                && !prior.clef().equals(start.clef())) {
+            late = start.clef();
+            start = new Signature(prior.clef(), start.key(), start.meter());
+        }
+        return new Signatures(prior, start, system, b.height(), b.tab(),
+                rules.repeatClef(), rules.repeatKey() || changedKey, late);
     }
 
     static Signatures entry(List<Bar> bars, int index) {
@@ -30,25 +50,27 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     static Signatures start(Score score, int staff, int index) {
         var bars = score.staves().get(staff);
-        return StaffSections.reentry(score, staff, index) ? entry(bars, index) : opening(bars, index, true);
+        return StaffSections.reentry(score, staff, index) ? entry(bars, index)
+                : opening(bars, index, true, score.systemLayout().openingRules());
     }
 
     private static Signatures preview(List<Bar> bars, int end) {
         Bar next = bars.get(end);
         Signature old = bars.get(end - 1).closing(), now = next.opening();
         Courtesy show = next.courtesy();
-        Signature visible = new Signature(show.clef() ? now.clef() : old.clef(),
+        Signature visible = new Signature(show.clef() && !show.clefAfterBarline() ? now.clef() : old.clef(),
                 show.key() ? now.key() : old.key(), show.meter() ? now.meter() : old.meter());
         return new Signatures(old, visible, false, next.height(), next.tab());
     }
 
     /** Shared columns on either side of a barline, including end-of-system warnings. */
-    record Boundary(double before, double keys, double time, boolean doubleRule, double entry, double naturals) {
-        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0, 0);
+    record Boundary(double before, double keys, double time, boolean doubleRule, double entry, double naturals,
+                    double afterClef, double repeat) {
+        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0, 0, 0, 0);
 
         static Boundary at(Score score, int end, boolean warning) {
             if (end == 0 || end == score.staves().get(0).size()) return EMPTY;
-            double before = 0, keys = 0, time = 0, entryWidth = 0, naturals = 0;
+            double before = 0, keys = 0, time = 0, entryWidth = 0, naturals = 0, afterClef = 0;
             for (int staff = 0; staff < score.staves().size(); staff++) {
                 var bars = score.staves().get(staff);
                 double factor = score.systemLayout().staffSize(staff, warning ? end - 1 : end);
@@ -58,14 +80,16 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 }
                 Signatures s = warning ? preview(bars, end) : opening(bars, end, false);
                 before = Math.max(before, s.clefWidth() * factor);
+                afterClef = Math.max(afterClef, s.lateWidth() * factor);
                 double leading = s.beforeBarline() ? s.naturalWidth() : 0;
                 if (leading > 0) naturals = Math.max(naturals, (leading + GAP) * factor);
                 keys = Math.max(keys, (s.keyWidth() - leading) * factor);
                 time = Math.max(time, s.meterWidth() * factor);
             }
-            if (before + naturals + keys + time + entryWidth == 0) return EMPTY;
+            if (before + naturals + keys + time + entryWidth + afterClef == 0) return EMPTY;
             boolean extra = warning && keys > 0 && !score.form().rules().containsKey(end);
-            return new Boundary(before + naturals + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra, entryWidth, naturals);
+            return new Boundary(before + naturals + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra, entryWidth,
+                    naturals, afterClef, Barlines.opening(score.form(), end));
         }
 
         // Only the clef is staff-local. A double rule still occupies every staff.
@@ -84,7 +108,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             return keys > 0 ? warningInset() + keys + GAP : 0;
         }
 
-        double width() { return this == EMPTY ? 0 : before + keys + time + GAP + entry; }
+        double beforeRepeat() { return this == EMPTY ? 0 : before + keys + time + GAP + entry; }
+        double width() { return beforeRepeat() + afterClef; }
 
         void reentry(List<Ink> ink, List<Bar> bars, int bar, double left, double top, double factor) {
             Signatures.entry(bars, bar).draw(ink, (left + before + keys + time + GAP) / factor, top);
@@ -93,33 +118,36 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         void warning(List<Ink> ink, List<Bar> bars, int end, double right, double closing, double top, double factor) {
             // The last measure reserves the authored closing rule before the trailer.
             // Its clef and any pre-barline naturals need that same offset.
-            if (this != EMPTY) draw(ink, preview(bars, end), right - closing, right + before + warningInset(), top, factor);
+            if (this != EMPTY) draw(ink, preview(bars, end), right - closing, right + before + warningInset(), top, factor, 0);
         }
 
         void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top, double factor) {
-            draw(ink, opening(bars, bar, false), left - closing, left + before + GAP, top, factor);
+            draw(ink, opening(bars, bar, false), left - closing, left + before + GAP,
+                    top, factor, left + beforeRepeat() + repeat);
         }
 
-        private void draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor) {
+        private void draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor,
+                          double late) {
             s.drawClef(ink, clef / factor, top);
             if (s.beforeBarline()) {
                 s.drawNaturals(ink, (clef + clefSpace()) / factor + GAP / 2, top);
                 s.drawFifths(ink, key / factor, top);
             } else s.drawKey(ink, key / factor, top);
             s.drawMeter(ink, (key + keys) / factor, top);
+            s.drawLateClef(ink, late / factor, top);
         }
     }
 
     private boolean clef() {
         Clef clef = current.clef();
-        return !clef.hidden() && (previous == null || system && clef.repeat() || !clef.equals(previous.clef()));
+        return !clef.hidden() && (previous == null || system && repeatClef && clef.repeat() || !clef.equals(previous.clef()));
     }
     private boolean meter() {
         return !current.meter().hidden() && (previous == null || !current.meter().equals(previous.meter()));
     }
     private boolean key() {
         return !tab && !current.clef().percussion() && !current.key().hidden()
-                && (system || previous == null || previous.key().hidden() || !current.key().sameKey(previous.key())
+                && (system && repeatKey || previous == null || previous.key().hidden() || !current.key().sameKey(previous.key())
                 || !current.key().octaves().equals(previous.key().octaves()));
     }
 
@@ -140,14 +168,30 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return current.key().naturals() == KeySignature.Naturals.BEFORE_BARLINE && cancellations() > 0;
     }
 
+    private static double smallWidth(Clef clef) {
+        return 3.1 + 2.8 * (clef.changeScale() - Clef.DEFAULT_CHANGE_SCALE);
+    }
+
     private double clefWidth() {
         if (!clef()) return 0;
-        return system ? 4.5 : 3.1 + 2.8 * (current.clef().changeScale() - Clef.DEFAULT_CHANGE_SCALE);
+        return system ? 4.5 : smallWidth(current.clef());
+    }
+
+    double lateWidth() { return lateClef == null ? 0 : smallWidth(lateClef); }
+
+    static double lateColumn(Score score, int first) {
+        double width = 0;
+        for (int staff = 0; staff < score.staves().size(); staff++) {
+            if (score.staves().get(staff).get(first).courtesy().clefAfterBarline())
+                width = Math.max(width, start(score, staff, first).lateWidth()
+                        * score.systemLayout().staffSize(staff, first));
+        }
+        return width;
     }
 
     double width() {
-        if (!clef() && !meter() && !key()) return 0;
-        return clefWidth() + keyWidth() + meterWidth() + GAP;
+        if (!clef() && !meter() && !key() && lateClef == null) return 0;
+        return clefWidth() + keyWidth() + meterWidth() + lateWidth() + GAP;
     }
 
     private static final double CLEF_TO_METER_INSET = .55;
@@ -190,7 +234,18 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
-    void drawOpening(List<Ink> ink, double left, double top, boolean rule, boolean multiple) {
+    void drawOpening(List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
+        drawHeader(ink, left, top, rule, multiple);
+        drawLateClef(ink, late, top);
+    }
+
+    private void drawLateClef(List<Ink> ink, double left, double top) {
+        if (lateClef == null) return;
+        double y = tab ? top + height / 2 : top + 5 - lateClef.line();
+        ink.add(new Glyph(lateClef.glyph(), left + .25, y, lateClef.changeScale()));
+    }
+
+    private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple) {
         if (!clef()) {
             draw(ink, left, top);
             return;

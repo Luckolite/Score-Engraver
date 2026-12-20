@@ -453,7 +453,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     /** Which changes may be announced on the preceding system. */
-    public record Courtesy(boolean clef, boolean key, boolean meter) {
+    public record Courtesy(boolean clef, boolean key, boolean meter, boolean clefAfterBarline) {
+        public Courtesy(boolean clef, boolean key, boolean meter) { this(clef, key, meter, false); }
         static final Courtesy ALL = new Courtesy(true, true, true);
     }
 

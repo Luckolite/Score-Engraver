@@ -769,7 +769,7 @@ final class Formats {
             require(bar.height() == 4.5 && bar.tabLines() == 4);
             var scene = Layout.engrave(score, 90);
             var a = scene.anchors().get(0);
-            require(a.y() == a.top() + 3 && scene.ink().contains(new Scene.TabNumber(a.x(), a.y(), 12)));
+            require(a.y() == a.top() + 3 && scene.ink().contains(new Scene.TabNumber(a.x(), a.y(), 12, false, bar.tabStyle())));
         }
     }
 

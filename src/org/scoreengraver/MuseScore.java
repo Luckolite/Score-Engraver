@@ -353,6 +353,7 @@ final class MuseScore {
                 }
                 case "Clef" -> {
                     track.showClef(cursor, number(item, "showCourtesyClef", 1) != 0);
+                    track.afterBarline(cursor, number(item, "clefToBarlinePos", 0) == 2);
                     String sign = text(item, concert ? "concertClefType" : "transposingClefType");
                     if (sign.isEmpty()) sign = text(item, concert ? "transposingClefType" : "concertClefType");
                     Clef clef = clef(sign);

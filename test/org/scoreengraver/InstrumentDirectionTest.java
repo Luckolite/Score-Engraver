@@ -44,6 +44,14 @@ final class InstrumentDirectionTest {
                 <StaffText><text><sym>miscEyeglasses</sym></text></StaffText>
                 <StaffText><text><sym>stringsMuteOn</sym></text></StaffText>
                 <Symbol><name>stringsMuteOff</name><visible>0</visible></Symbol>
+                <Symbol><name>accdnRH3RanksClarinet</name></Symbol>
+                <StaffText><text><sym>accdnLH3RanksTuttiSquare</sym></text></StaffText>
+                <StaffText><text><sym>stringsHarmonic</sym></text></StaffText>
+                <StaffText><text>con <sym>stringsMuteOn</sym></text></StaffText>
+                <StaffText><text><b><sym>pictSnareDrum</sym></b> + <sym>pictTriangle</sym></text></StaffText>
+                <StaffText><text>pictTriangle</text></StaffText>
+                <StaffText><text>plain <sym>unknownSymbol</sym>cue</text></StaffText>
+                <StaffText><visible>0</visible><text>hide <sym>stringsMuteOff</sym></text></StaffText>
                 <HarpPedalDiagram><pedalState>
                 <string name="2">2</string><string name="1">1</string><string name="0">0</string>
                 <string name="3">0</string><string name="4">1</string><string name="5">2</string>
@@ -54,7 +62,46 @@ final class InstrumentDirectionTest {
         Scene imported = Layout.engrave(MuseScore.read(nativeRoot, null), 85);
         harp(imported);
         var nativeCodes = glyphs(imported).stream().map(Glyph::code).toList();
-        if (!nativeCodes.containsAll(List.of(0xec62, 0xe616)) || nativeCodes.contains(0xe617))
+        if (!nativeCodes.containsAll(List.of(0xec62, 0xe616, 0xe8a1, 0xe8c5, 0xe614)) || nativeCodes.contains(0xe617))
             throw new AssertionError("Native staff symbols and visibility " + nativeCodes);
+        var cues = Scene.leaves(imported.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(l -> l.mark() == Score.Mark.WORDS).map(Label::value).toList();
+        if (cues.size() != 4 || !cues.containsAll(List.of("con \ue616", "\ue6d1 + \ue700", "pictTriangle", "plain cue")))
+            throw new AssertionError("Mixed and literal staff text " + cues);
+        if (!Metronome.MUSIC.matcher("\ue6d1\ue700").matches()
+                || !Metronome.unicode("\ue6d1").equals("snare drum")
+                || !Metronome.unicode("\ue700").equals("triangle")
+                || Metronome.ascent("\ue700") < 2.3 || InstrumentDirection.extraWidth("\ue700", 2) < 1)
+            throw new AssertionError("Inline glyph font, text equivalent or bounds");
+        writtenPedals();
+        for (int code = 0xe8a0; code <= 0xe8c5; code++) {
+            String sign = Character.toString(code);
+            if (!Metronome.contains(sign) || !Metronome.MUSIC.matcher(sign).matches()
+                    || !Metronome.unicode(sign).startsWith("accordion "))
+                throw new AssertionError("Accordion rank " + Integer.toHexString(code));
+        }
+    }
+
+    private static void writtenPedals() throws Exception {
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice>
+                <HarpPedalDiagram><isDiagram>0</isDiagram>
+                <text>E<sym>csymAccidentalFlat</sym> F<sym>csymAccidentalNatural</sym> <br/>D<sym>csymAccidentalSharp</sym></text>
+                </HarpPedalDiagram>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                <HarpPedalDiagram><isDiagram>0</isDiagram><placement>above</placement>
+                <pedalState><string name="0">1</string><string name="1">1</string></pedalState>
+                <text>D<sym>csymAccidentalNatural</sym></text></HarpPedalDiagram>
+                <Chord><durationType>quarter</durationType><Note><pitch>69</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>""";
+        var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
+        Score score = MuseScore.read(root, null);
+        var cues = score.staves().get(0).get(0).directions();
+        if (cues.size() != 2 || !cues.get(0).below() || cues.get(1).below()
+                || !cues.get(0).value().equals("E\u266d F\u266e\nD\u266f") || !cues.get(1).value().equals("D\u266e"))
+            throw new AssertionError("Written harp changes " + cues);
+        var scene = Layout.engrave(score, 85);
+        if (glyphs(scene).stream().anyMatch(g -> g.code() >= 0xe680 && g.code() <= 0xe683))
+            throw new AssertionError("Unexpected pedal diagram for written changes");
     }
 }

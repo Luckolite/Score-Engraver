@@ -194,6 +194,8 @@ final class Percussion {
         tips("pictBeaterBrassMallets", 0xe7d9, 1.19, 3.16, 2.11, 3.01);
     }
 
+    static void register(Map<String, Symbol> target) { target.putAll(SYMBOLS); }
+
     static Symbol symbol(String name) {
         return name.startsWith("pict") ? SYMBOLS.get(name) : null;
     }

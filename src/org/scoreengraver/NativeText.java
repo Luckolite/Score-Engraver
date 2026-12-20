@@ -33,7 +33,13 @@ final class NativeText {
         for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n.getNodeName().equals("sym")) {
                 String name = n.getTextContent();
-                String sign = Metronome.symbol(name);
+                String sign = switch (name) {
+                    case "csymAccidentalFlat", "accidentalFlat" -> "\u266d";
+                    case "csymAccidentalNatural", "accidentalNatural" -> "\u266e";
+                    case "csymAccidentalSharp", "accidentalSharp" -> "\u266f";
+                    default -> Metronome.symbol(name);
+                };
+                if (sign.isEmpty()) sign = InstrumentDirection.inline(name);
                 words.append(sign.isEmpty() ? Navigation.symbol(name) : sign, style);
             } else if (n.getNodeName().equals("br")) words.append("\n", style);
             else if (n instanceof Element child) {

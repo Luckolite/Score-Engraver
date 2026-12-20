@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.w3c.dom.Element;
 import static org.scoreengraver.FretDiagram.*;
 import static org.scoreengraver.Xml.*;
@@ -51,7 +52,7 @@ final class DiagramReader {
                 else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
             }
         }
-        return reader.finish(false, new Legend(label, right, unplayed));
+        return reader.finish(false, new Legend(label, right, unplayed), 1, true);
     }
 
     private static boolean horizontal(String value, boolean fallback) {
@@ -62,11 +63,20 @@ final class DiagramReader {
         };
     }
 
-    record Defaults(int strings, int rows, boolean horizontal) {
+    record Defaults(int strings, int rows, boolean horizontal, boolean right, String suffix, double scale,
+                    boolean nut, boolean below) {
+        Defaults(int strings, int rows, boolean horizontal) {
+            this(strings, rows, horizontal, false, "", 1, true, false);
+        }
+
         static Defaults read(Element root) {
             for (Element style : children(root, "Style"))
                 return new Defaults(number(style, "fretStrings", 6), number(style, "fretFrets", 4),
-                        DiagramReader.horizontal(text(style, "fretOrientation"), false));
+                        DiagramReader.horizontal(text(style, "fretOrientation"), false),
+                        Set.of("1", "right").contains(text(style, "fretNumPos")),
+                        number(style, "fretUseCustomSuffix", 0) == 1 ? text(style, "fretCustomSuffix", "fr") : "",
+                        decimal(style, "fretMag", 1), number(style, "fretNut", 1) != 0,
+                        Set.of("1", "below").contains(text(style, "fretPlacement")));
             return new Defaults(6, 4, false);
         }
     }
@@ -95,13 +105,27 @@ final class DiagramReader {
             }
         }
         for (Element barre : children(grid, "barre")) {
-            if (!barre.hasAttribute("start")) continue;
+            if (!barre.hasAttribute("start")) {
+                // Older files store only an enabled flag. The first stopped string sets
+                // both the start and the fret, independent of XML element order.
+                if (grid == item && number(item, "barre", 0) > 0) {
+                    Dot start = null;
+                    for (Dot dot : reader.dots)
+                        if (start == null || dot.string() < start.string()) start = dot;
+                    if (start != null && start.string() < strings - 1)
+                        reader.barres.add(new Barre(start.string(), strings - 1, start.fret()));
+                }
+                continue;
+            }
             int left = Integer.parseInt(barre.getAttribute("start"));
             int right = Integer.parseInt(barre.getAttribute("end"));
             reader.barres.add(new Barre(left, right == -1 ? strings - 1 : right,
                     Integer.parseInt(barre.getTextContent().strip())));
         }
-        return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal), Legend.standard(reader.first));
+        String label = reader.first == 1 ? "" : reader.first + defaults.suffix;
+        return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal),
+                new Legend(label, defaults.right, "x"), decimal(item, "mag", defaults.scale),
+                number(item, "showNut", defaults.nut ? 1 : 0) != 0);
     }
 
     private void marker(int index, Marker value) {
@@ -109,7 +133,7 @@ final class DiagramReader {
         markers.set(index, value);
     }
 
-    private FretDiagram finish(boolean horizontal, Legend legend) {
+    private FretDiagram finish(boolean horizontal, Legend legend, double scale, boolean nut) {
         for (Barre b : barres) {
             dots.removeIf(d -> d.fret() == b.fret() && d.string() >= b.left() && d.string() <= b.right()
                     && d.shape() == DotShape.ROUND && d.finger().isBlank());
@@ -118,6 +142,6 @@ final class DiagramReader {
                 for (int i = Math.max(0, b.left()); i <= b.right() && i < markers.size(); i++)
                     if (markers.get(i) == Marker.MUTED) marker(i, Marker.NONE);
         }
-        return new FretDiagram(first, rows, markers, dots, barres, horizontal, legend);
+        return new FretDiagram(first, rows, markers, dots, barres, horizontal, legend, scale, nut);
     }
 }

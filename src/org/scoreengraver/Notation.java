@@ -106,15 +106,18 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
             if (measure.tab()) {
-                if (!placement.stemless() && e.value() > 1) {
-                    double base = top + measure.height() + .75;
+                TabStyle tab = measure.tabStyle();
+                if (!tab.stemless() && !placement.stemless() && e.value() > 1) {
+                    int sign = tab.direction();
+                    double base = tab.stemStart(top, top + measure.height(), high, low);
                     for (int i = 0; i < e.printedDots(); i++)
-                        ink.add(new Glyph(0xe1e7, x + .65 + Chord.DOT_ADVANCE * i, base + 1.4, 1));
+                        ink.add(new Glyph(0xe1e7, x + .65 + Chord.DOT_ADVANCE * i, base - sign * 1.4, 1));
                     if (e.value() == 2) {
-                        ink.add(new Line(x, base, x, base + 1.75, Chord.STEM_WIDTH, true));
+                        ink.add(new Line(x, base, x, base - sign * 1.75, Chord.STEM_WIDTH, true));
                         continue;
                     }
-                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e), e, 1, false);
+                    Stem rhythm = new Stem(x - sign * Chord.stemOffset(e), base, base, sign, 1, e,
+                            Tuplets.division(measure, e), e, 0, false);
                     group.add(rhythm);
                 }
                 continue;
@@ -131,7 +134,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             else cross.add(bar, staff, top, stem, factor);
         }
         var signs = BeamClearance.collect(ink, first);
-        for (var group : groups.values()) flush(ink, group, top, signs);
+        for (var group : groups.values()) flush(ink, group, top, signs, measure);
         ledgers.draw(ink, first);
         for (var marks : pending) marks.draw(ink, first, chords, top, position, measureEnd);
         tuplets.collect(measure, chords, position);
@@ -234,10 +237,10 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     static void flush(List<Ink> ink, List<Stem> group, double top) {
-        flush(ink, group, top, List.of());
+        flush(ink, group, top, List.of(), null);
     }
 
-    private static void flush(List<Ink> ink, List<Stem> group, double top, List<BeamClearance> signs) {
+    private static void flush(List<Ink> ink, List<Stem> group, double top, List<BeamClearance> signs, Bar measure) {
         if (group.isEmpty()) return;
         Stem first = group.get(0), last = group.get(group.size() - 1);
         int sign = first.direction;
@@ -269,6 +272,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (s.rest()) {
                 var rest = new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(s.note.value()), 0, 0, s.size);
                 length = rest.reach(-sign) + .35 * s.size + .5 * beamSize + shape.clearance(depth, beamSize);
+            } else if (measure != null && measure.tab()) {
+                double edge = sign > 0 ? top : top + measure.height();
+                double inward = sign * (s.edge(sign) - edge);
+                double reach = measure.tabStyle().stemsThrough() ? 3.2 + Math.min(1, Math.max(0, inward)) : 3;
+                length = Math.max(reach, 2.35 + .75 * (levels(s) - 1));
             } else {
                 length = Math.max(stemLength(s, group.size() > 1, top),
                         TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);

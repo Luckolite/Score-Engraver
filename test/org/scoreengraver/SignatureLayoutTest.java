@@ -9,6 +9,8 @@ import static org.scoreengraver.TestScores.*;
 final class SignatureLayoutTest {
     static void run() throws Exception {
         openingKeySpace();
+        inheritedSigns();
+        clefSide();
         courtesySignatures();
         boundarySignatures();
         sharedWarningSpace();
@@ -22,6 +24,90 @@ final class SignatureLayoutTest {
     private static double firstMeterX(Scene scene) {
         return scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
                 .filter(g -> g.code() == 0xe084).findFirst().orElseThrow().x();
+    }
+
+    private static void clefSide() throws Exception {
+        String rest = "<note><rest measure='yes'/><duration>4</duration><type>whole</type></note>";
+        String measures = "<measure>" + rest + "</measure><measure>%s<attributes>"
+                + "<clef after-barline='%s'><sign>F</sign><line>4</line></clef></attributes>"
+                + rest + "</measure>";
+        checkSide(parse(measures.formatted("", "no")), false, false);
+        checkSide(parse(measures.formatted("", "yes")), true, false);
+        String mid = measures.replace("</measure><measure>%s", "")
+                .replace("<rest measure='yes'/><duration>4</duration><type>whole", "<rest/><duration>2</duration><type>half");
+        var inline = parse(mid.formatted("yes"));
+        check(!inline.staves().get(0).get(0).courtesy().clefAfterBarline()
+                && Layout.engrave(inline, 105).ink().equals(Layout.engrave(parse(mid.formatted("no")), 105).ink()),
+                "after-barline has no effect on mid-measure clefs");
+        String repeat = "<barline location='left'><repeat direction='forward'/></barline>";
+        checkSide(parse(measures.formatted(repeat, "yes")), true, true);
+        var split = Layout.engrave(parse(measures.formatted("<print new-system='yes'/>", "yes")), 105);
+        var first = split.anchors().get(0);
+        var second = split.anchors().get(1);
+        var row = split.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.clefWidth() > 0 && g.y() >= second.top()).toList();
+        check(row.size() == 2 && row.get(0).code() == 0xe050 && row.get(0).scale() == 1
+                && row.get(1).code() == 0xe062 && row.get(1).scale() == .8
+                && row.get(0).x() + row.get(0).clefWidth() < row.get(1).x(),
+                "show the full outgoing clef and then the small change after a system break");
+        check(split.ink().stream().noneMatch(op -> op instanceof Scene.Glyph g
+                && g.code() == 0xe062 && g.y() < first.top() + 4), "no warning for an after-barline clef");
+        var repeated = Layout.engrave(parse(measures.formatted("<print new-system='yes'/>" + repeat, "yes")), 105);
+        var dots = repeated.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044)
+                .mapToDouble(op -> ((Scene.Glyph) op).x()).max().orElseThrow();
+        check(repeated.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g
+                && g.code() == 0xe062 && g.x() > dots + .4), "after-barline clef follows a new-system repeat");
+        var keyed = Layout.engrave(parse(measures.formatted("", "yes")
+                .replace("<clef ", "<key><fifths>1</fifths></key><clef ")), 105);
+        var key = keyed.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe262)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(Math.abs(key.y() - keyed.anchors().get(0).top()) < .001
+                && keyed.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g
+                        && g.code() == 0xe062 && g.x() > key.x() + 1),
+                "after-barline clef follows key in the outgoing register");
+        String nativeRest = "<Rest><durationType>measure</durationType></Rest>";
+        String nativeXml = "<museScore><Score><Staff id='1'><Measure><voice>" + nativeRest
+                + "</voice></Measure><Measure><voice><Clef><concertClefType>F</concertClefType>"
+                + "<clefToBarlinePos>2</clefToBarlinePos></Clef>" + nativeRest
+                + "</voice></Measure></Staff></Score></museScore>";
+        checkSide(nativeScore(nativeXml), true, false);
+    }
+
+    private static void checkSide(Score score, boolean after, boolean repeat) {
+        var scene = Layout.engrave(score, 105);
+        var bass = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe062)
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        double line = scene.ink().stream().filter(op -> op instanceof Scene.Line l && !l.stem()
+                && l.x() == l.endX() && l.x() > scene.anchors().get(0).headX())
+                .mapToDouble(op -> ((Scene.Line) op).x()).min().orElseThrow();
+        check(after ? bass.x() > line : bass.x() + bass.clefWidth() < line, "authored side of barline");
+        if (repeat) {
+            double dots = scene.ink().stream().filter(op -> op instanceof Scene.Glyph g && g.code() == 0xe044)
+                    .mapToDouble(op -> ((Scene.Glyph) op).x()).max().orElseThrow();
+            check(bass.x() > dots + .4, "clef clears forward repeat dots");
+        }
+    }
+
+    private static void inheritedSigns() throws Exception {
+        String style = "<Style><genClef>%d</genClef><genKeysig>%d</genKeysig></Style>";
+        String bar = "<Measure><voice>%s<Rest><durationType>measure</durationType></Rest></voice>"
+                + "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>";
+        String initial = "<KeySig><concertKey>2</concertKey></KeySig>";
+        String changed = "<Clef><concertClefType>F</concertClefType></Clef>"
+                + "<KeySig><concertKey>-3</concertKey></KeySig>";
+        for (int clef = 0; clef <= 1; clef++) for (int key = 0; key <= 1; key++) {
+            String xml = "<museScore><Score>" + style.formatted(clef, key) + "<Staff id='1'>"
+                    + bar.formatted(initial) + bar.formatted("") + bar.formatted(changed) + bar.formatted("")
+                    + "</Staff></Score></museScore>";
+            var score = nativeScore(xml);
+            var scene = Layout.engrave(score, 90);
+            var signs = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+            check(signs.stream().filter(g -> g.clefWidth() > 0).count() == 3 + 2 * clef,
+                    "keep initial, changed and courtesy clefs");
+            check(signs.stream().filter(Scene.Glyph::accidental).count() == 8 + 5 * key,
+                    "keep initial, changed and courtesy keys");
+            check(score.staves().get(0).get(3).opening().fifths() == -3, "unchanged key remains active");
+        }
     }
 
     private static void openingKeySpace() throws Exception {

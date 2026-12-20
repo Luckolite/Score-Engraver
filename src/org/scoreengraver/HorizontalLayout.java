@@ -593,11 +593,13 @@ final class HorizontalLayout {
     private record Opening(double width, double adjustment) {}
 
     private Opening systemOpening(int first, Grid grid) {
-        double header = 0, preferred = 0, minimumHeader = 0;
+        double header = 0, preferred = 0, minimumHeader = 0, late = 0;
         for (int staff = 0; staff < score.staves().size(); staff++) {
             var signature = Signatures.start(score, staff, first);
             double factor = score.systemLayout().staffSize(staff, first);
-            double measured = signature.width() * factor;
+            // The late clef follows a possible opening repeat on every staff.
+            double measured = (signature.width() - signature.lateWidth()) * factor;
+            late = Math.max(late, signature.lateWidth() * factor);
             header = Math.max(header, measured);
             preferred = Math.max(preferred, measured + signature.openingSpace() * factor);
             minimumHeader = Math.max(minimumHeader, measured - signature.openingInset() * factor);
@@ -610,7 +612,7 @@ final class HorizontalLayout {
         if (openingNote != null && openingNote.getKey().grace > 0) lead += GRACE_GAP;
         if (Barlines.opening(score.form(), first) > 0) minimumHeader = header;
         double adjustment = Math.max(minimumHeader, preferred - lead) - header;
-        return new Opening(header, adjustment);
+        return new Opening(header + late, adjustment);
     }
 
     private static double breakPenalty(double spare, boolean compact, boolean written, int first, int end,

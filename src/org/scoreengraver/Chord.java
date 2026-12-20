@@ -183,7 +183,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         // At the middle line an isolated half or quarter note takes a down stem.
         boolean middleNote = high == 2 && low == 2 && (first.value() == 2 || first.value() == 4) && !bar.tab();
         boolean up = first.grace() || !middleNote && high + low >= 4;
-        int preferred = voices.direction(first, up ? 1 : -1);
+        int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
         int direction = member.direction();
         if (size == 0) size = first.chordScale();

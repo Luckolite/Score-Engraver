@@ -371,9 +371,12 @@ and `Svg.render(scene, font)`.
   single number but did not preserve the note symbols or separators.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
-  Within a system the new clef precedes an ordinary barline. The key and
+  By default a new clef precedes an ordinary barline. The key and
   meter follow it, aligned across staves even when just one clef changes.
   Closing repeats precede these changes and opening repeats follow them.
+  A clef marked for placement after the barline follows the opening repeat.
+  At a line break it follows the outgoing full-size clef on the new line.
+  MuseScore can suppress repeated header clefs and keys independently.
   At a system break, the warning clef precedes the barline and the upcoming
   key and meter follow it. A warning meter uses its own side bearings at
   the end of a line. When the clef changes on just one staff, [notes on a
@@ -442,10 +445,12 @@ and `Svg.render(scene, font)`.
   shape only. Vibrato and exact point timing remain outside this reader.
 * TabStyle keeps MuseScore string order, line distance, fret alphabet,
   line masking and rest visibility with each bar through reflow. The printed
-  label leaves the numeric fret and playback pitch intact. Rhythm stems
-  still sit below the staff.
+  label leaves the numeric fret and playback pitch intact. Rhythm stems can sit above or below the staff,
+  start at the frets or stay hidden.
 * InstrumentDirection builds harp and accordion diagrams and places
-  performance signs. Percussion uses named music glyphs for instruments,
+  performance signs. Native text can mix music symbols with words.
+  Written harp pedal changes keep the named pedals on their original rows.
+  Percussion uses named music glyphs for instruments,
   beaters and playing positions, with text for unsupported combinations.
 * SystemLayout applies the opening rule settings to the visible staves on
   each system. A single staff defaults to an open left edge.

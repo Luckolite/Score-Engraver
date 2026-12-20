@@ -27,7 +27,7 @@ final class StringTechnique {
         }
     }
 
-    private static final Map<String, Sign> SIGNS = signs();
+    static final Map<String, Sign> SIGNS = signs();
 
     private static Map<String, Sign> signs() {
         Map<String, Sign> signs = new HashMap<>();
@@ -53,7 +53,7 @@ final class StringTechnique {
         signs.put("stringsVibratoPulse", new Sign(0xe623, -1.068, 2.136, 1.25, 1.28));
         signs.put("stringsThumbPosition", new Sign(0xe624, .69, 1.19));
         signs.put("stringsThumbPositionTurned", new Sign(0xe625, .69, 1.19));
-        signs.put("stringsChangeBowDirection", new Sign(0xe626, -.3, 3.79, 1.71, .3));
+        signs.put("stringsChangeBowDirection", new Sign(0xe626, 0, 3.79, 1.71, .3));
         String[] counts = {"OneString", "TwoStrings", "ThreeStrings", "FourStrings"};
         for (int i = 0; i < counts.length; i++)
             signs.put("stringsBowBehindBridge" + counts[i], new Sign(0xe627 + i, -.856, 1.712, 2.01, 0));

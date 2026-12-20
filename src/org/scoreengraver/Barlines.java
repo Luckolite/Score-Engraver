@@ -50,9 +50,9 @@ final class Barlines {
             if (shared(rule(index))) {
                 if (forward(index)) {
                     if (splitRepeats == null) splitRepeats = new double[positions.length];
-                    splitRepeats[index] = change.width();
+                    splitRepeats[index] = change.beforeRepeat();
                 }
-            } else x += forward(index) ? change.width() : change.before();
+            } else x += forward(index) ? change.beforeRepeat() : change.before();
         }
         positions[index] = x;
     }

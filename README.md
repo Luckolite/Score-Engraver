@@ -117,7 +117,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 <details>
 <summary>🎸 &nbsp; Guitar tabs, chord symbols &amp; lyrics</summary>
 
-- **[Tablature](examples/lettered-tab.mscx)** — Show numbers or letters on or between the strings. Keep MuseScore string order, line spacing and rest visibility.
+- **[Tablature](examples/lettered-tab.mscx)** — Show numbers or letters on or between the strings. Keep MuseScore string order, line spacing, stem settings and rest visibility.
 - **[Fingerings](examples/fingering.musicxml)** — Read substitutions, alternate fingers, plucking directions and circled string numbers.
 - **[Performance signs](examples/string-techniques.musicxml)** — Place harmonics, bow marks, snap pizzicato and thumb position above or below notes.
 - **[String techniques](examples/strings.musicxml)** — Draw MusicXML hammer-ons and pull-offs, open strings, bends, pre-bends and releases. Read native MuseScore bend points.
@@ -125,7 +125,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 - **[Figured bass](examples/continuo.musicxml)** — Stack figures above or below the bass, including changes during held notes.
 - **[Functional harmony](examples/functional-harmony.musicxml)** — Read secondary dominants and stacked inversion figures alongside Roman numerals. Follow [number charts and local keys](examples/number-chart.musicxml).
 - **[Chord symbols](examples/chord-symbols.musicxml)** — Place chord names, extensions, [stacked degrees](examples/stacked-degrees.musicxml) and inversions above the music.
-- **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, custom position labels on either side, fingerings and barres.
+- **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, custom position labels on either side, fingerings and barres. Keep native dot shapes and diagram scale.
 - **[Lyrics](examples/verses.musicxml)** — Space each verse independently, center styled syllables on notes and carry hyphens and sustained syllables across page turns.
 
 [Notation coverage and limitations](docs/README.md#coverage-and-limitations)

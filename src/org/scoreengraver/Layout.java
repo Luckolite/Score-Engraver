@@ -204,7 +204,9 @@ public final class Layout {
             if (occupied.isEmpty()) occupied.set(0);
             int leading = occupied.nextSetBit(0);
             double[] tops = new double[count], bottoms = new double[count];
-            var barlines = new Barlines(score.form(), first, end, left + header, plan.trailer().doubleRule());
+            double startRule = left + header - Signatures.lateColumn(score, first);
+            double lateClef = startRule + Barlines.opening(score.form(), first);
+            var barlines = new Barlines(score.form(), first, end, startRule, plan.trailer().doubleRule());
             double ruleEnd = plan.right() + plan.trailer().before();
             double staffEnd = ruleEnd + plan.trailer().after();
             double bottomLine = y;
@@ -267,7 +269,7 @@ public final class Layout {
                         ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, .11));
                     }
                     if (section == first) Signatures.start(score, staff, first)
-                            .drawOpening(ink, left / factor, top, openingRule, openingCount > 1);
+                            .drawOpening(ink, left / factor, top, openingRule, openingCount > 1, lateClef / factor);
                     int inkStart = ink.size();
                     if (stop == end) plan.trailer().warning(ink, bars, end, plan.right(),
                             Barlines.closing(score.form(), end), top, factor);

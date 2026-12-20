@@ -79,6 +79,7 @@ final class Harmony {
         FretDiagram diagram = null;
         boolean below = "below".equals(text(item, "placement"));
         if (item.getTagName().equals("FretDiagram")) {
+            if (text(item, "placement").isEmpty()) below = defaults.below();
             diagram = DiagramReader.nativeItem(item, defaults);
             var chords = children(item, "Harmony");
             if (chords.isEmpty() || "0".equals(text(chords.get(0), "visible"))) {
@@ -86,6 +87,12 @@ final class Harmony {
                 return;
             }
             item = chords.get(0);
+            boolean chordBelow = "below".equals(text(item, "placement"));
+            if (below != chordBelow) {
+                add(result, time, "", below, diagram, List.of());
+                below = chordBelow;
+                diagram = null;
+            }
         }
         var nested = children(item, "harmonyInfo");
         Element info = nested.isEmpty() ? item : nested.get(0);

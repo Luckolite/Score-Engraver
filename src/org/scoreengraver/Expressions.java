@@ -237,10 +237,11 @@ final class Expressions {
                     if (d.mark() == HARMONY)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
                     double beatHeight = Metronome.ascent(d.value());
-                    double leading = Math.max(Math.max(2.35, 1.25 * size), beatHeight + .7);
+                    double depth = InstrumentDirection.descent(d.value());
+                    double leading = Math.max(Math.max(2.35, 1.25 * size), beatHeight + Math.max(.7, depth));
                     double span = (lines.size() - 1) * leading;
                     double y = d.below() ? edge + Math.max(2.05, Math.max(.8 * size, beatHeight) + .4)
-                            : edge - Math.max(1, .25 * size + .35) - span;
+                            : edge - Math.max(1, Math.max(depth, .25 * size) + .35) - span;
                     double padding = DegreeStack.padding(d.stacks());
                     y += d.below() ? padding : -padding;
                     if (!rows.isEmpty()) {
@@ -255,7 +256,7 @@ final class Expressions {
                         case HARMONY -> HarmonyLayout.ASCENT;
                         default -> Math.max(1.65, .8 * size);
                     };
-                    ranges.add(new Range(x - .25, x + width + .25, y - padding - Math.max(ascent, beatHeight), y + padding + span + Math.max(.65, .25 * size)));
+                    ranges.add(new Range(x - .25, x + width + .25, y - padding - Math.max(ascent, beatHeight), y + padding + span + Math.max(.65, Math.max(depth, .25 * size))));
                 }
             }
         }
@@ -324,12 +325,18 @@ final class Expressions {
     }
 
     private static double width(Direction d, StyledText line) {
-        if (!line.runs().isEmpty()) return line.width(d.style().size());
+        if (!line.runs().isEmpty()) {
+            double width = 0;
+            for (var run : line.runs())
+                width += run.width() + InstrumentDirection.extraWidth(run.text(), run.style().size());
+            return width;
+        }
         int length = line.value().length();
         return switch (d.mark()) {
             case HARMONY -> HarmonyLayout.width(line.value(), d.stacks());
             case TEMPO -> 1.1 * length;
-            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> line.width(textSize(d));
+            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
+                    line.width(textSize(d)) + InstrumentDirection.extraWidth(line.value(), textSize(d));
             default -> .86 * length;
         };
     }

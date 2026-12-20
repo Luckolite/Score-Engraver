@@ -101,8 +101,40 @@ public final class HarmonyTest {
         denseChart();
         diagramLegend();
         diagramShapes();
+        nativeDiagramStyle();
         DegreeStackTest.main(args);
         System.out.println("Harmony checks passed");
+    }
+
+    private static void nativeDiagramStyle() throws Exception {
+        String source = """
+                <museScore version="4.00"><Score><Style>
+                  <fretMag>1.5</fretMag><fretNut>0</fretNut><fretPlacement>1</fretPlacement>
+                  <fretOrientation>1</fretOrientation><fretNumPos>1</fretNumPos>
+                  <fretUseCustomSuffix>1</fretUseCustomSuffix><fretCustomSuffix>fr.</fretCustomSuffix>
+                </Style><Staff><Measure><voice>
+                  <FretDiagram><fretOffset>4</fretOffset><Harmony><root>14</root></Harmony>
+                    <fretDiagram><string no="1"><dot fret="2">normal</dot></string></fretDiagram>
+                  </FretDiagram><Rest><durationType>half</durationType></Rest>
+                  <FretDiagram><mag>1</mag><showNut>1</showNut><placement>above</placement>
+                    <fretDiagram><string no="2"><marker>circle</marker></string></fretDiagram>
+                  </FretDiagram><Rest><durationType>half</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.engrave(score, 95);
+        var diagrams = scene.ink().stream().filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast).toList();
+        var box = diagrams.get(0);
+        var local = diagrams.get(1);
+        double staff = scene.anchors().get(0).top();
+        if (!box.frame().horizontal() || box.frame().nut() || !local.frame().nut() || local.frame().scale() != 1
+                || box.frame().gridWidth() != local.frame().gridWidth() * 1.5
+                || box.top() < staff + 4 || local.top() > staff || !box.name().isEmpty()
+                || scene.ink().stream().noneMatch(i -> i instanceof Scene.Label l && l.value().equals("C") && l.y() < staff))
+            throw new AssertionError("Board style, chord side or local override");
+        var svg = Svg.render(scene, new byte[0]);
+        if (!svg.contains("scale(1.5)") || !svg.contains(">5fr.</text>") || !box.frame().legend().right())
+            throw new AssertionError("Right-hand fret legend and magnification");
     }
 
     private static void diagramShapes() throws Exception {
@@ -127,6 +159,23 @@ public final class HarmonyTest {
         var svg = Svg.render(scene, new byte[0]);
         if (!svg.contains("FretCross") || !svg.contains("FretSquare") || !svg.contains("FretTriangle"))
             throw new AssertionError("Missing fret shapes");
+
+        String old = """
+                <FretDiagram><strings>4</strings><barre>1</barre>
+                  <string no="0"><marker>88</marker></string>
+                  <string no="3"><dot>3</dot></string>
+                  <string no="1"><dot>2</dot></string>
+                  <string no="2"><dot>2</dot></string>
+                </FretDiagram>
+                """;
+        var defaults = new DiagramReader.Defaults(6, 4, false);
+        var barred = DiagramReader.nativeItem(Xml.parse(new ByteArrayInputStream(old.getBytes(StandardCharsets.UTF_8))), defaults);
+        if (!barred.barres().equals(List.of(new FretDiagram.Barre(1, 3, 2)))
+                || !barred.dots().equals(List.of(new FretDiagram.Dot(3, 3, ""))))
+            throw new AssertionError("Legacy barre position follows the first stopped string");
+        var plain = old.replace("<barre>1", "<barre>0");
+        if (!DiagramReader.nativeItem(Xml.parse(new ByteArrayInputStream(plain.getBytes(StandardCharsets.UTF_8))),
+                defaults).barres().isEmpty()) throw new AssertionError("Disabled barre");
     }
 
     private static void diagramLegend() throws Exception {

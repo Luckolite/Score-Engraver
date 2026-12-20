@@ -11,6 +11,7 @@ final class SignatureTrack {
         KeySignature key;
         Meter meter;
         boolean showClef = true, showKey = true, showMeter = true;
+        boolean afterBarline;
 
 
         Signature apply(Signature old) {
@@ -40,6 +41,7 @@ final class SignatureTrack {
     void key(Time time, KeySignature value) { change(time).key = value; }
     void meter(Time time, Meter value) { change(time).meter = value; }
 
+    void afterBarline(Time time, boolean after) { change(time).afterBarline = after; }
     void showClef(Time time, boolean show) { change(time).showClef = show; }
     void showKey(Time time, boolean show) { change(time).showKey = show; }
     void showMeter(Time time, boolean show) { change(time).showMeter = show; }
@@ -68,7 +70,8 @@ final class SignatureTrack {
                 Courtesy prior = first ? opening : carried;
                 Courtesy flags = new Courtesy(change.clef == null ? prior.clef() : change.showClef,
                         change.key == null ? prior.key() : change.showKey,
-                        change.meter == null ? prior.meter() : change.showMeter);
+                        change.meter == null ? prior.meter() : change.showMeter,
+                        change.clef == null ? prior.clefAfterBarline() : change.afterBarline);
                 if (first) opening = flags;
                 else carried = flags;
             }
@@ -84,6 +87,6 @@ final class SignatureTrack {
         int count = tab ? (lines == 0 ? 6 : lines) : percussion && lines != 0 ? lines : 5;
         return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch,
                 new Courtesy(defaults.clef() && opening.clef(), defaults.key() && opening.key(),
-                        defaults.meter() && opening.meter()), null, tab ? tabStyle : TabStyle.STANDARD);
+                        defaults.meter() && opening.meter(), opening.clefAfterBarline()), null, tab ? tabStyle : TabStyle.STANDARD);
     }
 }
