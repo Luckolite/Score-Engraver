@@ -79,7 +79,7 @@ abstract class Drawing {
             else if (op instanceof Curve c) {
                 double dx = c.arm();
                 if (!c.stroke().solid()) {
-                    begin(c.kind().name(), .1, false, c.stroke());
+                    begin(c.kind().name(), c.strokeWidth(), false, c.stroke());
                     move(c.x(), c.y());
                     cubic(c.x() + dx, c.leftY(), c.endX() - c.rightArm(), c.rightY(), c.endX(), c.endY());
                     end();
@@ -95,7 +95,7 @@ abstract class Drawing {
                     oy = span * scale;
                 }
                 double left = c.x() + dx, right = c.endX() - c.rightArm();
-                begin(c.kind().name(), slur ? .05 : .045, true, false);
+                begin(c.kind().name(), c.strokeWidth(), true, false);
                 move(c.x(), c.y());
                 cubic(left + ox, c.leftY() - oy, right + ox, c.rightY() - oy, c.endX(), c.endY());
                 cubic(right - ox, c.rightY() + oy, left - ox, c.leftY() + oy, c.x(), c.y());
@@ -318,14 +318,15 @@ abstract class Drawing {
             case DOWN, STRAIGHT_DOWN -> 1;
             default -> 0;
         };
+        if (a.style() == Score.RollStyle.NORMAL || a.style() == Score.RollStyle.UP || a.style() == Score.RollStyle.DOWN) {
+            Arpeggios.wave(this, a);
+            return;
+        }
         double tip = direction < 0 ? top : bottom;
         double inset = Math.min(.6, (bottom - top) * .4);
         if (direction < 0) top += inset;
         if (direction > 0) bottom -= inset;
-        if (a.style() == Score.RollStyle.STRAIGHT_UP || a.style() == Score.RollStyle.STRAIGHT_DOWN)
-            segment(x, top, x, bottom, .18);
-        else wave("Arpeggio", x, top, x, bottom, 1.05, .87);
-        if (direction == 0) return;
+        segment(x, top, x, bottom, .18);
         begin("RollArrow", 0, true, false);
         move(x, tip);
         line(x + .48, tip - direction * .94);

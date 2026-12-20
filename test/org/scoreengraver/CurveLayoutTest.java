@@ -9,9 +9,34 @@ import static org.scoreengraver.TestScores.*;
 final class CurveLayoutTest {
     static void run() throws Exception {
         xmlCurveCoordinates();
+        nativeWeights();
         manualPlacement();
         tieClearance();
         slurClearance();
+    }
+
+    private static void nativeWeights() throws Exception {
+        String xml = """
+                <museScore><Score><Style><slurEndWidth>0.08</slurEndWidth>
+                <slurMidWidth>0.3</slurMidWidth><slurDottedWidth>0.15</slurDottedWidth></Style>
+                <Staff id="1"><Measure><voice><Chord><durationType>half</durationType>
+                <Spanner type="Slur"><Slur><lineType>%d</lineType></Slur>
+                <next><location><fractions>1/2</fractions></location></next></Spanner>
+                <Note><pitch>62</pitch></Note></Chord><Chord><durationType>half</durationType>
+                <Spanner type="Slur"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+                <Note><pitch>65</pitch></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        for (int type = 0; type <= 3; type++) {
+            var score = nativeScore(xml.formatted(type)).withLastSystemFillLimit(0);
+            var arc = Layout.pages(score, 84, 120).get(0).scene().ink().stream()
+                    .filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).findFirst().orElseThrow();
+            check(arc.strokeWidth() == (type == 0 ? .08 : .15), "native slur stroke width");
+            if (type == 0) check(Math.abs(arc.thickness() - .44) < 1e-6, "native slur spread");
+            else {
+                double gap = switch (type) { case 1 -> .3; case 2 -> .45; default -> .9; };
+                check(Math.abs(arc.stroke().gap() - gap) < 1e-6, "native slur dash spacing");
+            }
+        }
     }
 
     private static void xmlCurveCoordinates() throws Exception {
@@ -106,12 +131,19 @@ final class CurveLayoutTest {
                         .replace("<notations>", "<staff>2</staff><notations>")
                         .replace("bezier-x='-50' bezier-y='45'", "default-y='10' bezier-x='-30' bezier-y='120'"))
                 .replace("<type>quarter</type>", "<type>quarter</type><stem>down</stem>");
-        var crossScore = parse(cross).withLastSystemFillLimit(0);
+        String defaults = "<defaults><appearance><line-width type='slur tip'>0.7</line-width>"
+                + "<line-width type='slur middle'>3.4</line-width></appearance></defaults>";
+        String styled = "<score-partwise>" + defaults + "<part>" + cross + "</part></score-partwise>";
+        var crossScore = MusicXml.read(new ByteArrayInputStream(styled.getBytes(StandardCharsets.UTF_8)))
+                .withLastSystemFillLimit(0);
         var crossBroken = Layout.pages(crossScore, crossScore.paper()).get(0).scene();
         var crossFragments = crossBroken.ink().stream().filter(Scene.Curve.class::isInstance)
                 .map(Scene.Curve.class::cast).toList();
         check(crossFragments.size() == 2 && SlurAudit.clear(crossBroken),
                 "continuation across unequal staff positions and a system break");
+        check(crossFragments.stream().allMatch(c -> Math.abs(c.strokeWidth() - .07) < 1e-6
+                && Math.abs(c.strokeWidth() + .75 * c.thickness() - .34) < 1e-6),
+                "MusicXML slur tip and middle widths survive system breaks and manual controls");
     }
 
     private static void manualPlacement() throws Exception {

@@ -14,22 +14,29 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
         this(fifths, naturals, cancelled, steps, hidden, octaves, Spacing.DEFAULT);
     }
 
-    public record Spacing(double accidental, double natural, boolean legacy) {
+    public record Spacing(double accidental, double natural, boolean legacy, SystemLayout.StaffLines lines) {
+        public Spacing(double accidental, double natural, boolean legacy) {
+            this(accidental, natural, legacy, SystemLayout.StaffLines.DEFAULT);
+        }
+        static Spacing musicXml(SystemLayout.StaffLines lines) {
+            return lines.equals(SystemLayout.StaffLines.DEFAULT) ? DEFAULT : new Spacing(DEFAULT.accidental, DEFAULT.natural, false, lines);
+        }
         public Spacing(double accidental, double natural) { this(accidental, natural, false); }
         static final Spacing DEFAULT = new Spacing(.3, .4);
 
         public Spacing {
+            Objects.requireNonNull(lines);
             if (!(accidental >= 0 && natural >= 0 && Double.isFinite(accidental + natural)))
                 throw new IllegalArgumentException("Invalid key spacing");
         }
 
-        static Spacing nativeScore(Element root, boolean legacy) {
+        static Spacing nativeScore(Element root, boolean legacy, SystemLayout.StaffLines lines) {
             for (var style : children(root, "Style")) {
                 double a = decimal(style, "keysigAccidentalDistance", DEFAULT.accidental);
                 double n = decimal(style, "keysigNaturalDistance", DEFAULT.natural);
-                if (a >= 0 && n >= 0 && Double.isFinite(a + n)) return new Spacing(a, n, legacy);
+                if (a >= 0 && n >= 0 && Double.isFinite(a + n)) return new Spacing(a, n, legacy, lines);
             }
-            return legacy ? new Spacing(DEFAULT.accidental, DEFAULT.natural, true) : DEFAULT;
+            return new Spacing(DEFAULT.accidental, DEFAULT.natural, legacy, lines);
         }
 
         double adjustment() { return accidental - DEFAULT.accidental; }
@@ -111,9 +118,9 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
         return new KeySignature(fifths, mode, null, List.of(), hidden, List.of(), spacing);
     }
 
-    static KeySignature musicXml(Element key) {
+    static KeySignature musicXml(Element key, Spacing spacing) {
         boolean hidden = "no".equals(key.getAttribute("print-object"));
-        if (has(key, "key-step")) return new KeySignature(0, Naturals.DEFAULT, null, KeyStep.musicXml(key), hidden);
+        if (has(key, "key-step")) return new KeySignature(0, Naturals.DEFAULT, null, KeyStep.musicXml(key), hidden, List.of(), spacing);
         int fifths = number(key, "fifths", 0);
         var octaves = new ArrayList<Octave>();
         for (Element item : children(key, "key-octave"))
@@ -126,9 +133,9 @@ public record KeySignature(int fifths, Naturals naturals, Integer cancelled, Lis
                 default -> Naturals.BEFORE;
             };
             return new KeySignature(fifths, mode, Integer.parseInt(cancel.getTextContent().strip()),
-                    List.of(), hidden, octaves);
+                    List.of(), hidden, octaves, spacing);
         }
-        return new KeySignature(fifths, Naturals.DEFAULT, null, List.of(), hidden, octaves);
+        return new KeySignature(fifths, Naturals.DEFAULT, null, List.of(), hidden, octaves, spacing);
     }
 
     int cancellationCount(int previous) {

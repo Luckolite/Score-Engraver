@@ -62,7 +62,7 @@ final class SlurFit {
         // A cubic reaches 3/4 of the control-point separation at its centre.
         // With a .05 outline this gives .20 at one space and .29 at four.
         double span = Math.hypot(endX - x, end - start);
-        return .16 + .04 * Math.min(4, span);
+        return SlurStyle.DEFAULT.spread(span);
     }
 
     private void relaxShoulders(SystemLine line, Anchor from, Anchor to) {

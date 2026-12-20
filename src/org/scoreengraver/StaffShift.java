@@ -39,7 +39,7 @@ final class StaffShift {
         if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading(), l.stacks());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,
-                    c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm(), c.explicitRightArm());
+                    c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm(), c.explicitRightArm(), c.strokeWidth());
         if (op instanceof TupletMark t)
             return new TupletMark(t.actual(), t.left() + dx, t.right() + dx, t.y() + dy, t.above(), t.bracket(),
                     t.label(), t.leftHook(), t.rightHook(), t.rise());

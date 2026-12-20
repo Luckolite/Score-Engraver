@@ -32,9 +32,9 @@ public final class InkAudit {
             return true;
         }
 
-        boolean attachesTo(Symbol other) {
+        boolean attachesTo(Symbol other, double extension) {
             if (kind.equals("ledger") && other.source instanceof Glyph sign)
-                return keyLedger((Line) source, sign);
+                return keyLedger((Line) source, sign, extension);
             if (!(source instanceof Line stem) || !stem.stem() || !(other.source instanceof Glyph g)) return false;
             if (g.flag()) return Math.abs(bounds.getMinX() - g.x()) < .001 && Math.abs(stem.endY() - g.y()) < .001;
             // A head in a chord can meet the shaft anywhere along its length.
@@ -48,10 +48,15 @@ public final class InkAudit {
     // Only the sign that owns this line may cross it. Adjacent signs and
     // ordinary note accidentals remain subject to the outline intersection test.
     static boolean keyLedger(Line line, Glyph sign) {
+        return keyLedger(line, sign, SystemLayout.StaffLines.DEFAULT.extension());
+    }
+
+    private static boolean keyLedger(Line line, Glyph sign, double extension) {
         if (sign.noteAccidental() || !sign.accidental()) return false;
-        double pad = Signatures.KEY_LEDGER_PAD * sign.scale();
-        double end = sign.x() + Accidental.advance(sign.code()) * sign.scale() + pad;
-        return Math.abs(line.x() - sign.x() + pad) < .001 && Math.abs(line.endX() - end) < .001;
+        double pad = extension * sign.scale();
+        double start = sign.x() - Microtone.origin(sign.code()) * sign.scale();
+        double end = start + Accidental.advance(sign.code()) * sign.scale() + pad;
+        return Math.abs(line.x() - start + pad) < .001 && Math.abs(line.endX() - end) < .001;
     }
 
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
@@ -59,7 +64,7 @@ public final class InkAudit {
     private final Map<Integer, Shape> outlines = new HashMap<>();
     private final Map<String, Integer> counts = new TreeMap<>();
     private int contacts, collisions;
-    private double ledgerWidth;
+    private SystemLayout.StaffLines lines;
 
     private InkAudit(Path file) throws Exception {
         font = Font.createFont(Font.TRUETYPE_FONT, file.toFile()).deriveFont(4000f);
@@ -94,7 +99,7 @@ public final class InkAudit {
             return new Symbol("beam", b, path);
         }
         if (ink instanceof Line l && l.y() == l.endY()
-                && (l.thickness() >= .13 && l.thickness() <= .17 || Math.abs(l.thickness() - ledgerWidth) < 1e-6)
+                && (l.thickness() >= .13 && l.thickness() <= .17 || Math.abs(l.thickness() - lines.ledger()) < 1e-6)
                 && l.endX() > l.x() && l.endX() - l.x() < 6)
             return new Symbol("ledger", l, new Rectangle2D.Double(l.x(), l.y() - l.thickness() / 2,
                     l.endX() - l.x(), l.thickness()));
@@ -129,7 +134,7 @@ public final class InkAudit {
                 if (b.bounds.getMinX() >= a.bounds.getMaxX()) break;
                 if (!a.bounds.intersects(b.bounds) || a.kind.equals("rule") && b.kind.equals("rule")) continue;
                 if (!a.comparesWith(b) || !b.comparesWith(a)) continue;
-                if (a.attachesTo(b) || b.attachesTo(a)) continue;
+                if (a.attachesTo(b, lines.extension()) || b.attachesTo(a, lines.extension())) continue;
                 var overlap = new Area(a.shape);
                 overlap.intersect(new Area(b.shape));
                 if (overlap.isEmpty()) continue;
@@ -152,7 +157,7 @@ public final class InkAudit {
         for (String file : Files.readAllLines(Path.of(args[1]))) {
             if (file.isBlank()) continue;
             var score = reflow.apply(ScoreFiles.read(Path.of(file)), false);
-            audit.ledgerWidth = score.systemLayout().lines().ledger();
+            audit.lines = score.systemLayout().lines();
             count++;
             int page = 0;
             for (var printed : Layout.pages(score, score.paper())) audit.check(printed.scene(), count, ++page);

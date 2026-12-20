@@ -34,20 +34,29 @@ final class StaffLayoutTest {
                 + "<line-width type='staff'>1.5</line-width><line-width type='leger'>2.3</line-width>"
                 + "<line-width type='light barline'>2.6</line-width><line-width type='heavy barline'>7</line-width>"
                 + "</appearance></defaults><part-list><score-part id='P1'><part-name>Solo</part-name></score-part>"
-                + "</part-list><part id='P1'><measure number='1'><attributes><divisions>1</divisions></attributes><note><pitch><step>C</step><octave>4</octave></pitch>"
+                + "</part-list><part id='P1'><measure number='1'><attributes><divisions>1</divisions><key><fifths>1</fifths><key-octave number='1'>6</key-octave>"
+                + "</key></attributes><note><pitch><step>C</step><octave>4</octave></pitch>"
                 + "<duration>1</duration><type>quarter</type></note></measure></part></score-partwise>").getBytes(StandardCharsets.UTF_8)));
         var nativeSource = nativeScore("""
                 <museScore><Score><Style><staffLineWidth>0.15</staffLineWidth><ledgerLineWidth>0.23</ledgerLineWidth>
                 <ledgerLineLength>0.61</ledgerLineLength><barWidth>0.26</barWidth><endBarWidth>0.7</endBarWidth></Style>
-                <Staff id="1"><Measure><voice><Chord><durationType>quarter</durationType>
-                <Note><pitch>60</pitch><tpc>14</tpc></Note></Chord></voice></Measure></Staff></Score></museScore>
+                <Part><Staff id="1"><StaffType group="pitched"><lines>1</lines></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice><KeySig><concertKey>2</concertKey></KeySig>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
                 """);
         for (var source : List.of(xml, nativeSource)) {
             var lines = Layout.engrave(source, 90).ink().stream().filter(op -> op instanceof Scene.Line l && !l.stem())
                     .map(Scene.Line.class::cast).toList();
-            check(lines.stream().filter(l -> l.thickness() == .15).count() == 5, "authored staff line width");
-            var ledger = lines.stream().filter(l -> Math.abs(l.thickness() - .23) < 1e-6).findFirst().orElseThrow();
-            double reach = Notehead.NORMAL.printedRadius(4) + (source == xml ? .33 : .61);
+            check(lines.stream().filter(l -> l.thickness() == .15).count() == (source == xml ? 5 : 1), "authored staff line width");
+            var ledgers = lines.stream().filter(l -> Math.abs(l.thickness() - .23) < 1e-6).toList();
+            check(ledgers.size() == 4, "styled key signature ledgers");
+            var ledger = ledgers.get(ledgers.size() - 1);
+            double extension = source == xml ? .33 : .61;
+            var key = ledgers.get(0);
+            check(Math.abs(key.endX() - key.x() - Accidental.advance(0xe262) - 2 * extension) < 1e-6,
+                    "key ledger extension beyond the accidental");
+            double reach = Notehead.NORMAL.printedRadius(4) + extension;
             check(Math.abs(ledger.endX() - ledger.x() - 2 * reach) < 1e-6, "ledger extension beyond a notehead");
             check(lines.stream().anyMatch(l -> l.thickness() == .26) && lines.stream().anyMatch(l -> l.thickness() == .7),
                     "authored light and heavy rule widths");

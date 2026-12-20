@@ -29,6 +29,7 @@ final class Curves {
     private record SlideHead(double before, double after) {}
     private final Map<Point, SlideHead> slideHeads = new HashMap<>();
     private final Map<Point, GuitarBend.Link> bends = new HashMap<>();
+    private final SlurStyle slurs;
     private final List<Bar> bars;
     private final List<List<Bar>> ensemble;
     private final ArrayDeque<Span> pending;
@@ -64,7 +65,8 @@ final class Curves {
         return open.pop();
     }
 
-    Curves(List<Bar> bars, List<List<Bar>> ensemble, java.util.Set<Endpoint> routed) {
+    Curves(List<Bar> bars, List<List<Bar>> ensemble, java.util.Set<Endpoint> routed, SlurStyle slurs) {
+        this.slurs = slurs;
         this.bars = bars;
         this.ensemble = ensemble;
         Map<Key, ArrayDeque<Start>> open = new HashMap<>();
@@ -207,6 +209,7 @@ final class Curves {
                                     : tip(from, span.mark.slurPlacement(), line, first, end), span.stop.slurPlacement(),
                             closing ? boundaryTip(line, span.to, end - 1, curve.endX(), curve.endY())
                                     : tip(to, span.stop.slurPlacement(), line, first, end));
+                curve = slurs.apply(curve, 1);
                 ink.add(curve);
                 line.obstacles.add(curve);
                 if (from != null && span.mark.kind().legato()) {

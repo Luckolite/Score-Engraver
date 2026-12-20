@@ -11,7 +11,15 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            Map<Integer, List<Frame>> frames,
                            Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
                            Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
-                           StaffSpacers spacers, OpeningRules openingRules, StaffLines lines) {
+                           StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules, StaffLines lines) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, lines, SlurStyle.DEFAULT);
+    }
+
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
@@ -163,6 +171,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     public SystemLayout {
         java.util.Objects.requireNonNull(lines);
+        java.util.Objects.requireNonNull(slurs);
         java.util.Objects.requireNonNull(spacers);
         java.util.Objects.requireNonNull(openingRules);
         systems = Map.copyOf(systems);
@@ -264,6 +273,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             return tenths / 10;
         }
 
+        private SlurStyle slurs = SlurStyle.DEFAULT;
         private StaffLines lines = StaffLines.DEFAULT;
         private BarlineStyle strokes = BarlineStyle.DEFAULT;
 
@@ -276,22 +286,27 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
         private void readWidths(Element appearance) {
             double staff = lines.staff(), ledger = lines.ledger();
+            double tip = slurs.tip(), middle = slurs.middle();
             double light = strokes.light(), heavy = strokes.heavy();
             for (Element item : children(appearance, "line-width")) {
                 double width = Double.parseDouble(item.getTextContent().strip()) / 10;
                 if (!Double.isFinite(width) || width <= 0) continue;
                 switch (item.getAttribute("type")) {
+                    case "slur tip" -> tip = width;
+                    case "slur middle" -> middle = width;
                     case "staff" -> staff = width;
                     case "leger", "ledger" -> ledger = width;
                     case "light barline" -> light = width;
                     case "heavy barline" -> heavy = width;
                 }
             }
+            slurs = new SlurStyle(tip, middle, slurs.dotted());
             lines = new StaffLines(staff, ledger, lines.extension());
             strokes = new BarlineStyle(light, heavy, light, strokes.pairGap(), strokes.endGap(), strokes.dotGap());
         }
 
         BarlineStyle strokes() { return strokes; }
+        StaffLines lines() { return lines; }
 
         void read(Element source, int measure, int firstStaff, PartPlacement placement) {
             if (placement != null && ("yes".equals(source.getAttribute("new-system"))
@@ -323,8 +338,8 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
         SystemLayout finish() {
             return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty() && sizes.isEmpty()
-                    && lines.equals(StaffLines.DEFAULT)
-                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes, StaffSpacers.EMPTY, OpeningRules.DEFAULT, lines);
+                    && lines.equals(StaffLines.DEFAULT) && slurs.equals(SlurStyle.DEFAULT)
+                    ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes, StaffSpacers.EMPTY, OpeningRules.DEFAULT, lines, slurs);
         }
     }
 }

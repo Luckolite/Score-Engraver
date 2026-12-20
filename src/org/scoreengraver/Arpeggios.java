@@ -35,6 +35,30 @@ final class Arpeggios {
         }
     }
 
+    // Fit whole music-font waves between the extreme notes. The initial
+    // overhang and the terminal arrow are part of the measured ink span.
+    static void wave(Drawing pen, Arpeggio roll) {
+        boolean down = roll.style() == RollStyle.DOWN;
+        boolean arrow = roll.style() != RollStyle.NORMAL;
+        double length = roll.bottom() - roll.top();
+        if (length <= 0) return;
+        double start = down ? 2.064 : 0;
+        int count = Math.max(arrow ? 0 : 1, (int) Math.round((length - (arrow ? 1.85 : .24)) / .88));
+        double overhang = down ? .036 : count > 0 ? .132 : .148;
+        double terminal = arrow && !down ? 2.104 : count > 0 ? .148 : .152;
+        double baseline = down ? .413 : .33;
+        double scale = length / (overhang + start + count * 1.02 + terminal);
+        var type = new Drawing.Type(Drawing.Face.MUSIC, 4 * scale, false, false, 5.55);
+        // Both runs read from bottom to top. The downward terminal is the first glyph.
+        pen.rotate(roll.x(), roll.bottom(), -Math.PI / 2);
+        if (down) pen.text("", overhang * scale, baseline, Align.LEFT, type, false);
+        if (count > 0) pen.text((down ? "" : "").repeat(count),
+                (overhang + start) * scale, baseline, Align.LEFT, type, false);
+        if (arrow && !down) pen.text("", (overhang + count * 1.02) * scale,
+                baseline, Align.LEFT, type, false);
+        pen.restore();
+    }
+
     void reserve(int bar, Time onset, int grace, double bearing) {
         Column column = new Column();
         column.bearing = bearing;

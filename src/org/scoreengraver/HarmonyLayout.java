@@ -73,7 +73,7 @@ final class HarmonyLayout {
             serif = !fixed && !style.families().isEmpty() && !style.families().contains("sans-serif")
                     && !style.families().contains("system-ui");
             slashAdvance = style.families().isEmpty() ? .29 : serif ? .48 : .35;
-            fixedFallback = !fixed && style.families().contains("monospace");
+            fixedFallback = !fixed && !style.families().isEmpty() && fixedPitch(style.families());
         }
 
         void add(String text, Type type, double lift) {
@@ -212,17 +212,33 @@ final class HarmonyLayout {
         };
     }
 
+    // Native scores often specify just a face, without a generic fallback.
+    private static boolean fixedPitch(List<String> families) {
+        for (String family : families) {
+            String name = family.toLowerCase(java.util.Locale.ROOT);
+            if (name.equals("monospace") || name.endsWith("mono") || name.startsWith("courier")
+                    || name.equals("lucida console") || name.equals("consolas")) return true;
+        }
+        return false;
+    }
+
     // Wider capitals and diagonal strokes in serif faces can reach the next
     // raised extension, particularly after a repeated Roman numeral or slash.
     private static double serifAdvance(int c) {
         return switch (c) {
-            case 'v' -> .55;
+            case 'v', 's' -> .62;
+            case '(', ')' -> .43;
+            case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> .64;
+            case 'u', 'n' -> .67;
+            case '+' -> .78;
             case 'A' -> .74;
-            case 'D', 'V' -> .8;
+            case 'B', 'C' -> .78;
+            case 'D' -> .82;
+            case 'V' -> .9;
             case 'M' -> .99;
-            case 'm' -> .92;
-            case 'i', 'j' -> .34;
-            case 'I' -> .41;
+            case 'm' -> 1.02;
+            case 'i', 'j' -> .37;
+            case 'I' -> .46;
             default -> advance(c);
         };
     }

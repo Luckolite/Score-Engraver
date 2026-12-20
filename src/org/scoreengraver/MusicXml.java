@@ -28,6 +28,7 @@ public final class MusicXml {
                 .filter(s -> "beam".equals(s.getAttribute("element")))
                 .map(s -> "yes".equals(s.getAttribute("type"))).findFirst();
         var layout = new SystemLayout.Reader(root);
+        var keySpacing = KeySignature.Spacing.musicXml(layout.lines());
         var lyricFonts = new LyricFonts.MusicXml(root);
         var appearance = NoteSize.Appearance.read(root);
         StaffGroups groups = new StaffGroups();
@@ -62,7 +63,7 @@ public final class MusicXml {
                             if (count < 1 || count > 128) throw new SAXException("Invalid staff count");
                             while (group.size() < count) group.add(new Staff());
                             if (cursor.equals(Time.ZERO)) layout.staffDetails(e, group.get(0).bars.size(), result.size(), group.size());
-                            for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1, cursor, appearance);
+                            for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1, cursor, appearance, keySpacing);
                         }
                         case "backup", "forward" -> {
                             int sign = e.getTagName().equals("backup") ? -1 : 1;
@@ -162,7 +163,7 @@ public final class MusicXml {
         final List<Direction> directions = new ArrayList<>();
         final List<Event> events = new ArrayList<>();
 
-        void attributes(Element attributes, int index, Time time, NoteSize.Appearance appearance) {
+        void attributes(Element attributes, int index, Time time, NoteSize.Appearance appearance, KeySignature.Spacing keySpacing) {
             for (Element item : children(attributes, null)) {
                 String staff = item.getAttribute("number");
                 if (!staff.isEmpty() && Integer.parseInt(staff) != index) continue;
@@ -174,7 +175,7 @@ public final class MusicXml {
                         }
                     }
                     case "staff-details" -> staffLines = number(item, "staff-lines", staffLines);
-                    case "key" -> track.key(time, KeySignature.musicXml(item));
+                    case "key" -> track.key(time, KeySignature.musicXml(item, keySpacing));
                     case "time" -> track.meter(time, MeterReader.musicXml(item, track.openingMeter()));
                     case "clef" -> {
                         // Unlike a key or time signature, an unnumbered clef belongs to staff one.

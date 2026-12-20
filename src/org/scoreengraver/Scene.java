@@ -279,7 +279,15 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     /** Cubic centreline with independent shoulder heights and a tapered outline. */
     public record Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                         double leftLift, double rightLift, double thickness, StrokePattern stroke,
-                        double explicitArm, double explicitRightArm) implements Ink {
+                        double explicitArm, double explicitRightArm, double strokeWidth) implements Ink {
+        public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
+                     double leftLift, double rightLift, double thickness, StrokePattern stroke,
+                     double explicitArm, double explicitRightArm) {
+            this(kind, x, y, endX, endY, leftLift, rightLift, thickness, stroke, explicitArm, explicitRightArm,
+                    !stroke.solid() ? SlurStyle.DEFAULT.dotted()
+                            : kind == Score.CurveKind.SLUR ? SlurStyle.DEFAULT.tip() : .045);
+        }
+
         public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
                      double leftLift, double rightLift, double thickness, StrokePattern stroke, double explicitArm) {
             this(kind, x, y, endX, endY, leftLift, rightLift, thickness, stroke, explicitArm, explicitArm);

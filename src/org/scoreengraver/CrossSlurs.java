@@ -72,7 +72,7 @@ final class CrossSlurs {
                 }
             }
         }
-        local = staves.stream().map(bars -> new Curves(bars, staves, routed)).toList();
+        local = staves.stream().map(bars -> new Curves(bars, staves, routed, score.systemLayout().slurs())).toList();
     }
 
     private void pair(List<Tip> starts, Tip to) {
@@ -174,7 +174,7 @@ final class CrossSlurs {
                             span.to.mark.slurPlacement(),
                             closing ? boundaryTip(score, span.to, staff, end - 1, curve.endX(), curve.endY(), tops[staff], factor)
                                     : xmlTip(score, b, span.to.mark.slurPlacement(), notes, first, end, left, right));
-                ink.add(curve);
+                ink.add(score.systemLayout().slurs().apply(curve, sourceScale));
             }
             if (!span.from.mark.slurPlacement().segments().isEmpty()) {
                 if (span.to.bar >= end) fragments.put(span, fragment + 1);

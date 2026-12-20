@@ -11,6 +11,7 @@ final class NotationMarksTest {
         hiddenNotations();
         letRing();
         gestures();
+        rollWaves();
         rollsAndSlides();
         chordMarks();
         shortMarks();
@@ -71,6 +72,25 @@ final class NotationMarksTest {
                 """);
         check(Layout.engrave(nativeMark, 90).ink().stream().anyMatch(op -> op instanceof Scene.Curve c
                 && c.kind() == CurveKind.LET_RING && c.leftLift() < 0), "native let-ring respects written direction");
+    }
+
+    private static void rollWaves() throws Exception {
+        for (var style : List.of(RollStyle.UP, RollStyle.DOWN, RollStyle.NORMAL)) {
+            var scene = new Scene(20, 20, List.of(new Scene.Arpeggio(8, 4, 12, style)), List.of());
+            String svg = Svg.render(scene, new byte[0]);
+            var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+            var glyphs = root.getElementsByTagName("text");
+            check(glyphs.getLength() == (style == RollStyle.NORMAL ? 1 : 2), "full music-font waves");
+            boolean down = style == RollStyle.DOWN;
+            var body = glyphs.item(down ? 1 : 0);
+            check(body.getTextContent().length() >= 2 && body.getTextContent().chars()
+                    .allMatch(c -> c == (down ? 0xeaaa : 0xeaa9)), "arpeggio direction");
+            if (style != RollStyle.NORMAL) {
+                var tip = glyphs.item(down ? 0 : 1);
+                check(tip.getTextContent().equals(Character.toString(down ? 0xeaae : 0xeaad)),
+                        "arrow at the indicated end of the roll");
+            }
+        }
     }
 
     private static void gestures() throws Exception {

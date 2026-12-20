@@ -15,7 +15,6 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     // Keep a common planning width for aligned meters and courtesy changes.
     private static final double KEY_SLOT = 1.1;
     private static final double CLEF_COLUMN = 4.5;
-    static final double KEY_LEDGER_PAD = .3;
     // The seven signs occupy a contiguous diatonic register. Its lowest
     // staff step depends on the bottom line's letter, indexed C through B.
     private static final int[] SHARP_LOW = {3, 2, 3, 2, 1, 2, 3};
@@ -449,13 +448,14 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     // Measurement and painting use the same bearings for out-of-staff signs.
     private double drawSign(List<Ink> ink, int glyph, double x, double top, double y) {
-        double pad = y <= -1 || y >= height + 1 ? KEY_LEDGER_PAD : 0;
+        var lines = current.key().spacing().lines();
+        double pad = y <= -1 || y >= height + 1 ? lines.extension() : 0;
         if (ink != null) {
             double end = x + Accidental.advance(glyph) + 2 * pad;
             for (int line = -1; line >= y; line--)
-                ink.add(new Line(x, top + line, end, top + line, .16));
+                ink.add(new Line(x, top + line, end, top + line, lines.ledger()));
             for (double line = height + 1; line <= y; line++)
-                ink.add(new Line(x, top + line, end, top + line, .16));
+                ink.add(new Line(x, top + line, end, top + line, lines.ledger()));
             ink.add(new Glyph(glyph, x + pad + Microtone.origin(glyph), top + y, 1));
         }
         return 2 * pad;

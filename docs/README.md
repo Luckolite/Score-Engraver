@@ -580,6 +580,9 @@ and `Svg.render(scene, font)`.
   retain their weight. Solid slurs taper to 0.05 staff spaces at the
   tips. Their midpoint grows from 0.20 at a span of one space to 0.29
   at four spaces and stays at that weight on longer phrases.
+  MusicXML appearance settings can override the tip and middle widths.
+  Native scores also control dotted and dashed stroke widths. Their dash
+  lengths and gaps scale with the stroke.
   On steep stem-side slurs the fitter can move a tip
   nearer its stem end and recalculate both shoulders against the obstacles.
   Once the tips clear a beam, a second fit checks whether the stems still
@@ -703,6 +706,8 @@ and `Svg.render(scene, font)`.
   notes across staves after vertical placement. MusicXML numbers are local
   to the part. Native spans are measured in voice tracks. Directional arrows
   and non-arpeggiation brackets use the same column as a plain roll.
+  The music font supplies complete waves and arrow tips, fitted to
+  the chord span.
 * Slides and glissandi keep their direction across system breaks. Labels follow
   the line on its first segment when there is space. The [gesture example](../examples/gestures.musicxml)
   shows the MusicXML forms. Dashed and dotted slides fit whole marks between

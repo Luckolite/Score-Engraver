@@ -31,7 +31,8 @@ final class MuseScore {
         int keyNaturals = children(styles, "Style").stream().mapToInt(s -> number(s, "keySigNaturals", 0))
                 .findFirst().orElse(0);
         boolean legacy = root.getAttribute("version").startsWith("2.");
-        var keySpacing = KeySignature.Spacing.nativeScore(styles, legacy);
+        var lines = SystemLayout.StaffLines.nativeScore(styles);
+        var keySpacing = KeySignature.Spacing.nativeScore(styles, legacy, lines);
         boolean firstTabOnly = children(styles, "Style").stream()
                 .noneMatch(s -> number(s, "hideTabClefAfterFirst", 1) == 0);
         var courtesy = new Courtesy(true, true, true);
@@ -135,7 +136,7 @@ final class MuseScore {
         }
         moves.apply(staves);
         var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build(),
-                SystemLayout.OpeningRules.nativeScore(styles, legacy), SystemLayout.StaffLines.nativeScore(styles));
+                SystemLayout.OpeningRules.nativeScore(styles, legacy), lines, SlurStyle.nativeScore(styles));
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles, legacy), Credits.nativeScore(score, layout.framesAt(0)),

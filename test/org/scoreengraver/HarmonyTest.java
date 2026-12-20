@@ -232,6 +232,23 @@ public final class HarmonyTest {
         if (Math.abs(grid.halfWidth("Cm7") - width / 2) > 1e-6
                 || width <= HarmonyLayout.width("Cm7", List.of()) * 1.5)
             throw new AssertionError("Scaled diagram label must reserve the full bold width");
+
+        var named = source.replace("<Style>", """
+                <Style><chordSymbolAFontFace>Georgia</chordSymbolAFontFace>
+                <romanNumeralFontFace>Times New Roman</romanNumeralFontFace>
+                <nashvilleNumberFontFace>Arial</nashvilleNumberFontFace>
+                """).replace("<romanNumeralFontSize>9</romanNumeralFontSize>", "");
+        score = MuseScore.read(Xml.parse(new ByteArrayInputStream(named.getBytes(StandardCharsets.UTF_8))), null);
+        directions = score.staves().get(0).get(0).directions();
+        var family = style.withFamilies(List.of("Georgia"));
+        var fixed = HarmonyFonts.BASE.withFamilies(List.of("Courier New"));
+        if (HarmonyLayout.width("♭III7", List.of(), fixed) < HarmonyLayout.width("♭III7", List.of(),
+                HarmonyFonts.BASE.withFamilies(List.of("monospace"))))
+            throw new AssertionError("Named fixed-pitch chords need full-width Roman numerals");
+        if (!family.equals(directions.get(0).style()) || !family.equals(directions.get(1).diagram().legend().chordStyle())
+                || !directions.get(2).style().equals(HarmonyFonts.BASE.withFamilies(List.of("Times New Roman")))
+                || !directions.get(3).style().families().equals(List.of("Arial")))
+            throw new AssertionError("Independent native font families with and without size overrides");
     }
 
     private static void nativeNumbers() throws Exception {

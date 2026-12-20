@@ -17,8 +17,10 @@ record HarmonyFonts(TextStyle chord, TextStyle roman, TextStyle nashville) {
     private static TextStyle read(Element style, String prefix, double standard) {
         double points = TextMetrics.points(text(style, prefix + "FontSize"), standard);
         int flags = number(style, prefix + "FontStyle", 0);
-        if (points == standard && (flags & 3) == 0) return BASE;
-        return new TextStyle((flags & 1) != 0, (flags & 2) != 0, BASE.size() * (points / standard));
+        var face = TextFonts.parse(text(style, prefix + "FontFace"));
+        var result = points == standard && (flags & 3) == 0 ? BASE
+                : new TextStyle((flags & 1) != 0, (flags & 2) != 0, BASE.size() * (points / standard));
+        return face.isEmpty() ? result : result.withFamilies(face);
     }
 
     TextStyle forItem(Element item) {

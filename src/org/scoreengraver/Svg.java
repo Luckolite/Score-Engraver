@@ -97,6 +97,11 @@ public final class Svg extends Drawing {
     @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {
         startText(x, y, align);
         if (type.face() == Face.MUSIC) {
+            if (!value.isEmpty()) {
+                int code = value.charAt(0);
+                if (code == 0xeaa9 || code == 0xeaaa) out.append("class='Arpeggio' ");
+                if (code == 0xeaad || code == 0xeaae) out.append("class='RollArrow' ");
+            }
             double radius = value.length() == 1 ? Notehead.radius(value.charAt(0)) : 0;
             if (type.height() != type.size()) {
                 double ratio = type.height() / type.size();
