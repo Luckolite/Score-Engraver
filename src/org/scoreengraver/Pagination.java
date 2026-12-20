@@ -48,7 +48,13 @@ public final class Pagination {
             // A saved frame height is a preference for auto-sized text. Apply
             // it after choosing turns so it cannot displace a complete system.
             var frames = hints.framesAt(first);
-            if (frames.isEmpty()) return upperInset(spacing, hints);
+            if (frames.isEmpty()) {
+                double inset = upperInset(spacing, hints);
+                // Leave breathing room above projecting notes on continuation
+                // pages when it fits, respecting explicit top distances.
+                if (first == 0 || hints.at(first).top() != null) return inset;
+                return Math.max(inset, Math.min(1.5, spacing.upper()));
+            }
             double requested = spacing.upper();
             for (var frame : frames) requested += frame.topGap() + frame.height();
             // A stale auto-size cache must not turn into a large empty header.

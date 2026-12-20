@@ -15,6 +15,7 @@ final class FingeringTest {
 
     static void run() throws Exception {
         explicitSigns();
+        stackedTechniques();
         var study = Layout.engrave(ScoreFiles.read(Path.of("examples/fingering.musicxml")), 100);
         var labels = fingers(study);
         var expected = List.of("1⁀2", "(4)", "3", "5‿3", "0", "p", "2", "i", "m", "a");
@@ -76,5 +77,24 @@ final class FingeringTest {
         if (!Metronome.unicode("\ued82").equals("2") || !Metronome.unicode("\ue84a").equals("10")
                 || !Metronome.unicode("\ued8e").equals("q"))
             throw new AssertionError("Text equivalents for explicit fingering symbols");
+    }
+
+    private static void stackedTechniques() {
+        for (boolean below : new boolean[]{false, true}) {
+            for (String value : List.of("keyboardBebung4DotsBelow", "(3)", "654", "circled")) {
+                var expressions = new Expressions();
+                var ink = new java.util.ArrayList<Ink>();
+                var directions = new java.util.ArrayList<Score.Direction>();
+                if (value.equals("circled"))
+                    Fingering.stringNumber("10", below ? "below" : "above", Score.Time.ZERO, directions);
+                else directions.add(new Score.Direction(Score.Time.ZERO,
+                        value.startsWith("keyboard") ? Score.Mark.STRING_TECHNIQUE : FINGERING, value, below));
+                for (int i = 0; i < 20; i++) expressions.add(directions.get(0), 5 + 2 * i);
+                var extent = expressions.finish(ink, 0, 0, 60, 20, 4, 80);
+                var rows = ink.stream().map(op -> op instanceof Label l ? l.y() : ((Glyph) op).y()).distinct().count();
+                if (ink.size() != 20 || rows != 2 || (below ? extent.bottom() - 24 : 20 - extent.top()) > 6)
+                    throw new AssertionError("Technique rows " + value + " " + rows);
+            }
+        }
     }
 }

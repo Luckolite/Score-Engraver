@@ -163,40 +163,43 @@ final class Fingering {
         return new Run(parts, right - .16, top, bottom);
     }
 
-    static boolean place(List<Ink> ink, List<Range> ranges, Direction d, double center, double top, double height) {
-        if (d.style().enclosure().visible()) {
-            var frame = TextFrame.measure(d.content(), d.style());
-            double radius = d.style().enclosure().stroke() / 2;
-            double x = center - frame.width() / 2;
-            double limit = edge(ranges, x - radius, x + frame.width() + radius, d.below(), top, height);
-            double y = d.below() ? limit + .42 + radius : limit - .42 - radius - frame.height();
-            ink.add(new Label(Mark.FINGERING, d.content(), x, y + frame.ascent(), d.style()));
-            ranges.add(new Range(x - radius, x + frame.width() + radius, y - radius, y + frame.height() + radius));
-            return true;
-        }
+    private static Run measure(Direction d) {
         if (Metronome.contains(d.value())) {
             double width = 0;
             for (int i = 0; i < d.value().length(); i++) {
                 var sign = InstrumentDirection.glyph(d.value().charAt(i));
                 width += sign == null ? .92 : (sign.width() + 2 * Math.max(0, sign.left())) * Metronome.SIZE / 4;
             }
-            double ascent = Math.max(1.25, Metronome.ascent(d.value()));
-            double descent = Math.max(.23, InstrumentDirection.descent(d.value()));
-            double x = center - width / 2;
-            double limit = edge(ranges, x - .25, x + width + .25, d.below(), top, height);
-            double y = d.below() ? limit + .42 + ascent : limit - .42 - descent;
-            ink.add(new Label(Mark.FINGERING, d.content(), x, y, d.style()));
-            ranges.add(new Range(x, x + width, y - ascent, y + descent));
-            return true;
+            return new Run(List.of(), width, Math.max(1.25, Metronome.ascent(d.value())),
+                    Math.max(.23, InstrumentDirection.descent(d.value())));
         }
-        Run run = shape(d.value());
-        if (run == null || !d.content().runs().isEmpty() || d.style().hasExplicitAppearance()) return false;
-        double x = center - run.width / 2;
-        double limit = edge(ranges, x - .25, x + run.width + .25, d.below(), top, height);
-        double y = d.below() ? limit + .42 + run.ascent : limit - .42 - run.descent;
+        if (d.content().runs().isEmpty() && !d.style().hasExplicitAppearance()) {
+            Run run = shape(d.value());
+            if (run != null) return run;
+        }
+        return null;
+    }
+
+    static void place(List<Ink> ink, MarkRows rows, Direction d, double center) {
+        double x, y;
+        if (d.style().enclosure().visible()) {
+            var frame = TextFrame.measure(d.content(), d.style());
+            double radius = d.style().enclosure().stroke() / 2;
+            x = center - frame.width() / 2;
+            y = rows.reserve(x - radius, x + frame.width() + radius, 0, d.below(),
+                    radius + frame.ascent(), radius + frame.height() - frame.ascent());
+        } else {
+            Run run = measure(d);
+            if (run == null) {
+                double width = .92 * d.value().length();
+                x = center - width / 2;
+                y = rows.reserve(x, x + width, 0, d.below(), 1.25, .23);
+            } else {
+                x = center - run.width / 2;
+                y = rows.reserve(x, x + run.width, .25, d.below(), run.ascent, run.descent);
+            }
+        }
         ink.add(new Label(Mark.FINGERING, d.content(), x, y, d.style()));
-        ranges.add(new Range(x, x + run.width, y - run.ascent, y + run.descent));
-        return true;
     }
 
     static boolean draw(Drawing drawing, String text, double x, double y) {

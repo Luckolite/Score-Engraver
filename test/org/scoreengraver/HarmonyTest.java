@@ -117,6 +117,8 @@ public final class HarmonyTest {
         diagramShapes();
         barreStyles();
         diagramAlignment();
+        diagramSpacing();
+        frameDimensions();
         nativeDiagramStyle();
         nativeNumbers();
         nativeSides("", List.of("V7"));
@@ -234,6 +236,50 @@ public final class HarmonyTest {
         var svg = Svg.render(scene, new byte[0]);
         if (!svg.contains("scale(1.5)") || !svg.contains(">5fr.</text>") || !box.frame().legend().right())
             throw new AssertionError("Right-hand fret legend and magnification");
+    }
+
+    private static void frameDimensions() throws Exception {
+        String xml = """
+                <frame %s><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                  <frame-note><string>1</string><fret>1</fret><fingering>1</fingering></frame-note>
+                </frame>
+                """;
+        for (String attributes : List.of("width='52.5'", "height='43'", "width='22' height='20'", "")) {
+            var root = Xml.parse(new ByteArrayInputStream(xml.formatted(attributes).getBytes(StandardCharsets.UTF_8)));
+            var frame = DiagramReader.musicXml(root);
+            double width = attributes.contains("52.5") ? 5.25 : attributes.contains("22") ? 2.2 : 3.9;
+            double height = attributes.contains("43") ? 4.3 : attributes.contains("20") ? 2 : 3.735;
+            if (Math.abs(frame.gridWidth() - width) > 1e-6 || Math.abs(frame.gridHeight() - height) > 1e-6
+                    || frame.geometry().dotDiameter() >= Math.min(frame.geometry().stringGap(), frame.geometry().fretGap()))
+                throw new AssertionError("Independent frame dimensions: " + attributes);
+        }
+    }
+
+    private static void diagramSpacing() throws Exception {
+        String source = """
+                <museScore version="4.00"><Score><Style>
+                  <harmonyFretDist>3</harmonyFretDist><fretY>5</fretY><fretMinDistance>2</fretMinDistance>
+                </Style><Staff><Measure><voice>
+                  <FretDiagram><mag>1.5</mag><Harmony><root>14</root></Harmony></FretDiagram>
+                  <Rest><durationType>half</durationType></Rest>
+                  <FretDiagram><placement>below</placement><Harmony><placement>below</placement><root>15</root></Harmony>
+                  </FretDiagram><Rest><durationType>half</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.engrave(score, 95);
+        var boxes = scene.ink().stream().filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast).toList();
+        double staff = scene.anchors().get(0).top();
+        var above = boxes.get(0);
+        var below = boxes.get(1);
+        if (above.top() + above.frame().height(above.name()) > staff - 5 + 1e-6 || below.top() < staff + 9 - 1e-6)
+            throw new AssertionError("Staff spacing on both sides");
+        for (var box : boxes) {
+            var frame = box.frame();
+            double gap = frame.gridTop(box.name()) - HarmonyLayout.ASCENT - frame.scale() * frame.topRule() / 2;
+            if (Math.abs(gap - 3) > 1e-6 || frame.spacing().clearance() != 2)
+                throw new AssertionError("Fretboard distances in staff spaces");
+        }
     }
 
     private static void diagramAlignment() throws Exception {

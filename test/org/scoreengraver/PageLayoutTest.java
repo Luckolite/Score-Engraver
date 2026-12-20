@@ -11,6 +11,21 @@ final class PageLayoutTest {
         duplex();
         turnWindows();
         pageSpacing();
+        continuationClearance();
+    }
+
+    private static void continuationClearance() {
+        var high = new Pagination.SystemBox(1, 2, true, 0, 12, 2, 0, 0, 0, 0, 1, 8, 0);
+        var opening = new Pagination.SystemBox(0, 1, false, 0, 12, 2, 0, 0, 0, 0, 1, 8, 0);
+        var spacing = Paper.VerticalSpacing.DEFAULT;
+        var explicit = new SystemLayout(java.util.Map.of(1, new SystemLayout.Insets(0, 0, 9., null)),
+                java.util.Map.of());
+        check(high.preferredInset(spacing, SystemLayout.EMPTY) == 1.5
+                && high.upperInset(spacing, SystemLayout.EMPTY) == 0, "optional clearance for high notes");
+        check(high.preferredInset(spacing, explicit) == 1 && opening.preferredInset(spacing, SystemLayout.EMPTY) == 0,
+                "preserve explicit top and opening page");
+        check(high.preferredInset(new Paper.VerticalSpacing(0, 7, 8, 32, 6, 2.5), SystemLayout.EMPTY) == 0,
+                "respect disabled upper border");
     }
 
     private static void duplex() throws Exception {

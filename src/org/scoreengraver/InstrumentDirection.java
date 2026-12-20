@@ -1,6 +1,5 @@
 package org.scoreengraver;
 
-import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -189,8 +188,7 @@ final class InstrumentDirection {
         return value.equals("-------") ? "" : "harp:" + value;
     }
 
-    static void draw(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
-                     double left, double right, double top, double height) {
+    static void draw(Located item, List<Ink> ink, MarkRows rows, double left, double right) {
         var direction = item.direction();
         String key = direction.value();
         var symbol = find(key);
@@ -201,10 +199,7 @@ final class InstrumentDirection {
         double width = harp ? 8 : accordion ? 3.13 : symbol.width * scale;
         double depth = harp ? 3 : accordion ? 3.13 : symbol.height * scale;
         double x = Math.max(left, Math.min(right - width, item.x() - width / 2));
-        double gap = .55;
-        double limit = edge(ranges, x - .2, x + width + .2, direction.below(), top, height, rows);
-        limit = cueEdge(ranges, rows, x - .2, x + width + .2, direction.below(), limit, depth, gap);
-        double y = direction.below() ? limit + gap + depth : limit - gap;
+        double y = rows.reserve(x - .15, x + width + .15, .05, direction.below(), depth, 0);
         if (harp) {
             ink.add(new Glyph(0xe683, x + 3, y, 1));
             for (int i = 0; i < 7; i++) {
@@ -221,7 +216,5 @@ final class InstrumentDirection {
                 }
             }
         } else ink.add(new Glyph(symbol.code, x - symbol.left * scale, y - symbol.descent * scale, scale));
-        rows.set(ranges.size());
-        ranges.add(new Range(x - .15, x + width + .15, y - depth, y));
     }
 }

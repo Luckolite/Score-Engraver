@@ -16,6 +16,7 @@ final class KeySignatureTest {
     static void run() throws Exception {
         customKeys();
         keyOctaves();
+        clefRegisters();
         expect(nativeScene(0, -1), FLAT);
         expect(nativeScene(1, -1), NATURAL, NATURAL, FLAT);
         expect(nativeScene(2, -1), FLAT, NATURAL, NATURAL);
@@ -35,6 +36,28 @@ final class KeySignatureTest {
             Scene split = xmlScene(side, true);
             if (keys(split).stream().filter(g -> g.code() == NATURAL).count() != 2)
                 throw new AssertionError("Courtesy naturals must appear exactly once");
+        }
+    }
+
+    private static void clefRegisters() {
+        // Steps above the bottom rule, in the order signs are printed.
+        for (String row : List.of("G2 8596374 4736251", "F4 6374152 251403-",
+                "C1 3748596 6251403", "C2 5263748 8473625", "C3 7485263 3625140",
+                "C4 2637485 5847362", "C5 4859637 7362514")) {
+            var clef = Score.Clef.of(row.substring(0, 1), row.charAt(1) - '0', 0);
+            for (int fifths : List.of(7, -7)) {
+                var sign = new Score.Signature(clef, fifths, new Score.Meter(4, 4));
+                var ink = new java.util.ArrayList<Ink>();
+                new Signatures(null, sign, true, 4, false).draw(ink, 0, 0);
+                var marks = ink.stream().filter(i -> i instanceof Glyph g && g.accidental()).map(Glyph.class::cast).toList();
+                String expected = row.split(" ")[fifths > 0 ? 1 : 2];
+                for (int i = 0; i < 7; i++) {
+                    char position = expected.charAt(i);
+                    int step = position == '-' ? -1 : position - '0';
+                    if (marks.get(i).y() != 4 - step * .5)
+                        throw new AssertionError("Wrong signature octave " + row + " at " + i);
+                }
+            }
         }
     }
 

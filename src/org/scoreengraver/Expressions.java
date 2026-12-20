@@ -127,17 +127,19 @@ final class Expressions {
         if (octave != null) octave = new Shift(left, "", octave.below);
         items.sort(Comparator.comparingDouble(Located::x)
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
-        BitSet instrumentRows = null;
+        MarkRows instruments = null, techniques = null;
         for (Located item : items) {
             Mark mark = item.direction.mark();
             if (mark == INSTRUMENT_SYMBOL) {
-                if (instrumentRows == null) instrumentRows = new BitSet();
-                InstrumentDirection.draw(item, ink, ranges, instrumentRows, left, right, top, height);
+                if (instruments == null) instruments = new MarkRows(ranges, top, height, .55);
+                InstrumentDirection.draw(item, ink, instruments, left, right);
             } else if (mark == BREATH)
                 Breath.from(item.direction).draw(ink, ranges, item.x, item.direction.below(), top, height);
-            else if (mark == LEGATO || mark == OPEN_STRING || mark == FINGERING || mark == BOW
-                    || mark == STRING_TECHNIQUE || Fermata.isHold(mark))
-                technique(ink, ranges, item, top, height);
+            else if (mark == OPEN_STRING || mark == FINGERING || mark == BOW || mark == STRING_TECHNIQUE) {
+                if (techniques == null) techniques = new MarkRows(ranges, top, height, .42);
+                if (mark == FINGERING) Fingering.place(ink, techniques, item.direction, item.x);
+                else StringTechnique.draw(ink, techniques, item.direction, item.x);
+            } else if (mark == LEGATO || Fermata.isHold(mark)) hold(ink, ranges, item, top, height);
         }
         // Octave lines hug the notes. Chord names and other text sit outside them.
         for (Located item : items) {
@@ -193,8 +195,10 @@ final class Expressions {
                         double center = Math.max(left + half, Math.min(item.x, right - half));
                         double limit = edge(ranges, center - half, center + half, d.below(), top, height);
                         double size = d.diagram().height(d.value()) + 2 * DegreeStack.padding(d.stacks());
-                        double y = d.below() ? Math.max(limit, harmonyBottom) + .8
-                                : Math.min(limit, harmonyTop) - .8 - size;
+                        var gap = d.diagram().spacing();
+                        double y = d.below()
+                                ? Math.max(top + height + gap.staff(), Math.max(limit, harmonyBottom) + gap.clearance())
+                                : Math.min(top - gap.staff(), Math.min(limit, harmonyTop) - gap.clearance()) - size;
                         ink.add(new Diagram(center, y, d.value(), d.diagram(), d.stacks()));
                         ranges.add(new Range(center - half, center + half, y, y + size));
                         continue;
@@ -302,18 +306,16 @@ final class Expressions {
         return false;
     }
 
-    private static void technique(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {
+    private static void hold(List<Ink> ink, List<Range> ranges, Located item, double top, double height) {
         Direction d = item.direction;
-        if (StringTechnique.draw(ink, ranges, d, item.x, top, height)) return;
-        if (d.mark() == FINGERING && Fingering.place(ink, ranges, d, item.x, top, height)) return;
-        boolean finger = d.mark() == FINGERING || d.mark() == LEGATO;
-        Fermata hold = finger ? null : Fermata.shape(d.value());
-        double width = finger ? d.value().length() * .92 : hold.width;
+        boolean legato = d.mark() == LEGATO;
+        Fermata hold = legato ? null : Fermata.shape(d.value());
+        double width = legato ? d.value().length() * .92 : hold.width;
         double x = item.x - width / 2;
-        double size = finger ? 1.48 : hold.height;
+        double size = legato ? 1.48 : hold.height;
         double limit = edge(ranges, x, x + width, d.below(), top, height);
         double y = d.below() ? limit + .42 : limit - .42 - size;
-        if (finger) ink.add(new Label(d.mark(), d.value(), x, y + 1.25));
+        if (legato) ink.add(new Label(d.mark(), d.value(), x, y + 1.25));
         else ink.add(hold.glyph(x, y, d.below()));
         ranges.add(new Range(x, x + width, y, y + size));
     }
@@ -358,8 +360,8 @@ final class Expressions {
         return edge(ranges, x, end, below, top, height, null);
     }
 
-    static double edge(List<Range> ranges, double x, double end, boolean below,
-                       double top, double height, BitSet skip) {
+    private static double edge(List<Range> ranges, double x, double end, boolean below,
+                               double top, double height, BitSet skip) {
         double edge = below ? top + height : top;
         for (int i = 0; i < ranges.size(); i++) {
             Range range = ranges.get(i);
@@ -371,8 +373,8 @@ final class Expressions {
 
     // Stagger overlapping cues. An earlier cue can sit farther from the staff
     // than necessary at this onset, leaving a usable row closer to the notes.
-    static double cueEdge(List<Range> ranges, BitSet rows, double x, double end,
-                          boolean below, double edge, double extent, double gap) {
+    private static double cueEdge(List<Range> ranges, BitSet rows, double x, double end,
+                                  boolean below, double edge, double extent, double gap) {
         // Reserve the baseline gap on both sides of a candidate row.
         double required = extent + 2 * gap - 1e-8;
         int retry = -1;
@@ -393,6 +395,29 @@ final class Expressions {
             }
         }
         return edge;
+    }
+
+    /** Only marks in this group can reuse each other's vertical gaps. */
+    static final class MarkRows {
+        private final BitSet rows = new BitSet();
+        private final List<Range> ranges;
+        private final double top, height, gap;
+
+        MarkRows(List<Range> ranges, double top, double height, double gap) {
+            this.ranges = ranges;
+            this.top = top;
+            this.height = height;
+            this.gap = gap;
+        }
+
+        double reserve(double x, double end, double pad, boolean below, double ascent, double descent) {
+            double limit = edge(ranges, x - pad, end + pad, below, top, height, rows);
+            limit = cueEdge(ranges, rows, x - pad, end + pad, below, limit, ascent + descent, gap);
+            double baseline = below ? limit + gap + ascent : limit - gap - descent;
+            rows.set(ranges.size());
+            ranges.add(new Range(x, end, baseline - ascent, baseline + descent));
+            return baseline;
+        }
     }
 
     private void ottava(List<Ink> ink, List<Range> ranges, double end, boolean stop, double top, double height) {

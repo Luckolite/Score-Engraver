@@ -4,7 +4,25 @@ import java.util.List;
 
 /** String zero is leftmost on vertical grids and bottommost on horizontal grids. */
 public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
-                          boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry) {
+                          boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry,
+                          Spacing spacing) {
+    /** Minimum distances in staff spaces, independent of the board magnification. */
+    public record Spacing(double chord, double staff, double clearance) {
+        static final Spacing DEFAULT = new Spacing(0, 0, .8);
+
+        public Spacing {
+            if (!Double.isFinite(chord + staff + clearance)) throw new IllegalArgumentException("Invalid board spacing");
+            chord = Math.max(0, chord);
+            staff = Math.max(0, staff);
+            clearance = Math.max(0, clearance);
+        }
+    }
+
+    public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
+                       boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry) {
+        this(firstFret, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry, Spacing.DEFAULT);
+    }
+
     /** Board measurements in staff spaces, before applying local magnification. */
     public record Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth,
                            double barreLineWidth, boolean barreSlur) {
@@ -68,6 +86,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     public FretDiagram {
         java.util.Objects.requireNonNull(legend);
         java.util.Objects.requireNonNull(geometry);
+        java.util.Objects.requireNonNull(spacing);
         if (!(scale > 0 && Double.isFinite(scale))) throw new IllegalArgumentException("Invalid diagram magnification");
         markers = List.copyOf(markers);
         dots = List.copyOf(dots);
@@ -119,7 +138,9 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
     double gridTop(String name) {
         double above = !horizontal ? markerOffset() + markerRadius() + .32 : legend.right && !legend.position.isBlank() ? 1.65 : .5;
-        return (name.isBlank() ? 0 : 2.5) + above * scale;
+        if (name.isBlank()) return above * scale;
+        double edge = horizontal ? .04 : topRule() / 2;
+        return Math.max(2.5 + above * scale, HarmonyLayout.ASCENT + spacing.chord + edge * scale);
     }
     double height(String name) {
         double below = horizontal ? (legend.right || legend.position.isBlank() ? .5 : 1.65) : (fingered() ? 1.2 : .15);

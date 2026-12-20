@@ -16,8 +16,10 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private static final double KEY_SLOT = 1.1;
     private static final double CLEF_COLUMN = 4.5;
     static final double KEY_LEDGER_PAD = .3;
-    private static final int[] SHARPS = {8, 5, 9, 6, 3, 7, 4};
-    private static final int[] FLATS = {4, 7, 3, 6, 2, 5, 1};
+    // The seven signs occupy a contiguous diatonic register. Its lowest
+    // staff step depends on the bottom line's letter, indexed C through B.
+    private static final int[] SHARP_LOW = {3, 2, 3, 2, 1, 2, 3};
+    private static final int[] FLAT_LOW = {0, 2, 1, 0, -1, 2, 1};
 
     static Signatures opening(List<Bar> bars, int index, boolean system) {
         return opening(bars, index, system, SystemLayout.OpeningRules.DEFAULT);
@@ -369,8 +371,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private double traditionalHeight(int fifths, int index, Integer octave) {
-        if (octave == null) return keyHeight(current.clef(), fifths, index);
         int degree = Math.floorMod(fifths > 0 ? 3 + 4 * index : 6 - 4 * index, 7);
+        if (octave == null) return keyHeight(degree, fifths > 0);
         return 4 - (octave * 7 + degree - current.clef().bottomStep()) * .5;
     }
 
@@ -391,9 +393,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private double keyHeight(KeyStep mark) {
         if (mark.octave() != null)
             return 4 - (mark.octave() * 7 + mark.degree() - current.clef().bottomStep()) * .5;
-        int index = mark.alteration() < 0 ? 6 - mark.degree() : mark.degree() - 3;
-        return keyHeight(current.clef(), mark.alteration() < 0 ? -1 : 1, Math.floorMod(2 * index, 7))
-                + 3.5 * mark.octaveShift();
+        return keyHeight(mark.degree(), mark.alteration() >= 0) + 3.5 * mark.octaveShift();
     }
 
     private double meterInset() {
@@ -404,12 +404,10 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (meter()) MeterLayout.draw(ink, current.meter(), x - meterInset(), top + height / 2);
     }
 
-    private static double keyHeight(Clef clef, int fifths, int i) {
-        int nominal = (fifths > 0 ? SHARPS : FLATS)[i];
-        int shift = Math.floorMod(30 - clef.bottomStep() + 3, 7) - 3;
-        int step = nominal + shift;
-        if (step > 9) step -= 7;
-        if (step < 0) step += 7;
+    private double keyHeight(int degree, boolean sharp) {
+        int bottom = Math.floorMod(current.clef().bottomStep(), 7);
+        int low = (sharp ? SHARP_LOW : FLAT_LOW)[bottom];
+        int step = low + Math.floorMod(degree - bottom - low, 7);
         return 4 - step * .5;
     }
 }

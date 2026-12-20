@@ -45,7 +45,8 @@ final class DiagramPainter {
         }
         for (Dot d : frame.dots()) {
             if (d.finger().isBlank()) continue;
-            double size = Math.min(.95, .72 / TextMetrics.ems(d.finger()));
+            double room = Math.min(.72, .93 * frame.geometry().stringGap());
+            double size = Math.min(.95, room / TextMetrics.ems(d.finger()));
             double x = frame.horizontal() ? right + .65 : left + d.string() * frame.geometry().stringGap();
             double y = frame.horizontal() ? bottom - d.string() * frame.geometry().stringGap() + .32 * size : bottom + .94;
             pen.text(d.finger(), x, y, Align.CENTER, new Type(size, false, false), false);
@@ -72,7 +73,8 @@ final class DiagramPainter {
                         pen.segment(x - radius, y - radius, x + radius, y + radius, .1);
                         pen.segment(x - radius, y + radius, x + radius, y - radius, .1);
                     } else if (!mark.isBlank()) {
-                        double size = Math.min(1.05, .69 / TextMetrics.ems(mark));
+                        double room = Math.min(.69, .9 * frame.geometry().stringGap());
+                        double size = Math.min(1.05, room / TextMetrics.ems(mark));
                         pen.text(mark, x, y + .3 * size, Align.CENTER, new Type(Face.SANS, size, false, false), false);
                     }
                 }

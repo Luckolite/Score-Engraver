@@ -17,13 +17,11 @@ final class StringTechnique {
     record Sign(int code, double left, double width, double ascent, double descent) {
         Sign(int code, double width, double ascent) { this(code, 0, width, ascent, 0); }
 
-        void place(List<Ink> ink, List<Range> ranges, boolean lower, double center, double top, double height) {
+        void place(List<Ink> ink, MarkRows rows, boolean lower, double center) {
             double x = center - width / 2;
             // Leave clearance from stems just outside a narrow sign's box.
-            double limit = edge(ranges, x - .25, x + width + .25, lower, top, height);
-            double baseline = lower ? limit + .42 + ascent : limit - .42 - descent;
+            double baseline = rows.reserve(x, x + width, .25, lower, ascent, descent);
             ink.add(new Glyph(code, x - left, baseline, 1));
-            ranges.add(new Range(x, x + width, baseline - ascent, baseline + descent));
         }
     }
 
@@ -170,14 +168,13 @@ final class StringTechnique {
         out.add(new Direction(time, mark, name, lower));
     }
 
-    static boolean draw(List<Ink> ink, List<Range> ranges, Direction d, double x, double top, double height) {
+    static void draw(List<Ink> ink, MarkRows rows, Direction d, double x) {
         Sign sign = switch (d.mark()) {
             case OPEN_STRING -> SIGNS.get("stringsHarmonic");
             case BOW -> SIGNS.get(d.value().equals("up-bow") ? "stringsUpBow" : "stringsDownBow");
             case STRING_TECHNIQUE -> SIGNS.get(d.value());
             default -> null;
         };
-        if (sign != null) sign.place(ink, ranges, d.below(), x, top, height);
-        return sign != null || d.mark() == Mark.STRING_TECHNIQUE;
+        if (sign != null) sign.place(ink, rows, d.below(), x);
     }
 }

@@ -52,7 +52,24 @@ final class DiagramReader {
                 else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
             }
         }
-        return reader.finish(false, new Legend(label, right, unplayed), 1, true, Geometry.DEFAULT);
+        return reader.finish(false, new Legend(label, right, unplayed), 1, true, reader.dimensions(frame), Spacing.DEFAULT);
+    }
+
+    // Frame dimensions describe the grid. Markers, position labels and
+    // fingerings are additional ink outside the requested rectangle.
+    private Geometry dimensions(Element frame) {
+        Double width = tenths(frame, "width"), height = tenths(frame, "height");
+        var standard = Geometry.DEFAULT;
+        if (width == null && height == null) return standard;
+        double strings = width != null && width > 0 ? width / (markers.size() - 1) : standard.stringGap();
+        double frets = standard.fretGap(), nut = standard.nutWidth();
+        if (height != null && height > 0 && rows > 0) {
+            nut = Math.max(.08, Math.min(nut, .3 * height / rows));
+            double inset = first == 1 ? (nut - .08) / 2 : 0;
+            frets = (height - inset) / rows;
+        }
+        double dot = Math.min(standard.dotDiameter(), .75 * Math.min(strings, frets));
+        return new Geometry(strings, frets, dot, nut);
     }
 
     private static boolean horizontal(String value, boolean fallback) {
@@ -64,9 +81,9 @@ final class DiagramReader {
     }
 
     record Defaults(int strings, int rows, boolean horizontal, boolean right, String suffix, double scale,
-                    boolean nut, boolean below, Geometry geometry, Scene.Align chordAlign) {
+                    boolean nut, boolean below, Geometry geometry, Scene.Align chordAlign, Spacing spacing) {
         Defaults(int strings, int rows, boolean horizontal) {
-            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT, Scene.Align.CENTER);
+            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT, Scene.Align.CENTER, Spacing.DEFAULT);
         }
 
         static Defaults read(Element root) {
@@ -87,7 +104,9 @@ final class DiagramReader {
                             case "left" -> Scene.Align.LEFT;
                             case "right" -> Scene.Align.RIGHT;
                             default -> Scene.Align.CENTER;
-                        });
+                        },
+                        new Spacing(decimal(style, "harmonyFretDist", 0), decimal(style, "fretY", 0),
+                                decimal(style, "fretMinDistance", Spacing.DEFAULT.clearance())));
             return new Defaults(6, 4, false);
         }
     }
@@ -136,7 +155,7 @@ final class DiagramReader {
         String label = reader.first == 1 ? "" : reader.first + defaults.suffix;
         return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal),
                 new Legend(label, defaults.right, "x", defaults.chordAlign), decimal(item, "mag", defaults.scale),
-                number(item, "showNut", defaults.nut ? 1 : 0) != 0, defaults.geometry);
+                number(item, "showNut", defaults.nut ? 1 : 0) != 0, defaults.geometry, defaults.spacing);
     }
 
     private void marker(int index, Marker value) {
@@ -144,7 +163,7 @@ final class DiagramReader {
         markers.set(index, value);
     }
 
-    private FretDiagram finish(boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry) {
+    private FretDiagram finish(boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry, Spacing spacing) {
         for (Barre b : barres) {
             dots.removeIf(d -> d.fret() == b.fret() && d.string() >= b.left() && d.string() <= b.right()
                     && d.shape() == DotShape.ROUND && d.finger().isBlank());
@@ -153,6 +172,6 @@ final class DiagramReader {
                 for (int i = Math.max(0, b.left()); i <= b.right() && i < markers.size(); i++)
                     if (markers.get(i) == Marker.MUTED) marker(i, Marker.NONE);
         }
-        return new FretDiagram(first, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry);
+        return new FretDiagram(first, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry, spacing);
     }
 }
