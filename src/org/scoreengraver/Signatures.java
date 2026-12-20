@@ -119,11 +119,26 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return clefWidth() + keyWidth() + meterWidth() + GAP;
     }
 
-    // The key needs a little more air when it leads directly into the music.
+    private static final double CLEF_TO_METER_INSET = .55;
+
+    // A full opening meter already includes a right bearing. A later
+    // change of meter keeps the wider gap to distinguish the new pulse.
     double openingSpace() {
-        if (!system || meter() || keyWidth() == 0) return 0;
+        if (!system) return 0;
+        if (meter()) {
+            if (previous != null) return 0;
+            if (meterWidth() > 4) return -.8;
+            return -.25 - meterInset();
+        }
+        if (keyWidth() == 0) return 0;
         double overhang = current.fifths() > 0 ? Accidental.advance(0xe262) - Accidental.advance(0xe260) : 0;
         return GAP + overhang;
+    }
+
+    // An unaccompanied clef has more blank space on its right than a
+    // key or meter. Protect the printed signs on every staff.
+    double openingInset() {
+        return meter() || keyWidth() > 0 ? .8 : 1.1;
     }
 
     private double keyWidth() { return key() ? KEY_SLOT * (cancellations() + Math.abs(current.fifths())) : 0; }
@@ -197,8 +212,13 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         }
     }
 
+    private double meterInset() {
+        return system && previous == null && keyWidth() == 0 ? CLEF_TO_METER_INSET : 0;
+    }
+
     private void drawMeter(List<Ink> ink, double x, double top) {
         if (!meter()) return;
+        x -= meterInset();
         double middle = top + height / 2;
         Meter value = current.meter();
         if (value.symbol() == MeterSymbol.COMMON || value.symbol() == MeterSymbol.CUT) {

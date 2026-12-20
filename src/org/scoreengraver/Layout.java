@@ -613,18 +613,23 @@ public final class Layout {
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
             if (rests.interior(first)) continue;
-            double header = 0, preferred = 0;
+            double header = 0, preferred = 0, minimumHeader = 0;
             for (int staff = 0; staff < score.staves().size(); staff++) {
                 var signature = Signatures.start(score, staff, first);
                 double factor = score.systemLayout().staffSize(staff, first);
                 double measured = signature.width() * factor;
                 header = Math.max(header, measured);
                 preferred = Math.max(preferred, measured + signature.openingSpace() * factor);
+                minimumHeader = Math.max(minimumHeader, measured - signature.openingInset() * factor);
             }
             var opening = grids.get(first).offsets;
-            // An accidental or another leading symbol already offsets the first attack.
-            double bearing = opening.isEmpty() ? 0 : opening.firstEntry().getValue().fixed - FIRST_ATTACK;
-            double keySpace = Math.max(0, preferred - header - Math.max(0, bearing));
+            // Let leading symbols use the open space beside the signatures.
+            // A repeat sign needs its own column before those symbols.
+            var openingNote = opening.firstEntry();
+            double lead = openingNote == null ? 0 : Math.max(0, openingNote.getValue().fixed - FIRST_ATTACK);
+            if (openingNote != null && openingNote.getKey().grace > 0) lead += GRACE_GAP;
+            if (Barlines.opening(score.form(), first) > 0) minimumHeader = header;
+            double adjustment = Math.max(minimumHeader, preferred - lead) - header;
             var insets = score.systemLayout().at(first);
             double printable = width - paper.left() - paper.right() - insets.right();
             double left = paper.left() + Math.max(insets.left(), labelShift + score.names().indent(first, printable - labelShift));
@@ -733,11 +738,11 @@ public final class Layout {
                     splitKeeps[first] = splits;
                     costs[first] = cost;
                     double right = left + header + fixed + rhythmic * scale - trim;
-                    // Spend only flexible rhythmic space after choosing the break.
-                    // Tight systems keep the original header and collision floors.
+                    // Adjust only after choosing the break. Give unused header
+                    // space back to the rhythmic gaps, keeping the right edge.
                     double floor = Math.max(minimumScale, MIN_WRITTEN_SCALE);
                     double surplus = compact ? room : Math.max(0, scale - floor) * rhythmic;
-                    double extra = trim == 0 ? Math.min(keySpace, surplus) : 0;
+                    double extra = trim == 0 ? Math.min(adjustment, surplus) : 0;
                     if (compact) scale = (room - extra) / flexible;
                     else scale -= extra / rhythmic;
                     plans[first] = new SystemPlan(end, left, header + extra, scale, right, compact, padding, trailer);

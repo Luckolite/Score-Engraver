@@ -1726,14 +1726,31 @@ public final class Regression {
                         && l.x() > o.endX() && l.x() < next)), "octave hook precedes the barline");
     }
 
+    private static double firstMeterX(Scene scene) {
+        return scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() == 0xe084).findFirst().orElseThrow().x();
+    }
+
     private static void openingKeySpace() throws Exception {
         String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
         String passage = "<museScore><Score><Staff id='1'><Measure><voice><KeySig><concertKey>%d</concertKey></KeySig>"
                 + chord.repeat(4) + "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"
                 + "<Measure><voice>" + chord.repeat(4) + "</voice></Measure></Staff></Score></museScore>";
-        var plain = Layout.engrave(nativeScore(passage.formatted(0)), 72).anchors();
-        var keyed = Layout.engrave(nativeScore(passage.formatted(1)), 72).anchors();
-        check(Math.abs(keyed.get(0).x() - plain.get(0).x() - 1.1) < 1e-6, "meter separates key and first note");
+        Scene noKey = Layout.engrave(nativeScore(passage.formatted(0)), 72);
+        Scene oneSharp = Layout.engrave(nativeScore(passage.formatted(1)), 72);
+        var plain = noKey.anchors();
+        var keyed = oneSharp.anchors();
+        double meterShift = firstMeterX(oneSharp) - firstMeterX(noKey);
+        check(Math.abs(meterShift - 1.65) < 1e-6, "meter uses spare space beside a bare clef");
+        check(Math.abs(keyed.get(0).x() - plain.get(0).x() - meterShift) < 1e-6,
+                "same clearance between the printed meter and first note");
+        String grace = chord.replace("<Chord>", "<Chord><acciaccatura/>").replace("quarter", "eighth");
+        String pickup = passage.formatted(0).replace("<Measure><voice>" + chord, "<Measure><voice>" + grace + chord);
+        var ornaments = Layout.engrave(nativeScore(pickup), 72).anchors();
+        check(Math.abs(plain.get(4).x() - ornaments.get(4).x() - 1.1) < 1e-6,
+                "opening grace note uses the bare clef margin");
+        check(Math.abs(ornaments.get(5).x() - ornaments.get(4).x() - 2.05) < 1e-6,
+                "opening grace note keeps its distance to the beat");
         var flat = Layout.engrave(nativeScore(passage.formatted(-1)), 72).anchors();
         check(Math.abs(flat.get(4).x() - plain.get(4).x() - 1.6) < 1e-6, "extra space after repeated flat");
         check(Math.abs(keyed.get(4).x() - flat.get(4).x() - .09) < 1e-6, "wider sharp at system opening");

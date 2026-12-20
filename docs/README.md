@@ -648,8 +648,10 @@ and `Svg.render(scene, font)`.
   When a key signature leads directly into the music at a system opening,
   the first attack can use half a staff space of extra separation, plus
   the difference in glyph width when the key ends in a sharp.
-  Leading symbols count toward the gap. The adjustment uses flexible space
-  after line breaks are chosen.
+  Opening accidentals and grace notes can use some of this space. Initial
+  time signatures contribute their own right margin. Later meter changes
+  and opening repeats retain their clearance. The adjustment redistributes
+  space after line breaks are chosen.
   Accidentals and dots share part of the rhythmic gap. When the next
   attack is more than a quarter note away, the gap absorbs more of the
   first dot, including at a barline.
