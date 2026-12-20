@@ -83,7 +83,7 @@ final class Underlay {
             Space pos = entry.getValue();
             if (changes != null && !column.onset().equals(previous)) {
                 Space change = changes.get(column.onset());
-                if (change != null) changes.put(column.onset(), shift(change, extra));
+                if (change != null) changes.put(column.onset(), change.shift(extra));
             }
             double x = pos.at(scale);
             extra = Math.max(extra, extension + .85 - x);
@@ -101,7 +101,7 @@ final class Underlay {
                     cursor.ends.put(row.getKey(), cursor.origin + end);
                 }
             }
-            if (result != null) result.put(column, shift(pos, extra));
+            if (result != null) result.put(column, pos.shift(extra));
             previous = column.onset();
         }
         extra = Math.max(extra, Math.max(lastEdge + 1, extension + 2) - width.at(scale));
@@ -114,7 +114,4 @@ final class Underlay {
         return extra;
     }
 
-    private static Space shift(Space space, double extra) {
-        return new Space(space.fixed() + extra, space.rhythmic());
-    }
 }

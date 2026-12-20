@@ -648,6 +648,8 @@ and `Svg.render(scene, font)`.
   Leading symbols count toward the gap. The adjustment uses flexible space
   after line breaks are chosen.
   Inside a measure, accidentals and dots share part of the rhythmic gap.
+  Grace notes use part of the preceding beat so that the main notes stay
+  aligned with the pulse. Tight lines preserve the gap into the grace group.
   The minimum space for symbols stays reserved. A single barline also
   receives room for the half of its stroke inside the measure.
   Where a warning time signature is visible, automatic breaks favor starting

@@ -1456,6 +1456,17 @@ public final class Regression {
                 + "<measure><print new-system='yes'/>" + stop + "</measure>"), 100);
         check(split.ink().stream().filter(Scene.Curve.class::isInstance).count() == 4, "split spans");
         String grace = "<note><grace slash='yes'/>" + pitch + "<type>eighth</type></note>";
+        for (String lyric : List.of("", "<lyric><text>ah</text></lyric>")) {
+            String beat = "<note>" + pitch + "<duration>1</duration><type>quarter</type></note>";
+            var pickup = parse("<measure>" + beat + grace + beat.repeat(2)
+                    + beat.replace("</note>", lyric + "</note>") + "</measure>").withLastSystemFillLimit(0);
+            var wide = Layout.engrave(pickup, 82).anchors();
+            check(Math.abs(2 * wide.get(2).x() - wide.get(0).x() - wide.get(3).x()) < .001,
+                    "grace note preserves the pulse");
+            var narrow = Layout.engrave(pickup, 32).anchors();
+            check(narrow.get(1).x() - narrow.get(0).x() >= 1.45 && narrow.get(4).x() < 32,
+                    "grace note clears preceding attack on a tight line");
+        }
         var interrupted = Layout.engrave(parse("<measure>" + attributes + note + grace + note + "</measure>"), 90);
         check(interrupted.ink().stream().filter(Scene.Beam.class::isInstance).count() == 2, "beam through grace");
         check(interrupted.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)

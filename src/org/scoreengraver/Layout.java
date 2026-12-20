@@ -96,10 +96,16 @@ public final class Layout {
     }
 
     /** Only rhythmic gaps stretch during justification. Glyph bearings stay at print size. */
-    record Space(double fixed, double rhythmic, double reserve) {
+    record Space(double fixed, double rhythmic, double reserve, double graceReserve) {
+        Space(double fixed, double rhythmic, double reserve) { this(fixed, rhythmic, reserve, 0); }
+        Space shift(double extra) { return new Space(fixed + extra, rhythmic, reserve, graceReserve); }
         Space(double fixed, double rhythmic) { this(fixed, rhythmic, 0); }
         Space compact() { return new Space(fixed + reserve, rhythmic - reserve); }
-        double at(double scale) { return fixed + rhythmic * scale; }
+        // Grace clusters borrow from the preceding beat at natural size.
+        // Below that size only the unreserved portion can shrink.
+        double at(double scale) {
+            return fixed + rhythmic * scale + graceReserve * Math.max(0, 1 - scale);
+        }
     }
 
     private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
@@ -251,13 +257,13 @@ public final class Layout {
         }
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
-        double fixed = FIRST_ATTACK, rhythmic = 0, reserve = 0, spacingCredit = 0;
+        double fixed = FIRST_ATTACK, rhythmic = 0, reserve = 0, graceReserve = 0, spacingCredit = 0;
         Column last = null;
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
-                if (last.grace > 0) fixed += 2.05;
+                if (last.grace > 0) fixed += GRACE_GAP;
                 else {
                     double gap = rhythm(span);
                     // A short note needs room for its head even in a tight
@@ -276,6 +282,16 @@ public final class Layout {
                     double ideal = Math.max(minimum, gap * stretch);
                     double credit = sharedGap(ideal - minimum, trailing.getOrDefault(last, 0.0), entry.getValue());
                     double natural = ideal - credit;
+                    if (current.grace > 0) {
+                        // The first grace note leads into this beat. Share its fixed
+                        // gap with the previous beat, retaining the full collision
+                        // floor when a tight line switches to compact spacing.
+                        double shared = Math.min(GRACE_GAP, natural - minimum);
+                        fixed -= shared;
+                        minimum += shared;
+                        graceReserve += minimum;
+                        spacingCredit += shared;
+                    }
                     spacingCredit += credit;
                     minimumScale = Math.max(minimumScale, minimum / natural);
                     reserve += minimum;
@@ -290,7 +306,7 @@ public final class Layout {
             double boundary = fixed;
             Double change = widths.remove(current.onset);
             if (change != null) {
-                changes.put(current.onset, new Space(fixed - .65, rhythmic, reserve));
+                changes.put(current.onset, new Space(fixed - .65, rhythmic, reserve, graceReserve));
                 fixed += change;
             }
             if (rolled.contains(current)) {
@@ -299,7 +315,7 @@ public final class Layout {
             }
             fixed += entry.getValue();
             if (pause != null) pauseInsets.put(current, fixed - boundary + pause / 2 + .95);
-            offsets.put(current, new Space(fixed, rhythmic, reserve));
+            offsets.put(current, new Space(fixed, rhythmic, reserve, graceReserve));
             fixed += trailing.getOrDefault(current, 0.0);
             last = current;
         }
@@ -329,7 +345,7 @@ public final class Layout {
             endGap += Barlines.LIGHT / 2;
             spacingCredit -= Barlines.LIGHT / 2;
         }
-        Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail);
+        Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve);
         int count = rests.count(bar);
         if (count > 0) {
             width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
@@ -337,7 +353,7 @@ public final class Layout {
         }
         // Short bars must still hold their repeat symbol or closing instruction.
         if (minimumWidth > width.fixed + width.reserve)
-            width = new Space(minimumWidth - width.reserve, width.rhythmic, width.reserve);
+            width = new Space(minimumWidth - width.reserve, width.rhythmic, width.reserve, width.graceReserve);
         return new Grid(offsets, plans, changes, pauseInsets, prefix, width, duration, before,
                 underlay.build(offsets, width), minimumScale, spacingCredit);
     }
@@ -356,7 +372,7 @@ public final class Layout {
             double extra = grid.words.fit(scale, cursor, offsets, apply ? grid.changes : null);
             padding += extra;
             if (apply) {
-                Space width = new Space(grid.width.fixed + extra, grid.width.rhythmic);
+                Space width = grid.width.shift(extra);
                 grids.set(i, new Grid(offsets, grid.chords, grid.changes, grid.pauseInsets, grid.prefix, width,
                         grid.duration, grid.before, null, 0, grid.spacingCredit));
             }
@@ -366,20 +382,26 @@ public final class Layout {
 
     private static double justify(List<Grid> grids, int first, int end, SystemPlan plan,
                                   double header, List<LyricLayout> lanes) {
-        double target = plan.padding, fixed = 0, rhythmic = 0;
+        double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0;
         boolean lyrics = false;
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
             lyrics |= grid.words != null;
-            target += grid.width.at(plan.scale);
+            target += grid.width.fixed + grid.width.rhythmic * plan.scale;
+            graceReserve += grid.width.graceReserve;
             fixed += grid.width.fixed;
             rhythmic += grid.width.rhythmic;
         }
-        if (!lyrics) return plan.scale;
+        if (!lyrics) {
+            if (graceReserve == 0 || plan.scale >= 1) return plan.scale;
+            if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
+            return (target - fixed - graceReserve) / (rhythmic - graceReserve);
+        }
+        Space line = new Space(fixed, rhythmic, 0, graceReserve);
         double low = 0, high = (target - fixed) / rhythmic;
         for (int step = 0; step < 30; step++) {
             double scale = (low + high) / 2;
-            double used = fixed + rhythmic * scale + fitUnderlay(grids, first, end, scale, header, lanes, false);
+            double used = line.at(scale) + fitUnderlay(grids, first, end, scale, header, lanes, false);
             if (used > target) high = scale;
             else low = scale;
         }
@@ -402,6 +424,7 @@ public final class Layout {
     }
 
     private static final double MIN_WRITTEN_SCALE = .68;
+    private static final double GRACE_GAP = 2.05;
     private static final double FIRST_ATTACK = 1.6;
     private static final double BAR_PADDING = 1;
     private static final double QUARTER_SPACE = 4.8;
