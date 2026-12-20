@@ -19,11 +19,37 @@ final class AccidentalTest {
     }
 
     static void run(Path file) throws Exception {
+        columns();
+        ledgerOverhang();
         quarterTones(file);
         ties(file);
         unisons(file);
         staffMoves(file);
         enclosures(file);
+    }
+
+    private static void ledgerOverhang() {
+        var ink = new java.util.ArrayList<Ink>();
+        ink.add(new Glyph(0xe261, 8.44, 5.5, 1, true));
+        var ledgers = new LedgerLines();
+        ledgers.add(10, 9.08, 10.92, 5, 1);
+        ledgers.add(10, 9.08, 10.92, 7, 1);
+        ledgers.draw(ink, 0);
+        var close = (Line) ink.get(1);
+        var distant = (Line) ink.get(2);
+        if (Math.abs(close.x() - 9.2) > 1e-6 || close.endX() != 10.92 || distant.x() != 9.08)
+            throw new AssertionError("Trim only the overhang facing a natural");
+    }
+
+    private static void columns() {
+        var lanes = new Accidentals.Columns();
+        double natural = lanes.place(0, Accidental.explicit("natural"), 0);
+        double flat = lanes.place(1, Accidental.explicit("flat"), 0);
+        double sharp = lanes.place(3, Accidental.explicit("sharp"), 0);
+        if (Math.abs(natural + .68 + .88) > 1e-6 || Math.abs(flat + .91 + .18 - natural) > 1e-6)
+            throw new AssertionError("Narrow signs preserve the right bearing and column gap");
+        if (sharp + 1 >= flat || Math.abs(lanes.width() - (1.18 + 1.09 + .86 + .22)) > 1e-6)
+            throw new AssertionError("A sharp cannot reuse the narrower natural column");
     }
 
     private static void quarterTones(Path file) throws Exception {

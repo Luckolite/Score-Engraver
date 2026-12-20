@@ -114,7 +114,7 @@ public record Accidental(String name, Display display, double centOffset) {
         };
     }
 
-    double extra() { return Math.max(0, advance(code()) + 2 * enclosure() - 1); }
+    double width() { return advance(code()) + 2 * enclosure(); }
 
     void draw(List<Scene.Ink> ink, double x, double y, double size) {
         int code = code();

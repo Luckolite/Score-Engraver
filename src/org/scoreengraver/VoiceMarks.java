@@ -67,7 +67,7 @@ final class VoiceMarks {
         var lanes = new Accidentals.Columns();
         var offsets = new HashMap<Integer, Double>();
         // Prefer a written enclosure when voices share the same sign.
-        notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().extra())
+        notes.sort(Comparator.comparingDouble(Positioned::y).thenComparingDouble(n -> -n.note.sign().width())
                 .thenComparingDouble(n -> -n.x));
         for (var n : notes) {
             if (n.separate || n.note.accidental().isEmpty()) continue;

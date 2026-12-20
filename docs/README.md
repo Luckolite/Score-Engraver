@@ -568,6 +568,8 @@ and `Svg.render(scene, font)`.
   signs retain their cent offsets separately from ordinary accidental state.
   Other fractional MusicXML alterations remain unsupported.
 * Chord plans displaced seconds, accidental columns and dot positions.
+  Accidentals use individual glyph widths and include enclosure space.
+  Ledger lines can shorten their left overhang to clear nearby signs.
 * Credits and Heading select first-page titles and bylines, with catalogue
   metadata as a fallback. MusicXML credit words and MuseScore title blocks
   keep bold, italic and point-size changes within a line. Heading converts
@@ -641,7 +643,8 @@ and `Svg.render(scene, font)`.
   can reduce the upper and lower staff borders to preserve system spacing.
 * Layout shares horizontal positions across staves and balances system widths.
   When a key signature leads directly into the music at a system opening,
-  the first attack can use up to half a staff space of extra separation.
+  the first attack can use half a staff space of extra separation, plus
+  the difference in glyph width when the key ends in a sharp.
   Leading symbols count toward the gap. The adjustment uses flexible space
   after line breaks are chosen.
   Where a warning time signature is visible, automatic breaks favor starting

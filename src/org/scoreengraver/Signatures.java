@@ -7,6 +7,8 @@ import static org.scoreengraver.Scene.*;
 /** A staff header or a compact change before the corresponding note column. */
 record Signatures(Signature previous, Signature current, boolean system, double height, boolean tab) {
     static final double GAP = .5;
+    // Keep a common planning width for aligned meters and courtesy changes.
+    private static final double KEY_SLOT = 1.1;
     private static final int[] SHARPS = {8, 5, 9, 6, 3, 7, 4};
     private static final int[] FLATS = {4, 7, 3, 6, 2, 5, 1};
 
@@ -119,10 +121,12 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     // The key needs a little more air when it leads directly into the music.
     double openingSpace() {
-        return system && !meter() && keyWidth() > 0 ? GAP : 0;
+        if (!system || meter() || keyWidth() == 0) return 0;
+        double overhang = current.fifths() > 0 ? Accidental.advance(0xe262) - Accidental.advance(0xe260) : 0;
+        return GAP + overhang;
     }
 
-    private double keyWidth() { return key() ? 1.1 * (cancellations() + Math.abs(current.fifths())) : 0; }
+    private double keyWidth() { return key() ? KEY_SLOT * (cancellations() + Math.abs(current.fifths())) : 0; }
     private double meterWidth() {
         if (!meter()) return 0;
         Meter value = current.meter();
@@ -172,18 +176,23 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private void drawKey(List<Ink> ink, double x, double top) {
         Clef c = current.clef();
         if (key()) {
+            // Use the spare bearing after a full clef, leaving inline changes
+            // and warnings aligned with their barline columns.
+            if (system) x -= .16;
             int cancel = cancellations();
             if (cancel > 0) {
                 int old = previous.fifths();
                 for (int i = Math.abs(old) - cancel; i < Math.abs(old); i++) {
                     ink.add(new Glyph(0xe261, x, top + keyHeight(c, old, i), 1));
-                    x += 1.1;
+                    x += KEY_SLOT;
                 }
             }
+            boolean sharp = current.fifths() > 0;
+            int code = sharp ? 0xe262 : 0xe260;
+            double step = Accidental.advance(code) + (sharp ? .1 : .2);
             for (int i = 0; i < Math.abs(current.fifths()); i++) {
-                ink.add(new Glyph(current.fifths() > 0 ? 0xe262 : 0xe260, x,
-                        top + keyHeight(c, current.fifths(), i), 1));
-                x += 1.1;
+                ink.add(new Glyph(code, x, top + keyHeight(c, current.fifths(), i), 1));
+                x += step;
             }
         }
     }

@@ -41,7 +41,7 @@ final class Accidentals {
             // Keep the occupied intervals sorted outward from the head. A newly
             // available gap may fit a natural but not a parenthesized double flat.
             active.removeIf(slot -> Math.abs(y - slot.y) >= 3);
-            double near = clearance, size = 1.18 + sign.extra();
+            double near = clearance, size = .18 + sign.width();
             int i = 0;
             while (i < active.size() && near + size > active.get(i).near + 1e-9)
                 near = Math.max(near, active.get(i++).far);

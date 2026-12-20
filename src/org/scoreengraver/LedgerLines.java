@@ -25,9 +25,13 @@ final class LedgerLines {
             // Keep a short overhang past the notehead even at the tightest spacing.
             double limit = s.left + .25 * s.size;
             for (int i = start; i < end; i++) {
-                if (!(ink.get(i) instanceof Glyph g) || !g.flag() || (g.code() & 1) != 0
-                        || g.x() >= s.left || g.y() - g.reach(-1) > s.y || g.y() + g.reach(1) < s.y) continue;
-                next = Math.max(next, Math.min(limit, g.x() + Chord.FLAG_WIDTH * g.scale() + .08));
+                if (!(ink.get(i) instanceof Glyph g) || g.x() >= s.left) continue;
+                double width;
+                if (g.noteAccidental()) width = Accidental.advance(g.code());
+                else if (g.flag() && (g.code() & 1) == 0) width = Chord.FLAG_WIDTH;
+                else continue;
+                if (g.y() - g.reach(-1) > s.y || g.y() + g.reach(1) < s.y) continue;
+                next = Math.max(next, Math.min(limit, g.x() + width * g.scale() + .08));
             }
             if (previous != null) {
                 if (previous.y == s.y && previous.column == s.column && next <= right) {

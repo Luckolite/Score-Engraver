@@ -1674,7 +1674,14 @@ public final class Regression {
         var plain = Layout.engrave(nativeScore(passage.formatted(0)), 72).anchors();
         var keyed = Layout.engrave(nativeScore(passage.formatted(1)), 72).anchors();
         check(Math.abs(keyed.get(0).x() - plain.get(0).x() - 1.1) < 1e-6, "meter separates key and first note");
-        check(Math.abs(keyed.get(4).x() - plain.get(4).x() - 1.6) < 1e-6, "extra space after repeated key");
+        var flat = Layout.engrave(nativeScore(passage.formatted(-1)), 72).anchors();
+        check(Math.abs(flat.get(4).x() - plain.get(4).x() - 1.6) < 1e-6, "extra space after repeated flat");
+        check(Math.abs(keyed.get(4).x() - flat.get(4).x() - .09) < 1e-6, "wider sharp at system opening");
+        var pair = Layout.engrave(nativeScore(passage.formatted(-2)), 72).ink().stream()
+                .filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() == 0xe260 && !g.noteAccidental()).toList();
+        check(pair.size() == 4 && Math.abs(pair.get(1).x() - pair.get(0).x() - 1.11) < 1e-6,
+                "flat columns keep separate bowls");
         check(keyed.get(4).top() > keyed.get(3).top(), "keep written line break after key");
     }
 
