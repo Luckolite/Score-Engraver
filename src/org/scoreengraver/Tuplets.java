@@ -102,7 +102,7 @@ final class Tuplets {
     }
 
     void accept(Element note, Event event) {
-        for (Element notation : children(note, "notations")) {
+        for (Element notation : printedNotations(note)) {
             for (Element tuplet : children(notation, "tuplet")) {
                 String id = tuplet.getAttribute("number");
                 Key key = new Key(event.voice(), id.isEmpty() ? "1" : id);

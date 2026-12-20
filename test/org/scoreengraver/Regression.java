@@ -17,6 +17,30 @@ public final class Regression {
         return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
     }
 
+    private static void hiddenNotations() throws Exception {
+        String note = """
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>
+                <type>eighth</type><time-modification><actual-notes>3</actual-notes>
+                <normal-notes>2</normal-notes></time-modification>%s
+                <notations><articulations><tenuto/></articulations></notations></note>
+                """;
+        String group = """
+                <notations print-object="no"><slur type="%1$s"/><tuplet type="%1$s"/>
+                <articulations><accent/><breath-mark/></articulations>
+                <technical><fingering>2</fingering></technical><arpeggiate/></notations>
+                """;
+        String bar = "<measure><attributes><divisions>3</divisions></attributes>%s</measure>";
+        var control = parse(bar.formatted(note.formatted("").repeat(3))).staves().get(0).get(0);
+        String notes = note.formatted(group.formatted("start")) + note.formatted("")
+                + note.formatted(group.formatted("stop"));
+        var hidden = parse(bar.formatted(notes)).staves().get(0).get(0);
+        check(!control.events().get(0).marks().isEmpty() && hidden.equals(control),
+                "hidden notation must leave timing and visible sibling marks intact");
+        var visible = parse(bar.formatted(notes.replace("print-object=\"no\"", ""))).staves().get(0).get(0);
+        check(!visible.tuplets().isEmpty() && !visible.directions().isEmpty()
+                && !visible.events().equals(control.events()), "visible notation control");
+    }
+
     private static void phraseBreaks() throws Exception {
         String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
         String bar = "<measure>" + note.repeat(4) + "</measure>";
@@ -1433,6 +1457,7 @@ public final class Regression {
         HeadParenthesesTest.run();
         BeamShapeTest.run();
         BeamedRestTest.run();
+        hiddenNotations();
         phraseBreaks();
         keepMeasures();
         letRing();

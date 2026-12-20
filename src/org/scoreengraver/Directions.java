@@ -91,7 +91,7 @@ final class Directions {
     static void note(Element note, Event event, List<Direction> result, int eventIndex) {
         Time time = event.onset();
         int start = result.size();
-        for (Element notation : children(note, "notations")) {
+        for (Element notation : printedNotations(note)) {
             for (Element group : children(notation, "articulations")) {
                 for (Element item : children(group, null)) {
                     if ((item.getTagName().equals("breath-mark") || item.getTagName().equals("caesura"))
@@ -109,6 +109,10 @@ final class Directions {
                 for (Element mark : children(group, null)) {
                     if ("no".equals(mark.getAttribute("print-object"))) continue;
                     switch (mark.getTagName()) {
+                        case "string" -> {
+                            if (!has(group, "fret")) Fingering.stringNumber(mark.getTextContent(),
+                                    mark.getAttribute("placement"), time, result);
+                        }
                         case "fingering", "pluck" -> Fingering.musicXml(mark, time, result, start);
                         default -> StringTechnique.musicXml(mark, time, result, start);
                     }
@@ -139,7 +143,11 @@ final class Directions {
             case "Marker", "Jump" -> Navigation.nativeItem(item, below(JUMP, placement), result);
             case "Breath" -> result.add(new Direction(time, BREATH, text(item, "symbol"),
                     placement.equals("below") || placement.equals("down")));
-            case "Fingering" -> add(result, time, FINGERING, richText(item), placement);
+            case "Fingering" -> {
+                if (text(item, "style").equals("string_number"))
+                    Fingering.stringNumber(richText(item), placement, time, result);
+                else add(result, time, FINGERING, richText(item), placement);
+            }
             case "Ornament", "Fermata", "Articulation" -> {
                 String subtype = text(item, "subtype");
                 if (subtype.equals("ornamentTrill")) {

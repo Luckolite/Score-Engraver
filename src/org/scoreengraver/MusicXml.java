@@ -358,7 +358,7 @@ public final class MusicXml {
         Bend bend = null;
         List<Endpoint> endpoints = new ArrayList<>();
         boolean slash = children(e, "grace").stream().anyMatch(g -> "yes".equals(g.getAttribute("slash")));
-        for (Element notation : children(e, "notations"))
+        for (Element notation : printedNotations(e))
             for (Element group : children(notation, null)) {
                 if (group.getTagName().equals("arpeggiate") || group.getTagName().equals("non-arpeggiate")) {
                     if ("no".equals(group.getAttribute("print-object"))) continue;

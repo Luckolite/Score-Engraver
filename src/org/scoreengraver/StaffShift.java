@@ -19,7 +19,7 @@ final class StaffShift {
 
     private static Ink shift(Ink op, double dx, double dy) {
         if (op instanceof Scaled s) return new Scaled(s.x() + dx, s.y() + dy, s.factor(), s.parts());
-        if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame());
+        if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame(), d.stacks());
         if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx, r.centerY() + dy);
         if (op instanceof BendStroke b)
             return new BendStroke(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.label(), b.shape());
@@ -36,7 +36,7 @@ final class StaffShift {
         if (op instanceof Beam b)
             return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke());
         if (op instanceof TabNumber t) return new TabNumber(t.x() + dx, t.y() + dy, t.fret(), t.parentheses());
-        if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading());
+        if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading(), l.stacks());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,
                     c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm(), c.explicitRightArm());

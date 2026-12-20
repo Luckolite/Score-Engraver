@@ -356,7 +356,7 @@ final class MuseScore {
                     int key = number(item, "concertKey", number(item, "accidental", 0));
                     // Equal written and concert signatures omit actualKey, even for a transposing part.
                     int written = interval(cursor).chromatic() == 0 ? key : number(item, "actualKey", key);
-                    track.key(cursor, KeySignature.nativeScore(written, keyNaturals));
+                    track.key(cursor, KeySignature.nativeScore(written, keyNaturals, item));
                 }
             }
         }

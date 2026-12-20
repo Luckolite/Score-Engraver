@@ -221,12 +221,17 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
-                            FretDiagram diagram, Extension extension, MetricModulation modulation) {
+                            FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks) {
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, List.of());
+        }
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension) {
             this(time, mark, content, below, style, eventIndex, diagram, extension, null);
         }
         public Direction {
+            stacks = DegreeStack.checked(content.value(), stacks);
             if ((mark == Mark.EXTENSION) != (extension != null))
                 throw new IllegalArgumentException("Expected extension metadata only for extension marks");
         }
@@ -240,7 +245,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
         public String value() { return content.value(); }
         Direction attached(int index) {
-            return new Direction(time, mark, content, below, style, index, diagram, extension, modulation);
+            return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);

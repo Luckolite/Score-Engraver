@@ -12,10 +12,11 @@ final class DiagramPainter {
         FretDiagram frame = box.frame();
         double left = box.x() - frame.gridWidth() / 2;
         double right = left + frame.gridWidth();
-        double top = box.top() + frame.gridTop(box.name());
+        double padding = DegreeStack.padding(box.stacks());
+        double top = box.top() + frame.gridTop(box.name()) + 2 * padding;
         double bottom = top + frame.gridHeight();
         if (!box.name().isBlank())
-            HarmonyLayout.draw(pen, box.name(), box.x(), box.top() + HarmonyLayout.ASCENT, Align.CENTER);
+            HarmonyLayout.draw(pen, box.name(), box.x(), box.top() + HarmonyLayout.ASCENT + padding, Align.CENTER, box.stacks());
         // Rotate only the fretboard. Chord names, position numbers and fingers stay upright.
         if (frame.horizontal()) {
             pen.rotate(left, bottom, -Math.PI / 2);

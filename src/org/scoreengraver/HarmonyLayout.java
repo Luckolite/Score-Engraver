@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,12 +25,33 @@ final class HarmonyLayout {
     private static final Type ALTER = new Type(Face.SANS, 1.85, false, false);
     private static final Type QUALITY = new Type(Face.SANS, 1.96, false, false);
     private static final Type EXTENSION = new Type(Face.SANS, 1.55, false, false);
-
+    private static final Type DEGREE = new Type(Face.SANS, 1.32, false, false);
     private static final Type FIGURE = new Type(Face.SANS, 1.18, false, false);
 
     private record Run(String text, Type type, double x, double lift) {}
+    private record Frame(DegreeStack.Frame style, double left, double right, double half) {
+        void draw(Drawing pen, double x, double y) {
+            for (int side = 1; side >= -1; side -= 2) {
+                double at = x + (side > 0 ? left : right);
+                pen.begin("DegreeFrame", .105, false, false);
+                if (style == DegreeStack.Frame.ROUND) {
+                    pen.move(at + side * .36, y - half);
+                    pen.cubic(at - side * .12, y - half * .52, at - side * .12, y + half * .52,
+                            at + side * .36, y + half);
+                } else {
+                    pen.move(at + side * .28, y - half);
+                    pen.line(at, y - half);
+                    pen.line(at, y + half);
+                    pen.line(at + side * .28, y + half);
+                }
+                pen.end();
+            }
+        }
+    }
+
     private static final class Line {
         final ArrayList<Run> runs;
+        ArrayList<Frame> frames;
         double width;
 
         Line(boolean painting) {
@@ -71,7 +93,32 @@ final class HarmonyLayout {
             return true;
         }
 
+        void stack(DegreeStack column) {
+            boolean framed = column.frame() != DegreeStack.Frame.NONE;
+            double left = width + .14;
+            double start = left + (framed ? .43 : 0);
+            double right = start;
+            double half = column.degrees().size() * .62;
+            double lift = .8 + half - 1.08;
+            for (String degree : column.degrees()) {
+                width = start;
+                add(degree, DEGREE, lift);
+                right = Math.max(right, width);
+                lift -= 1.24;
+            }
+            if (framed && runs != null) {
+                if (frames == null) frames = new ArrayList<>();
+                frames.add(new Frame(column.frame(), left, right + .43, half));
+            }
+            width = right + (framed ? .57 : .14);
+        }
+
         void chord(String name) {
+            if (name.isEmpty()) return;
+            if (name.startsWith("/") && CHORD.matcher(name.substring(1)).matches()) {
+                slash();
+                name = name.substring(1);
+            }
             var chord = CHORD.matcher(name);
             if (!chord.matches()) {
                 if (roman(name)) return;
@@ -111,26 +158,37 @@ final class HarmonyLayout {
         };
     }
 
-    private static Line layout(String name, boolean painting) {
-        var line = new Line(painting);
+    private static void groups(Line line, String name) {
         int offset = 0;
         for (int at; (at = name.indexOf(" | ", offset)) >= 0; offset = at + 3) {
             line.chord(name.substring(offset, at));
             line.add(" | ", ROOT, 0);
         }
         line.chord(name.substring(offset));
+    }
+
+    private static Line layout(String name, boolean painting, List<DegreeStack> stacks) {
+        var line = new Line(painting);
+        int offset = 0;
+        for (DegreeStack stack : stacks) {
+            groups(line, name.substring(offset, stack.start()));
+            line.stack(stack);
+            offset = stack.end();
+        }
+        groups(line, name.substring(offset));
         return line;
     }
 
-    static double width(String name) { return layout(name, false).width; }
+    static double width(String name, List<DegreeStack> stacks) { return layout(name, false, stacks).width; }
 
-    static void draw(Drawing pen, String name, double x, double y, Align align) {
-        var line = layout(name, true);
+    static void draw(Drawing pen, String name, double x, double y, Align align, List<DegreeStack> stacks) {
+        var line = layout(name, true, stacks);
         double left = switch (align) {
             case CENTER -> x - line.width / 2;
             case RIGHT -> x - line.width;
             case LEFT -> x;
         };
+        if (line.frames != null) for (var frame : line.frames) frame.draw(pen, left, y - .8);
         for (Run run : line.runs)
             pen.text(run.text, left + run.x, y - run.lift, Align.LEFT, run.type, false);
     }

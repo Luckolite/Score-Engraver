@@ -2,7 +2,6 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.StringJoiner;
 import java.util.TreeMap;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
@@ -69,45 +68,53 @@ final class Harmony {
             diagram = DiagramReader.nativeItem(item, defaults);
             var chords = children(item, "Harmony");
             if (chords.isEmpty() || "0".equals(text(chords.get(0), "visible"))) {
-                add(result, time, "", "", "", below, diagram);
+                add(result, time, "", below, diagram, List.of());
                 return;
             }
             item = chords.get(0);
         }
         var nested = children(item, "harmonyInfo");
         Element info = nested.isEmpty() ? item : nested.get(0);
-        add(result, time, nativePitch(info, "root"), text(info, "name"), nativePitch(info, "bass"),
-                below, diagram);
+        String bass = nativePitch(info, "bass");
+        String value = nativePitch(info, "root") + text(info, "name") + (bass.isEmpty() ? "" : "/" + bass);
+        add(result, time, value, below, diagram, List.of());
     }
 
     static void musicXml(Element item, Time cursor, int divisions, List<Direction> result) {
         if ("no".equals(item.getAttribute("print-object"))) return;
         Time time = cursor.plus(new Time(number(item, "offset", 0), divisions));
         // Each root starts a separate harmony-chord group with its own degrees and bass.
-        var groups = new ArrayList<String>();
-        boolean functions = true;
+        var groups = new StringBuilder();
+        var columns = new ArrayList<DegreeStack>();
         var items = children(item, null);
-        int start = 0;
-        for (int i = 1; i <= items.size(); i++) {
-            if (i == items.size() || switch (items.get(i).getTagName()) {
-                case "root", "numeral", "function" -> true;
-                default -> false;
-            }) {
-                var root = items.get(start);
-                String pitch = xmlPitch(root);
-                boolean roman = !root.getTagName().equals("root") && RomanHarmony.root(pitch);
-                functions &= roman;
-                groups.add(chord(items.subList(start, i), pitch, roman));
-                start = i;
+        record Group(int start, String pitch, boolean roman) {}
+        var roots = new ArrayList<Group>();
+        boolean functions = true;
+        for (int i = 0; i < items.size(); i++) {
+            Element root = items.get(i);
+            switch (root.getTagName()) {
+                case "root", "numeral", "function" -> {
+                    String pitch = xmlPitch(root);
+                    boolean roman = !root.getTagName().equals("root") && RomanHarmony.root(pitch);
+                    roots.add(new Group(i, pitch, roman));
+                    functions &= roman;
+                }
             }
+        }
+        for (int i = 0; i < roots.size(); i++) {
+            Group root = roots.get(i);
+            int end = i + 1 < roots.size() ? roots.get(i + 1).start() : items.size();
+            if (i > 0) groups.append(functions ? "/" : " | ");
+            groups.append(chord(items.subList(root.start(), end), root.pitch(), root.roman(), columns, groups.length()));
         }
         var frames = children(item, "frame");
         FretDiagram diagram = frames.isEmpty() || "no".equals(item.getAttribute("print-frame"))
                 ? null : DiagramReader.musicXml(frames.get(0));
-        add(result, time, String.join(functions ? "/" : " | ", groups), "", "", "below".equals(item.getAttribute("placement")), diagram);
+        add(result, time, groups.toString(), "below".equals(item.getAttribute("placement")), diagram, columns);
     }
 
-    private static String chord(List<Element> group, String pitchName, boolean roman) {
+    private static String chord(List<Element> group, String pitchName, boolean roman,
+                                List<DegreeStack> columns, int offset) {
         Element root = group.get(0), kind = null, inversion = null, bass = null;
         var degrees = new ArrayList<Element>();
         for (Element item : group) {
@@ -129,13 +136,18 @@ final class Harmony {
         StringBuilder label = new StringBuilder(pitchName).append(suffix);
         boolean round = "yes".equals(kind.getAttribute("parentheses-degrees"));
         boolean square = "yes".equals(kind.getAttribute("bracket-degrees"));
-        var marks = new StringJoiner(round || square ? "," : "");
-        for (Element degree : degrees)
-            if (!"no".equals(degree.getAttribute("print-object"))) marks.add(degreeLabel(degree));
-        if (marks.length() > 0) {
+        var rows = degrees.stream().filter(e -> !"no".equals(e.getAttribute("print-object")))
+                .map(Harmony::degreeLabel).filter(s -> !s.isEmpty()).toList();
+        String marks = String.join(round || square ? "," : "", rows);
+        if (!marks.isEmpty()) {
+            int start = label.length();
             if (round) label.append('(').append(marks).append(')');
             else if (square) label.append('[').append(marks).append(']');
             else label.append(marks);
+            if (rows.size() > 1 && "yes".equals(kind.getAttribute("stack-degrees"))) {
+                var frame = round ? DegreeStack.Frame.ROUND : square ? DegreeStack.Frame.SQUARE : DegreeStack.Frame.NONE;
+                columns.add(new DegreeStack(offset + start, offset + label.length(), rows, frame));
+            }
         }
         if (inversion != null && inversion.hasAttribute("text")) label.append(inversion.getAttribute("text"));
         if (bass != null) {
@@ -237,11 +249,11 @@ final class Harmony {
         return symbol + display(kind, extension);
     }
 
-    private static void add(List<Direction> result, Time time, String root, String suffix,
-                            String bass, boolean below, FretDiagram diagram) {
-        String value = root + suffix + (bass.isEmpty() ? "" : "/" + bass);
+    private static void add(List<Direction> result, Time time, String value, boolean below,
+                            FretDiagram diagram, List<DegreeStack> columns) {
         if (!value.isBlank() || diagram != null)
-            result.add(new Direction(time, Mark.HARMONY, value, below, TextStyle.standard(Mark.HARMONY), -1, diagram));
+            result.add(new Direction(time, Mark.HARMONY, new StyledText(value), below,
+                    TextStyle.standard(Mark.HARMONY), -1, diagram, null, null, columns));
     }
 
     private static String quality(String kind) {

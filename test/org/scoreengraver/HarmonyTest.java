@@ -98,6 +98,7 @@ public final class HarmonyTest {
                 || Math.abs(Double.parseDouble(label.getAttribute("x")) + frame.halfWidth(name) - diagram.x()) > 1e-6)
             throw new AssertionError("Fret diagram chord centering");
         roman();
+        DegreeStackTest.main(args);
         System.out.println("Harmony checks passed");
     }
 

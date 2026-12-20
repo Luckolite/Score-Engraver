@@ -88,6 +88,7 @@
         <notations>
           <technical>
             <pluck>p</pluck>
+            <string placement="below">2</string>
           </technical>
         </notations>
       </note>
@@ -127,6 +128,8 @@
         <notations>
           <technical>
             <pluck>a</pluck>
+            <string>1</string>
+            <fret>0</fret>
           </technical>
         </notations>
       </note>

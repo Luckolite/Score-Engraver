@@ -44,7 +44,12 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return Math.max(y, endY) + (!label.isEmpty() && endY > y ? 1.65 : .1);
         }
     }
-    public record Diagram(double x, double top, String name, FretDiagram frame) implements Ink {}
+    public record Diagram(double x, double top, String name, FretDiagram frame, List<DegreeStack> stacks) implements Ink {
+        public Diagram { stacks = DegreeStack.checked(name, stacks); }
+        public Diagram(double x, double top, String name, FretDiagram frame) {
+            this(x, top, name, frame, List.of());
+        }
+    }
     public record MultiRest(int count, double left, double right, double centerY) implements Ink {}
     public record Slide(double x, double y, double endX, double endY, Score.SlideStyle style) implements Ink {
         public Slide(double x, double y, double endX, double endY) {
@@ -114,8 +119,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end) implements Ink {}
     /** Soft wrapping keeps the source text intact for selection and accessibility. */
     public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
-                        List<StyledText> rows, double leading) implements Ink {
+                        List<StyledText> rows, double leading, List<DegreeStack> stacks) implements Ink {
+        public Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
+                     List<StyledText> rows, double leading) {
+            this(mark, content, x, y, style, rows, leading, List.of());
+        }
         public Label {
+            stacks = DegreeStack.checked(content.value(), stacks);
             rows = List.copyOf(rows);
             if (!rows.isEmpty() && !(leading > 0 && Double.isFinite(leading)))
                 throw new IllegalArgumentException("Wrapped text needs positive line spacing");

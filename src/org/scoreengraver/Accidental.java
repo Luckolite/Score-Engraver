@@ -41,18 +41,25 @@ public record Accidental(String name, Display display, double centOffset) {
             "accidentalQuarterToneSharpStein", new Accidental("quarter-sharp", Display.PLAIN, 50),
             "accidentalThreeQuarterTonesSharpStein", new Accidental("three-quarters-sharp", Display.PLAIN, 150));
 
+    static int nativeAlteration(String subtype) {
+        var micro = MICROTONES.get(subtype);
+        if (micro != null) return (int) (micro.centOffset / 50);
+        return switch (subtype) {
+            case "accidentalFlat", "flat" -> -2;
+            case "accidentalSharp", "sharp" -> 2;
+            case "accidentalDoubleFlat", "double flat" -> -4;
+            case "accidentalDoubleSharp", "double sharp" -> 4;
+            case "accidentalNatural", "natural" -> 0;
+            default -> Integer.MIN_VALUE;
+        };
+    }
+
     static Accidental nativeNote(Element note) {
         for (var item : children(note, "Accidental")) {
             String subtype = text(item, "subtype");
             var micro = MICROTONES.get(subtype);
-            String name = micro != null ? micro.name : switch (subtype) {
-                case "accidentalSharp", "sharp" -> "sharp";
-                case "accidentalFlat", "flat" -> "flat";
-                case "accidentalNatural", "natural" -> "natural";
-                case "accidentalDoubleSharp", "double sharp" -> "double-sharp";
-                case "accidentalDoubleFlat", "double flat" -> "flat-flat";
-                default -> "";
-            };
+            int pitch = nativeAlteration(subtype);
+            String name = pitch == Integer.MIN_VALUE ? "" : Accidentals.sign(pitch);
             Display display = switch (text(item, "bracket")) {
                 case "1", "parenthesis" -> Display.ROUND;
                 case "2", "bracket" -> Display.SQUARE;
@@ -69,7 +76,7 @@ public record Accidental(String name, Display display, double centOffset) {
         return NONE;
     }
 
-    private int code() {
+    int code() {
         return switch (name) {
             case "quarter-flat" -> 0xe280;
             case "three-quarters-flat" -> 0xe281;

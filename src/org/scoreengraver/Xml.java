@@ -33,6 +33,12 @@ final class Xml {
         return found;
     }
 
+    static List<Element> printedNotations(Element note) {
+        var groups = children(note, "notations");
+        groups.removeIf(group -> "no".equals(group.getAttribute("print-object")));
+        return groups;
+    }
+
     static boolean has(Element e, String tag) { return !children(e, tag).isEmpty(); }
 
     static String text(Element e, String tag) {

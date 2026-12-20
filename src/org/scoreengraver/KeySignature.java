@@ -1,31 +1,48 @@
 package org.scoreengraver;
 
+import java.util.List;
 import java.util.Objects;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** Tonal key and the notation requested when entering it. */
-public record KeySignature(int fifths, Naturals naturals, Integer cancelled) {
+public record KeySignature(int fifths, Naturals naturals, Integer cancelled, List<KeyStep> steps) {
     public enum Naturals { DEFAULT, BEFORE, AFTER, BEFORE_BARLINE }
 
     public KeySignature(int fifths) { this(fifths, Naturals.DEFAULT, null); }
 
+    public KeySignature(int fifths, Naturals naturals, Integer cancelled) {
+        this(fifths, naturals, cancelled, List.of());
+    }
+
+    boolean sameKey(KeySignature other) {
+        return this == other || other != null && fifths == other.fifths && steps.equals(other.steps);
+    }
+
     public KeySignature {
+        steps = List.copyOf(steps);
         Objects.requireNonNull(naturals);
         if (fifths < -7 || fifths > 7 || cancelled != null && (cancelled < -7 || cancelled > 7))
             throw new IllegalArgumentException("Unsupported key signature");
     }
 
     static KeySignature nativeScore(int fifths, int style) {
+        return nativeScore(fifths, style, null);
+    }
+
+    static KeySignature nativeScore(int fifths, int style, Element item) {
         var mode = switch (style) {
             case 1 -> Naturals.BEFORE;
             case 2 -> Naturals.AFTER;
             default -> Naturals.DEFAULT;
         };
+        if (item != null && has(item, "CustDef"))
+            return new KeySignature(0, mode, null, KeyStep.nativeScore(item, fifths));
         return new KeySignature(fifths, mode, null);
     }
 
     static KeySignature musicXml(Element key) {
+        if (has(key, "key-step")) return new KeySignature(0, Naturals.DEFAULT, null, KeyStep.musicXml(key));
         int fifths = number(key, "fifths", 0);
         for (Element cancel : children(key, "cancel")) {
             var mode = switch (cancel.getAttribute("location")) {

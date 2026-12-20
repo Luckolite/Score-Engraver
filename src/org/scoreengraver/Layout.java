@@ -575,7 +575,7 @@ public final class Layout {
                 if (!bar.signatures().containsKey(time)) continue;
                 Signatures change = inline(bar, time);
                 if (change.current().clef().equals(change.previous().clef())
-                        || change.current().fifths() != change.previous().fifths()
+                        || !change.current().key().sameKey(change.previous().key())
                         || !change.current().meter().equals(change.previous().meter())) {
                     width = 0;
                     break;

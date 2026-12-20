@@ -173,13 +173,13 @@ final class Expressions {
                         continue;
                     }
                     if (d.diagram() != null) {
-                        double half = d.diagram().halfWidth(d.value());
+                        double half = d.diagram().halfWidth(d.value(), d.stacks());
                         double center = Math.max(left + half, Math.min(item.x, right - half));
                         double limit = edge(ranges, center - half, center + half, d.below(), top, height);
-                        double size = d.diagram().height(d.value());
+                        double size = d.diagram().height(d.value()) + 2 * DegreeStack.padding(d.stacks());
                         double y = d.below() ? Math.max(limit, harmonyBottom) + .8
                                 : Math.min(limit, harmonyTop) - .8 - size;
-                        ink.add(new Diagram(center, y, d.value(), d.diagram()));
+                        ink.add(new Diagram(center, y, d.value(), d.diagram(), d.stacks()));
                         ranges.add(new Range(center - half, center + half, y, y + size));
                         continue;
                     }
@@ -229,19 +229,21 @@ final class Expressions {
                     double span = (lines.size() - 1) * leading;
                     double y = d.below() ? edge + Math.max(2.05, Math.max(.8 * size, beatHeight) + .4)
                             : edge - Math.max(1, .25 * size + .35) - span;
+                    double padding = DegreeStack.padding(d.stacks());
+                    y += d.below() ? padding : -padding;
                     if (!rows.isEmpty()) {
                         ink.add(new Label(d.mark(), d.content(), x, y, d.style(), lines, leading));
                     } else {
                         for (int i = 0; i < lines.size(); i++)
                             if (!lines.get(i).value().isBlank())
-                                ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style()));
+                                ink.add(new Label(d.mark(), lines.get(i), x, y + i * leading, d.style(), List.of(), 0, d.stacks()));
                     }
                     double ascent = switch (d.mark()) {
                         case TEMPO -> 2.75;
                         case HARMONY -> HarmonyLayout.ASCENT;
                         default -> Math.max(1.65, .8 * size);
                     };
-                    ranges.add(new Range(x - .25, x + width + .25, y - Math.max(ascent, beatHeight), y + span + Math.max(.65, .25 * size)));
+                    ranges.add(new Range(x - .25, x + width + .25, y - padding - Math.max(ascent, beatHeight), y + padding + span + Math.max(.65, .25 * size)));
                 }
             }
         }
@@ -313,7 +315,7 @@ final class Expressions {
         if (!line.runs().isEmpty()) return line.width(d.style().size());
         int length = line.value().length();
         return switch (d.mark()) {
-            case HARMONY -> HarmonyLayout.width(line.value());
+            case HARMONY -> HarmonyLayout.width(line.value(), d.stacks());
             case TEMPO -> 1.1 * length;
             case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> line.width(textSize(d));
             default -> .86 * length;

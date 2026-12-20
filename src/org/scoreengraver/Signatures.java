@@ -15,7 +15,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     static Signatures opening(List<Bar> bars, int index, boolean system) {
         Bar b = bars.get(index);
         Signature prior = index == 0 ? null : bars.get(index - 1).closing();
-        if (system && prior != null && b.courtesy().key() && prior.fifths() != b.opening().fifths()) {
+        if (system && prior != null && b.courtesy().key() && !prior.key().sameKey(b.opening().key())) {
             // Cancellation naturals already appeared at the previous line end.
             prior = new Signature(prior.clef(), b.opening().key(), prior.meter());
         }
@@ -111,10 +111,20 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private boolean meter() {
         return !current.meter().hidden() && (previous == null || !current.meter().equals(previous.meter()));
     }
-    private boolean key() { return !tab && !current.clef().percussion() && (system || previous == null || current.fifths() != previous.fifths()); }
+    private boolean key() {
+        return !tab && !current.clef().percussion()
+                && (system || previous == null || !current.key().sameKey(previous.key()));
+    }
 
     private int cancellations() {
         if (previous == null || !key()) return 0;
+        if (!current.key().steps().isEmpty()) return 0;
+        if (!previous.key().steps().isEmpty() && current.key().cancelled() == null) {
+            if (current.fifths() != 0) return 0;
+            int count = 0;
+            for (KeyStep mark : previous.key().steps()) if (mark.quarterSteps() != 0) count++;
+            return count;
+        }
         return current.key().cancellationCount(previous.fifths());
     }
 
@@ -151,7 +161,12 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return meter() || keyWidth() > 0 ? .8 : 1.1;
     }
 
-    private double keyWidth() { return key() ? KEY_SLOT * (cancellations() + Math.abs(current.fifths())) : 0; }
+    private double keyWidth() {
+        if (!key()) return 0;
+        double width = KEY_SLOT * (cancellations() + Math.abs(current.fifths()));
+        for (KeyStep mark : current.key().steps()) width += mark.width();
+        return width;
+    }
     private double meterWidth() {
         return meter() ? MeterLayout.width(current.meter()) : 0;
     }
@@ -187,6 +202,14 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         int count = cancellations();
         if (count == 0) return x;
         Integer explicit = current.key().cancelled();
+        if (explicit == null && !previous.key().steps().isEmpty()) {
+            for (KeyStep mark : previous.key().steps()) {
+                if (mark.quarterSteps() == 0) continue;
+                drawMark(ink, 0xe261, x, top, mark);
+                x += KEY_SLOT;
+            }
+            return x;
+        }
         int old = explicit == null ? previous.fifths() : explicit;
         for (int i = Math.abs(old) - count; i < Math.abs(old); i++) {
             ink.add(new Glyph(0xe261, x, top + keyHeight(current.clef(), old, i), 1));
@@ -203,7 +226,29 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             ink.add(new Glyph(code, x, top + keyHeight(current.clef(), current.fifths(), i), 1));
             x += step;
         }
+        for (KeyStep mark : current.key().steps()) {
+            drawMark(ink, mark.glyph(), x, top, mark);
+            x += mark.width();
+        }
         return x;
+    }
+
+    private void drawMark(List<Ink> ink, int glyph, double x, double top, KeyStep mark) {
+        double y = keyHeight(mark);
+        double end = x + Accidental.advance(glyph) + .3;
+        for (int line = -1; line >= y; line--)
+            ink.add(new Line(x - .3, top + line, end, top + line, .16));
+        for (int line = 5; line <= y; line++)
+            ink.add(new Line(x - .3, top + line, end, top + line, .16));
+        ink.add(new Glyph(glyph, x, top + y, 1));
+    }
+
+    private double keyHeight(KeyStep mark) {
+        if (mark.octave() != null)
+            return 4 - (mark.octave() * 7 + mark.degree() - current.clef().bottomStep()) * .5;
+        int index = mark.quarterSteps() < 0 ? 6 - mark.degree() : mark.degree() - 3;
+        return keyHeight(current.clef(), mark.quarterSteps() < 0 ? -1 : 1, Math.floorMod(2 * index, 7))
+                + 3.5 * mark.octaveShift();
     }
 
     private double meterInset() {

@@ -55,7 +55,7 @@ final class Accidentals {
     }
 
     static List<Event> resolve(List<Event> events, NavigableMap<Time, Signature> signatures) {
-        int fifths = Integer.MIN_VALUE;
+        KeySignature active = null;
         int[] defaults = new int[7];
         var timeline = signatures.entrySet().iterator();
         var next = timeline.next();
@@ -74,13 +74,15 @@ final class Accidentals {
         for (int start = 0; start < count;) {
             Event e = ordered[indices[start]];
             while (next != null && next.getKey().compareTo(e.onset()) <= 0) {
-                int key = next.getValue().fifths();
-                if (key != fifths) {
-                    fifths = key;
+                KeySignature incoming = next.getValue().key();
+                if (!incoming.sameKey(active)) {
+                    active = incoming;
+                    int key = active.fifths();
                     changes.clear();
                     Arrays.fill(defaults, 0);
                     for (int i = 0; i < Math.abs(key); i++)
-                        defaults[Math.floorMod(key > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = Integer.signum(key);
+                        defaults[Math.floorMod(key > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = 2 * Integer.signum(key);
+                    for (KeyStep mark : active.steps()) defaults[mark.degree()] = mark.quarterSteps();
                 }
                 next = timeline.hasNext() ? timeline.next() : null;
             }
@@ -92,7 +94,7 @@ final class Accidentals {
                 Event other = ordered[indices[end++]];
                 split |= other.alteration() != e.alteration() || other.writtenAlteration() != e.writtenAlteration();
             }
-            int key = 2 * defaults[Math.floorMod(e.step(), 7)];
+            int key = defaults[Math.floorMod(e.step(), 7)];
             int previous = changes.getOrDefault(e.step(), key);
             boolean attacked = false;
             boolean assigned = false;
@@ -115,7 +117,7 @@ final class Accidentals {
         return List.of(ordered);
     }
 
-    private static String sign(int pitch) {
+    static String sign(int pitch) {
         return switch (pitch) {
             case -6 -> "triple-flat";
             case -4 -> "flat-flat";

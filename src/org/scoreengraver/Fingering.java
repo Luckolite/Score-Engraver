@@ -11,6 +11,16 @@ import static org.scoreengraver.Score.*;
 final class Fingering {
     private Fingering() {}
 
+    private static final TextStyle STRING = new TextStyle(false, false, 1.6,
+            new Enclosure(Enclosure.Shape.CIRCLE, .08, .1, 0));
+
+    static void stringNumber(String text, String placement, Time time, List<Direction> out) {
+        String value = text.strip();
+        if (value.isEmpty()) return;
+        boolean below = placement.equals("below") || placement.equals("down");
+        out.add(new Direction(time, Mark.FINGERING, value, below, STRING));
+    }
+
     static void musicXml(Element mark, Time time, List<Direction> out, int start) {
         String value = mark.getTextContent().strip();
         if (value.isEmpty()) return;
@@ -22,7 +32,8 @@ final class Fingering {
             // one on a different chord member or a grace at the same beat.
             for (int i = out.size() - 1; i >= start; i--) {
                 Direction before = out.get(i);
-                if (before.mark() != Mark.FINGERING || !side.isBlank() && before.below() != lower) continue;
+                if (before.mark() != Mark.FINGERING || before.style().enclosure().visible()
+                        || !side.isBlank() && before.below() != lower) continue;
                 lower = before.below();
                 value = before.value() + (lower ? "‿" : "⁀") + value;
                 out.set(i, new Direction(time, Mark.FINGERING, value, lower));
@@ -76,6 +87,16 @@ final class Fingering {
     }
 
     static boolean place(List<Ink> ink, List<Range> ranges, Direction d, double center, double top, double height) {
+        if (d.style().enclosure().visible()) {
+            var frame = TextFrame.measure(d.content(), d.style());
+            double radius = d.style().enclosure().stroke() / 2;
+            double x = center - frame.width() / 2;
+            double limit = edge(ranges, x - radius, x + frame.width() + radius, d.below(), top, height);
+            double y = d.below() ? limit + .42 + radius : limit - .42 - radius - frame.height();
+            ink.add(new Label(Mark.FINGERING, d.content(), x, y + frame.ascent(), d.style()));
+            ranges.add(new Range(x - radius, x + frame.width() + radius, y - radius, y + frame.height() + radius));
+            return true;
+        }
         Run run = shape(d.value());
         if (run == null || !d.content().runs().isEmpty() || d.style().hasExplicitAppearance()) return false;
         double x = center - run.width / 2;

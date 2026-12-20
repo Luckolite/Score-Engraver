@@ -42,8 +42,9 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         return Math.max(markers, number);
     }
 
-    double halfWidth(String name) {
-        return Math.max(gridWidth() / 2 + sideBearing(), HarmonyLayout.width(name) / 2);
+    double halfWidth(String name) { return halfWidth(name, List.of()); }
+    double halfWidth(String name, List<DegreeStack> stacks) {
+        return Math.max(gridWidth() / 2 + sideBearing(), HarmonyLayout.width(name, stacks) / 2);
     }
     double gridTop(String name) { return (name.isBlank() ? 0 : 2.5) + (horizontal ? .5 : 1.2); }
     double height(String name) {

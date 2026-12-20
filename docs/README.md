@@ -359,6 +359,9 @@ and `Svg.render(scene, font)`.
   [Key changes](../examples/key-changes.musicxml) respect native keySigNaturals
   and MusicXML cancel placement on either side of the new key or before
   the barline. By default, a change to no sharps or flats prints naturals.
+  [Custom keys](../examples/custom-keys.musicxml) preserve each sign and
+  its written octave. The accidental applies to that note name in every
+  octave until the next key change.
 * LyricLayout carries syllables, word hyphens and sustained syllables across
   systems. Underlay tracks each staff, voice, verse and side of the staff
   separately. Chord diagrams have their own rows. During line breaking and
@@ -523,14 +526,19 @@ and `Svg.render(scene, font)`.
   [Chord symbols](../examples/chord-symbols.musicxml) share spacing between
   the staff and fret diagrams. HarmonyLayout raises accidentals and extensions
   while keeping the root and slash bass aligned. Multiple groups appear side
-  by side. Unrecognized names keep their original text.
+  by side. [Stacked degrees](../examples/stacked-degrees.musicxml) can use
+  parentheses or brackets. The scene retains the chord text and the ranges
+  that form each stack. Unrecognized names keep their original text.
   [Functional harmony](../examples/functional-harmony.musicxml) prints
   explicit Roman functions such as V7/ii with stacked inversion figures.
   Local numeral-key annotations remain unsupported.
 * [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as
   searchable PDF text. Music symbols show plucking fingers, substitutions
   and alternate choices. These groups retain their label in the scene but
-  print as outlines without a PDF text layer.
+  print as outlines without a PDF text layer. Standalone string numbers
+  appear in circles. A string paired with a fret supplies tablature instead.
+  MusicXML notation groups with print-object="no" leave sibling groups
+  and note durations intact.
 * [StringTechnique](../examples/string-techniques.musicxml) uses the music
   font for bowing, harmonics, thumb position, snap pizzicato and stopped
   notes. An open string and a harmonic on the same note can share a circle.

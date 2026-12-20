@@ -44,7 +44,7 @@ final class Underlay {
         }
 
         void diagram(Column column, int staff, Direction direction, double factor) {
-            add(column, new Row(staff, null, direction.below()), direction.diagram().halfWidth(direction.value()) * factor, false);
+            add(column, new Row(staff, null, direction.below()), direction.diagram().halfWidth(direction.value(), direction.stacks()) * factor, false);
         }
 
         private void add(Column column, Row row, double half, boolean extend) {
