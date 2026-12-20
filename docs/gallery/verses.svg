@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="266" viewBox="0 0 400 266" role="img" aria-label="Voice excerpt">
-  <rect width="400" height="266" fill="#e4f1ec"/>
-  <g fill="#12685e">
+  <rect width="400" height="266" fill="#ffffff"/>
+  <g fill="#111111">
     <text x="22" y="44" font-family="Georgia,serif" font-size="34">Voice</text>
-    <path d="M346 31h30m-10-10 10 10-10 10" fill="none" stroke="#12685e" stroke-width="2.5"/>
+    <path d="M346 31h30m-10-10 10 10-10 10" fill="none" stroke="#111111" stroke-width="2.5"/>
   </g>
-  <g transform="translate(21 162) scale(7.400000) translate(-10 -20.9)" fill="#122e38">
+  <g transform="translate(21 162) scale(7.400000) translate(-10 -20.9)" fill="#111111">
     <defs>
       <path id="ue050" d="M376 415C374 427 376 428 382 434C398 449 419 470 438 491C522 583 572 702 572 815C572 902 548 988 507 1048C492 1070 466 1098 455 1098C441 1098 410 1072 390 1050C316 968 292 843 292 739C292 681 299 616 306 575C308 563 309 561 297 551C233 498 164 437 112 373C43 287 0 194 0 87C0 -87 119 -252 364 -252C387 -252 413 -250 433 -246C444 -244 446 -243 448 -255C460 -322 475 -409 475 -456C475 -604 375 -622 316 -622C262 -622 236 -606 236 -593C236 -586 245 -583 268 -576C299 -567 335 -540 335 -482C335 -427 300 -380 239 -380C172 -380 132 -433 132 -495C132 -560 171 -658 322 -658C389 -658 519 -628 519 -458C519 -401 501 -306 490 -244C488 -232 489 -233 503 -227C604 -187 671 -102 671 11C671 139 577 252 430 252C404 252 404 252 401 270ZM470 943C503 943 530 916 530 861C530 792 497 728 419 650C403 634 379 611 356 591C349 585 345 586 343 599C339 625 337 659 337 691C337 847 409 943 470 943ZM361 262C364 243 364 244 346 238C258 208 201 129 201 44C201 -46 248 -110 316 -133C324 -136 336 -139 343 -139C351 -139 355 -134 355 -128C355 -121 347 -118 340 -115C298 -97 268 -54 268 -8C268 49 307 92 368 109C384 113 386 112 388 101L438 -197C440 -208 439 -208 424 -211C408 -214 388 -216 368 -216C193 -216 80 -119 80 20C80 79 90 158 173 252C233 319 279 356 326 394C336 402 338 401 340 390ZM430 103C428 115 429 118 441 117C522 110 589 42 589 -46C589 -109 551 -160 495 -188C483 -194 481 -194 479 -182Z"/>
       <path id="ue084" d="M362 -74V140C362 148 361 157 350 157C341 157 336 155 330 148L235 33C231 28 226 22 226 10V-74H91C171 -6 331 221 334 232C334 234 335 235 335 237C335 245 328 251 320 251C311 251 270 249 252 249C234 249 189 251 181 251C172 251 158 248 158 232C158 108 60 -31 30 -73L24 -81C24 -82 23 -83 23 -84C21 -88 20 -92 20 -95C20 -105 28 -112 40 -112H226V-175C226 -202 204 -210 186 -210C170 -210 163 -219 163 -229C163 -239 167 -250 182 -250H395C405 -250 415 -243 415 -229C415 -215 403 -209 393 -209C383 -209 362 -203 362 -171V-112H435C445 -112 450 -105 450 -93C450 -81 446 -74 435 -74Z"/>
       <path id="ue0a4" d="M97 -125C186 -125 295 -43 295 42C295 93 255 125 198 125C88 125 0 44 0 -42C0 -94 43 -125 97 -125Z"/>
     </defs>
-    <path class="StaffRule" fill="none" stroke="#122e38" stroke-width="0.11" d="M10.08 19.25L110 19.25" />
-    <path class="StaffRule" fill="none" stroke="#122e38" stroke-width="0.11" d="M10.08 20.25L110 20.25" />
-    <path class="StaffRule" fill="none" stroke="#122e38" stroke-width="0.11" d="M10.08 21.25L110 21.25" />
-    <path class="StaffRule" fill="none" stroke="#122e38" stroke-width="0.11" d="M10.08 22.25L110 22.25" />
-    <path class="StaffRule" fill="none" stroke="#122e38" stroke-width="0.11" d="M10.08 23.25L110 23.25" />
+    <path class="StaffRule" fill="none" stroke="#111111" stroke-width="0.11" d="M10.08 19.25L110 19.25" />
+    <path class="StaffRule" fill="none" stroke="#111111" stroke-width="0.11" d="M10.08 20.25L110 20.25" />
+    <path class="StaffRule" fill="none" stroke="#111111" stroke-width="0.11" d="M10.08 21.25L110 21.25" />
+    <path class="StaffRule" fill="none" stroke="#111111" stroke-width="0.11" d="M10.08 22.25L110 22.25" />
+    <path class="StaffRule" fill="none" stroke="#111111" stroke-width="0.11" d="M10.08 23.25L110 23.25" />
     <use xlink:href="#ue050" transform="translate(10.8300 22.25) scale(0.004 -0.004)"/>
     <use xlink:href="#ue084" transform="translate(14.4100 20.25) scale(0.004 -0.004)"/>
     <use xlink:href="#ue084" transform="translate(14.4100 22.25) scale(0.004 -0.004)"/>
@@ -22,65 +22,65 @@
     <use xlink:href="#ue0a4" transform="translate(24.6939 22.25) scale(0.00432 -0.00432)"/>
     <use xlink:href="#ue0a4" transform="translate(29.6450 21.75) scale(0.00432 -0.00432)"/>
     <use xlink:href="#ue0a4" transform="translate(34.5961 22.25) scale(0.00432 -0.00432)"/>
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M20.9572 23.25L20.9572 19.75" />
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M25.9083 22.25L25.9083 18.75" />
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M30.8594 21.75L30.8594 18.5" />
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M35.8105 22.25L35.8105 18.75" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M20.9572 23.25L20.9572 19.75" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M25.9083 22.25L25.9083 18.75" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M30.8594 21.75L30.8594 18.5" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M35.8105 22.25L35.8105 18.75" />
     <use xlink:href="#ue0a4" transform="translate(42.6585 22.75) scale(0.00432 -0.00432)"/>
     <use xlink:href="#ue0a4" transform="translate(47.6096 23.25) scale(0.00432 -0.00432)"/>
     <use xlink:href="#ue0a4" transform="translate(52.5607 23.75) scale(0.00432 -0.00432)"/>
     <use xlink:href="#ue0a4" transform="translate(57.5118 24.25) scale(0.00432 -0.00432)"/>
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M43.8729 22.75L43.8729 19.25" />
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M48.824 23.25L48.824 19.75" />
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M53.7751 23.75L53.7751 20.25" />
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M58.7262 24.25L58.7262 20.75" />
-    <path class="LedgerLine" fill="none" stroke="#122e38" stroke-width="0.16" d="M57.1818 24.25L59.1162 24.25" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M43.8729 22.75L43.8729 19.25" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M48.824 23.25L48.824 19.75" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M53.7751 23.75L53.7751 20.25" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M58.7262 24.25L58.7262 20.75" />
+    <path class="LedgerLine" fill="none" stroke="#111111" stroke-width="0.16" d="M57.1818 24.25L59.1162 24.25" />
     <text x="19.595250000000004" y="13.61" xml:space="preserve" style="font:2.15px sans-serif">C</text>
-    <path fill="none" stroke="#122e38" stroke-width="0.3" d="M18.59 15.39L22.17 15.39" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M18.59 16.2L22.17 16.2" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M18.59 16.9L22.17 16.9" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M18.59 17.6L22.17 17.6" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M18.59 18.3L22.17 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M18.63 15.39L18.63 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.096" d="M18.35 14.48L18.91 15.04" />
-    <path fill="none" stroke="#122e38" stroke-width="0.096" d="M18.35 15.04L18.91 14.48" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M19.33 15.39L19.33 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M20.03 15.39L20.03 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M20.73 15.39L20.73 18.3" />
-    <path class="FretDiagram" fill="none" stroke="#122e38" stroke-width="0.096" d="M20.73 14.48C20.8846 14.48 21.01 14.6054 21.01 14.76C21.01 14.9146 20.8846 15.04 20.73 15.04C20.5754 15.04 20.45 14.9146 20.45 14.76C20.45 14.6054 20.5754 14.48 20.73 14.48Z" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M21.43 15.39L21.43 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M22.13 15.39L22.13 18.3" />
-    <path class="FretDiagram" fill="none" stroke="#122e38" stroke-width="0.096" d="M22.13 14.48C22.2846 14.48 22.41 14.6054 22.41 14.76C22.41 14.9146 22.2846 15.04 22.13 15.04C21.9754 15.04 21.85 14.9146 21.85 14.76C21.85 14.6054 21.9754 14.48 22.13 14.48Z" />
+    <path fill="none" stroke="#111111" stroke-width="0.3" d="M18.59 15.39L22.17 15.39" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M18.59 16.2L22.17 16.2" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M18.59 16.9L22.17 16.9" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M18.59 17.6L22.17 17.6" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M18.59 18.3L22.17 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M18.63 15.39L18.63 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.096" d="M18.35 14.48L18.91 15.04" />
+    <path fill="none" stroke="#111111" stroke-width="0.096" d="M18.35 15.04L18.91 14.48" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M19.33 15.39L19.33 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M20.03 15.39L20.03 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M20.73 15.39L20.73 18.3" />
+    <path class="FretDiagram" fill="none" stroke="#111111" stroke-width="0.096" d="M20.73 14.48C20.8846 14.48 21.01 14.6054 21.01 14.76C21.01 14.9146 20.8846 15.04 20.73 15.04C20.5754 15.04 20.45 14.9146 20.45 14.76C20.45 14.6054 20.5754 14.48 20.73 14.48Z" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M21.43 15.39L21.43 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M22.13 15.39L22.13 18.3" />
+    <path class="FretDiagram" fill="none" stroke="#111111" stroke-width="0.096" d="M22.13 14.48C22.2846 14.48 22.41 14.6054 22.41 14.76C22.41 14.9146 22.2846 15.04 22.13 15.04C21.9754 15.04 21.85 14.9146 21.85 14.76C21.85 14.6054 21.9754 14.48 22.13 14.48Z" />
     <path class="FretDiagram" d="M21.43 15.6C21.5681 15.6 21.68 15.7119 21.68 15.85C21.68 15.9881 21.5681 16.1 21.43 16.1C21.2919 16.1 21.18 15.9881 21.18 15.85C21.18 15.7119 21.2919 15.6 21.43 15.6Z" />
     <path class="FretDiagram" d="M20.03 16.3C20.1681 16.3 20.28 16.4119 20.28 16.55C20.28 16.6881 20.1681 16.8 20.03 16.8C19.8919 16.8 19.78 16.6881 19.78 16.55C19.78 16.4119 19.8919 16.3 20.03 16.3Z" />
     <path class="FretDiagram" d="M19.33 17C19.4681 17 19.58 17.1119 19.58 17.25C19.58 17.3881 19.4681 17.5 19.33 17.5C19.1919 17.5 19.08 17.3881 19.08 17.25C19.08 17.1119 19.1919 17 19.33 17Z" />
     <text x="42.62920822399433" y="13.61" xml:space="preserve" style="font:2.15px sans-serif">F</text>
-    <path fill="none" stroke="#122e38" stroke-width="0.3" d="M41.5057 15.39L45.0857 15.39" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M41.5057 16.2L45.0857 16.2" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M41.5057 16.9L45.0857 16.9" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M41.5057 17.6L45.0857 17.6" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M41.5057 18.3L45.0857 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M41.5457 15.39L41.5457 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.096" d="M41.2657 14.48L41.8257 15.04" />
-    <path fill="none" stroke="#122e38" stroke-width="0.096" d="M41.2657 15.04L41.8257 14.48" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M42.2457 15.39L42.2457 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.096" d="M41.9657 14.48L42.5257 15.04" />
-    <path fill="none" stroke="#122e38" stroke-width="0.096" d="M41.9657 15.04L42.5257 14.48" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M42.9457 15.39L42.9457 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M43.6457 15.39L43.6457 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M44.3457 15.39L44.3457 18.3" />
-    <path fill="none" stroke="#122e38" stroke-width="0.08" d="M45.0457 15.39L45.0457 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.3" d="M41.5057 15.39L45.0857 15.39" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M41.5057 16.2L45.0857 16.2" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M41.5057 16.9L45.0857 16.9" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M41.5057 17.6L45.0857 17.6" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M41.5057 18.3L45.0857 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M41.5457 15.39L41.5457 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.096" d="M41.2657 14.48L41.8257 15.04" />
+    <path fill="none" stroke="#111111" stroke-width="0.096" d="M41.2657 15.04L41.8257 14.48" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M42.2457 15.39L42.2457 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.096" d="M41.9657 14.48L42.5257 15.04" />
+    <path fill="none" stroke="#111111" stroke-width="0.096" d="M41.9657 15.04L42.5257 14.48" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M42.9457 15.39L42.9457 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M43.6457 15.39L43.6457 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M44.3457 15.39L44.3457 18.3" />
+    <path fill="none" stroke="#111111" stroke-width="0.08" d="M45.0457 15.39L45.0457 18.3" />
     <path class="FretDiagram" d="M45.0457 15.6C45.1838 15.6 45.2957 15.7119 45.2957 15.85C45.2957 15.9881 45.1838 16.1 45.0457 16.1C44.9076 16.1 44.7957 15.9881 44.7957 15.85C44.7957 15.7119 44.9076 15.6 45.0457 15.6Z" />
     <path class="FretDiagram" d="M44.3457 15.6C44.4838 15.6 44.5957 15.7119 44.5957 15.85C44.5957 15.9881 44.4838 16.1 44.3457 16.1C44.2076 16.1 44.0957 15.9881 44.0957 15.85C44.0957 15.7119 44.2076 15.6 44.3457 15.6Z" />
     <path class="FretDiagram" d="M43.6457 16.3C43.7838 16.3 43.8957 16.4119 43.8957 16.55C43.8957 16.6881 43.7838 16.8 43.6457 16.8C43.5076 16.8 43.3957 16.6881 43.3957 16.55C43.3957 16.4119 43.5076 16.3 43.6457 16.3Z" />
     <path class="FretDiagram" d="M42.9457 17C43.0838 17 43.1957 17.1119 43.1957 17.25C43.1957 17.3881 43.0838 17.5 42.9457 17.5C42.8076 17.5 42.6957 17.3881 42.6957 17.25C42.6957 17.1119 42.8076 17 42.9457 17Z" />
     <text x="20.380000000000003" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">Sum</text>
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M22.77 26.99L23.4411 26.99" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M22.77 26.99L23.4411 26.99" />
     <text x="25.33108799754909" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">mer</text>
     <text x="30.282175995098175" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">in</text>
     <text x="35.23326399264726" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">the</text>
     <text x="43.29570822399433" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">val</text>
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M45.4313 26.99L46.1113 26.99" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M45.4313 26.99L46.1113 26.99" />
     <text x="48.24679622154342" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">ley</text>
     <text x="53.19788421909251" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">fades</text>
     <text x="58.148972216641596" y="27.490000000000002" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">to</text>
@@ -89,10 +89,10 @@
     <text x="30.282175995098175" y="29.910000000000004" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">hear</text>
     <text x="35.23326399264726" y="29.910000000000004" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">the</text>
     <text x="43.29570822399433" y="29.910000000000004" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">stead</text>
-    <path fill="none" stroke="#122e38" stroke-width="0.12" d="M46.3013 29.41L46.9813 29.41" />
+    <path fill="none" stroke="#111111" stroke-width="0.12" d="M46.3013 29.41L46.9813 29.41" />
     <text x="48.24679622154342" y="29.910000000000004" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">y</text>
     <text x="53.19788421909251" y="29.910000000000004" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">beat</text>
     <text x="58.148972216641596" y="29.910000000000004" text-anchor="middle" xml:space="preserve" style="font:2.0px serif">of</text>
-    <path fill="none" stroke="#122e38" stroke-width="0.18" d="M40.2457 19.25L40.2457 23.25" />
+    <path fill="none" stroke="#111111" stroke-width="0.18" d="M40.2457 19.25L40.2457 23.25" />
   </g>
 </svg>

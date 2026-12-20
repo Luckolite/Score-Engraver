@@ -1,4 +1,4 @@
-<h1 align="center"><a href="docs/gallery/README.md#violin"><img src="docs/gallery/masthead.svg" width="100%" alt="Score Engraver"></a></h1>
+<h1 align="center"><a href="docs/gallery/README.md#violin"><img src="docs/gallery/masthead-readme.png" width="100%" alt="Score Engraver"></a></h1>
 
 <p align="center">
   <strong>Turn MusicXML and MuseScore files into printable sheet music.</strong><br>
@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/gallery/README.md#piano"><img src="docs/gallery/cross-staff.svg" width="32%" alt="Piano • Cross-staff beams"></a>
-  <a href="docs/gallery/README.md#voice"><img src="docs/gallery/verses.svg" width="32%" alt="Voice • Lyrics and guitar diagrams"></a>
-  <a href="docs/gallery/README.md#drums"><img src="docs/gallery/backbeat.svg" width="32%" alt="Drums • Hi-hat, kick and snare"></a>
+  <a href="docs/gallery/README.md#piano"><img src="docs/gallery/cross-staff-readme.png" width="32%" alt="Piano • Cross-staff beams"></a>
+  <a href="docs/gallery/README.md#voice"><img src="docs/gallery/verses-readme.png" width="32%" alt="Voice • Lyrics and guitar diagrams"></a>
+  <a href="docs/gallery/README.md#drums"><img src="docs/gallery/backbeat-readme.png" width="32%" alt="Drums • Hi-hat, kick and snare"></a>
 </p>
 
 ## Install & Use

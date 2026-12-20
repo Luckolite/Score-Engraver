@@ -59,7 +59,7 @@ After the [quick start](../../README.md#install--use), run this from the reposit
 java -cp build org.scoreengraver.Main examples/cross-staff.musicxml Bravura.otf build/piano.svg
 ```
 
-The full scores here show continuous SVG output with [Bravura](https://github.com/steinbergmedia/bravura), rendered in Chrome at 912 CSS pixels wide and double pixel density. The cover and three linked excerpts use the same notation with custom colors and outlined music glyphs.
+The full scores here show continuous SVG output with [Bravura](https://github.com/steinbergmedia/bravura), rendered in Chrome at 912 CSS pixels wide and double pixel density. The main README uses double-resolution PNGs of the [Nocturne cover](masthead.svg) and three monochrome excerpts so browsers can display them without restyling individual SVG elements.
 Open the generated SVG to zoom in on the notation.
 
 [Browse all example scores](../../examples) · [Read the engraving guide](../README.md)
