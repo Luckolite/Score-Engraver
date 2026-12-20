@@ -618,7 +618,9 @@ and `Svg.render(scene, font)`.
   favor fuller early pages and discourage a final group that would leave
   over half a page blank. On automatically paginated multi-page scores
   without native staff spacing, each gap receives at most one extra fill
-  allowance in source mode. Written distances and clearance still apply.
+  allowance in source mode. On a sparse final page, only the extra weight
+  above one share per inner staff gap contributes to system expansion.
+  Written distances and clearance still apply.
 * MuseScore page layout reads `staffDistance` and `akkoladeDistance` for
   ordinary and braced pairs. Vertical spread bounds these preferences with
   `minStaffSpread`, `maxStaffSpread` and `maxAkkoladeDistance`. On pages with written turns,

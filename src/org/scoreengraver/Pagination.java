@@ -164,7 +164,7 @@ public final class Pagination {
             }
         }
         double limit = switch (fill) {
-            case SOURCE -> spreadLimit(rows, spacing, automaticBook);
+            case SOURCE -> spreadLimit(rows, spacing, automaticBook, lastPage);
             case JUSTIFY -> Double.POSITIVE_INFINITY;
             case RAGGED -> spacing.systemGap();
             case BALANCED -> lastPage ? Math.max(spacing.systemGap(), priorGap) : Double.POSITIVE_INFINITY;
@@ -187,7 +187,8 @@ public final class Pagination {
         return new SystemGaps(gaps, common);
     }
 
-    private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing, boolean automaticBook) {
+    private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing,
+                                      boolean automaticBook, boolean lastPage) {
         // On a sparse page, limit expansion by the number of staff rows.
         // A title block contributes one additional share on the first page.
         double limit = spacing.maxGap();
@@ -196,12 +197,15 @@ public final class Pagination {
         if (automaticBook && spacing.fill() > 0 && spacing.staves() == null)
             return Math.min(limit, spacing.systemGap() + spacing.fill());
         if (spacing.fill() > 0) {
-            int staves = rows.stream().mapToInt(SystemBox::visibleStaves).sum();
+            int inner = rows.stream().mapToInt(row -> row.visibleStaves - 1).sum();
             int shares = rows.size();
             if (rows.get(0).first == 0 && rows.get(0).above > spacing.upper()) shares++;
-            // Multi-staff groups need a wider boundary than the gaps inside them.
+            // Interior pages fill toward the lower border. On the final page
+            // each inner gap already has its own share within the system,
+            // so only the extra weight is available for stretching boundaries.
+            double bonus = Math.max(0, spacing.systemWeight() - (lastPage ? 1 : 0));
             double weight = Math.min(spacing.systemWeight(), (double) shares / (rows.size() - 1))
-                    + spacing.systemWeight() * (staves - rows.size()) / rows.size();
+                    + bonus * inner / rows.size();
             limit = Math.min(limit, spacing.systemGap() + spacing.fill() * weight);
         }
         return limit;

@@ -1166,6 +1166,14 @@ public final class Regression {
         var sheet = new Paper(100, 100, 4, 4, 5, 5, 1.75);
         var hints = new SystemLayout(java.util.Map.of(3, new SystemLayout.Insets(0, 0, null, 12.0)),
                 java.util.Map.of());
+        var pairs = new java.util.ArrayList<Pagination.SystemBox>();
+        for (int i = 0; i < 4; i++)
+            pairs.add(new Pagination.SystemBox(i, i + 1, i == 2, 0, 14, 2, i, i + 1, 0, 0, 2, 0, 0));
+        var paired = Pagination.fit(scene, pairs, sheet, numbering);
+        var interior = paired.get(0).scene().ink();
+        var last = paired.get(1).scene().ink();
+        check(((Scene.Line) interior.get(1)).y() == 12 + 14 + 32, "interior pair uses maximum system spread");
+        check(((Scene.Line) last.get(1)).y() == 12 + 14 + 29.5, "final pair counts inner space once");
         for (var fill : Pagination.Fill.values()) {
             var pages = Pagination.fit(scene, rows, sheet, numbering, hints, fill);
             check(pages.size() == 2 && pages.get(1).first() == 2, "fill preserves page break");
