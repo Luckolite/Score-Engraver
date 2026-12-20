@@ -75,20 +75,23 @@ final class HarmonyLayout {
         }
     }
 
-    private record Profile(double weight, double slashAdvance, boolean fixed, boolean fixedFallback, boolean serif) {
-        static Profile of(TextStyle style) {
+    private record Profile(double weight, double slashAdvance, boolean fixed, boolean fixedFallback, boolean serif,
+                           boolean nativeDefault) {
+        static Profile of(TextStyle style, HarmonyStructure.Typography typography) {
             boolean fixed = !style.families().isEmpty() && style.families().get(0).equals("monospace");
             boolean serif = !fixed && !style.families().isEmpty() && !style.families().contains("sans-serif")
                     && !style.families().contains("system-ui");
-            double slash = style.families().isEmpty() ? .29 : serif ? .48 : .35;
+            boolean nativeDefault = typography == HarmonyStructure.Typography.NATIVE_STANDARD
+                    && !style.families().isEmpty() && style.families().get(0).equalsIgnoreCase("Edwin");
+            double slash = nativeDefault ? .27 : style.families().isEmpty() ? .29 : serif ? .48 : .35;
             boolean fixedFallback = !fixed && !style.families().isEmpty() && fixedPitch(style.families());
-            return new Profile(style.bold() ? 1.1 : 1, slash, fixed, fixedFallback, serif);
+            return new Profile(style.bold() ? 1.1 : 1, slash, fixed, fixedFallback, serif, nativeDefault);
         }
 
         double ems(char c) {
             if (fixed) return .65;
             if (c == '/') return fixedFallback ? .65 : slashAdvance;
-            double width = serif ? serifAdvance(c) : advance(c);
+            double width = nativeDefault ? nativeSerifAdvance(c) : serif ? serifAdvance(c) : advance(c);
             return fixedFallback ? Math.max(.65, width) : width;
         }
 
@@ -123,7 +126,7 @@ final class HarmonyLayout {
             runs = painting ? new ArrayList<>(6) : null;
             this.style = style;
             this.overrides = overrides;
-            profile = Profile.of(style);
+            profile = Profile.of(style, typography);
         }
 
         void add(String text, Type type, double lift) { add(text, type, lift, -1, false); }
@@ -190,7 +193,7 @@ final class HarmonyLayout {
             lift += dy;
             if (factor != 1) type = new Type(type.face(), type.size() * factor, type.bold(), type.italic(), type.height() * factor);
             if (range != null && range.symbol() != null && qualityGlyph(range, type, lift, dx, appearance)) return;
-            Profile metrics = appearance == null ? profile : Profile.of(appearance);
+            Profile metrics = appearance == null ? profile : Profile.of(appearance, typography);
             if (fallback) width += metrics.fallback(text) * type.size() * metrics.weight;
             else for (int i = 0; i < text.length(); i++) width += metrics.ems(text.charAt(i)) * type.size() * metrics.weight;
             if (runs != null) runs.add(new Run(text, type, start + dx + absoluteX(range), lift + absoluteLift(range),
@@ -521,6 +524,32 @@ final class HarmonyLayout {
         };
     }
 
+    // Default native standard chord advances use measured proportional-serif
+    // chord outlines. A small reserve accounts for fallback faces and bearings.
+    private static double nativeSerifAdvance(int c) {
+        return switch (c) {
+            case 'A', 'D', 'G' -> .74;
+            case 'B', 'E' -> .68;
+            case 'C' -> .69;
+            case 'F' -> .65;
+            case 'm' -> .84;
+            case 'a' -> .51;
+            case 'd', 'o' -> .53;
+            case 'g', 'u' -> .56;
+            case 's' -> .46;
+            case 'i' -> .30;
+            case 'j' -> .26;
+            case 't' -> .29;
+            case '(', ')' -> .28;
+            case '0', '1', '3', '8', '9' -> .52;
+            case '2' -> .50;
+            case '4', '5', '6', '7' -> .51;
+            case '♭' -> .42;
+            case '♯' -> .48;
+            default -> serifAdvance(c);
+        };
+    }
+
     private static void groups(Line line, String name, int source) {
         int offset = 0;
         for (int at; (at = name.indexOf(" | ", offset)) >= 0; offset = at + 3) {
@@ -621,10 +650,16 @@ final class HarmonyLayout {
             }
             previous = group.end();
         }
-        if (aligned == null || aligned.isEmpty()) return combined;
-        if (aligned.size() == 1) return aligned.get(0);
-        return vertical ? alignedStack(aligned, structure.groups())
+        Block chord = aligned == null || aligned.isEmpty() ? combined
+                : aligned.size() == 1 ? aligned.get(0)
+                : vertical ? alignedStack(aligned, structure.groups())
                 : alignedRow(aligned, structure.groups(), separator("/", false, painting, style, List.of()));
+        if (structure.capo().isEmpty()) return chord;
+        var shape = new Line(painting, style, List.of(), structure.typography(), structure.musicalParentheses());
+        shape.add("(", ROOT, 0);
+        shape.chord(structure.capo(), 0);
+        shape.add(")", ROOT, 0);
+        return horizontal(chord, Block.leaf(shape, shape.rise, shape.drop), separator("", false, painting, style, List.of()));
     }
 
     private static Block alignedStack(List<Block> blocks, List<HarmonyStructure.Group> groups) {
@@ -773,7 +808,7 @@ final class HarmonyLayout {
                     range.symbol(), origin));
         }
         var resolved = new HarmonyStructure(structure.arrangement(), structure.groups(), styles, structure.typography(), structure.baselines(),
-                structure.musicalParentheses());
+                structure.musicalParentheses(), structure.capo(), structure.minimumSpacing());
         var placed = arranged(name, stacks, style, resolved, true);
         var bounds = new double[]{0, width, frame == null ? metrics.rise : frame.ascent(),
                 frame == null ? metrics.drop : frame.height() - frame.ascent()};

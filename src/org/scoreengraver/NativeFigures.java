@@ -11,8 +11,8 @@ import static org.scoreengraver.Xml.*;
 final class NativeFigures {
     private NativeFigures() {}
 
-    record Defaults(double points, double height, double y, boolean lastRow, boolean alternateGlyphs) {
-        static final Defaults STANDARD = new Defaults(8, 1, 6, false, false);
+    record Defaults(double points, double height, double y, boolean lastRow, boolean alternateGlyphs, double minimumDistance) {
+        static final Defaults STANDARD = new Defaults(8, 1, 6, false, false, .5);
 
         static Defaults read(Element root) {
             for (var style : children(root, "Style")) {
@@ -21,9 +21,16 @@ final class NativeFigures {
                 return new Defaults(TextMetrics.points(text(style, "figuredBassFontSize"), 8),
                         lineHeight > 0 && Double.isFinite(lineHeight) ? lineHeight : 1,
                         Double.isFinite(y) ? y : 6, number(style, "figuredBassAlignment", 0) == 1,
-                        number(style, "figuredBassStyle", 0) == 1);
+                        number(style, "figuredBassStyle", 0) == 1, Math.max(0, decimal(style, "figuredBassMinDistance", .5)));
             }
             return STANDARD;
+        }
+
+        LabelPlacement placement(Element item) {
+            var source = LabelPlacement.nativeItem(item);
+            return new LabelPlacement(source.measureX(), source.staffY(), source.x(), source.y(), source.align(),
+                    source.vertical(), source.staffBottom(), source.automatic(),
+                    Math.max(0, decimal(item, "minDistance", minimumDistance)));
         }
 
         FigureStyle appearance(Element item, int rows) {
@@ -41,7 +48,7 @@ final class NativeFigures {
         String value = figures.isEmpty() ? text(item, "text") : rows.toString();
         var appearance = defaults.appearance(item, figures.isEmpty() ? value.split("\\n", -1).length : figures.size());
         var style = TextStyle.standard(Mark.FIGURED_BASS).withColor(NoteColors.nativeColor(item, NoteColors.BLACK));
-        var position = LabelPlacement.nativeItem(item);
+        var position = defaults.placement(item);
         if (!value.isBlank()) result.add(new Direction(cursor, Mark.FIGURED_BASS, value, below, style)
                 .withFigureStyle(appearance).positioned(position));
         for (int i = 0; i < figures.size(); i++) {
@@ -58,6 +65,25 @@ final class NativeFigures {
                 endpoint(result, end, below, i + 1, Extension.Action.END, appearance, style, position);
             }
         }
+    }
+
+    /** Transfer native figured-bass stop points into the actual measure that contains them. */
+    static boolean advance(List<Direction> directions, List<Direction> pending, Time duration) {
+        boolean changed = !pending.isEmpty();
+        if (changed) directions.addAll(0, pending);
+        pending.clear();
+        var iterator = directions.iterator();
+        while (iterator.hasNext()) {
+            Direction d = iterator.next();
+            if (d.extension() == null || d.extension().kind() != Extension.Kind.FIGURE
+                    || !d.extension().action().closes() || d.time().compareTo(duration) <= 0) continue;
+            Time next = d.time().plus(new Time(-duration.numerator(), duration.denominator()));
+            pending.add(new Direction(next, d.mark(), d.content(), d.below(), d.style(), d.eventIndex(),
+                    null, d.extension()).withFigureStyle(d.figureStyle()).positioned(d.placement()));
+            iterator.remove();
+            changed = true;
+        }
+        return changed;
     }
 
     private static void endpoint(List<Direction> result, Time time, boolean below, int row, Extension.Action action,

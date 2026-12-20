@@ -39,7 +39,7 @@ final class Harmony {
 
     record Defaults(DiagramReader.Defaults diagrams, boolean automatic, boolean minorLower, boolean bassLower,
                     boolean standardBelow, boolean romanBelow, boolean nashvilleBelow, HarmonyFonts fonts,
-                    HarmonyAlign align, ChordSpelling spelling, boolean allCaps, HarmonyPositions positions) {
+                    HarmonyAlign align, ChordSpelling spelling, boolean allCaps, HarmonyPositions positions, int capoFret) {
         private static boolean placement(Element element, String name, boolean fallback) {
             return switch (text(element, name)) {
                 case "below", "1" -> true;
@@ -57,6 +57,12 @@ final class Harmony {
             return placement(item, "placement", fallback);
         }
 
+        private static int capoFret(Element style, String version) {
+            int fret = Math.max(0, number(style, "capoPosition", 0));
+            boolean legacy = version.startsWith("1.") || version.startsWith("2.") || version.startsWith("3.");
+            return number(style, "displayCapoChords", legacy && fret > 0 ? 1 : 0) == 0 ? 0 : fret;
+        }
+
         static Defaults read(Element root, String version) {
             var diagrams = DiagramReader.Defaults.read(root, version);
             for (Element style : children(root, "Style"))
@@ -65,9 +71,9 @@ final class Harmony {
                         placement(style, "harmonyPlacement", false), placement(style, "romanNumeralPlacement", true),
                         placement(style, "nashvilleNumberPlacement", false), HarmonyFonts.read(style),
                         alignment(text(style, "chordSymPosition"), HarmonyAlign.CENTER), ChordSpelling.read(style),
-                        number(style, "allCapsNoteNames", 0) != 0, HarmonyPositions.read(style));
+                        number(style, "allCapsNoteNames", 0) != 0, HarmonyPositions.read(style), capoFret(style, version));
             return new Defaults(diagrams, true, false, false, false, true, false, HarmonyFonts.DEFAULT,
-                    HarmonyAlign.CENTER, ChordSpelling.STANDARD, false, HarmonyPositions.DEFAULT);
+                    HarmonyAlign.CENTER, ChordSpelling.STANDARD, false, HarmonyPositions.DEFAULT, 0);
         }
     }
 
@@ -89,6 +95,16 @@ final class Harmony {
         if (tpc < -1) return "";
         int alter = alteration(tpc);
         return spelling.pitch(degree(tpc), alter, accidental(alter), letterCase);
+    }
+
+    // A capo raises the sounded pitch. The printed fingering chord is lower
+    // by the same number of semitones and retains conventional enharmonic spellings.
+    private static int capoTpc(int tpc, int fret) {
+        int shift = Math.floorMod(5 * (fret % 12) + 5, 12) - 5;
+        int result = tpc + shift;
+        while (result < 8) result += 12;
+        while (result > 24) result -= 12;
+        return result;
     }
 
     private static String display(Element element, String fallback) {
@@ -200,7 +216,8 @@ final class Harmony {
                     original.style(), original.eventIndex(), original.diagram(), null, null, original.stacks(),
                     WedgeStyle.PLAIN, original.harmonyAlign()).positioned(original.placement())
                     .withHarmonyStructure(HarmonyStructure.nativeTypography(value, original.harmonyStructure().typography(),
-                            original.harmonyStructure().baselines(), original.harmonyStructure().musicalParentheses())));
+                            original.harmonyStructure().baselines(), original.harmonyStructure().musicalParentheses())
+                            .withSpacing(original.harmonyStructure().minimumSpacing())));
         }
     }
 
@@ -249,9 +266,21 @@ final class Harmony {
         if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
         LabelPlacement position = diagram != null ? LabelPlacement.AUTO
                 : nestedPosition != null ? nestedPosition : defaults.positions().forItem(item, below);
-        add(result, time, value, below, diagram, List.of(), style, defaults.align(), position,
-                HarmonyStructure.nativeTypography(value, defaults.fonts().typography(item), defaults.positions().baselines(),
-                        defaults.fonts().musicalParentheses()));
+        var structure = HarmonyStructure.nativeTypography(value, defaults.fonts().typography(item), defaults.positions().baselines(),
+                defaults.fonts().musicalParentheses()).withSpacing(defaults.positions().minimumSpacing());
+        if (defaults.capoFret() > 0 && root >= -1 && HarmonyFonts.prefix(item).startsWith("chordSymbol")) {
+            int capoRoot = capoTpc(root, defaults.capoFret());
+            String shape = nativePitch(capoRoot, rootCase, defaults.spelling()) + name;
+            if (bassTpc >= -1) {
+                // Keep the original bass interval spelling relative to the transposed root.
+                int capoBass = bassTpc + capoRoot - root;
+                while (capoBass < -1) capoBass += 12;
+                while (capoBass > 33) capoBass -= 12;
+                shape += "/" + nativePitch(capoBass, bassCase, defaults.spelling());
+            }
+            structure = structure.withCapo(value, shape);
+        }
+        add(result, time, value, below, diagram, List.of(), style, defaults.align(), position, structure);
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {

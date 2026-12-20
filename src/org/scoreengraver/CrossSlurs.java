@@ -195,7 +195,14 @@ final class CrossSlurs {
                 double start = a != null ? a.y() : line.top() + line.height() / 2;
                 var slide = Curves.slide(line, a, b, local.get(span.from.staff), local.get(span.to.staff),
                         start, rise, span.from.mark.slide());
-                if (slide != null) ink.add(slide.withColor(span.from.mark.appearance().argb()));
+                var placement = span.from.mark.slide().placement();
+                int fragment = fragments.getOrDefault(span, 0);
+                if (slide != null) ink.add(placement.apply(slide, fragment, score.systemLayout().staffSize(span.from.staff, first))
+                        .withColor(span.from.mark.appearance().argb()));
+                if (!placement.segments().isEmpty()) {
+                    if (span.to.bar >= end) fragments.put(span, fragment + 1);
+                    else fragments.remove(span);
+                }
                 continue;
             }
             boolean tie = span.from.mark.kind() == CurveKind.TIE;

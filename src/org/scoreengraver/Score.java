@@ -294,7 +294,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
     /** Uniform staff text style, with type size expressed in staff spaces. */
     public record TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure,
-                            java.util.List<String> families, TextDecoration decoration, int argb) {
+                            java.util.List<String> families, TextDecoration decoration, int argb, String musicFont) {
+        public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure,
+                         java.util.List<String> families, TextDecoration decoration, int argb) {
+            this(bold, italic, size, enclosure, families, decoration, argb, "");
+        }
         public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure,
                          java.util.List<String> families, TextDecoration decoration) {
             this(bold, italic, size, enclosure, families, decoration, NoteColors.BLACK);
@@ -302,6 +306,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public TextStyle {
             families = families.stream().filter(TextFonts::valid).collect(JavaCompat.immutableList());
             java.util.Objects.requireNonNull(decoration);
+            musicFont = musicFont == null ? "" : musicFont.strip();
         }
 
         public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure) {
@@ -309,22 +314,22 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
 
         public TextStyle withFamilies(java.util.List<String> names) {
-            return new TextStyle(bold, italic, size, enclosure, names, decoration, argb);
+            return new TextStyle(bold, italic, size, enclosure, names, decoration, argb, musicFont);
         }
 
         TextStyle withSize(double value) {
-            return new TextStyle(bold, italic, value, enclosure, families, decoration, argb);
+            return new TextStyle(bold, italic, value, enclosure, families, decoration, argb, musicFont);
         }
 
         TextStyle withFlags(boolean b, boolean i) {
-            return new TextStyle(b, i, size, enclosure, families, decoration, argb);
+            return new TextStyle(b, i, size, enclosure, families, decoration, argb, musicFont);
         }
         public TextStyle(boolean bold, boolean italic, double size) {
             this(bold, italic, size, Enclosure.NONE);
         }
 
         public TextStyle withEnclosure(Enclosure frame) {
-            return new TextStyle(bold, italic, size, frame, families, decoration, argb);
+            return new TextStyle(bold, italic, size, frame, families, decoration, argb, musicFont);
         }
 
         public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure, java.util.List<String> families) {
@@ -332,11 +337,15 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
 
         public TextStyle withDecoration(TextDecoration value) {
-            return new TextStyle(bold, italic, size, enclosure, families, value, argb);
+            return new TextStyle(bold, italic, size, enclosure, families, value, argb, musicFont);
         }
 
         public TextStyle withColor(int color) {
-            return new TextStyle(bold, italic, size, enclosure, families, decoration, color);
+            return new TextStyle(bold, italic, size, enclosure, families, decoration, color, musicFont);
+        }
+
+        TextStyle withMusicFont(String value) {
+            return new TextStyle(bold, italic, size, enclosure, families, decoration, argb, value);
         }
 
         boolean hasExplicitAppearance() {
@@ -773,16 +782,29 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         boolean connectsHeads() { return this == SLIDE || this == GLISSANDO; }
     }
     public enum SlideLine { SOLID, WAVY, DASHED, DOTTED }
-    public record SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke, double width) {
+    public record SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke, double width, TextStyle captionStyle, SlidePlacement placement, int chordGlyph) {
         public SlideStyle {
             if (!(width > 0 && Double.isFinite(width))) throw new IllegalArgumentException("Invalid slide width");
+            java.util.Objects.requireNonNull(placement);
+        }
+        public SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke, double width, TextStyle captionStyle, SlidePlacement placement) {
+            this(line, label, shape, stroke, width, captionStyle, placement, 0);
+        }
+        public SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke, double width, TextStyle captionStyle) {
+            this(line, label, shape, stroke, width, captionStyle, SlidePlacement.NONE);
+        }
+        public SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke, double width) {
+            this(line, label, shape, stroke, width, null);
         }
         public SlideStyle(SlideLine line, String label, Shape shape, StrokePattern stroke) {
             this(line, label, shape, stroke, curved(shape) ? .16 : line == SlideLine.DOTTED ? .2 : .15);
         }
         SlideStyle continuation() {
-            return label.isEmpty() ? this : new SlideStyle(line, "", shape, stroke, width);
+            return label.isEmpty() ? this : new SlideStyle(line, "", shape, stroke, width, captionStyle, placement, chordGlyph);
         }
+        SlideStyle withCaption(TextStyle style) { return new SlideStyle(line, label, shape, stroke, width, style, placement, chordGlyph); }
+        SlideStyle positioned(SlidePlacement positions) { return new SlideStyle(line, label, shape, stroke, width, captionStyle, positions, chordGlyph); }
+        SlideStyle withChordGlyph(int code) { return new SlideStyle(line, label, shape, stroke, width, captionStyle, placement, code); }
         public enum Shape { GLISSANDO, STRAIGHT, APPROACH, RELEASE }
         static final StrokePattern CURVED = new StrokePattern(.43, .27, StrokePattern.Cap.ROUND);
         static final StrokePattern DOTS = new StrokePattern(0, .51, StrokePattern.Cap.ROUND);

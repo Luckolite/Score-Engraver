@@ -334,6 +334,9 @@ public final class HarmonyTest {
         harmonyGroupAlignment();
         nativeJazzTypography();
         nativeMusicalParentheses();
+        nativeCapoChords();
+        nativeChordSpacing();
+        nativeDefaultChordWidths();
         nativeJazzSuffixes();
         explicitChordGlyphs();
         absoluteHarmonyComponents();
@@ -612,6 +615,146 @@ public final class HarmonyTest {
             if (List.of("C", "G", "A").contains(value)) positions.put(value, textPosition(text));
         }
         return positions;
+    }
+
+    private static void nativeDefaultChordWidths() {
+        var typography = HarmonyStructure.Typography.NATIVE_STANDARD;
+        var style = HarmonyFonts.BASE.withFamilies(List.of("Edwin", "serif"));
+        var chords = java.util.Map.of("C", 1.258, "Cm7", 4.241, "Cmaj7", 5.898, "C7♭9♯11", 7.741,
+                "Cmaj7♯11♭13", 12.317, "C(add9)", 6.969, "Cm7/G", 6.456, "Cmaj7/B♭", 8.775);
+        for (var chord : chords.entrySet()) {
+            String name = chord.getKey();
+            double width = HarmonyLayout.width(name, List.of(), style, HarmonyStructure.nativeTypography(name, typography));
+            if (width < chord.getValue() || width > chord.getValue() + .3)
+                throw new AssertionError("Native default chord reservation follows measured optical widths: " + name);
+        }
+        String longChord = "Cmaj7♯11♭13";
+        var authoredFace = style.withFamilies(List.of("Georgia"));
+        double custom = HarmonyLayout.width(longChord, List.of(), authoredFace, HarmonyStructure.nativeTypography(longChord, typography));
+        if (Math.abs(custom - 15.05) > .001)
+            throw new AssertionError("Authored non-default serif faces retain their separate advance profile");
+    }
+
+    private static void nativeChordSpacing() throws Exception {
+        String body = """
+                <Harmony><harmonyInfo><root>%d</root><name>maj7#11b13</name></harmonyInfo></Harmony>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                """;
+        StringBuilder chords = new StringBuilder();
+        for (int root : List.of(14, 15, 16, 17)) chords.append(body.formatted(root));
+        String xml = """
+                <museScore version="4.70"><Score><Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile>
+                  <lastSystemFillLimit>1</lastSystemFillLimit><harmonyHarmonyDistance>%s</harmonyHarmonyDistance>
+                  </Style><Staff><Measure><voice>%s</voice></Measure></Staff></Score></museScore>
+                """;
+        double[] gaps = {0, .5, 2, 5};
+        double[] baseline = null;
+        double[] wideBaseline = null;
+        for (double gap : gaps) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(gap, chords)
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            if (score.staves().get(0).get(0).directions().stream()
+                    .anyMatch(d -> Math.abs(d.harmonyStructure().minimumSpacing() - gap) > .001))
+                throw new AssertionError("Native minimum horizontal chord spacing is retained");
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            double[] x = scene.anchors().stream().mapToDouble(Scene.Anchor::x).toArray();
+            if (x.length != 4) throw new AssertionError("Chord spacing preserves rhythmic anchors");
+            if (baseline == null) baseline = x;
+            if (Math.abs(x[0] - baseline[0]) > .001)
+                throw new AssertionError("Authored chord spacing does not move the opening anchor");
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(l -> l.mark() == HARMONY).toList();
+            double priorWidth = 0;
+            for (int i = 0; i < x.length; i++) {
+                var label = labels.get(i);
+                double width = HarmonyLayout.width(label.value(), label.stacks(), label.style(), label.harmonyStructure());
+                if (i > 0 && x[i] - x[i - 1] < (priorWidth + width) / 2 + gap - .001)
+                    throw new AssertionError("Each neighboring chord reserves the authored minimum spacing");
+                priorWidth = width;
+            }
+            double staffLeft = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.role() == Scene.LineRole.STAFF).mapToDouble(Scene.Line::x).min().orElseThrow();
+            var first = labels.get(0);
+            double firstWidth = HarmonyLayout.width(first.value(), first.stacks(), first.style(), first.harmonyStructure());
+            if (first.x() < staffLeft - .001 || first.x() > staffLeft + 4
+                    || Math.abs(first.x() + firstWidth / 2 - x[0]) > .001)
+                throw new AssertionError("A long native opening chord may occupy the clef header while keeping its note-centered origin");
+            if (gap == 2) wideBaseline = x;
+            if (gap == 5) for (int i = 0; i < x.length; i++)
+                if (Math.abs(x[i] - wideBaseline[i] - 3 * i) > .001)
+                    throw new AssertionError("When chord clearance controls the rhythm, widening it adds an exact interval per attack");
+        }
+    }
+
+    private static void nativeCapoChords() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style><chordDescriptionFile>%s</chordDescriptionFile>
+                  <displayCapoChords>%d</displayCapoChords><capoPosition>%d</capoPosition></Style>
+                  <Staff><Measure><voice><Harmony><harmonyInfo><root>14</root><name>m7</name><bass>15</bass></harmonyInfo></Harmony>
+                  <Chord><durationType>half</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                  <Harmony><harmonyInfo><root>9</root><name>7</name></harmonyInfo></Harmony>
+                  <Chord><durationType>half</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String descriptor : List.of("chords_std.xml", "chords_jazz.xml")) {
+            for (int enabled : List.of(0, 1)) {
+                var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(descriptor, enabled, 2)
+                        .getBytes(StandardCharsets.UTF_8))), null);
+                var chords = score.staves().get(0).get(0).directions();
+                if (!chords.get(0).value().equals("Cm7/G") || !chords.get(1).value().equals("D♭7"))
+                    throw new AssertionError("Capo display must preserve semantic chord spellings and sounding pitches");
+                if (!chords.get(0).harmonyStructure().capo().equals(enabled == 1 ? "B♭m7/F" : "")
+                        || !chords.get(1).harmonyStructure().capo().equals(enabled == 1 ? "B7" : ""))
+                    throw new AssertionError("Capo display lowers all chord tones and chooses readable enharmonic spellings");
+                var scene = Layout.engrave(score, 90);
+                var svg = Xml.parse(new ByteArrayInputStream(Svg.render(scene, new byte[0]).getBytes(StandardCharsets.UTF_8)));
+                var texts = svg.getElementsByTagName("text");
+                int parentheses = 0;
+                for (int i = 0; i < texts.getLength(); i++) {
+                    String text = texts.item(i).getTextContent();
+                    if (text.equals("(") || text.equals(")")) parentheses++;
+                }
+                if (parentheses != enabled * 4)
+                    throw new AssertionError("Engraving emits the added fingering shapes in parentheses");
+                if (enabled == 1) {
+                    var c = chords.get(0);
+                    var without = HarmonyStructure.nativeTypography(c.value(), c.harmonyStructure().typography());
+                    if (HarmonyLayout.width(c.value(), c.stacks(), c.style(), c.harmonyStructure())
+                            <= HarmonyLayout.width(c.value(), c.stacks(), c.style(), without) * 1.5)
+                        throw new AssertionError("Horizontal reservation includes the full additional chord");
+                }
+            }
+        }
+        var slash = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("chords_std.xml", 1, 1)
+                .replace("<bass>15</bass>", "<bass>20</bass>").getBytes(StandardCharsets.UTF_8))), null);
+        if (!slash.staves().get(0).get(0).directions().get(0).harmonyStructure().capo().equals("Bm7/E♯"))
+            throw new AssertionError("Capo slash bass retains the original interval spelling");
+        var missing = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("chords_std.xml", 1, 2)
+                .replace("<displayCapoChords>1</displayCapoChords>", "").getBytes(StandardCharsets.UTF_8))), null);
+        if (!missing.staves().get(0).get(0).directions().get(0).harmonyStructure().capo().isEmpty())
+            throw new AssertionError("Modern capo position alone does not enable additional chord display");
+        var octave = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("chords_std.xml", 1, 12)
+                .getBytes(StandardCharsets.UTF_8))), null);
+        if (!octave.staves().get(0).get(0).directions().get(0).harmonyStructure().capo().equals("Cm7/G"))
+            throw new AssertionError("An octave capo preserves the chord name");
+        var legacySource = source.formatted("chords_std.xml", 1, 2)
+                .replace("version=\"4.70\"", "version=\"3.6\"")
+                .replace("<displayCapoChords>1</displayCapoChords>", "")
+                .replace("<harmonyInfo>", "").replace("</harmonyInfo>", "");
+        var legacy = MuseScore.read(Xml.parse(new ByteArrayInputStream(legacySource.getBytes(StandardCharsets.UTF_8))), null);
+        if (!legacy.staves().get(0).get(0).directions().get(0).harmonyStructure().capo().equals("B♭m7/F"))
+            throw new AssertionError("Legacy written capo position enables alternate chord spelling");
+        String board = """
+                <museScore version="4.70"><Score><Style><displayCapoChords>1</displayCapoChords><capoPosition>2</capoPosition></Style>
+                  <Staff><Measure><voice><FretDiagram><Harmony><harmonyInfo><root>14</root><name>m7</name></harmonyInfo></Harmony>
+                    <string no="2"><dot>2</dot></string></FretDiagram>
+                  <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                  </voice></Measure></Staff></Score></museScore>
+                """;
+        var diagram = MuseScore.read(Xml.parse(new ByteArrayInputStream(board.getBytes(StandardCharsets.UTF_8))), null)
+                .staves().get(0).get(0).directions().stream().filter(d -> d.diagram() != null).findFirst().orElseThrow();
+        if (!diagram.diagram().legend().structure().capo().equals("B♭m7"))
+            throw new AssertionError("Fretboard legends retain the same transposed chord shape");
     }
 
     private static void nativeMusicalParentheses() throws Exception {

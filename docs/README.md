@@ -697,7 +697,8 @@ and `Svg.render(scene, font)`.
   note on its staff. Stacks can change during a sustained bass. Figures
   accept accidentals, slashes and parentheses. MusicXML and MuseScore
   continuation lines stay on their own figure rows across system breaks.
-  Native figures preserve the voice position, tick duration, staff offset,
+  Native figures preserve the voice position, tick duration across measure
+  boundaries, independent local clearance and continuation geometry, staff offset,
   size, row height, vertical alignment and color. MusicXML figure prefixes,
   numbers and suffixes can each retain their own font, size, color and relative
   coordinates, including note/staff-relative default positions, separately
@@ -715,8 +716,11 @@ and `Svg.render(scene, font)`.
   with the fretboard legend, including nested groups, custom separators and
   the alignment of individual chords in horizontal and vertical groups.
   Native chord symbols retain manual baselines, the vertical alignment style,
-  and score-wide or local minimum clearance. Authored SMuFL tall chord
-  parentheses retain their glyph rendering and baseline scale.
+  and score-wide or local minimum clearance, plus authored horizontal chord
+  spacing. Authored SMuFL tall chord
+  parentheses retain their glyph rendering and baseline scale. Native capo
+  display adds the correctly transposed fingering chord and spelled slash
+  bass alongside the original symbol, without changing its semantic pitch.
   MusicXML chord and fretboard anchors may be positioned independently,
   while relative harmony offsets carry an otherwise unpositioned frame.
   Individual MusicXML components preserve their own family, size, weight,
@@ -1094,10 +1098,17 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 ## Verification
 
 Run `python -B tools/check_polyphony.py --font Bravura.otf` after compiling the test
-classes to generate 280 deterministic multivoice scores and audit their
-notehead, rest, flag, stem and beam ink. Same-direction coincident shafts and
+classes to generate 480 deterministic multivoice scores, including mixed
+tuplets, dotted rhythms, grace notes and cues, and audit their notehead, rest,
+flag, stem and beam ink. Same-direction coincident shafts and
 flags attached to the same printed shaft are recorded as shared contacts;
-other outline intersections fail the audit.
+other outline intersections fail the audit. The same run compares all slur
+and tie outlines in the generated scores.
+
+Run `java -cp build org.scoreengraver.CurvePairAudit build/paths.txt` to
+check curve-to-curve clearance on a separate score corpus. The audit uses
+the filled and stroked paths produced by the renderer and records shared
+tips separately. Append `--reflow` to check automatic system breaks.
 
 Use `java -cp build org.scoreengraver.Compare reference.musicxml score.mscz score.mxl`
 to compare staff signatures, written pitches, notehead shapes, tuplet boundaries and ratios, onset times, durations and grace order.
@@ -1138,7 +1149,7 @@ Use `java -cp build org.scoreengraver.Corpus build/paths.txt` for a private UTF-
 list of input paths, one per line. This checks parsing, event anchors, bounds and
 simultaneous timing, page boundaries and preservation of drawing operations.
 It checks printed augmentation dots against notehead ellipses within each
-system. The library replay covered 9,435 dots. The check ignores stems, flags
+system. The library replay covered 9,621 dots. The check ignores stems, flags
 and other symbols near the dot. It does not compare to a reference.
 Append `JUSTIFY` or `RAGGED` to exercise a final system override. Both
 in an earlier run passed on all 184 files with 155,587 anchors and 709 pages each.
@@ -1180,7 +1191,7 @@ fragments independently for each system. It counts jazz inflections once per cho
 and follows each row of figured bass. The check pairs imported endpoints
 and includes continuations across line breaks. Hairpins and octave lines
 ending at the next downbeat close on the preceding system. The library
-check covered 4,390 slur, 4,508 tie, 66 slide, 148 hairpin and 199 octave
+check covered 4,308 slur, 4,738 tie, 66 slide, 142 hairpin and 199 octave
 fragments, plus one let-ring arc. No final-bar ties remained open.
 The audit also checks pedal, trill and text line fragments.
 The private library had none of these three types. Eight additional test
@@ -1207,24 +1218,15 @@ absolute errors in staff spaces. Dense nested curves can produce ambiguous pairs
 A missing, unreadable or reversed output slur outline fails the shape check
 when encountered. Use SpanAudit to detect omitted segments.
 
-In the 184-score run, all 4,390 output slur outlines passed. MuseScore supplied
-4,390 measurable curves and seven empty paths. Of the 2,265 printed slurs
-at least four spaces wide, none had a mean tip angle above 50° relative to
-the chord. The first pass with larger heads produced 21. Outward tip
-adjustments and flatter shoulders cleared those warnings. This measurement in `SlurAudit --pages` flags candidates for visual review.
-A high arch can be necessary to clear intervening notes.
+In the current 184-score run, all 4,308 slur outlines passed. Of the 2,239
+slurs at least four spaces wide, none exceeded a mean tip angle of 50°.
+The paired comparison against MuseScore measured a mean arch-height error
+of 0.091 staff spaces across 3,931 slurs on 693 comparable pages. A high arch
+can be necessary to clear intervening notes.
 
-For spans of at least 40 staff
-spaces the median endpoint angle was 25.45° here and 24.55° in MuseScore
-(138 curves in each set). Different breaks and spacing
-can move slurs between groups. The groups compare distributions by span.
-
-Use `python tools/slurs.py build/references.tsv --ties` to compare
-tie outlines without let-ring marks. All 4,508 library tie outlines
-passed in both sets. For spans of 4 to 6 spaces the median lift was
-0.665 here and 0.651 in MuseScore. Of those ties, 104 span less than two
-staff spaces here, compared with 98 in MuseScore. The two renderers grouped different
-numbers of ties in this range, so these are distribution comparisons.
+Use `python tools/slurs.py build/references.tsv --ties` to compare tie
+outlines without let-ring marks. Across the same 693 pages, 4,303 paired
+ties have a mean arch-height error of 0.045 staff spaces.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at
 dot and accidental centres and flags level tie crests within 0.15 staff spaces
@@ -1324,7 +1326,7 @@ by synthetic tests. Dense crossings and legacy markings still need visual review
 Compressed files require a container manifest. Score XML is limited to 32 MiB.
 
 All 497 written page breaks remain in place across the current 168 comparable
-scores. The default layout matches the written turns on 151 scores with 30
+scores. The default layout matches the written turns on 150 scores with 34
 additional turns. With `--staves=fit`, 151 scores match and the additional
 turns decrease to 24. Combining `--staves=fit` with `--fit-staff-mm=6.5`
 matches 161 scores and leaves 13 additional turns. These counts compare

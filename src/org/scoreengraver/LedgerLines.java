@@ -33,7 +33,8 @@ final class LedgerLines {
                 if (g.noteAccidental()) width = Accidental.advance(g.code());
                 else if (g.flag() && (g.code() & 1) == 0) width = Chord.FLAG_WIDTH;
                 else continue;
-                if (g.y() - g.reach(-1) > s.y || g.y() + g.reach(1) < s.y) continue;
+                if (g.y() - g.reach(-1) > s.y + style.ledger() / 2
+                        || g.y() + g.reach(1) < s.y - style.ledger() / 2) continue;
                 next = Math.max(next, Math.min(limit, g.x() + width * g.scale() + .08));
             }
             if (previous != null) {

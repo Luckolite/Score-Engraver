@@ -41,28 +41,42 @@ final class BendLayout {
         if (levels.size() == 1) ink.add(new BendStroke(at, start, at + 1, start, ""));
     }
 
-    static void draw(Drawing out, BendStroke b) {
-        double dx = b.endX() - b.x(), dy = b.endY() - b.y();
-        out.begin("bend", .12, false, false);
-        out.move(b.x(), b.y());
-        if (b.angled()) {
-            out.line((b.x() + b.endX()) / 2, b.corner());
-            out.line(b.endX(), b.endY());
-            out.end();
-            return;
+    static void draw(Drawing out, BendStroke bend) {
+        var appearance = bend.appearance();
+        boolean local = bend.shape() == BendStroke.Shape.LOCAL;
+        boolean colored = appearance.argb() != NoteColors.BLACK;
+        if (colored) out.color(appearance.argb());
+        out.begin(local ? "bend" : "GuitarBendSegment", appearance.width(), false, false);
+        out.move(bend.x(), bend.y());
+        if (bend.angled()) {
+            out.line(bend.cornerX(), bend.corner());
+            out.line(bend.endX(), bend.endY());
+        } else {
+            double end = local ? bend.endY() : bend.arrowBase();
+            double dx = bend.endX() - bend.x(), dy = end - bend.y();
+            if (dx == 0 || dy == 0) out.line(bend.endX(), end);
+            else if (local) out.cubic(bend.x() + dx * .55, bend.y(), bend.endX(), bend.y() + dy * .25, bend.endX(), end);
+            else out.cubic(bend.x(), bend.y(), bend.endX() + bend.controlOffset().x(),
+                    bend.y() + bend.controlOffset().y(), bend.endX(), end);
         }
-        if (dx == 0 || dy == 0) out.line(b.endX(), b.endY());
-        else out.cubic(b.x() + dx * .55, b.y(), b.endX(), b.y() + dy * .25, b.endX(), b.endY());
         out.end();
-        if (dy == 0) return;
-        double back = b.endY() - Math.copySign(.58, dy);
-        out.begin("bend-tip", 0, true, false);
-        out.move(b.endX(), b.endY());
-        out.line(b.endX() - .27, back);
-        out.line(b.endX() + .27, back);
-        out.close();
-        out.end();
-        if (!b.label().isEmpty())
-            out.text(b.label(), b.endX(), b.endY() + (dy > 0 ? 1.38 : -.37), Align.CENTER, new Drawing.Type(1.45, false, false), false);
+        if (!bend.angled() && bend.arrowDirection() != 0) {
+            double half = appearance.arrowWidth() / 2;
+            out.begin(local ? "bend-tip" : "GuitarBendSegment", 0, true, false);
+            out.move(bend.endX(), bend.endY());
+            out.line(bend.endX() - half, bend.arrowBase());
+            out.line(bend.endX() + half, bend.arrowBase());
+            out.close();
+            out.end();
+        }
+        if (colored) out.restore();
+        if (bend.label().isEmpty()) return;
+        if (local) {
+            out.text(bend.label(), bend.endX(), bend.captionY(), Align.CENTER, new Drawing.Type(1.45, false, false), false);
+        } else {
+            String caption = bend.captionText();
+            var content = new StyledText(caption, List.of(new StyledText.Run(caption, appearance.caption())));
+            out.styled(content, bend.endX(), bend.captionY(), Align.CENTER);
+        }
     }
 }

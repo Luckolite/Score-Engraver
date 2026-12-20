@@ -53,18 +53,38 @@ final class LyricFonts {
         }
     }
 
-    record Native(TextStyle odd, TextStyle even, Lyric.Position above, Lyric.Position below) {
+    record Native(TextStyle odd, TextStyle even, Lyric.Position above, Lyric.Position below, Lyric.DashStyle dash) {
         static Native read(Element styles) {
+            boolean modern = styles.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("4.");
             TextStyle odd = PLAIN, even = PLAIN;
             var above = Lyric.Position.standard(true);
             var below = Lyric.Position.standard(false);
+            var dash = modern ? Lyric.DashStyle.NATIVE : Lyric.DashStyle.DEFAULT;
             for (Element style : children(styles, "Style")) {
                 odd = apply(style, "lyricsOddFont", odd);
                 even = apply(style, "lyricsEvenFont", even);
                 above = placement(style, true, above);
                 below = placement(style, false, below);
+                dash = dash(style, dash);
             }
-            return new Native(odd, even, above, below);
+            return new Native(odd, even, above, below, dash);
+        }
+
+        private static Lyric.DashStyle dash(Element style, Lyric.DashStyle fallback) {
+            double minimum = Math.max(0, decimal(style, "lyricsDashMinLength", fallback.minimumLength()));
+            double maximum = Math.max(minimum, decimal(style, "lyricsDashMaxLength", fallback.maximumLength()));
+            boolean limited = fallback.maximumCount() != Integer.MAX_VALUE;
+            boolean limit = number(style, "lyricsLimitDashCount", limited ? 1 : 0) != 0;
+            int maximumCount = limit ? Math.max(1, number(style, "lyricsMaxDashCount", limited ? fallback.maximumCount() : 1))
+                    : Integer.MAX_VALUE;
+            return new Lyric.DashStyle(minimum, maximum,
+                    Math.max(.1, decimal(style, "lyricsDashMaxDistance", fallback.maximumDistance())),
+                    Math.max(0, decimal(style, "lyricsDashPad", fallback.padding())),
+                    Math.max(.01, decimal(style, "lyricsDashLineThickness", fallback.thickness())),
+                    Math.max(0, decimal(style, "lyricsDashYposRatio", fallback.heightRatio())),
+                    fallback.scaleHeight() || has(style, "lyricsDashYposRatio"),
+                    number(style, "lyricsDashFirstAndLastGapAreHalf", fallback.halfEnds() ? 1 : 0) != 0,
+                    number(style, "lyricsDashForce", fallback.force() ? 1 : 0) != 0, maximumCount);
         }
 
         private static Lyric.Position placement(Element style, boolean above, Lyric.Position fallback) {

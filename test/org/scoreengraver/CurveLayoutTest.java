@@ -16,10 +16,39 @@ final class CurveLayoutTest {
         automaticTieSides();
         tieStemSwitches();
         slurClearance();
+        overlappingSlurs();
         graceSlurDirection();
         mixedStemSlurs();
         phraseHeight();
         tallHeadClearance();
+    }
+
+    private static void overlappingSlurs() throws Exception {
+        var a = new Scene.Anchor(0, 0, 0, 1, 2, 0, 1, -1);
+        var b = new Scene.Anchor(0, 0, 1, 8, 2, 0, 8, -1);
+        var c = new Scene.Anchor(0, 0, 2, 2, 2, 0, 2, -1);
+        var d = new Scene.Anchor(0, 0, 3, 9, 2, 0, 9, -1);
+        var empty = new Curves.SystemLine(0, 10, 0, List.of(a, b, c, d), List.of());
+        var prior = SlurFit.fit(empty, a, b, 1, false, false);
+        var line = new Curves.SystemLine(0, 10, 0, empty.notes(), List.of(prior));
+        var unplaced = SlurFit.fit(line, c, d, 1, false, false, true);
+        check(!CurveGeometry.overlaps(List.of(prior), unplaced),
+                "independent automatic phrases use separate sides when their outlines would touch");
+
+        String xml = """
+                <measure>
+                  <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem><notations><slur type="start"/></notations></note>
+                  <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem><notations><tied type="start"/></notations></note>
+                  <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem><notations><slur type="stop"/><tied type="stop"/></notations></note>
+                </measure>
+                """;
+        var curves = Layout.engrave(parse(xml), 100).ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).toList();
+        check(curves.size() == 2 && !CurveGeometry.overlaps(List.of(curves.get(0)), curves.get(1)),
+                "a phrase clears a tie that arrives at the same final head");
     }
 
     private static void curveAppearance() throws Exception {

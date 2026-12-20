@@ -17,6 +17,7 @@ final class Curves {
     private record Span(Point from, Point to, Endpoint mark, Endpoint stop, int direction) {}
     private record Pair(Point from, Point to) {}
     private record Continuation(Span span, int direction, double height, int fragment) {}
+    private record DeferredSlur(Continuation item, Anchor from, Anchor to, int inkIndex, int obstacleIndex) {}
     record SystemLine(double left, double right, double top, double height, double spacing,
                       List<Anchor> notes, List<Ink> obstacles, double tieLeft) {
         SystemLine(double left, double right, double top, double height, double spacing,
@@ -110,7 +111,7 @@ final class Curves {
                         starts.push(new Start(point, direction, end));
                     } else if (!starts.isEmpty()) {
                         Start start = takeStart(starts, event);
-                        if (!start.mark.appearance().visible()) continue;
+                        if (!start.mark.appearance().visible() && end.kind() != CurveKind.BEND) continue;
                         int direction = start.direction;
                         if ((end.kind() == CurveKind.TIE || end.kind() == CurveKind.SLUR)
                                 && start.mark.direction() == 0 && end.direction() != 0) direction = end.direction();
@@ -120,6 +121,7 @@ final class Curves {
                             bends.put(point, GuitarBend.Link.join(bends.get(start.point), start.mark.bend(),
                                     end.bend(), source));
                         }
+                        if (!start.mark.appearance().visible()) continue;
                         spans.add(span);
                         if (end.kind().legato()) techniques.put(new Pair(start.point, point), span);
                     }
@@ -200,6 +202,7 @@ final class Curves {
                 direction = 1;
             active.add(new Continuation(span, direction, a.y() - line.top, 0));
         }
+        List<DeferredSlur> deferred = null;
         for (Continuation item : active) {
             Span span = item.span;
             Anchor from = span.from.bar < first ? null : notes.get(span.from);
@@ -210,12 +213,13 @@ final class Curves {
             if (from == null && to != null && span.to.bar == first && waypoint(span.stop, span.to)) continue;
             if (span.mark.kind() == CurveKind.BEND) {
                 var bend = bends.get(span.to);
-                var stroke = bend.fragment(line, from, to, bars.get(first).tab(), span.direction);
+                var stroke = bend.fragment(line, from, to, bars.get(first).tab(), span.direction, item.fragment);
                 ink.add(stroke);
                 line.obstacles.add(stroke);
                 if (stroke.shape() == BendStroke.Shape.TAB && bend.kind() == GuitarBend.Kind.PRE_BEND
                         && to != null && to.headX() > stroke.endX()) {
-                    var hold = new BendStroke(stroke.endX(), stroke.endY(), to.headX(), stroke.endY(), "");
+                    var hold = new BendStroke(stroke.endX(), stroke.endY(), to.headX(), stroke.endY(), "", BendStroke.Shape.LOCAL,
+                            stroke.appearance(), 0);
                     ink.add(hold);
                     line.obstacles.add(hold);
                 }
@@ -223,7 +227,8 @@ final class Curves {
             }
             if (span.mark.kind().connectsHeads()) {
                 Slide slide = slide(line, from, to, item);
-                if (slide != null) ink.add(slide.withColor(span.mark.appearance().argb()));
+                if (slide != null) ink.add(span.mark.slide().placement().apply(slide, item.fragment, 1)
+                        .withColor(span.mark.appearance().argb()));
                 continue;
             }
             Curve curve = switch (span.mark.kind()) {
@@ -231,7 +236,8 @@ final class Curves {
                 case TIE -> TieFit.fit(line, bars.get(first), from, to, item.height, item.direction, span.direction == 0);
                 default -> SlurFit.fit(line, opening ? null : from, to, item.direction,
                         span.direction == 0 && from != null && to != null && !opening,
-                        from != null && bars.get(from.bar()).events().get(from.index()).grace());
+                        from != null && bars.get(from.bar()).events().get(from.index()).grace(),
+                        automaticPlacement(span, from, to, opening));
             };
             if (curve != null) {
                 curve = span.mark.slurPlacement().apply(curve.withStroke(span.mark.stroke()), item.fragment, 1);
@@ -243,6 +249,11 @@ final class Curves {
                                     : tip(to, span.stop.slurPlacement(), line, first, end));
                 var weights = curve.kind() == CurveKind.SLUR ? layout.slurs() : layout.ties();
                 curve = weights.apply(curve, 1).withColor(span.mark.appearance().argb());
+                if (span.mark.kind() == CurveKind.SLUR && automaticPlacement(span, from, to, opening)
+                        && !bars.get(from.bar()).events().get(from.index()).grace()) {
+                    if (deferred == null) deferred = new ArrayList<>();
+                    deferred.add(new DeferredSlur(item, from, to, ink.size(), line.obstacles.size()));
+                }
                 ink.add(curve);
                 line.obstacles.add(curve);
                 if (from != null && span.mark.kind().legato()) {
@@ -252,9 +263,44 @@ final class Curves {
                 }
             }
         }
+        if (deferred != null) clearLateTies(ink, line, deferred);
         active.removeIf(item -> item.span.to.bar < end);
-        active.replaceAll(item -> item.span.mark.slurPlacement().segments().isEmpty() ? item
+        active.replaceAll(item -> item.span.mark.slurPlacement().segments().isEmpty()
+                && item.span.mark.slide().placement().segments().isEmpty()
+                && (item.span.mark.bend() == null || item.span.mark.bend().placement().segments().isEmpty()) ? item
                 : new Continuation(item.span, item.direction, item.height, item.fragment + 1));
+    }
+
+    private static boolean automaticPlacement(Span span, Anchor from, Anchor to, boolean opening) {
+        return from != null && to != null && !opening && span.mark.direction() == 0 && span.stop.direction() == 0
+                && span.mark.slurPlacement().equals(SlurPlacement.NONE) && span.stop.slurPlacement().equals(SlurPlacement.NONE);
+    }
+
+    private void clearLateTies(List<Ink> ink, SystemLine line, List<DeferredSlur> deferred) {
+        var ties = line.obstacles.stream().filter(op -> op instanceof Curve c && c.kind() != CurveKind.SLUR)
+                .collect(JavaCompat.immutableList());
+        if (ties.isEmpty()) return;
+        // Ties belong close to their heads. A phrase drawn before its final
+        // tie gets another fit against all of the settled tie fragments.
+        for (var pending : deferred) {
+            Curve original = (Curve) ink.get(pending.inkIndex);
+            if (!CurveGeometry.overlaps(ties, original)) continue;
+            if (line.obstacles.get(pending.obstacleIndex) != original) continue;
+            line.obstacles.remove(pending.obstacleIndex);
+            var span = pending.item.span;
+            Curve candidate = SlurFit.fit(line, pending.from, pending.to, pending.item.direction,
+                    span.direction == 0, false, true);
+            if (candidate != null) {
+                candidate = layout.slurs().apply(candidate.withStroke(span.mark.stroke()), 1)
+                        .withColor(span.mark.appearance().argb());
+                if (!CurveGeometry.overlaps(line.obstacles, candidate)) {
+                    ink.set(pending.inkIndex, candidate);
+                    line.obstacles.add(pending.obstacleIndex, candidate);
+                    continue;
+                }
+            }
+            line.obstacles.add(pending.obstacleIndex, original);
+        }
     }
 
     private boolean waypoint(Endpoint mark, Point point) {

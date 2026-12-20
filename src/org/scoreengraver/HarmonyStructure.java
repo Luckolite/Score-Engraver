@@ -5,7 +5,18 @@ import java.util.Objects;
 
 /** Authored arrangement of chord and bass ranges over an unchanged harmonic label. */
 public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
-                               Baselines baselines, boolean musicalParentheses) {
+                               Baselines baselines, boolean musicalParentheses, String capo, double minimumSpacing) {
+    static final double DEFAULT_CHORD_SPACING = .5;
+
+    public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
+                            Baselines baselines, boolean musicalParentheses, String capo) {
+        this(arrangement, groups, styles, typography, baselines, musicalParentheses, capo, DEFAULT_CHORD_SPACING);
+    }
+
+    public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
+                            Baselines baselines, boolean musicalParentheses) {
+        this(arrangement, groups, styles, typography, baselines, musicalParentheses, "");
+    }
     public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
                             Baselines baselines) {
         this(arrangement, groups, styles, typography, baselines, false);
@@ -106,6 +117,10 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
         Objects.requireNonNull(arrangement);
         Objects.requireNonNull(typography);
         Objects.requireNonNull(baselines);
+        Objects.requireNonNull(capo);
+        if (!(minimumSpacing >= 0 && Double.isFinite(minimumSpacing)))
+            throw new IllegalArgumentException("Invalid chord spacing");
+        if (!capo.isEmpty() && groups.isEmpty()) throw new IllegalArgumentException("Capo shape needs a printed chord");
         groups = List.copyOf(groups);
         styles = List.copyOf(styles);
         int previous = 0;
@@ -141,6 +156,18 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
         var groups = typography == Typography.STANDARD && !parentheses ? List.<Group>of()
                 : List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false));
         return new HarmonyStructure(Arrangement.DEFAULT, groups, List.of(), typography, baselines, musicalParentheses);
+    }
+
+    HarmonyStructure withCapo(String value, String shape) {
+        if (shape.isBlank()) return this;
+        var groups = this.groups.isEmpty()
+                ? List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false)) : this.groups;
+        return new HarmonyStructure(arrangement, groups, styles, typography, baselines, musicalParentheses, shape, minimumSpacing);
+    }
+
+    HarmonyStructure withSpacing(double spacing) {
+        return spacing == minimumSpacing ? this
+                : new HarmonyStructure(arrangement, groups, styles, typography, baselines, musicalParentheses, capo, spacing);
     }
 
     boolean arranged() { return !groups.isEmpty(); }

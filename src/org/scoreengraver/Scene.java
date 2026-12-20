@@ -56,23 +56,71 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record Modulation(double x, double y, List<Ink> parts) implements Ink {
         public Modulation { parts = List.copyOf(parts); }
     }
-    public record BendStroke(double x, double y, double endX, double endY, String label, Shape shape) implements Ink {
+    public record BendStroke(double x, double y, double endX, double endY, String label, Shape shape,
+                             BendAppearance appearance, int arrowDirection, Score.Offset controlOffset) implements Ink {
         public enum Shape { LOCAL, TAB, ABOVE, BELOW }
+        public BendStroke(double x, double y, double endX, double endY, String label, Shape shape,
+                          BendAppearance appearance, int arrowDirection) {
+            this(x, y, endX, endY, label, shape, appearance, arrowDirection, Score.Offset.ZERO);
+        }
+        public BendStroke(double x, double y, double endX, double endY, String label, Shape shape) {
+            this(x, y, endX, endY, label, shape, BendAppearance.standard(shape), Double.compare(endY, y));
+        }
         public BendStroke(double x, double y, double endX, double endY, String label) {
             this(x, y, endX, endY, label, Shape.LOCAL);
         }
 
         boolean angled() { return shape == Shape.ABOVE || shape == Shape.BELOW; }
-        double corner() { return shape == Shape.ABOVE ? Math.min(y, endY) - 1.45 : Math.max(y, endY) + 1.45; }
+        private double normal() { return shape == Shape.ABOVE ? -.96 : .96; }
+        private double run() { return Math.max(1e-6, StrictMath.hypot(endX - x, endY - y)); }
+        double cornerX() { return (x + endX) / 2 - normal() * (endY - y) / run() + controlOffset.x(); }
+        double corner() { return (y + endY) / 2 + normal() * (endX - x) / run() + controlOffset.y(); }
+        BendStroke positioned(Score.Offset start, Score.Offset end, boolean preserveControl) {
+            if (start.equals(Score.Offset.ZERO) && end.equals(Score.Offset.ZERO)) return this;
+            var moved = new BendStroke(x + start.x(), y + start.y(), endX + end.x(), endY + end.y(),
+                    label, shape, appearance, arrowDirection, controlOffset);
+            if (!preserveControl) return moved;
+            var control = angled()
+                    ? new Score.Offset(cornerX() + start.x() - moved.cornerX() + controlOffset.x(),
+                            corner() + start.y() - moved.corner() + controlOffset.y())
+                    : new Score.Offset(controlOffset.x() + start.x() - end.x(), controlOffset.y());
+            return new BendStroke(moved.x, moved.y, moved.endX, moved.endY, label, shape, appearance, arrowDirection, control);
+        }
+        double arrowBase() { return endY - arrowDirection * appearance.arrowHeight(); }
+        String captionText() {
+            if (shape == Shape.LOCAL) return label;
+            return switch (label) {
+                case "1/4" -> "\u00bc";
+                case "1/2" -> "\u00bd";
+                case "3/4" -> "\u00be";
+                default -> label;
+            };
+        }
+        double captionHalfWidth() {
+            if (shape == Shape.LOCAL) return Math.max(.3, .75 * TextMetrics.ems(label));
+            double ems = captionText().codePoints().mapToDouble(code -> "\u00bc\u00bd\u00be".indexOf(code) >= 0
+                    ? .8 : TextMetrics.instrumentEms(Character.toString(code))).sum();
+            double text = ems * appearance.caption().size() * (appearance.caption().bold() ? 1.1 : 1) / 2;
+            return Math.max(text, arrowDirection == 0 ? .3 : appearance.arrowWidth() / 2);
+        }
+        double captionY() {
+            if (shape == Shape.LOCAL) return endY + (arrowDirection > 0 ? 1.38 : -.37);
+            return endY + (arrowDirection > 0 ? .2 + TextMetrics.inkAscent(label) * appearance.caption().size() : -.2);
+        }
         double top() {
-            if (angled()) return Math.min(corner(), Math.min(y, endY)) - .1;
-            return Math.min(y, endY) - (!label.isEmpty() && endY < y ? 1.65 : .1);
+            if (angled()) return Math.min(corner(), Math.min(y, endY)) - appearance.width() / 2;
+            if (shape == Shape.LOCAL) return Math.min(y, endY) - (!label.isEmpty() && endY < y ? 1.65 : .1);
+            double top = Math.min(y, Math.min(endY, arrowBase())) - appearance.width() / 2;
+            return label.isEmpty() ? top : Math.min(top, captionY() - TextMetrics.inkAscent(label) * appearance.caption().size());
         }
         double bottom() {
-            if (angled()) return Math.max(corner(), Math.max(y, endY)) + .1;
-            return Math.max(y, endY) + (!label.isEmpty() && endY > y ? 1.65 : .1);
+            if (angled()) return Math.max(corner(), Math.max(y, endY)) + appearance.width() / 2;
+            if (shape == Shape.LOCAL) return Math.max(y, endY) + (!label.isEmpty() && endY > y ? 1.65 : .1);
+            double bottom = Math.max(y, Math.max(endY, arrowBase())) + appearance.width() / 2;
+            return label.isEmpty() ? bottom : Math.max(bottom, captionY() + TextMetrics.inkDescent(label) * appearance.caption().size());
         }
     }
+
     public record Diagram(double x, double top, String name, FretDiagram frame, List<DegreeStack> stacks) implements Ink {
         public Diagram { stacks = DegreeStack.checked(name, stacks); }
         public Diagram(double x, double top, String name, FretDiagram frame) {
@@ -109,8 +157,23 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         double length() { return StrictMath.hypot(endX - x, endY - y); }
         double labelSize() {
             if (style.label().isBlank()) return 0;
+            var authored = style.captionStyle();
+            if (authored != null) {
+                double width = TextMetrics.lyricEms(style.label()) * authored.size() * (authored.bold() ? 1.1 : 1);
+                return width <= length() ? authored.size() : 0;
+            }
             double size = Math.min(1.5, (length() - .6) / TextMetrics.ems(style.label()));
             return size < 1 ? 0 : size;
+        }
+        double captionOffset() {
+            if (style.captionStyle() == null) return clearance() + .4;
+            return .28 * style.captionStyle().size() + .065 + (style.wavy() ? .3 : 0);
+        }
+        double captionClearance() {
+            double size = labelSize();
+            if (size == 0) return 0;
+            if (style.captionStyle() == null) return size + .45;
+            return captionOffset() + TextMetrics.inkAscent(style.label()) * size;
         }
         double clearance() { return style.wavy() ? .32 : Math.max(.1, style.width() / 2); }
     }
@@ -541,7 +604,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public double xAt(double t) { return cubic(x, x + arm(), endX - rightArm(), endX, t); }
         public double yAt(double t) { return cubic(y, leftY(), rightY(), endY, t); }
 
-        private static double cubic(double a, double b, double c, double d, double t) {
+        static double cubic(double a, double b, double c, double d, double t) {
             double u = 1 - t;
             return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
         }

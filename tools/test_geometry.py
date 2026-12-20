@@ -56,6 +56,15 @@ class GeometryTest(unittest.TestCase):
                 rows, _ = geometry.extract(page([(8, 1)], (0, 10.5), (8, end)), True)
                 self.assertEqual(len(rows[expected]), 1)
 
+    def test_reference_ledger_chain_resolves_nearer_wrong_grid(self):
+        space = .8 * geometry.MUSESCORE_SPACE
+        ledgers = ''.join(f'<polyline class="LedgerLine" points="60,{y * space} 140,{y * space}"/>'
+                          for y in (5, 6, 7))
+        svg = page([(7, 1)], (0, 8.34)).getvalue().replace('</svg>', ledgers + '</svg>')
+        rows, _ = geometry.extract(io.StringIO(svg), True)
+        self.assertFalse(rows[1])
+        self.assertAlmostEqual(rows[0][0].y, 7)
+
     def test_ledger_chain_resolves_nearer_wrong_grid(self):
         rules = "".join(f'<path stroke-width="0.11" d="M0 {top + i} L20 {top + i}"/>'
                         for top in (0, 11.1) for i in range(5))

@@ -15,12 +15,12 @@ final class Underlay {
     private static final double GAP = .85;
 
     private record Row(int staff, LyricLayout.Lane lyric, boolean below) {}
-    private record Mark(double left, double right, boolean extend, double overhang) {
-        Mark(double left, double right, boolean extend) { this(left, right, extend, 0); }
+    private record Mark(double left, double right, boolean extend, double overhang, double gap, boolean nativeHeader) {
+        Mark(double left, double right, boolean extend) { this(left, right, extend, 0, GAP, false); }
 
         Mark merge(Mark other) {
             return new Mark(Math.max(left, other.left), Math.max(right, other.right), extend || other.extend,
-                    Math.min(overhang, other.overhang));
+                    Math.min(overhang, other.overhang), Math.max(gap, other.gap), nativeHeader && other.nativeHeader);
         }
     }
 
@@ -42,8 +42,8 @@ final class Underlay {
     static final class Builder {
         private final Map<Column, Gap> gaps = new HashMap<>();
 
-        void shortGap(Column column, double planned, double pulse) {
-            if (pulse < planned) gaps.put(column, new Gap(planned, pulse, 0));
+        void shortGap(Column column, double planned, double pulse, double floor) {
+            if (pulse < planned || floor > 0) gaps.put(column, new Gap(planned, Math.min(planned, pulse), floor));
         }
 
         void accidentalGap(Column column, double planned, double pulse, double floor, double bearing) {
@@ -62,7 +62,10 @@ final class Underlay {
                 case START, SINGLE, TIMED -> true;
                 default -> false;
             };
-            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false), lyric.halfWidth() * factor, extend);
+            double half = lyric.halfWidth() * factor;
+            // A forced dash reserves its authored minimum clearance before the next syllable.
+            double extra = lyric.hyphen() && !extend ? Math.max(0, lyric.dash().minimumGap() * factor - GAP) : 0;
+            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false), new Mark(half, half + extra, extend));
         }
 
         void harmony(Column column, int staff, Direction direction, double factor) {
@@ -79,7 +82,8 @@ final class Underlay {
                     }
                     add(column, new Row(staff, null, direction.below()),
                             new Mark(left * factor, right * factor, false,
-                                    direction.harmonyAlign() == HarmonyAlign.LEFT ? 0 : factor));
+                                    direction.harmonyAlign() == HarmonyAlign.LEFT ? 0 : factor, chordGap(direction, factor),
+                                    direction.harmonyStructure().baselines() != HarmonyStructure.Baselines.DEFAULT));
                 }
                 return;
             }
@@ -88,8 +92,15 @@ final class Underlay {
                 add(column, row, FiguredBass.halfWidth(direction.value(), direction.figureStyle()) * factor, false);
             } else {
                 var extent = direction.diagram().absoluteFingerReach(direction.diagram().reach(direction.value(), direction.stacks()));
-                add(column, row, new Mark(extent.left() * factor, extent.right() * factor, false));
+                add(column, row, new Mark(extent.left() * factor, extent.right() * factor, false, 0, chordGap(direction, factor), false));
             }
+        }
+
+        private static double chordGap(Direction direction, double factor) {
+            // Keep the normal optical text bearings while honoring the change
+            // to the source's minimum distance between successive chord symbols.
+            double delta = direction.harmonyStructure().minimumSpacing() - HarmonyStructure.DEFAULT_CHORD_SPACING;
+            return Math.max(0, GAP + delta * factor);
         }
 
         private void add(Column column, Row row, double half, boolean extend) {
@@ -123,7 +134,10 @@ final class Underlay {
             Double end = ends.get(row);
             // A centered chord may extend left over the previous barline. Keep
             // the gap to its previous neighbor and the edge of the system.
-            if (mark.overhang > 0) return (end == null ? -mark.overhang - GAP : end) - origin;
+            if (mark.overhang > 0) {
+                double allowance = mark.nativeHeader ? Math.max(mark.overhang, header) : mark.overhang;
+                return (end == null ? -allowance - mark.gap : end) - origin;
+            }
             // Diagrams stay inside their own measure, even over a free lyric row.
             if (row.lyric == null) return end == null ? 0 : Math.max(0, end - origin);
             if (end != null) return end - origin;
@@ -193,7 +207,7 @@ final class Underlay {
             if (rows != null) {
                 // Solve every constraint before publishing the shared note position.
                 for (var row : rows.entrySet())
-                    extra = Math.max(extra, cursor.edge(row.getKey(), row.getValue()) + row.getValue().left + GAP - x);
+                    extra = Math.max(extra, cursor.edge(row.getKey(), row.getValue()) + row.getValue().left + row.getValue().gap - x);
                 for (var row : rows.entrySet()) {
                     Mark mark = row.getValue();
                     double end = x + extra + mark.right;

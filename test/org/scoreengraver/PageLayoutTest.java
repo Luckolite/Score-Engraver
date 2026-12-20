@@ -18,6 +18,7 @@ final class PageLayoutTest {
         pageSpacing();
         continuationClearance();
         generatedPageOverflow();
+        generatedPlacementClearance();
         continuationPageOverflow();
         sourceFirstPageOverflow();
         modernFrameOverflow();
@@ -243,6 +244,21 @@ final class PageLayoutTest {
             check(turns.equals(generated ? List.of(3, 4, 5) : List.of(4, 5)),
                     "generated systems overflow while complete written pages keep their turn");
         }
+    }
+
+    private static void generatedPlacementClearance() {
+        var staff = new Paper.StaffSpacing(6.5, 6.5, 3.5, .5);
+        var spacing = new Paper.VerticalSpacing(7, 7, 8.5, 32, 6, 2.5, staff);
+        var paper = new Paper(100, 90.5, 4, 4, 4, 4, 1.75, null, spacing);
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        for (int i = 0; i < 3; i++)
+            rows.add(new Pagination.SystemBox(i, i + 1, false, 0, 25, 3,
+                    0, 0, 0, 0, 2, 5, 5, 1, i == 1, 2, null,
+                    StaffSpacers.Edge.NONE, null, null, 1));
+        var scene = new Scene(100, 90.5, List.of(), List.of());
+        var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
+        check(pages.size() == 1 && pages.get(0).end() == 3,
+                "generated page packing uses its measured placement clearance before an overflow turn");
     }
 
     private static void continuationPageOverflow() {

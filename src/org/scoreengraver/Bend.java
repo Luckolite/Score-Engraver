@@ -18,10 +18,13 @@ public record Bend(List<Double> levels) {
         List<Double> values = new ArrayList<>();
         for (Element item : children(technical, "bend")) {
             if ("no".equals(item.getAttribute("print-object"))) continue;
-            double amount = decimal(item, "bend-alter", 0);
-            if (!Double.isFinite(amount) || amount <= 0) continue;
-            boolean release = has(item, "release");
-            if (values.isEmpty()) values.add(release || has(item, "pre-bend") ? amount : 0);
+            double signed = decimal(item, "bend-alter", 0);
+            boolean release = has(item, "release"), preBend = has(item, "pre-bend");
+            if (!Double.isFinite(signed) || signed == 0 || signed < 0 && !release && !preBend) continue;
+            // MusicXML encodes pre-bends and releases as negative changes. Older
+            // writers also use a positive magnitude with the explicit technique.
+            double amount = Math.abs(signed);
+            if (values.isEmpty()) values.add(release || preBend ? amount : 0);
             double previous = values.get(values.size() - 1);
             append(values, release ? Math.max(0, previous - amount) : amount);
         }

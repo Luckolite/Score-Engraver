@@ -598,7 +598,7 @@ public final class Pagination {
         for (int i = first; i < end; i++) {
             var system = systems.get(i);
             used += system.height();
-            if (i > first) used += system.requestedGap(systems.get(i - 1), spacing, hints);
+            if (i > first) used += system.requestedPlacementGap(systems.get(i - 1), spacing, hints);
             // Avoid a turn for a sub-quarter-space layout tolerance.
             if (used + system.lowerInset(spacing) > capacity + .25 && i > first) return i;
         }

@@ -42,8 +42,8 @@ final class Expressions {
                 double origin = x;
                 for (int i = 0; i < d.value().length(); i++) {
                     var part = DynamicGlyph.code(d.value().charAt(i));
-                    ink.add(new Label(DYNAMIC, part.text, origin - part.left * scale, y, d.style()));
-                    origin += (part.width() + DynamicGlyph.GAP) * scale;
+                    ink.add(new Label(DYNAMIC, part.text, origin - part.left(d.style()) * scale, y, d.style()));
+                    origin += (part.width(d.style()) + DynamicGlyph.GAP) * scale;
                 }
             } else ink.add(new Label(DYNAMIC, d.content(), x + inset, y, d.style()));
             rows.set(ranges.size());
@@ -167,6 +167,11 @@ final class Expressions {
 
     Extent finish(List<Ink> ink, int first, double left, double right, double top, double height,
                   double widthLimit, double tempoRight, double headerPadding, boolean lyricSkyline) {
+        return finish(ink, first, left, right, top, height, widthLimit, tempoRight, headerPadding, lyricSkyline, left - 1);
+    }
+
+    Extent finish(List<Ink> ink, int first, double left, double right, double top, double height,
+                  double widthLimit, double tempoRight, double headerPadding, boolean lyricSkyline, double nativeChordLeft) {
         List<Range> ranges = new ArrayList<>();
         Skyline skyline = new Skyline(widthLimit, top, top + height);
         for (int i = first; i < ink.size(); i++) {
@@ -210,12 +215,12 @@ final class Expressions {
                 ranges.add(new Range(g.x(), g.x() + Math.max(g.clefWidth(), width * g.scale()),
                         g.y() - g.reach(-1), g.y() + g.reach(1)));
             } else if (op instanceof BendStroke b) {
-                double half = Math.max(.3, .75 * TextMetrics.ems(b.label()));
+                double half = b.captionHalfWidth();
                 ranges.add(new Range(Math.min(b.x(), b.endX() - half), b.endX() + half,
                         b.top(), b.bottom()));
             } else if (op instanceof Slide s) {
                 double pad = s.clearance();
-                double label = s.labelSize() > 0 ? s.labelSize() + .45 : 0;
+                double label = s.captionClearance();
                 ranges.add(new Range(s.x() - label, s.endX() + label,
                         Math.min(s.y(), s.endY()) - pad - label, Math.max(s.y(), s.endY()) + pad));
             } else if (op instanceof Curve c) {
@@ -296,7 +301,7 @@ final class Expressions {
             figures.draw(items, ink, ranges, left, right, figureTop, figureBottom, top, top + height);
             if (!figures.continues()) figures = null;
         }
-        var harmonyEdges = harmonyEdges(items, ranges, left, right, top, height);
+        var harmonyEdges = harmonyEdges(items, ranges, left, right, top, height, nativeChordLeft);
         double harmonyTop = harmonyEdges.top(), harmonyBottom = harmonyEdges.bottom();
         Dynamic above = null, below = null;
         BitSet cueRows = null, dynamicRows = null;
@@ -426,7 +431,7 @@ final class Expressions {
                         lines = rows;
                         width = width(d, lines);
                     }
-                    double x = d.mark() == HARMONY ? harmonyLeft(item, width, left, right)
+                    double x = d.mark() == HARMONY ? harmonyLeft(item, width, left, right, nativeChordLeft)
                             : Math.max(left - 1, Math.min(item.x - .5, right - width));
                     if ((d.mark() == EXPRESSION || d.mark() == WORDS) && dynamic != null
                             && dynamic.right + .9 + width <= right) x = dynamic.right + .9;
@@ -592,7 +597,7 @@ final class Expressions {
             return List.of();
         // Near the last barline allow a modest shift instead of a column of single words.
         double target = Math.max(available, Math.max(6 * size, width / 2));
-        var rows = d.content().balancedWrap(target, textSize(d));
+        var rows = d.content().balancedWrap(target, textSize(d), TextMetrics::instrumentEms);
         return rows.size() > 1 ? rows : List.of();
     }
 
@@ -608,9 +613,12 @@ final class Expressions {
 
     private static double width(Direction d, StyledText line) {
         if (!line.runs().isEmpty()) {
-            double width = 0;
-            for (var run : line.runs())
-                width += run.width() + InstrumentDirection.extraWidth(run.text(), run.style().size());
+            java.util.function.ToDoubleFunction<String> metrics = switch (d.mark()) {
+                case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
+                default -> TextMetrics::ems;
+            };
+            double width = line.width(textSize(d), metrics);
+            for (var run : line.runs()) width += InstrumentDirection.extraWidth(run.text(), run.style().size());
             return width;
         }
         int length = line.value().length();
@@ -618,7 +626,7 @@ final class Expressions {
             case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style(), d.harmonyStructure());
             case TEMPO -> 1.1 * length;
             case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
-                    line.width(textSize(d)) + InstrumentDirection.extraWidth(line.value(), textSize(d));
+                    line.width(textSize(d), TextMetrics::instrumentEms) + InstrumentDirection.extraWidth(line.value(), textSize(d));
             default -> .86 * length;
         };
     }
@@ -632,7 +640,7 @@ final class Expressions {
     }
 
     private static HarmonyEdges harmonyEdges(List<Located> items, List<Range> ranges, double left, double right,
-                                              double top, double height) {
+                                              double top, double height, double nativeChordLeft) {
         double above = top, below = top + height, aboveDrop = 0, belowRise = 0;
         double upperBaseline = top, lowerBaseline = top + height;
         for (Located item : items) {
@@ -653,7 +661,7 @@ final class Expressions {
                     if (d.below()) belowRise = Math.max(belowRise, metrics.rise());
                     else aboveDrop = Math.max(aboveDrop, metrics.drop());
                 }
-                x = harmonyLeft(item, width, left, right);
+                x = harmonyLeft(item, width, left, right, nativeChordLeft);
                 end = x + width;
                 if (d.harmonyStructure().absoluteComponents()) {
                     double inset = d.harmonyAlign().leftExtent(width);
@@ -684,9 +692,10 @@ final class Expressions {
         return d.below() ? edge + change : edge - change;
     }
 
-    private static double harmonyLeft(Located item, double width, double left, double right) {
+    private static double harmonyLeft(Located item, double width, double left, double right, double nativeChordLeft) {
         Direction d = item.direction();
-        double x = Math.max(left - 1, Math.min(item.x - d.harmonyAlign().leftExtent(width), right - width));
+        double boundary = d.harmonyStructure().baselines() == HarmonyStructure.Baselines.DEFAULT ? left - 1 : nativeChordLeft;
+        double x = Math.max(boundary, Math.min(item.x - d.harmonyAlign().leftExtent(width), right - width));
         if (!d.placement().equals(LabelPlacement.AUTO)) {
             Align alignment = switch (d.harmonyAlign()) {
                 case LEFT -> Align.LEFT;
@@ -842,7 +851,7 @@ final class Expressions {
             ranges.add(new Range(octave.x, labelEnd, y - rise, y + drop));
     }
 
-    private static double localEdge(List<Range> ranges, double start, double end,
+    static double localEdge(List<Range> ranges, double start, double end,
                                      boolean below, double top, double height) {
         double edge = below ? top + height : top;
         for (Range range : ranges) if (range.intersects(start, end))

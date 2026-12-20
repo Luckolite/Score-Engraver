@@ -19,7 +19,14 @@ final class LyricLayout {
         }
     }
     private record Item(double x, Time time, String voice, Lyric lyric) {}
-    private record Link(double x, boolean hyphen, Time until, boolean single, Lyric.Position position) {}
+    private record Link(double x, boolean hyphen, Time until, boolean single, Lyric.Position position,
+                        Lyric.DashStyle dash, double height) {
+        Link(double x, boolean hyphen, Time until, boolean single, Lyric lyric) {
+            this(x, hyphen, until, single, lyric.position(), lyric.dash(), lyric.dash().height(lyric.size()));
+        }
+
+        Link moved(double x) { return new Link(x, hyphen, until, single, position, dash, height); }
+    }
     private final Map<Lane, Link> links = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
     private final boolean active;
@@ -146,7 +153,7 @@ final class LyricLayout {
         // drawing, since its left edge can reach back over that note.
         double stop = Double.POSITIVE_INFINITY;
         boolean incomingHyphen = link != null && link.hyphen;
-        if (link != null) link = new Link(left, link.hyphen, link.until, link.single, link.position);
+        if (link != null) link = link.moved(left);
         for (var item : items) {
             if (!item.voice.equals(lane.voice)) continue;
             var lyric = item.lyric;
@@ -168,23 +175,23 @@ final class LyricLayout {
             }
             double half = lyric.halfWidth();
             if (link != null) {
-                double end = Math.min(stop, item.x - half - .25);
+                double end = Math.min(stop, item.x - half - (link.hyphen ? link.dash.padding() : .25));
                 // A carried hyphen can sit under the signature with its
                 // syllable. Keep later dashes between their two syllables.
-                if (incomingHyphen && end - left < .6)
-                    link = new Link(end - .6, true, null, false, link.position);
+                double carry = Math.min(.6, link.dash.maximumLength());
+                if (incomingHyphen && end - left < carry) link = link.moved(end - carry);
                 connect(ink, link, end, y, placements);
             }
             incomingHyphen = false;
             stop = Double.POSITIVE_INFINITY;
             ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
             placements.add(lyric.position());
-            double from = item.x + half + .25;
+            double from = item.x + half;
             link = switch (lyric.extension()) {
-                case TIMED -> new Link(from, false, item.time.plus(lyric.span()), false, lyric.position());
-                case START -> new Link(from, false, null, false, lyric.position());
-                case SINGLE -> new Link(from, false, null, true, lyric.position());
-                default -> lyric.hyphen() ? new Link(from, true, null, false, lyric.position()) : null;
+                case TIMED -> new Link(from + .25, false, item.time.plus(lyric.span()), false, lyric);
+                case START -> new Link(from + .25, false, null, false, lyric);
+                case SINGLE -> new Link(from + .25, false, null, true, lyric);
+                default -> lyric.hyphen() ? new Link(from + lyric.dash().padding(), true, null, false, lyric) : null;
             };
         }
         if (link != null) {
@@ -195,17 +202,22 @@ final class LyricLayout {
 
     private static void connect(List<Ink> ink, Link link, double end, double baseline, List<Lyric.Position> placements) {
         double length = end - link.x;
-        if (length < .32) return;
         if (!link.hyphen) {
+            if (length < .32) return;
             ink.add(new Line(link.x, baseline + .07, end, baseline + .07, .1));
             placements.add(link.position);
             return;
         }
-        int count = Math.max(1, (int) Math.ceil(length / 10));
-        double radius = Math.min(.34, length / 2);
+        var dash = link.dash;
+        if (length <= 0 || !dash.force() && length < dash.minimumLength()) return;
+        // Half end gaps center one dash in each interval; full end gaps leave both edges empty.
+        int intervals = Math.max(1, (int) Math.ceil(length / dash.maximumDistance()));
+        int count = Math.max(1, Math.min(dash.maximumCount(), dash.halfEnds() ? intervals : intervals - 1));
+        double step = length / (dash.halfEnds() ? count : count + 1);
+        double radius = .5 * Math.min(dash.maximumLength(), step);
         for (int i = 0; i < count; i++) {
-            double mid = link.x + (i + .5) * length / count;
-            ink.add(new Line(mid - radius, baseline - .5, mid + radius, baseline - .5, .12));
+            double mid = link.x + (i + (dash.halfEnds() ? .5 : 1)) * step;
+            ink.add(new Line(mid - radius, baseline - link.height, mid + radius, baseline - link.height, dash.thickness()));
             placements.add(link.position);
         }
     }

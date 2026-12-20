@@ -10,6 +10,7 @@ import static org.scoreengraver.Score.*;
 
 /** Assign stem sides and rest positions before beaming. Displace heads after beam sides are fixed. */
 final class VoicePlan {
+    private record AttackTime(Time onset, int grace) {}
     private final Map<String, Integer> sides = new HashMap<>();
 
     VoicePlan(Bar bar) {
@@ -40,19 +41,21 @@ final class VoicePlan {
 
     void resolve(Bar bar, List<Chord> chords) {
         if (sides.isEmpty()) return;
-        Map<Time, List<Integer>> simultaneous = new HashMap<>();
+        Map<AttackTime, List<Integer>> simultaneous = new HashMap<>();
         Map<Time, List<Integer>> rests = new HashMap<>();
         for (int i = 0; i < chords.size(); i++) {
             Chord chord = chords.get(i);
             Event event = chord.event();
-            if (!event.visible() || event.grace()) continue;
+            if (!event.visible()) continue;
             if (event.step() == null) {
+                if (event.grace()) continue;
                 chords.set(i, rest(chord, chords, bar.pitchedSpacing()));
                 rests.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
-            } else simultaneous.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
+            } else simultaneous.computeIfAbsent(new AttackTime(event.onset(), event.graceIndex()), t -> new ArrayList<>()).add(i);
         }
         var members = new HashMap<Integer, Integer>();
         for (Chord chord : chords) members.merge(chord.group(), 1, Integer::sum);
+        var beamTips = VoiceClearance.beamTips(bar, chords, members);
         for (var column : simultaneous.values()) {
             if (column.size() < 2) continue;
             // Respect the engraved left/right order before separating adjacent voices.
@@ -108,7 +111,8 @@ final class VoicePlan {
                         double secondGap = Chord.SECOND_GAP + (Chord.STEM_WIDTH
                                 - (Chord.stemWidth(note) + Chord.stemWidth(other)) / 2);
                         double width = distance > .5 ? contourSpacing
-                                : Math.max(contourSpacing, whole ? 1.85 : second ? secondGap : 1.32);
+                                : Math.max(contourSpacing, (whole ? 1.85 : second ? secondGap : 1.32)
+                                * (note.grace() ? Math.max(note.headScale(), other.headScale()) : 1));
                         if (distance <= .5 && (note.headWidthFactor() > 1 || other.headWidthFactor() > 1))
                             width = Math.max(width, note.inkHeadRadius() * note.headScale() + other.inkHeadRadius() * other.headScale() + .1);
                         if (note.style().parentheses().left()) width += HeadParentheses.PAD * note.headScale();
@@ -157,7 +161,7 @@ final class VoicePlan {
                         } while (dx > previous);
                     }
                 }
-                if (shared.isEmpty()) dx = VoiceClearance.shafts(bar, chord, chords, column, j, members, separate, dx);
+                if (shared.isEmpty()) dx = VoiceClearance.shafts(bar, chord, chords, column, j, members, beamTips, separate, dx);
                 if (dx != 0 || !shared.isEmpty()) chords.set(index, chord.displace(dx, shared));
             }
             var flags = new ArrayList<Scene.Glyph>();
@@ -171,7 +175,7 @@ final class VoicePlan {
         }
         for (var entry : rests.entrySet()) {
             var column = entry.getValue();
-            var attacks = simultaneous.getOrDefault(entry.getKey(), List.of());
+            var attacks = simultaneous.getOrDefault(new AttackTime(entry.getKey(), 0), List.of());
             for (int index : column) {
                 Chord rest = chords.get(index);
                 if (!positioned(rest.event()) && rest.event().value() != 1)

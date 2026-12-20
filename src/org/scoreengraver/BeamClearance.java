@@ -6,9 +6,9 @@ import java.util.List;
 import static org.scoreengraver.Scene.*;
 
 /** Move a stack of beam strips together when its inner edge crowds a sign. */
-record BeamClearance(double x, double endX, double top, double bottom, boolean rhythmic, double slope) {
-    private BeamClearance(double x, double endX, double top, double bottom, boolean rhythmic) {
-        this(x, endX, top, bottom, rhythmic, 0);
+record BeamClearance(double x, double endX, double top, double bottom, boolean twoSided, double slope) {
+    private BeamClearance(double x, double endX, double top, double bottom, boolean twoSided) {
+        this(x, endX, top, bottom, twoSided, 0);
     }
 
     static BeamClearance beam(Beam beam) {
@@ -44,7 +44,7 @@ record BeamClearance(double x, double endX, double top, double bottom, boolean r
         double width = g.noteAccidental() ? Accidental.advance(g.code()) * g.scale() : g.clefWidth();
         double gap = .14 * g.scale();
         if (width > 0) return new BeamClearance(g.x(), g.x() + width,
-                g.y() - g.reach(-1) - gap, g.y() + g.reach(1) + gap, false);
+                g.y() - g.reach(-1) - gap, g.y() + g.reach(1) + gap, polyphonic);
         if (!polyphonic) return null;
         double above, below;
         if (Notehead.radius(g.code()) > 0) {
@@ -76,7 +76,7 @@ record BeamClearance(double x, double endX, double top, double bottom, boolean r
     }
 
     BeamClearance moved(double dy) {
-        return new BeamClearance(x, endX, top + dy, bottom + dy, rhythmic, slope);
+        return new BeamClearance(x, endX, top + dy, bottom + dy, twoSided, slope);
     }
 
     static boolean clear(List<Ink> ink, List<BeamClearance> obstacles) {
@@ -87,7 +87,7 @@ record BeamClearance(double x, double endX, double top, double bottom, boolean r
     private static List<Interval> intervals(List<Ink> ink, List<BeamClearance> signs, int strips, int sign, boolean all) {
         List<Interval> forbidden = null;
         for (var box : signs) {
-            if (!all && !box.rhythmic()) continue;
+            if (!all && !box.twoSided()) continue;
             for (int j = strips; j < ink.size(); j++) {
                 Beam beam = (Beam) ink.get(j);
                 double left = Math.max(box.x, Math.min(beam.x(), beam.endX()));
@@ -134,7 +134,7 @@ record BeamClearance(double x, double endX, double top, double bottom, boolean r
     static double fit(List<Ink> ink, List<BeamClearance> signs, int strips, int sign, double inward) {
         double lift = 0;
         for (var box : signs) {
-            if (box.rhythmic()) continue;
+            if (box.twoSided()) continue;
             for (int j = strips; j < ink.size(); j++) {
                 Beam b = (Beam) ink.get(j);
                 double left = Math.max(box.x, Math.min(b.x(), b.endX()));

@@ -155,7 +155,29 @@ final class ChordLineTest {
                 "Native relative chord-line position");
     }
 
+    private static void denseWaves() throws Exception {
+        String prefix = "<museScore version='4.70'><Score><Part><Staff id='1'><StaffType group='pitched'><lines>5</lines>"
+                + "<lineDistance>1</lineDistance></StaffType><defaultClef>G</defaultClef></Staff><trackName>Piano</trackName>"
+                + "</Part><Staff id='1'><Measure><voice>";
+        String chord = "<Chord><durationType>32nd</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note>"
+                + "<ChordLine><subtype>%d</subtype><wavy>1</wavy></ChordLine></Chord>";
+        var source = new StringBuilder(prefix);
+        for (int i = 0; i < 32; i++) source.append(chord.formatted(i % 4 + 1));
+        var score = TestScores.nativeScore(source.append("</voice></Measure></Staff></Score></museScore>").toString());
+        var scene = Layout.prepare(score, score.paper()).pages().get(0).scene();
+        var marks = lines(scene);
+        TestScores.check(marks.size() == 32 && scene.anchors().size() == 32, "Dense rough chord lines remain printable");
+        for (int i = 0; i < marks.size() - 1; i++) {
+            double gap = scene.anchors().get(i + 1).headX() - scene.anchors().get(i).headX();
+            if (i % 4 == 1) TestScores.check(marks.get(i + 1).x() - marks.get(i).endX() >= .14,
+                    "Opposing rough chord-line glyphs retain full ink clearance");
+            else if (i % 4 != 3) TestScores.check(gap >= 2.2, "Rough glyphs clear their same-pitch neighboring heads");
+            else TestScores.check(gap >= 1.3, "Dense noteheads remain separate");
+        }
+    }
+
     static void run() throws Exception {
+        denseWaves();
         authoredPosition();
         authoredColors();
         customDashes();
@@ -199,5 +221,22 @@ final class ChordLineTest {
                 || nativeLines.get(1).style().shape() != STRAIGHT || !nativeLines.get(2).style().wavy()
                 || nativeLines.get(3).style().shape() != RELEASE)
             throw new AssertionError("Native chord lines " + nativeLines);
+        for (int i : new int[]{0, 1, 3}) {
+            var stroke = nativeLines.get(i);
+            TestScores.check(Math.abs(stroke.endX() - stroke.x() - 1.2) < 1e-6
+                    && Math.abs(Math.abs(stroke.endY() - stroke.y()) - 1) < 1e-6
+                    && stroke.style().width() == .16 && stroke.style().stroke().cap() == StrokePattern.Cap.SQUARE,
+                    "Native ordinary chord-line dimensions and stroke");
+        }
+        var wave = nativeLines.get(2);
+        TestScores.check(wave.style().chordGlyph() == 0xe5d1 && Math.abs(wave.endX() - wave.x() - 1.692) < 1e-6
+                && Math.abs(Math.abs(wave.endY() - wave.y()) - 1.86) < 1e-6, "Native rough chord-line glyph dimensions");
+        for (int i : new int[]{12, 13, 14, 15}) {
+            var mark = lines.get(i);
+            TestScores.check(mark.style().chordGlyph() == (i == 12 || i == 14 ? 0xe5d1 : 0xe5dd), "MusicXML rough chord-line glyph");
+        }
+        String svg = Svg.render(scene, new byte[0]);
+        TestScores.check(svg.contains("class='ChordLine'") && svg.contains("&#" + 0xe5d1 + ";")
+                && svg.contains("&#" + 0xe5dd + ";"), "Wavy chord lines draw complete music glyphs");
     }
 }

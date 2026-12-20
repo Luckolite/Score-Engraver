@@ -386,6 +386,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             slope = stemTips.slope();
             baseline = stemTips.baseline();
         }
+        if (group.size() == 1 && measure != null && stemTips == null)
+            baseline = graceFlagTip(measure, first, top, baseline);
         int firstStrip = ink.size();
         if (pair) {
             int strips = ink.size();
@@ -469,7 +471,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
 
     private static Stem isolatedStem(Bar bar, Chord chord) {
         Event event = chord.event();
-        if (!event.visible() || event.grace() || !event.stemmedValue() || event.step() == null
+        if (!event.visible() || !event.stemmedValue() || event.step() == null
                 || event.style().placement().stemless() || event.style().bridge() != null) return null;
         var placement = event.style().placement();
         var marks = new LinkedHashSet<String>();
@@ -486,9 +488,27 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double length = Math.max(stemLength(stem, false, top, bar),
                 Math.max(TremoloLayout.minimum(stem, false, false) * stem.size(), StemAttachment.minimum(stem, false)));
         double tip = stem.edge(stem.direction()) - stem.direction() * length;
-        if (stem.authoredTip() == null) return tip;
+        if (stem.authoredTip() == null) return graceFlagTip(bar, stem, top, tip);
         var preferred = StemTips.authored(List.of(stem), top, stem.axis(), 0, 0, stem.direction());
         return preferred == null ? tip : preferred.baseline();
+    }
+
+    /** A small flag on an outward grace stem must clear the note's own ledger rules. */
+    private static double graceFlagTip(Bar bar, Stem stem, double top, double tip) {
+        if (!stem.note().grace() || stem.note().value() < 8 || stem.direction() < 0 || bar.tab()
+                || !stem.note().printedLedger() || stem.authoredTip() != null) return tip;
+        double spacing = bar.ruleSpacing(), upper = top + bar.ruleInset();
+        double lower = top + bar.firstLowerLedger();
+        double rule;
+        if (stem.high() <= upper - spacing) {
+            rule = upper - Math.floor((upper - stem.high()) / spacing) * spacing;
+        } else if (stem.low() >= lower) rule = lower;
+        else return tip;
+        var flag = flagGlyph(stem, stem.axis(), tip);
+        // Only extend a free flag that would touch a ledger rule. The same
+        // tip is used during voice planning and when the slash is drawn.
+        if (tip + flag.reach(1) <= rule - .08) return tip;
+        return Math.min(tip, rule - .14 - flag.reach(1));
     }
 
     private static Glyph flagGlyph(Stem stem, double x, double y) {

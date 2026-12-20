@@ -238,9 +238,9 @@ final class Directions {
     }
 
     record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
-                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element style) {
+                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element style, String dynamicMusicFont) {
         static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
-                WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null);
+                WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null, "");
 
         static NativeStyle read(Element styles, Element document) {
             var style = children(styles, "Style").stream().findFirst().orElse(null);
@@ -252,7 +252,8 @@ final class Directions {
                     style != null && text(style, "dynamicsPlacement").equals("0"),
                     style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE),
                     style == null ? OctaveStyle.BARE_DEFAULTS : OctaveStyle.DEFAULTS.read(styles, "ottava"),
-                    style == null ? 1.25 : Math.max(.1, decimal(style, "ottavaMusicalSymbolSize", 10) / 10), style);
+                    style == null ? 1.25 : Math.max(.1, decimal(style, "ottavaMusicalSymbolSize", 10) / 10), style,
+                    nativeDynamicsMusicFont(style, savedModern));
         }
     }
 
@@ -298,7 +299,8 @@ final class Directions {
             case "Dynamic" -> {
                 String subtype = text(item, "subtype");
                 var style = TextStyle.standard(DYNAMIC).withColor(NoteColors.nativeColor(item, "foregroundColor",
-                        NoteColors.nativeColor(item, NoteColors.BLACK)));
+                        NoteColors.nativeColor(item, NoteColors.BLACK)))
+                        .withMusicFont(defaults.dynamicMusicFont);
                 double scale = defaults.style == null ? 1 : decimal(defaults.style, "dynamicsSize", 1);
                 if (scale > 0 && Double.isFinite(scale)) style = style.withSize(style.size() * scale);
                 if ((placement.isBlank() || placement.equals("auto")) && defaults.dynamicsAbove()) placement = "above";
@@ -329,7 +331,7 @@ final class Directions {
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
-                TextStyle base = Enclosure.nativeItem(item, TextStyle.standard(mark));
+                TextStyle base = nativeStaffTextStyle(item, defaults.style, mark);
                 StyledText words = NativeText.read(item, base);
                 if (Navigation.hasSign(words.value())) mark = SIGN;
                 else if (Navigation.instruction(time, words.value())) mark = JUMP;
@@ -357,6 +359,30 @@ final class Directions {
             }
         }
         if (result.size() > start) placeLabels(result, start, LabelPlacement.nativeItem(item));
+    }
+
+    private static String nativeDynamicsMusicFont(Element style, boolean savedModern) {
+        if (style != null) {
+            boolean override = number(style, "dynamicsOverrideFont", 0) != 0;
+            String family = text(style, override ? "dynamicsFont" : "musicalSymbolFont");
+            if (!family.isBlank()) return family;
+        }
+        return savedModern ? "Leland" : "";
+    }
+
+    private static TextStyle nativeStaffTextStyle(Element item, Element styles, Mark mark) {
+        TextStyle base = TextStyle.standard(mark);
+        Element root = item.getOwnerDocument().getDocumentElement();
+        if (root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty())
+            base = base.withSize(2);
+        String prefix = switch (mark) {
+            case SYSTEM_TEXT -> "systemTextFont";
+            case EXPRESSION -> "expressionFont";
+            default -> "staffTextFont";
+        };
+        if (styles != null) base = NativeText.font(styles, prefix, base, false);
+        base = NativeText.font(item, "", base, false);
+        return Enclosure.nativeItem(item, base);
     }
 
     static void nativeOctave(Element item, Time time, List<Direction> result, NativeStyle defaults,

@@ -1,36 +1,40 @@
 package org.scoreengraver;
 
 import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import static org.scoreengraver.Score.*;
 
-/** Keep displaced voices clear of neighboring isolated flag and stem ink. */
+/** Reserve space between simultaneous voices before final stems and beams are drawn. */
 final class VoiceClearance {
     private VoiceClearance() {}
 
     static double shafts(Bar bar, Chord chord, List<Chord> chords, List<Integer> column, int count,
-                         Map<Integer, Integer> members, BitSet separate, double dx) {
+                         Map<Integer, Integer> members, Map<Integer, Double> beamTips, BitSet separate, double dx) {
         double initial = dx;
         double previous;
-        Scene.Line movingStem = members.get(chord.group()) == 1 ? Notation.isolatedShaft(bar, chord) : null;
+        Scene.Line movingStem = shaft(bar, chord, beamTips);
         Scene.Glyph movingFlag = members.get(chord.group()) == 1 ? Notation.isolatedFlag(bar, chord) : null;
         do {
             previous = dx;
             for (int k = 0; k < count; k++) {
                 int priorIndex = column.get(k);
                 Chord other = chords.get(priorIndex);
-                Scene.Line priorStem = members.get(other.group()) == 1 ? Notation.isolatedShaft(bar, other) : null;
+                Scene.Line priorStem = shaft(bar, other, beamTips);
+                Scene.Glyph priorFlag = members.get(other.group()) == 1 ? Notation.isolatedFlag(bar, other) : null;
+                if (movingFlag != null) dx = clearFlagLedgers(bar, other, movingFlag, dx, true);
+                if (priorFlag != null) dx = clearFlagLedgers(bar, chord, priorFlag, dx, false);
                 if (priorStem != null && movingStem != null && other.direction() == chord.direction()
-                        && Math.abs(priorStem.x() - movingStem.x() - dx) < .001) continue;
+                        && Math.abs(priorStem.x() - movingStem.x() - dx) < .001
+                        && Math.abs(priorStem.thickness() - movingStem.thickness()) < .001
+                        && priorStem.argb() == movingStem.argb()) continue;
                 if (separate.get(priorIndex)) dx = VoiceMarks.clearSplitSigns(bar, other, chord, movingFlag, dx);
                 if (priorStem != null) dx = clearHeadsFromStem(bar, chord, priorStem, dx, true);
                 if (movingStem != null) dx = clearHeadsFromStem(bar, other, movingStem, dx, false);
-                Scene.Glyph priorFlag = members.get(other.group()) == 1 ? Notation.isolatedFlag(bar, other) : null;
-                if (priorFlag != null) {
-                    Scene.Line shaft = movingStem == null ? Notation.isolatedShaft(bar, chord) : movingStem;
-                    if (shaft != null) dx = clearShaftFromFlag(priorFlag, shaft, dx);
-                }
+
+                if (priorFlag != null && movingStem != null) dx = clearShaftFromFlag(priorFlag, movingStem, dx);
+
                 if (priorFlag != null && movingFlag != null && movingFlag.y() - movingFlag.reach(-1) < priorFlag.y() + priorFlag.reach(1)
                         && movingFlag.y() + movingFlag.reach(1) > priorFlag.y() - priorFlag.reach(-1)
                         && movingFlag.x() + dx < flagRight(priorFlag) && flagRight(movingFlag) + dx > priorFlag.x())
@@ -44,6 +48,59 @@ final class VoiceClearance {
                 }
             }
         } while (dx > previous);
+        return dx;
+    }
+
+    static Map<Integer, Double> beamTips(Bar bar, List<Chord> chords, Map<Integer, Integer> members) {
+        var tips = new HashMap<Integer, Double>();
+        for (Chord chord : chords) {
+            if (members.get(chord.group()) < 2) continue;
+            Scene.Line shaft = Notation.isolatedShaft(bar, chord);
+            if (shaft == null) continue;
+            // Beam slant and clearance from accidentals can lengthen any shaft.
+            double outer = shaft.endY() - chord.direction() * 2;
+            tips.merge(chord.group(), outer, chord.direction() > 0 ? Math::min : Math::max);
+        }
+        return tips;
+    }
+
+    private static Scene.Line shaft(Bar bar, Chord chord, Map<Integer, Double> tips) {
+        Scene.Line shaft = Notation.isolatedShaft(bar, chord);
+        Double outer = tips.get(chord.group());
+        if (shaft == null || outer == null) return shaft;
+        return new Scene.Line(shaft.x(), shaft.y(), shaft.endX(), outer, shaft.thickness(),
+                shaft.role(), shaft.stroke(), shaft.argb());
+    }
+
+    private static double clearFlagLedgers(Bar bar, Chord chord, Scene.Glyph flag, double dx, boolean flagMoves) {
+        if ((flag.code() & 1) != 0) return dx;
+        double spacing = bar.ruleSpacing();
+        double top = flag.y() - flag.reach(-1), bottom = flag.y() + flag.reach(1);
+        double flagEnd = flagRight(flag);
+        double chordY = chord.event().style().placement().chord().y();
+        double extension = SystemLayout.StaffLines.DEFAULT.extension();
+        for (Chord.Head head : chord.heads()) {
+            Event note = bar.events().get(head.index());
+            if (!note.visible() || !note.printedLedger()) continue;
+            double x = chord.origin(0) + head.offset() + note.style().placement().headX();
+            double reach = (Chord.STANDARD_RADIUS + extension + Chord.extraRadius(note)) * note.headScale();
+            double left = x - reach, right = x + reach;
+            if (flagMoves ? flag.x() + dx >= right || flagEnd + dx <= left
+                    : flag.x() >= right + dx || flagEnd <= left + dx) continue;
+            double start, end;
+            if (head.y() <= bar.ruleInset() - spacing) {
+                start = bar.ruleInset() - Math.floor((bar.ruleInset() - head.y()) / spacing) * spacing;
+                end = bar.ruleInset() - spacing;
+            } else if (head.y() >= bar.firstLowerLedger()) {
+                start = bar.firstLowerLedger();
+                end = start + Math.floor((head.y() - start) / spacing) * spacing;
+            } else continue;
+            for (double ledger = start; ledger <= end + 1e-8; ledger += spacing) {
+                if (ledger + chordY > bottom || ledger + chordY < top) continue;
+                dx = Math.max(dx, flagMoves ? right + .08 - flag.x() : flagEnd + .08 - left);
+                break;
+            }
+        }
         return dx;
     }
 

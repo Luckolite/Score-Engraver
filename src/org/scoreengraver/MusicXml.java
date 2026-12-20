@@ -302,9 +302,12 @@ public final class MusicXml {
                 default -> kind == CurveKind.GLISSANDO ? SlideLine.WAVY : SlideLine.SOLID;
             };
             String label = item.getTextContent().strip();
-            slide = line == SlideLine.DASHED
+            TextStyle font = TextMetrics.musicXmlStyle(item, 1.6);
+            if (!item.hasAttribute("font-style")) font = font.withFlags(font.bold(), true);
+            if (font.families().isEmpty()) font = font.withFamilies(List.of("Edwin"));
+            slide = (line == SlideLine.DASHED
                     ? new SlideStyle(line, label, SlideStyle.Shape.GLISSANDO, StrokePattern.textLine(item))
-                    : new SlideStyle(line, label);
+                    : new SlideStyle(line, label)).withCaption(font);
         } else if (start && kind.legato()) {
             technique = item.getTextContent().strip();
             if (technique.isEmpty()) technique = kind == CurveKind.HAMMER_ON ? "H" : "P";

@@ -200,7 +200,7 @@ public final class Layout {
 
     private Expressions.Extent finishSection(List<Bar> bars, int first, int end,
                                               double left, double right, double top, double width, double tempoRight, double tieLeft,
-                                              int inkStart, int expressionStart, double headerPadding, int anchorStart, TupletLayout tuplets,
+                                              int inkStart, int expressionStart, double headerPadding, int anchorStart, double nativeChordLeft, TupletLayout tuplets,
                                               Expressions marks, LyricLayout lyrics, Curves curves) {
         Bar start = bars.get(first);
         double height = maxHeight(bars, first, end);
@@ -216,7 +216,7 @@ public final class Layout {
                         && d.extension().action().closes()))
                     marks.add(d, right - .45);
         }
-        var extent = marks.finish(ink, expressionStart, left, right, top, height, width, tempoRight, headerPadding, lyrics.active());
+        var extent = marks.finish(ink, expressionStart, left, right, top, height, width, tempoRight, headerPadding, lyrics.active(), nativeChordLeft);
         return lyrics.draw(ink, extent, left, right, top, top + height);
     }
 
@@ -537,7 +537,8 @@ public final class Layout {
                         if (section == first && curves.get(staff).continues() && Barlines.opening(score.form(), first) == 0)
                             tieLeft = TieFit.entry(ink, afterRules, inkStart, tieLeft);
                         var fragment = finishSection(bars, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
-                                top, width / factor, tempoRight / factor, tieLeft, inkStart, measuredHeader ? afterRules : inkStart, headerPadding, sectionAnchor, tuplets, marks, lyrics.get(staff), curves.get(staff));
+                                top, width / factor, tempoRight / factor, tieLeft, inkStart, measuredHeader ? afterRules : inkStart, headerPadding, sectionAnchor,
+                                (section == first ? left : sectionLeft) / factor, tuplets, marks, lyrics.get(staff), curves.get(staff));
                         if (printed && section == first && stop == end) extent = fragment;
                         else if (printed) {
                             extent.skyline().merge(fragment.skyline());
@@ -655,7 +656,7 @@ public final class Layout {
                     anchors.subList(firstAnchor, anchors.size()), ink);
             for (int i = beforeBridges; i < ink.size(); i++) {
                 if (ink.get(i) instanceof Slide slide) {
-                    double label = slide.labelSize() > 0 ? slide.labelSize() + .45 : 0;
+                    double label = slide.captionClearance();
                     inkTop = Math.min(inkTop, Math.min(slide.y(), slide.endY()) - slide.clearance() - label);
                     previousBottom = Math.max(previousBottom, Math.max(slide.y(), slide.endY()) + slide.clearance());
                     continue;

@@ -142,15 +142,8 @@ abstract class Drawing {
                     if (colored) restore();
                     continue;
                 }
-                double ox = 0, oy = c.thickness() / 2;
-                boolean slur = c.kind() == Score.CurveKind.SLUR;
-                if (slur) {
-                    // Spread the two outlines normal to the chord, even on steep grace slurs.
-                    double span = c.endX() - c.x(), rise = c.endY() - c.y();
-                    double scale = oy / StrictMath.hypot(span, rise);
-                    ox = Math.copySign(Math.min(Math.min(dx, c.rightArm()) * .75, Math.abs(rise * scale)), rise);
-                    oy = span * scale;
-                }
+                var spread = CurveGeometry.spread(c);
+                double ox = spread.x(), oy = spread.y();
                 double left = c.x() + dx, right = c.endX() - c.rightArm();
                 begin(c.kind().name(), c.strokeWidth(), true, false);
                 move(c.x(), c.y());
@@ -392,14 +385,19 @@ abstract class Drawing {
     }
 
     private void slide(Slide s) {
+        if (s.style().chordGlyph() != 0) {
+            ChordLine.wave(this, s);
+            return;
+        }
         if (Score.SlideStyle.curved(s.style().shape())) {
             ChordLine.draw(this, s);
             return;
         }
         if (s.style().wavy()) {
-            musicWave(s.x(), s.y(), s.endX(), s.endY(), false);
+            if (s.style().captionStyle() == null) musicWave(s.x(), s.y(), s.endX(), s.endY(), false);
+            else glissandoWave(s);
         } else {
-            String tag = switch (s.style().line()) {
+            String tag = s.style().shape() == Score.SlideStyle.Shape.STRAIGHT ? "ChordLine" : switch (s.style().line()) {
                 case DOTTED -> "DottedSlide";
                 case DASHED -> "DashedSlide";
                 default -> "Slide";
@@ -413,7 +411,25 @@ abstract class Drawing {
         if (size == 0) return;
         rotate((s.x() + s.endX()) / 2, (s.y() + s.endY()) / 2,
                 StrictMath.atan2(s.endY() - s.y(), s.endX() - s.x()));
-        text(s.style().label(), 0, -s.clearance() - .4, Align.CENTER, new Type(size, false, true), true);
+        if (s.style().captionStyle() == null) {
+            text(s.style().label(), 0, -s.captionOffset(), Align.CENTER, new Type(size, false, true), true);
+        } else {
+            var style = s.style().captionStyle().withSize(size);
+            var label = new StyledText(s.style().label(), java.util.List.of(new StyledText.Run(s.style().label(), style)));
+            styled(label, 0, -s.captionOffset(), Align.CENTER);
+        }
+        restore();
+    }
+
+    private void glissandoWave(Slide slide) {
+        double length = slide.length();
+        if (length <= 0) return;
+        double advance = .96;
+        int count = Math.max(1, Math.min(512, (int) Math.floor(length / advance)));
+        double scale = Math.min(1, length / advance);
+        double x = (length - count * advance * scale) / 2;
+        rotate(slide.x(), slide.y(), StrictMath.atan2(slide.endY() - slide.y(), slide.endX() - slide.x()));
+        text("\ueaaf".repeat(count), x, .222, Align.LEFT, new Type(Face.MUSIC, 4 * scale, false, false, 4), false);
         restore();
     }
 
@@ -495,8 +511,8 @@ abstract class Drawing {
             if (metrics.compound()) {
                 for (int i = 0; i < label.value().length(); i++) {
                     var part = DynamicGlyph.code(label.value().charAt(i));
-                    music(part.code, x - part.left * scale, label.y(), 4 * scale);
-                    x += (part.width() + DynamicGlyph.GAP) * scale;
+                    music(part.code, x - part.left(label.style()) * scale, label.y(), 4 * scale * part.horizontalScale(label.style()), 4 * scale);
+                    x += (part.width(label.style()) + DynamicGlyph.GAP) * scale;
                 }
                 if (colored) restore();
             } else {
@@ -536,7 +552,8 @@ abstract class Drawing {
         if (glyph != null) {
             boolean colored = label.style().argb() != NoteColors.BLACK;
             if (colored) color(label.style().argb());
-            music(glyph.code, label.x(), y, 4 * DynamicGlyph.scale(label.style()));
+            double scale = 4 * DynamicGlyph.scale(label.style());
+            music(glyph.code, label.x(), y, scale * glyph.horizontalScale(label.style()), scale);
             if (colored) restore();
             return;
         }

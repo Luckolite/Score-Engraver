@@ -7,7 +7,7 @@ import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
 
 /** Absolute native chord baselines are measured from the nearest outer staff rule. */
-record HarmonyPositions(Map<String, Offset> positions, HarmonyStructure.Baselines baselines, double minimumDistance) {
+record HarmonyPositions(Map<String, Offset> positions, HarmonyStructure.Baselines baselines, double minimumDistance, double minimumSpacing) {
     private static final Map<String, Offset> BASE = Map.of(
             "chordSymbolAPosAbove", new Offset(0, -2.5),
             "chordSymbolAPosBelow", new Offset(0, 3.5),
@@ -17,7 +17,7 @@ record HarmonyPositions(Map<String, Offset> positions, HarmonyStructure.Baseline
             "nashvilleNumberPosBelow", new Offset(0, 3.5),
             "romanNumeralPosAbove", new Offset(0, -3.5),
             "romanNumeralPosBelow", new Offset(0, 2.5));
-    static final HarmonyPositions DEFAULT = new HarmonyPositions(BASE, HarmonyStructure.Baselines.ALIGNED, .5);
+    static final HarmonyPositions DEFAULT = new HarmonyPositions(BASE, HarmonyStructure.Baselines.ALIGNED, .5, HarmonyStructure.DEFAULT_CHORD_SPACING);
 
     HarmonyPositions { positions = Map.copyOf(positions); }
 
@@ -34,7 +34,8 @@ record HarmonyPositions(Map<String, Offset> positions, HarmonyStructure.Baseline
         }
         return new HarmonyPositions(positions, number(style, "verticallyAlignChordSymbols", 1) == 0
                 ? HarmonyStructure.Baselines.INDEPENDENT : HarmonyStructure.Baselines.ALIGNED,
-                Math.max(0, decimal(style, "minHarmonyDistance", .5)));
+                Math.max(0, decimal(style, "minHarmonyDistance", .5)),
+                Math.max(0, decimal(style, "harmonyHarmonyDistance", HarmonyStructure.DEFAULT_CHORD_SPACING)));
     }
 
     LabelPlacement forItem(Element item, boolean below) {

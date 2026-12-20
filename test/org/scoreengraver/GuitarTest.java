@@ -896,7 +896,9 @@ final class GuitarTest {
                       <point time="40" pitch="100"/><point time="60" pitch="0"/></Bend>
                   </Note></Chord></voice></Measure></Staff></Score></museScore>
                 """;
-        for (String input : List.of(nativeScore, xml.formatted(note.formatted("", 12, rise + drop)))) {
+        String signedDrop = drop.replace(">2<", ">-2<");
+        for (String input : List.of(nativeScore, xml.formatted(note.formatted("", 12, rise + drop)),
+                xml.formatted(note.formatted("", 12, rise + signedDrop)))) {
             Scene scene = render(file, input);
             var strokes = find(scene, BendStroke.class);
             if (strokes.size() != 2 || !strokes.get(0).label().equals("full")
@@ -907,10 +909,17 @@ final class GuitarTest {
                 throw new AssertionError("Bend and release");
         }
         String pre = "<bend><bend-alter>1</bend-alter><pre-bend/></bend>";
-        var strokes = find(render(file, xml.formatted(note.formatted("", 2, pre))), BendStroke.class);
-        if (strokes.size() != 2 || !strokes.get(0).label().equals("1/2")
-                || strokes.get(0).x() != strokes.get(0).endX() || strokes.get(1).y() != strokes.get(1).endY())
-            throw new AssertionError("Pre-bend and hold");
+        for (String source : List.of(pre, pre.replace(">1<", ">-1<"))) {
+            var strokes = find(render(file, xml.formatted(note.formatted("", 2, source))), BendStroke.class);
+            if (strokes.size() != 2 || !strokes.get(0).label().equals("1/2")
+                    || strokes.get(0).x() != strokes.get(0).endX() || strokes.get(1).y() != strokes.get(1).endY())
+                throw new AssertionError("Pre-bend and hold");
+        }
+        String partialRelease = "<bend><bend-alter>-0.5</bend-alter><release/></bend>";
+        Files.writeString(file, xml.formatted(note.formatted("", 12, rise + partialRelease)));
+        var partialBend = ScoreFiles.read(file).staves().get(0).get(0).events().get(0).style().bend();
+        if (!partialBend.levels().equals(List.of(0.0, 2.0, 1.5)))
+            throw new AssertionError("MusicXML signed microtonal release");
         nativeBends(file);
     }
 
@@ -939,15 +948,78 @@ final class GuitarTest {
                 || bends.get(0).endY() != bends.get(1).y() || bends.get(1).endY() != bends.get(2).y()
                 || bends.get(1).endY() - bends.get(1).y() < 2)
             throw new AssertionError("Partial and full releases must preserve rhythm and share bend levels");
+        double staffTop = tab.anchors().get(0).top();
+        if (Math.abs(bends.get(0).endY() - staffTop + 3.25) > 1e-6
+                || Math.abs(bends.get(1).endY() - staffTop + .675) > 1e-6
+                || Math.abs(bends.get(2).endY() - staffTop + .925) > 1e-6
+                || bends.get(0).arrowDirection() != -1 || bends.get(1).arrowDirection() != 1 || bends.get(2).arrowDirection() != 1)
+            throw new AssertionError("Native bend lane heights and release arrow direction");
+        if (!bends.get(1).captionText().equals("\u00bd") || bends.get(1).captionHalfWidth() < .6)
+            throw new AssertionError("Native compact bend fraction caption");
+        if (bends.get(0).appearance().width() != .15 || bends.get(0).appearance().arrowWidth() != 1
+                || bends.get(0).appearance().arrowHeight() != 1 || bends.get(0).appearance().caption().size() != 1.6)
+            throw new AssertionError("Native tablature bend profile");
+        String manual = first.replace("</GuitarBend>", "<Segment><offset x='.4' y='-.6'/><off2 x='.6' y='.5'/></Segment></GuitarBend>");
+        Scene editedTab = render(file, score.formatted(manual, peak, partial, last));
+        var edited = find(editedTab, BendStroke.class);
+        double shift = editedTab.anchors().get(0).top() - tab.anchors().get(0).top();
+        bendDelta(bends.get(0), edited.get(0), shift, .4, -.6, 1, -.1);
+        bendDelta(bends.get(1), edited.get(1), shift, 1, -.1, 0, -.1);
+        bendDelta(bends.get(2), edited.get(2), shift, 0, -.1, 0, 0);
+        if (Math.abs(edited.get(0).controlOffset().x() + .6) > 1e-6)
+            throw new AssertionError("Native TAB bend control points and chained endpoints");
+        String hiddenBend = first.replace("<Spanner type='GuitarBend'>", "<Spanner type='GuitarBend'><visible>0</visible>");
+        Scene hiddenTab = render(file, score.formatted(hiddenBend, peak, partial, last));
+        if (find(hiddenTab, BendStroke.class).size() != 2 || !find(hiddenTab, TabNumber.class).stream().map(TabNumber::text)
+                .toList().equals(List.of("3", "(3)")))
+            throw new AssertionError("Hidden native bend keeps the logical fret chain");
         Scene standard = render(file, score.replace("tablature", "pitched").replace("6", "5")
                 .formatted(first, peak, partial, last));
         var angles = find(standard, BendStroke.class);
         if (angles.size() != 3 || !angles.stream().allMatch(BendStroke::angled))
             throw new AssertionError("Standard staff bend segments");
+        for (var angle : angles) {
+            double rise = StrictMath.hypot(angle.cornerX() - (angle.x() + angle.endX()) / 2,
+                    angle.corner() - (angle.y() + angle.endY()) / 2);
+            if (Math.abs(rise - .96) > 1e-6 || angle.appearance().width() != .13)
+                throw new AssertionError("Native pitched bend apex and stroke");
+        }
+        Scene editedStandard = render(file, score.replace("tablature", "pitched").replace("6", "5")
+                .formatted(manual, peak, partial, last));
+        var firstAngle = find(editedStandard, BendStroke.class).get(0);
+        double angleShift = editedStandard.anchors().get(0).top() - standard.anchors().get(0).top();
+        bendDelta(angles.get(0), firstAngle, angleShift, .4, -.6, 1, -.1);
+        if (Math.abs(firstAngle.cornerX() - angles.get(0).cornerX() - .4) > 1e-6
+                || Math.abs(firstAngle.corner() - angles.get(0).corner() - angleShift + .6) > 1e-6)
+            throw new AssertionError("Native pitched bend corner translation");
+        String style = "<Style><guitarBendLineWidth>0.25</guitarBendLineWidth><guitarBendArrowWidth>1.2</guitarBendArrowWidth>"
+                + "<bendFontSize>14</bendFontSize></Style>";
+        String colored = first.replace("</GuitarBend>", "<color r='30' g='90' b='160'/></GuitarBend>");
+        Scene customTab = render(file, score.replace("<Score>", "<Score>" + style).formatted(colored, peak, partial, last));
+        var customBend = find(customTab, BendStroke.class).get(0);
+        if (customBend.appearance().width() != .15 || customBend.appearance().arrowWidth() != 1.2
+                || customBend.appearance().caption().size() != 2.8 || customBend.appearance().argb() != 0xff1e5aa0
+                || customBend.appearance().caption().argb() != NoteColors.BLACK)
+            throw new AssertionError("Authored bend arrows, colors and independent label font");
+        Scene customStaff = render(file, score.replace("<Score>", "<Score>" + style).replace("tablature", "pitched")
+                .replace("<lines>6</lines>", "<lines>5</lines>").formatted(colored, peak, partial, last));
+        if (find(customStaff, BendStroke.class).get(0).appearance().width() != .25
+                || !Svg.render(customStaff, new byte[0]).contains("#1e5aa0"))
+            throw new AssertionError("Native pitched bend style and stroke color");
         String split = "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>";
         Scene wrapped = render(file, score.formatted(first, peak + split, partial, last));
         if (find(wrapped, BendStroke.class).size() != 4)
             throw new AssertionError("Bend crossing a system break");
+        String splitManual = peak.replace("</GuitarBend>", "<Segment><offset x='.4' y='-.6'/></Segment>"
+                + "<Segment><offset x='-.2' y='.7'/><off2 x='.8' y='-.3'/></Segment></GuitarBend>");
+        Scene wrappedManual = render(file, score.formatted(first, splitManual + split, partial, last));
+        var baseFragments = find(wrapped, BendStroke.class);
+        var positionedFragments = find(wrappedManual, BendStroke.class);
+        if (positionedFragments.size() != 4) throw new AssertionError("Native bend authored system fragments");
+        double firstShift = wrappedManual.anchors().get(1).top() - wrapped.anchors().get(1).top();
+        double secondShift = wrappedManual.anchors().get(2).top() - wrapped.anchors().get(2).top();
+        bendDelta(baseFragments.get(1), positionedFragments.get(1), firstShift, .4, -.6, .4, -.6);
+        bendDelta(baseFragments.get(2), positionedFragments.get(2), secondShift, -.2, .7, .6, .4);
         String hidden = "<visible>0</visible>" + start.replace(">0<", ">1<");
         Scene pre = render(file, score.formatted(note.formatted(67, hidden), peak, "", last));
         var arrow = find(pre, BendStroke.class).get(0);
@@ -955,4 +1027,12 @@ final class GuitarTest {
                 || find(pre, TabNumber.class).size() != 2)
             throw new AssertionError("Pre-bend on the visible target");
     }
+    private static void bendDelta(BendStroke original, BendStroke moved, double staffShift,
+                                  double x, double y, double endX, double endY) {
+        if (Math.abs(moved.x() - original.x() - x) > 1e-6 || Math.abs(moved.y() - original.y() - staffShift - y) > 1e-6
+                || Math.abs(moved.endX() - original.endX() - endX) > 1e-6
+                || Math.abs(moved.endY() - original.endY() - staffShift - endY) > 1e-6)
+            throw new AssertionError("Native bend position delta");
+    }
+
 }

@@ -95,6 +95,10 @@ def extract(path, reference, allow_empty=False, *, tops=None):
                 stems.append(numbers(item.attrib["points"]))
             elif item.get("class") == "StaffLines":
                 lines.append(numbers(item.attrib["points"]))
+            elif item.get("class") == "LedgerLine" and item.get("points"):
+                segment = numbers(item.attrib["points"])
+                if len(segment) == 4 and segment[1] == segment[3]:
+                    ledgers.append(segment)
             elif item.get("class") == "Note" and item.get("fill", "").lower() != "#ffffff":
                 musescore = True
                 heads.append(reference_head(item))

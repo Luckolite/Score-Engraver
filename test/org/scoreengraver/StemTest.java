@@ -61,6 +61,14 @@ final class StemTest {
         near(((Beam) ink.get(1)).bottom(), .16);
 
         ink.clear();
+        ink.add(new Glyph(0xe262, 4, 0, 1, true));
+        rhythm = BeamClearance.collect(ink, 0, true);
+        ink.add(new Beam(0, .5, 10, .5, .5));
+        if (BeamClearance.fit(ink, rhythm, 1, 1, 3) <= 0
+                || !BeamClearance.clear(ink.subList(1, ink.size()), rhythm))
+            throw new AssertionError("polyphonic beams also clear accidentals on their outer side");
+
+        ink.clear();
         Glyph flag = new Glyph(0xe240, 4, -1, 1);
         ink.add(flag);
         rhythm = BeamClearance.collect(ink, 0, true);

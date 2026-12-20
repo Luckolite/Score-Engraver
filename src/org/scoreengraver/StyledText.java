@@ -84,10 +84,14 @@ public record StyledText(String value, List<Run> runs) {
 
     /** Break at whitespace, never at a change of style inside a word. */
     List<StyledText> wrap(double width, double fallback) {
+        return wrap(width, fallback, TextMetrics::ems);
+    }
+
+    List<StyledText> wrap(double width, double fallback, ToDoubleFunction<String> ems) {
         var rows = new ArrayList<StyledText>();
         for (var line : lines()) {
             if (line.value.isBlank()) continue;
-            if (line.value.equals(line.value.strip()) && line.width(fallback) <= width) {
+            if (line.value.equals(line.value.strip()) && line.width(fallback, ems) <= width) {
                 rows.add(line);
                 continue;
             }
@@ -96,11 +100,11 @@ public record StyledText(String value, List<Run> runs) {
             double used = 0;
             while (words.find()) {
                 if (last == 0) first = words.start();
-                double extra = line.slice(Math.max(last, first), words.end()).width(fallback);
+                double extra = line.slice(Math.max(last, first), words.end()).width(fallback, ems);
                 if (last > first && used + extra > width) {
                     rows.add(line.slice(first, last));
                     first = words.start();
-                    used = line.slice(first, words.end()).width(fallback);
+                    used = line.slice(first, words.end()).width(fallback, ems);
                 } else used += extra;
                 last = words.end();
             }
@@ -111,12 +115,16 @@ public record StyledText(String value, List<Run> runs) {
 
     /** Find the narrowest setting that keeps the same number of lines. */
     List<StyledText> balancedWrap(double width, double fallback) {
-        var best = wrap(width, fallback);
+        return balancedWrap(width, fallback, TextMetrics::ems);
+    }
+
+    List<StyledText> balancedWrap(double width, double fallback, ToDoubleFunction<String> ems) {
+        var best = wrap(width, fallback, ems);
         if (best.size() < 2) return best;
         double low = 0, high = width;
         for (int i = 0; i < 10 && high - low > .05; i++) {
             double mid = (low + high) / 2;
-            var rows = wrap(mid, fallback);
+            var rows = wrap(mid, fallback, ems);
             if (rows.size() > best.size()) {
                 low = mid;
             } else {

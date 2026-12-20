@@ -284,6 +284,7 @@ final class MuseScore {
         Time measureStart = Time.ZERO;
         final Tuplets tuplets;
         final List<Direction> directions = new ArrayList<>();
+        final List<Direction> pendingFigures = new ArrayList<>();
         final List<Form.InlineRule> inlineRules = new ArrayList<>();
         final List<Harmony.Nashville> numbers = new ArrayList<>();
         Break before = Break.AUTO;
@@ -321,7 +322,8 @@ final class MuseScore {
                         Directions.nativeItem(item, Time.ZERO, directions);
             }
             String length = measure.getAttribute("len");
-            measureStart = measureStart.plus(length.isEmpty() ? track.openingMeter().duration() : fraction(length));
+            Time duration = length.isEmpty() ? track.openingMeter().duration() : fraction(length);
+            measureStart = measureStart.plus(duration);
             double stretch = decimal(measure, "userStretch", decimal(measure, "stretch", 1));
             Bar bar = track.finish(before, staffLines, events, directions, tuplets.finish(events), stretch);
             if (!numbers.isEmpty()) {
@@ -329,6 +331,7 @@ final class MuseScore {
                 bar = bar.withDirections(directions);
                 numbers.clear();
             }
+            if (NativeFigures.advance(directions, pendingFigures, duration)) bar = bar.withDirections(directions);
             directions.clear();
             before = Break.AUTO;
             for (Element b : children(measure, "LayoutBreak")) {

@@ -10,9 +10,13 @@ import static org.scoreengraver.Xml.*;
 
 /** Syllable plus optional word boundary or extension. Duration reaches the final sung onset. */
 public record Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span,
-                    Position position) {
+                    Position position, DashStyle dash) {
     public Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span) {
         this(verse, above, content, hyphen, extension, span, Position.standard(above));
+    }
+
+    public Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span, Position position) {
+        this(verse, above, content, hyphen, extension, span, position, DashStyle.DEFAULT);
     }
 
     public Lyric(String verse, boolean above, String text, boolean hyphen, Extension extension, Time span) {
@@ -40,6 +44,25 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
                     source.staffY() == null && !above, true);
             return new Position(position, normal.musicGap, normal.lineHeight);
         }
+    }
+
+    /** Native word-connection dimensions, expressed in staff spaces. */
+    public record DashStyle(double minimumLength, double maximumLength, double maximumDistance, double padding,
+                            double thickness, double heightRatio, boolean scaleHeight, boolean halfEnds,
+                            boolean force, int maximumCount) {
+        static final DashStyle DEFAULT = new DashStyle(.32, .68, 10, .25, .12, .5, false, true, false, Integer.MAX_VALUE);
+        static final DashStyle NATIVE = new DashStyle(.4, .6, 16, .05, .1, .5, true, true, true, Integer.MAX_VALUE);
+
+        public DashStyle {
+            if (!Double.isFinite(minimumLength + maximumLength + maximumDistance + padding + thickness + heightRatio)
+                    || minimumLength < 0 || maximumLength < minimumLength || maximumDistance <= 0 || padding < 0
+                    || thickness <= 0 || heightRatio < 0 || maximumCount <= 0)
+                throw new IllegalArgumentException("Invalid lyric dash style");
+        }
+
+        // The native ratio measures from the baseline along the text x-height.
+        double height(double fontSize) { return scaleHeight ? .47 * fontSize * heightRatio : heightRatio; }
+        double minimumGap() { return force ? minimumLength + 2 * padding : 0; }
     }
 
     public String text() { return content.value(); }
@@ -100,7 +123,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             boolean above = "above".equals(Xml.text(node, "placement"));
             result.add(new Lyric(Integer.toString(verse), above, NativeText.read(node, "text", fonts.base(node, verse), PLAIN),
                     joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span,
-                    fonts.position(node, above)));
+                    fonts.position(node, above), fonts.dash()));
         }
         return result;
     }

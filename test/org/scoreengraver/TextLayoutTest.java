@@ -18,6 +18,9 @@ final class TextLayoutTest {
         styledLyrics();
         lyricPlacement();
         authoredLyricPlacement();
+        authoredLyricDashes();
+        nativeStaffTextMetrics();
+        nativeDynamicMusicFont();
         localLyricClearance();
     }
 
@@ -356,6 +359,91 @@ final class TextLayoutTest {
                 """);
         check(Math.abs(lyricBaselines(xml).get("Hello") - 10) < .05,
                 "MusicXML absolute and relative lyric offsets");
+    }
+
+    private static void authoredLyricDashes() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note>%s</Chord>";
+        String first = chord.formatted("<Lyrics><syllabic>begin</syllabic><text>Hel</text></Lyrics>");
+        String last = chord.formatted("<Lyrics><syllabic>end</syllabic><text>lo</text></Lyrics>");
+        String notes = first + chord.formatted("").repeat(2) + last;
+        String source = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff id="1">
+                <Measure><voice>%s</voice></Measure></Staff></Score></museScore>
+                """;
+        String style = "<lyricsDashMaxDistance>2</lyricsDashMaxDistance><lyricsDashMaxLength>1</lyricsDashMaxLength>"
+                + "<lyricsDashLineThickness>.2</lyricsDashLineThickness><lyricsDashYposRatio>.8</lyricsDashYposRatio>"
+                + "<lyricsDashPad>.3</lyricsDashPad>";
+        var scene = Layout.pages(nativeScore(source.formatted(style + "<lyricsLimitDashCount>1</lyricsLimitDashCount>", notes)),
+                Paper.LETTER).get(0).scene();
+        var captions = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Caption c && c.role() == Credits.Role.LYRIC)
+                .map(Scene.Caption.class::cast).toList();
+        double baseline = captions.get(0).y();
+        var dash = lyricDashLines(scene, baseline);
+        check(dash.size() == 1 && Math.abs(dash.get(0).endX() - dash.get(0).x() - 1) < .01
+                && Math.abs(dash.get(0).thickness() - .2) < .01
+                && Math.abs(dash.get(0).y() - baseline + .752) < .01,
+                "native dash length, count, stroke and vertical ratio are authored independently");
+        var many = nativeScore(source.formatted(style + "<lyricsDashFirstAndLastGapAreHalf>0</lyricsDashFirstAndLastGapAreHalf>", notes));
+        var manyScene = Layout.pages(many, many.paper()).get(0).scene();
+        var words = Scene.leaves(manyScene.ink()).filter(op -> op instanceof Scene.Caption c && c.role() == Credits.Role.LYRIC)
+                .map(Scene.Caption.class::cast).toList();
+        var lines = lyricDashLines(manyScene, words.get(0).y());
+        double span = words.get(1).x() - words.get(1).halfWidth() - words.get(0).x() - words.get(0).halfWidth() - .6;
+        check(lines.size() == Math.max(1, (int) Math.ceil(span / 2) - 1),
+                "full endpoint gaps reserve one interval more than the number of dashes");
+    }
+
+    private static List<Scene.Line> lyricDashLines(Scene scene, double baseline) {
+        return Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line line && line.y() == line.endY()
+                && Math.abs(line.y() - baseline + .752) < .01).map(Scene.Line.class::cast).toList();
+    }
+
+    private static void nativeStaffTextMetrics() throws Exception {
+        var nativeScore = nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <staffTextFontSize>12</staffTextFontSize><staffTextFontStyle>3</staffTextFontStyle>
+                <staffTextFontFace>serif</staffTextFontFace></Style><Staff id="1"><Measure><voice>
+                <StaffText><text>Quietly</text></StaffText>
+                <StaffText><text><font size="9"/>Gently</text></StaffText>
+                <Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var words = nativeScore.staves().get(0).get(0).directions().stream().filter(d -> d.mark() == Mark.WORDS).toList();
+        check(words.size() == 2 && words.get(0).style().size() == 2.4 && words.get(0).style().bold()
+                && words.get(0).style().italic() && words.get(0).style().families().equals(List.of("serif"))
+                && words.get(1).content().height(words.get(1).style().size()) == 1.8,
+                "native staff text inherits its authored score font and inline size overrides");
+        var marks = new Expressions();
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        var style = new TextStyle(false, false, 2);
+        marks.add(new Direction(Time.ZERO, Mark.WORDS, "Quietly and with care.", false, style), 12);
+        marks.add(new Direction(Time.ZERO, Mark.WORDS, "Keep moving.", false, style), 34);
+        marks.finish(ink, 0, 8, 60, 20, 4, 70);
+        var labels = Scene.leaves(ink).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+        check(labels.size() == 2 && Math.abs(labels.get(0).y() - labels.get(1).y()) < .01,
+                "proportional staff text does not reserve a false overlapping row");
+    }
+
+    private static void nativeDynamicMusicFont() throws Exception {
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>%s</Style>
+                <Staff id="1"><Measure><voice><Dynamic><subtype>mf</subtype></Dynamic>
+                <Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String override = "<musicalSymbolFont>Leland</musicalSymbolFont><dynamicsOverrideFont>1</dynamicsOverrideFont>"
+                + "<dynamicsFont>Bravura</dynamicsFont>";
+        var leland = nativeScore(source.formatted(""));
+        var bravura = nativeScore(source.formatted(override));
+        var defaultMark = leland.staves().get(0).get(0).directions().get(0);
+        var overrideMark = bravura.staves().get(0).get(0).directions().get(0);
+        check(defaultMark.style().musicFont().equals("Leland") && overrideMark.style().musicFont().equals("Bravura"),
+                "native dynamic inherits music font and explicit dynamics override");
+        var lelandMetrics = DynamicGlyph.measure(defaultMark.value(), defaultMark.style());
+        var bravuraMetrics = DynamicGlyph.measure(overrideMark.value(), overrideMark.style());
+        check(Math.abs(lelandMetrics.width() - 2.863) < .001 && Math.abs(bravuraMetrics.width() - 3.36) < .001
+                && lelandMetrics.ascent() == bravuraMetrics.ascent() && lelandMetrics.descent() == bravuraMetrics.descent(),
+                "music font dynamic advance retains staff-relative height");
     }
 
     private static java.util.Map<String, Double> lyricBaselines(Score score) {

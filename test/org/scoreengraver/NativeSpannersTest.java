@@ -36,6 +36,7 @@ final class NativeSpannersTest {
         crossStaffTies();
         manualTiePlacement();
         afterGraces(file);
+        slideCaptions();
         String next = "<location><fractions>1/2</fractions></location>";
         String prev = "<location><fractions>-1/2</fractions></location>";
         var score = read(file, chord(start("up", next)) + chord(start("down", next))
@@ -216,6 +217,11 @@ final class NativeSpannersTest {
                 + link.formatted(1, -1) + "</prev></Spanner></Note>");
         var slide = slides(TestScores.nativeScore(two.formatted(chord("") + target, source + chord(""))));
         require(slide.size() == 1 && slide.get(0).y() > slide.get(0).endY());
+        String adjusted = source.replace("<Glissando/>", "<Glissando><Segment><offset x='.4' y='-.6'/>"
+                + "<off2 x='1.2' y='.5'/></Segment></Glissando>");
+        var crossSlide = slides(TestScores.nativeScore(two.formatted(chord("") + target, adjusted + chord(""))));
+        require(crossSlide.size() == 1);
+        slideDelta(slide.get(0), crossSlide.get(0), .4, -.6, 1.6, -.1);
 
         String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
                 + "<type>quarter</type><staff>%d</staff><notations><slur type='%s'/></notations></note>";
@@ -243,6 +249,82 @@ final class NativeSpannersTest {
                     + "</score-partwise>");
             require(slides(ScoreFiles.read(file)).isEmpty());
         }
+    }
+
+    private static void slideCaptions() throws Exception {
+        String template = "<museScore version='4.70'><Score>%s<Part><Staff id='1'><StaffType group='pitched'>"
+                + "<lines>5</lines><lineDistance>1</lineDistance></StaffType><defaultClef>G</defaultClef></Staff>"
+                + "<trackName>Piano</trackName></Part><Staff id='1'><Measure><voice>"
+                + "<Chord><durationType>half</durationType><Note><pitch>64</pitch><tpc>18</tpc>"
+                + "<Spanner type='Glissando'><Glissando>%s</Glissando><next><location><fractions>1/2</fractions></location></next>"
+                + "</Spanner></Note></Chord><Chord><durationType>half</durationType><Note><pitch>71</pitch><tpc>19</tpc>"
+                + "<Spanner type='Glissando'><prev><location><fractions>-1/2</fractions></location></prev></Spanner>"
+                + "</Note></Chord></voice></Measure></Staff></Score></museScore>";
+        var ordinary = slides(TestScores.nativeScore(template.formatted("", ""))).get(0);
+        var hidden = slides(TestScores.nativeScore(template.formatted("", "<glissandoShowText>0</glissandoShowText>"))).get(0);
+        near(ordinary.length(), hidden.length());
+        require(ordinary.style().captionStyle().italic() && hidden.style().label().isEmpty());
+        require(ordinary.labelSize() == 1.6 && hidden.labelSize() == 0);
+        String hide = "<glissandoShowText>0</glissandoShowText>";
+        String edited = hide + "<Segment><offset x='.4' y='-.6'/><off2 x='1.2' y='.5'/></Segment>";
+        var manual = slides(TestScores.nativeScore(template.formatted("", edited))).get(0);
+        slideDelta(hidden, manual, .4, -.6, 1.6, -.1);
+        String font = "<Style><glissandoFontSize>14</glissandoFontSize><glissandoFontStyle>1</glissandoFontStyle>"
+                + "<glissandoText>Slide</glissandoText></Style>";
+        var shortBold = slides(TestScores.nativeScore(template.formatted(font, ""))).get(0);
+        require(shortBold.labelSize() == 0 && shortBold.style().captionStyle().bold());
+        near(shortBold.length(), ordinary.length());
+        var wavyScore = TestScores.nativeScore(template.formatted("", "<subtype>1</subtype><text>Slide</text>"));
+        var wavy = slides(wavyScore).get(0);
+        require(wavy.style().wavy() && wavy.labelSize() == 0);
+        near(wavy.length(), ordinary.length());
+        String waveSvg = Svg.render(Layout.engrave(wavyScore, 110), new byte[0]);
+        String glyph = "&#" + 0xeaaf + ";";
+        require(waveSvg.contains(glyph.repeat(3) + "</text>") && !waveSvg.contains(glyph.repeat(4)));
+        String wide = template.replace("<durationType>half</durationType>", "<durationType>whole</durationType>")
+                .replace("</Chord><Chord>", "</Chord></voice></Measure><Measure><voice><Chord>")
+                .replace("<fractions>1/2</fractions>", "<measures>1</measures>")
+                .replace("<fractions>-1/2</fractions>", "<measures>-1</measures>");
+        var wideBold = slides(TestScores.nativeScore(wide.formatted(font, ""))).get(0);
+        require(wideBold.labelSize() == 2.8 && wideBold.style().captionStyle().bold());
+        String split = wide.replace("</voice></Measure><Measure>",
+                "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure>");
+        var baseline = slides(TestScores.nativeScore(split.formatted("", hide)));
+        var splitManual = slides(TestScores.nativeScore(split.formatted("", edited
+                + "<Segment><offset x='-.2' y='.7'/><off2 x='.8' y='-.3'/></Segment>")));
+        require(baseline.size() == 2 && splitManual.size() == 2);
+        slideDelta(baseline.get(0), splitManual.get(0), .4, -.6, 1.6, -.1);
+        slideDelta(baseline.get(1), splitManual.get(1), -.2, .7, .6, .4);
+        var continuation = slides(TestScores.nativeScore(split.formatted("", edited)));
+        slideDelta(baseline.get(1), continuation.get(1), 0, -.6, 0, -.6);
+        var global = slides(TestScores.nativeScore(split.formatted("", hide + "<offset x='.4' y='-.6'/>")));
+        for (int i = 0; i < baseline.size(); i++) slideDelta(baseline.get(i), global.get(i), 0, -.6, 0, -.6);
+        String local = "<text>Slide</text><size>12</size><family>DejaVu Sans</family><fontStyle>1</fontStyle>"
+                + "<glissandoShowText>1</glissandoShowText>";
+        var restored = slides(TestScores.nativeScore(wide.formatted("<Style><glissandoShowText>0</glissandoShowText></Style>", local))).get(0);
+        require(restored.labelSize() == 2.4 && restored.style().captionStyle().bold()
+                && restored.style().captionStyle().families().equals(List.of("DejaVu Sans")));
+        String svg = Svg.render(Layout.engrave(TestScores.nativeScore(wide.formatted("", local)), 110), new byte[0]);
+        require(svg.contains("Slide") && svg.contains("DejaVu Sans"));
+
+        String note = "<note><pitch><step>%s</step><octave>4</octave></pitch><duration>2</duration>"
+                + "<type>half</type><notations>%s</notations></note>";
+        String xmlStart = "<slide type='start' font-family='DejaVu Sans' font-size='14' font-weight='bold' font-style='normal'>Slide</slide>";
+        String xmlStop = "<slide type='stop'/>";
+        String xml = "<measure>" + note.formatted("E", xmlStart) + note.formatted("B", xmlStop) + "</measure>";
+        var imported = slides(TestScores.parse(xml)).get(0);
+        require(imported.labelSize() == 0 && imported.style().captionStyle().bold()
+                && imported.style().captionStyle().families().equals(List.of("DejaVu Sans")));
+        var plain = slides(TestScores.parse(xml.replace(xmlStart, "<slide type='start'>gliss.</slide>"))).get(0);
+        require(plain.labelSize() == 1.6 && plain.style().captionStyle().italic());
+        near(imported.length(), plain.length());
+    }
+
+    private static void slideDelta(Scene.Slide original, Scene.Slide moved, double x, double y, double endX, double endY) {
+        near(moved.x() - original.x(), x);
+        near(moved.y() - original.y(), y);
+        near(moved.endX() - original.endX(), endX);
+        near(moved.endY() - original.endY(), endY);
     }
 
     private static List<Scene.Slide> slides(Score score) {

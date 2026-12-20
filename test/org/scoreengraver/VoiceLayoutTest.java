@@ -17,6 +17,7 @@ final class VoiceLayoutTest {
         restsClearIsolatedShafts();
         restsClearFinalBeams();
         flagsClearLedgerRules();
+        graceVoiceClearance();
         beamedShaftsClearFlags();
         dotAppearance();
         wideDotClearance();
@@ -204,6 +205,34 @@ final class VoiceLayoutTest {
         var flag = (Scene.Glyph) ink.get(1);
         check(shaft.y() == source.base() && shaft.endY() == flag.y()
                 && flag.y() + flag.reach(1) < 4.95, "upward flag clears a ledger without disconnecting from its shaft");
+    }
+
+    private static void graceVoiceClearance() throws Exception {
+        String grace = "<note><grace slash='yes'/><pitch><step>%s</step><octave>%d</octave></pitch>"
+                + "<voice>%d</voice><type>16th</type><stem>up</stem></note>";
+        String beat = "<note><pitch><step>%s</step><octave>4</octave></pitch>"
+                + "<duration>1</duration><voice>%d</voice><type>quarter</type></note>";
+        var score = parse("<measure>" + grace.formatted("C", 4, 1) + beat.formatted("G", 1)
+                + "<backup><duration>1</duration></backup>" + grace.formatted("D", 4, 2)
+                + beat.formatted("E", 2) + "</measure>");
+        var scene = Layout.engrave(score, 100);
+        var graceHeads = scene.anchors().stream().filter(anchor ->
+                score.staves().get(anchor.staff()).get(anchor.bar()).events().get(anchor.index()).grace()).toList();
+        check(graceHeads.size() == 2 && Math.abs(graceHeads.get(0).headX() - graceHeads.get(1).headX()) > .6,
+                "simultaneous grace notes in separate voices keep independent head clearance");
+
+        scene = Layout.engrave(parse("<measure>" + grace.formatted("C", 3, 1) + beat.formatted("G", 1)
+                + "</measure>"), 100);
+        var flag = scene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.flag())
+                .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+        check(scene.ink().stream().filter(op -> op instanceof Scene.Line line && line.role() == Scene.LineRole.LEDGER)
+                .map(Scene.Line.class::cast).filter(line -> line.endX() > flag.x() && line.x() < VoiceClearance.flagRight(flag))
+                .allMatch(line -> flag.y() + flag.reach(1) < line.y() - line.thickness() / 2
+                        || flag.y() - flag.reach(-1) > line.y() + line.thickness() / 2),
+                "a low grace-note flag clears its ledger rules");
+        check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Line line && line.role() == Scene.LineRole.PLAIN
+                && Math.abs(line.y() - flag.y() - 1.53) < .001 && Math.abs(line.endY() - flag.y() - .67) < .001),
+                "the grace slash remains attached after extending the stem");
     }
 
     private static void beamedShaftsClearFlags() throws Exception {

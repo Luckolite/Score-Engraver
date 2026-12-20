@@ -51,8 +51,8 @@ final class TextMetrics {
         return text.codePoints().mapToDouble(TextMetrics::advance).sum();
     }
 
-    // Instrument names use ordinary proportional serif lettering, with narrower
-    // side bearings than isolated notation labels.
+    // Instrument names and staff words use ordinary proportional serif lettering,
+    // with narrower side bearings than isolated notation labels.
     static double instrumentEms(String text) {
         return text.codePoints().mapToDouble(c -> switch (c) {
             case '.', ',', ':', ';', ' ', '!', '|', '\'' -> .28;

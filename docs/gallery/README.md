@@ -1,11 +1,15 @@
 # Score gallery
 
-These previews come from Score Engraver's continuous SVG output with Bravura.
-Select a score to inspect its MusicXML. Each example is small enough to edit by hand.
+[Score Engraver](../../README.md) / Gallery
+
+Select a score to open its MusicXML. Each example is short enough to edit by hand.
+[Render your own variation](#render-an-example) with the same font and layout.
 
 [Violin](#violin) · [Piano](#piano) · [Voice](#voice) · [Drums](#drums) · [Harmony](#harmony) · [Tempo](#tempo)
 
 ## Violin
+
+The [cover](../../README.md) uses the first four bars of this study.
 
 [![Lines in D minor, two systems of beamed eighth notes and slurs](phrases.png)](../../examples/phrases.musicxml)
 
@@ -55,7 +59,7 @@ After the [quick start](../../README.md#install--use), run this from the reposit
 java -cp build org.scoreengraver.Main examples/cross-staff.musicxml Bravura.otf build/piano.svg
 ```
 
-The PNG previews show the SVGs rendered in Chrome at 912 CSS pixels wide and double pixel density.
+The full scores here show continuous SVG output with [Bravura](https://github.com/steinbergmedia/bravura), rendered in Chrome at 912 CSS pixels wide and double pixel density. The cover and three linked excerpts use the same notation with custom colors and outlined music glyphs.
 Open the generated SVG to zoom in on the notation.
 
 [Browse all example scores](../../examples) · [Read the engraving guide](../README.md)

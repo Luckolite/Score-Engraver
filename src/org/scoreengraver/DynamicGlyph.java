@@ -6,48 +6,50 @@ import java.util.List;
 
 /** SMuFL dynamics with rounded Bravura ink bounds in staff spaces, relative to the baseline. */
 enum DynamicGlyph {
-    P("p", 0xe520, -.36, 1.47, 1.10, .57),
-    M("m", 0xe521, -.08, 1.79, 1.10, .04),
-    F("f", 0xe522, -.57, 1.46, 1.78, .61),
-    R("r", 0xe523, -.08, 1.11, 1.10, 0),
-    S("s", 0xe524, 0, .92, 1.10, .04),
-    Z("z", 0xe525, -.12, .98, 1.08, .04),
-    N("n", 0xe526, -.10, 1.24, 1.10, .04),
-    PPPPPP("pppppp", 0xe527, -.41, 8.52, 1.10, .57),
-    PPPPP("ppppp", 0xe528, -.41, 7.10, 1.10, .57),
-    PPPP("pppp", 0xe529, -.41, 5.68, 1.10, .57),
-    PPP("ppp", 0xe52a, -.37, 4.30, 1.10, .57),
-    PP("pp", 0xe52b, -.33, 2.92, 1.10, .57),
-    MP("mp", 0xe52c, -.08, 3.30, 1.10, .57),
-    MF("mf", 0xe52d, -.08, 3.28, 1.73, .66),
-    PF("pf", 0xe52e, -.29, 3.08, 1.78, .61),
-    FF("ff", 0xe52f, -.54, 2.44, 1.78, .61),
-    FFF("fff", 0xe530, -.62, 3.32, 1.78, .61),
-    FFFF("ffff", 0xe531, -.62, 4.28, 1.78, .61),
-    FFFFF("fffff", 0xe532, -.62, 5.24, 1.78, .61),
-    FFFFFF("ffffff", 0xe533, -.62, 6.20, 1.78, .61),
-    FP("fp", 0xe534, -.57, 2.48, 1.78, .61),
-    FZ("fz", 0xe535, -.57, 1.99, 1.78, .61),
-    SF("sf", 0xe536, 0, 2.42, 1.78, .61),
-    SFP("sfp", 0xe537, 0, 3.38, 1.78, .61),
-    SFPP("sfpp", 0xe538, 0, 4.80, 1.78, .61),
-    SFZ("sfz", 0xe539, 0, 2.94, 1.78, .61),
-    SFZP("sfzp", 0xe53a, 0, 4.31, 1.78, .61),
-    SFFZ("sffz", 0xe53b, 0, 3.86, 1.78, .61),
-    RF("rf", 0xe53c, -.08, 2.50, 1.78, .61),
-    RFZ("rfz", 0xe53d, -.08, 2.98, 1.78, .61);
+    P("p", 0xe520, -.36, 1.47, 1.10, .57, 1.649),
+    M("m", 0xe521, -.08, 1.79, 1.10, .04, 1.525),
+    F("f", 0xe522, -.57, 1.46, 1.78, .61, 1.886),
+    R("r", 0xe523, -.08, 1.11, 1.10, 0, 0.969),
+    S("s", 0xe524, 0, .92, 1.10, .04, 0.833),
+    Z("z", 0xe525, -.12, .98, 1.08, .04, 1.125),
+    N("n", 0xe526, -.10, 1.24, 1.10, .04, 1.069),
+    PPPPPP("pppppp", 0xe527, -.41, 8.52, 1.10, .57, 8.136),
+    PPPPP("ppppp", 0xe528, -.41, 7.10, 1.10, .57, 6.838),
+    PPPP("pppp", 0xe529, -.41, 5.68, 1.10, .57, 5.541),
+    PPP("ppp", 0xe52a, -.37, 4.30, 1.10, .57, 4.244),
+    PP("pp", 0xe52b, -.33, 2.92, 1.10, .57, 2.947),
+    MP("mp", 0xe52c, -.08, 3.30, 1.10, .57, 2.815),
+    MF("mf", 0xe52d, -.08, 3.28, 1.73, .66, 2.863),
+    PF("pf", 0xe52e, -.29, 3.08, 1.78, .61, 3.167),
+    FF("ff", 0xe52f, -.54, 2.44, 1.78, .61, 2.903),
+    FFF("fff", 0xe530, -.62, 3.32, 1.78, .61, 3.904),
+    FFFF("ffff", 0xe531, -.62, 4.28, 1.78, .61, 4.905),
+    FFFFF("fffff", 0xe532, -.62, 5.24, 1.78, .61, 5.906),
+    FFFFFF("ffffff", 0xe533, -.62, 6.20, 1.78, .61, 6.907),
+    FP("fp", 0xe534, -.57, 2.48, 1.78, .61, 2.875),
+    FZ("fz", 0xe535, -.57, 1.99, 1.78, .61, 2.402),
+    SF("sf", 0xe536, 0, 2.42, 1.78, .61, 2.27),
+    SFP("sfp", 0xe537, 0, 3.38, 1.78, .61, 3.259),
+    SFPP("sfpp", 0xe538, 0, 4.80, 1.78, .61, 4.556),
+    SFZ("sfz", 0xe539, 0, 2.94, 1.78, .61, 2.795),
+    SFZP("sfzp", 0xe53a, 0, 4.31, 1.78, .61, 3.492),
+    SFFZ("sffz", 0xe53b, 0, 3.86, 1.78, .61, 3.803),
+    RF("rf", 0xe53c, -.08, 2.50, 1.78, .61, 2.394),
+    RFZ("rfz", 0xe53d, -.08, 2.98, 1.78, .61, 2.915);
 
     final String text;
     final int code;
     final double left, right, ascent, descent;
+    private final double lelandWidth;
 
-    DynamicGlyph(String text, int code, double left, double right, double ascent, double descent) {
+    DynamicGlyph(String text, int code, double left, double right, double ascent, double descent, double lelandWidth) {
         this.text = text;
         this.code = code;
         this.left = left;
         this.right = right;
         this.ascent = ascent;
         this.descent = descent;
+        this.lelandWidth = lelandWidth;
     }
 
     private static final Map<String, DynamicGlyph> SYMBOLS = new HashMap<>();
@@ -113,6 +115,13 @@ enum DynamicGlyph {
 
     double width() { return right - left; }
 
+    // Preserve the supplied music glyph's vertical size while matching the
+    // native score's measured dynamic advance for its music font.
+    double horizontalScale(Score.TextStyle style) { return horizontalScale(style.musicFont()); }
+    private double horizontalScale(String font) { return "Leland".equalsIgnoreCase(font) ? lelandWidth / width() : 1; }
+    double left(Score.TextStyle style) { return left * horizontalScale(style); }
+    double width(Score.TextStyle style) { return width() * horizontalScale(style); }
+
     static final double GAP = .08;
     record Metrics(double width, double ascent, double descent, double inset, boolean compound) {
         TextFrame frame(Enclosure enclosure) {
@@ -127,13 +136,17 @@ enum DynamicGlyph {
     }
 
     static Metrics measure(String value, Score.TextStyle style) {
-        var metrics = measure(value);
+        var metrics = measure(value, style.musicFont());
         double scale = scale(style);
         return new Metrics(metrics.width * scale, metrics.ascent * scale, metrics.descent * scale,
                 metrics.inset * scale, metrics.compound);
     }
 
     static Metrics measure(String value) {
+        return measure(value, "");
+    }
+
+    private static Metrics measure(String value, String musicFont) {
         var glyph = DynamicGlyph.find(value);
         boolean compound = glyph == null && value.length() > 1 && DynamicGlyph.code(value.charAt(0)) != null
                 && value.chars().allMatch(c -> DynamicGlyph.code(c) != null);
@@ -142,15 +155,15 @@ enum DynamicGlyph {
             width = ascent = descent = inset = 0;
             for (int i = 0; i < value.length(); i++) {
                 var part = DynamicGlyph.code(value.charAt(i));
-                width += part.width() + (i == 0 ? 0 : GAP);
+                width += part.width() * part.horizontalScale(musicFont) + (i == 0 ? 0 : GAP);
                 ascent = Math.max(ascent, part.ascent);
                 descent = Math.max(descent, part.descent);
             }
         } else if (glyph != null) {
-            width = glyph.width();
+            width = glyph.width() * glyph.horizontalScale(musicFont);
             ascent = glyph.ascent;
             descent = glyph.descent;
-            inset = -glyph.left;
+            inset = -glyph.left * glyph.horizontalScale(musicFont);
         } else {
             var first = value.isEmpty() ? null : InstrumentDirection.glyph(value.charAt(0));
             inset = first == null ? 0 : Math.max(0, -first.left()) * Metronome.SIZE / 4;

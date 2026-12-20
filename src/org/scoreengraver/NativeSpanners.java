@@ -16,10 +16,13 @@ final class NativeSpanners {
     private final DirectionLine.Defaults glissando;
     private final String glissandoType;
     private final String glissandoText;
+    private final boolean glissandoShowText;
+    private final TextStyle glissandoFont;
     private final Map<String, NativeInstructionLine.Style> instructionLines;
     private final NativeVibrato.Style vibrato;
     private final NativeTrill.Style trill;
     private final NativePedal.Style pedal;
+    private final GuitarBend.NativeStyle bend;
     static final int CROSS_TRACK_TIE_SCOPE = Integer.MIN_VALUE;
     private final Links crossTies = new Links();
 
@@ -28,21 +31,25 @@ final class NativeSpanners {
         vibrato = NativeVibrato.Style.read(styles);
         trill = NativeTrill.Style.read(styles);
         pedal = NativePedal.Style.read(styles);
+        bend = GuitarBend.NativeStyle.read(styles);
         glissando = new DirectionLine.Defaults("solid", 0, .15, 5, 5).read(styles, "glissando");
         var style = children(styles, "Style").stream().findFirst().orElse(null);
         glissandoType = style == null ? "0" : text(style, "glissandoType", "0");
-        glissandoText = style == null ? "gliss." : number(style, "glissandoShowText", 1) == 0
-                ? "" : text(style, "glissandoText", "gliss.");
+        glissandoShowText = style == null || number(style, "glissandoShowText", 1) != 0;
+        glissandoText = style == null ? "gliss." : text(style, "glissandoText", "gliss.");
+        TextStyle font = TextStyle.standard(Mark.WORDS).withSize(1.6).withFlags(false, true).withFamilies(List.of("Edwin"));
+        glissandoFont = style == null ? font : NativeText.font(style, "glissandoFont", font, false);
     }
 
     private SlideStyle slide(Element detail) {
-        String label = text(detail, "text", glissandoText);
+        String label = number(detail, "glissandoShowText", glissandoShowText ? 1 : 0) == 0 ? "" : text(detail, "text", glissandoText);
+        TextStyle caption = NativeText.font(detail, "", glissandoFont, false);
         if (text(detail, "subtype", glissandoType).equals("1"))
-            return new SlideStyle(SlideLine.WAVY, label);
+            return new SlideStyle(SlideLine.WAVY, label).withCaption(caption).positioned(SlidePlacement.nativeScore(detail));
         var line = glissando.line(detail, false);
         var pattern = line.stroke();
         SlideLine kind = pattern.solid() ? SlideLine.SOLID : pattern.ink() == 0 ? SlideLine.DOTTED : SlideLine.DASHED;
-        return new SlideStyle(kind, label, SlideStyle.Shape.GLISSANDO, pattern, line.width());
+        return new SlideStyle(kind, label, SlideStyle.Shape.GLISSANDO, pattern, line.width(), caption, SlidePlacement.nativeScore(detail));
     }
 
     private record Point(int track, int bar, Time time, int grace, int note) {
@@ -197,7 +204,7 @@ final class NativeSpanners {
         for (Element span : children(parent, "Spanner")) {
             String name = span.getAttribute("type");
             if (name.equals("GuitarBend")) {
-                GuitarBend.read(parent, span, result);
+                GuitarBend.read(parent, span, result, bend);
                 continue;
             }
             CurveKind type = switch (name) {

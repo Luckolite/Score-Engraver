@@ -129,6 +129,7 @@ public final class Svg extends Drawing {
                 int code = value.charAt(0);
                 if (code == 0xeaa4) out.append("class='Trill' ");
                 if (code == 0xeaaf) out.append("class='Glissando' ");
+                if ((code >= 0xe5d1 && code <= 0xe5d3) || (code >= 0xe5dd && code <= 0xe5df)) out.append("class='ChordLine' ");
                 if (code == 0xeaa9 || code == 0xeaaa) out.append("class='Arpeggio' ");
                 if (code == 0xeaad || code == 0xeaae) out.append("class='RollArrow' ");
             }

@@ -145,7 +145,11 @@ final class HorizontalLayout {
 
     /** Shared bearings and earliest release of the voices in one rhythmic column. */
     private static final class ColumnMetrics {
-        double before, after, tremoloGap, rollWidth;
+        double before, after, tremoloGap, rollWidth, flagEnd, chordLineBefore, chordLineAfter;
+        double chordLineSamePitchBefore, chordLineSamePitchAfter;
+        double highest = Double.POSITIVE_INFINITY, lowest = Double.NEGATIVE_INFINITY;
+        boolean pitchEligible = true;
+        int chordLineBeforeSides, chordLineAfterSides, stemSides;
         Time release;
         boolean dotted, accidental;
         private BitSet ledgers;
@@ -190,8 +194,18 @@ final class HorizontalLayout {
                 }
                 var line = ChordLine.read(mark);
                 if (line == null) continue;
-                if (line.incoming()) reserveBefore(line.reserve(chord) * size);
-                else reserveAfter(line.reserve(chord) * size);
+                double reach = line.reach(chord) * size;
+                double samePitch = line.samePitchReach(chord) * size;
+                int side = line.upper() ? 1 : 2;
+                if (line.incoming()) {
+                    chordLineBefore = Math.max(chordLineBefore, reach);
+                    chordLineSamePitchBefore = Math.max(chordLineSamePitchBefore, samePitch);
+                    chordLineBeforeSides |= side;
+                } else {
+                    chordLineAfter = Math.max(chordLineAfter, reach);
+                    chordLineSamePitchAfter = Math.max(chordLineSamePitchAfter, samePitch);
+                    chordLineAfterSides |= side;
+                }
             }
             if (note.style().bend() != null)
                 reserveAfter((chord.after() + BendLayout.reserve(note, tab)) * size);
@@ -214,9 +228,10 @@ final class HorizontalLayout {
                 }
                 startsSlide = true;
                 double extra = note.grace() ? 1.15 : 0;
-                if (endpoint.slide().wavy()) extra = Math.max(extra, 1);
+                if (endpoint.slide().wavy() && endpoint.slide().captionStyle() == null) extra = Math.max(extra, 1);
                 String label = endpoint.slide().label();
-                if (!label.isBlank()) extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
+                if (!label.isBlank() && endpoint.slide().captionStyle() == null)
+                    extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
                 if (extra > 0) reserveAfter((chord.after() + extra) * size);
             }
             return startsSlide;
@@ -224,6 +239,32 @@ final class HorizontalLayout {
 
         void reserveBefore(double width) { before = Math.max(before, width); }
         void reserveAfter(double width) { after = Math.max(after, width); }
+
+        void includePitch(Chord chord) {
+            highest = Math.min(highest, chord.high());
+            lowest = Math.max(lowest, chord.low());
+            Event note = chord.event();
+            pitchEligible &= note.step() != null && !note.style().unpitched() && note.style().head() == Notehead.NORMAL
+                    && note.headValue() >= 4 && note.headScale() <= 1 && chord.heads().size() == 1;
+            if (note.stemmedValue()) stemSides |= chord.direction() > 0 ? 1 : 2;
+        }
+
+        double chordLineGap(ColumnMetrics previous) {
+            if (previous.chordLineAfter == 0 && chordLineBefore == 0) return 0;
+            // Account for the rhythmic bearings once. Opposing marks need their full
+            // reach; short rough glyphs clear ordinary same-pitch heads more narrowly.
+            double right = previous.chordLineAfter, left = chordLineBefore;
+            boolean samePitch = pitchEligible && previous.pitchEligible && firstStaff == lastStaff
+                    && firstStaff == previous.firstStaff && previous.firstStaff == previous.lastStaff
+                    && highest == lowest && previous.highest == previous.lowest && highest == previous.highest;
+            if (samePitch && left == 0 && (previous.chordLineAfterSides & stemSides) == 0)
+                right = previous.chordLineSamePitchAfter;
+            if (samePitch && right == 0 && (chordLineBeforeSides & previous.stemSides) == 0)
+                left = chordLineSamePitchBefore;
+            double rightInk = Math.max(previous.after + Chord.STANDARD_RADIUS, right);
+            double leftInk = Math.max(before + Chord.STANDARD_RADIUS, left);
+            return rightInk + leftInk + .15 - previous.after - before;
+        }
     }
 
     private Grid grid(int bar, boolean spaceChords) {
@@ -289,12 +330,19 @@ final class HorizontalLayout {
             }
             var chords = Chord.plan(measure, upFlags);
             var hookBearings = BeamHookReserve.bearings(measure, chords);
+            int[] groupMembers = new int[chords.size()];
+            for (Chord chord : chords) groupMembers[chord.group()]++;
             plans.add(chords);
             for (Chord chord : chords) {
                 Column column = new Column(chord.event());
                 Time end = chord.event().onset().plus(chord.event().duration());
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
+                if (!measure.tab() && !chord.event().grace() && chord.direction() > 0
+                        && chord.event().value() >= 8 && groupMembers[chord.group()] == 1) {
+                    var flag = Notation.isolatedFlag(measure, chord);
+                    if (flag != null) metrics.flagEnd = Math.max(metrics.flagEnd, VoiceClearance.flagRight(flag) * size);
+                }
                 var tremolo = chord.event().style().tremolo();
                 if (tremolo != null && tremolo.paired() && tremolo.appearance().nativeGeometry()
                         && (measure.tab() || !chord.event().stemmedValue()
@@ -327,6 +375,7 @@ final class HorizontalLayout {
                     if (metrics.reserveMarks(note, chord, measure.tab(), size)) slides.add(column);
                 }
                 double extraBearing = (size - 1) * 1.1;
+                metrics.includePitch(chord);
                 metrics.reserveBefore(chord.before() * size + extraBearing);
                 metrics.reserveAfter(chord.after() * size + extraBearing);
                 var hook = hookBearings.get(chord);
@@ -354,19 +403,24 @@ final class HorizontalLayout {
         double fixed = style.initialAttack(FIRST_ATTACK), rhythmic = 0, reserve = 0, graceReserve = 0, ledgerWeight = 0, spacingCredit = 0;
         Column last = null;
         ColumnMetrics previous = null;
+        boolean chordLineConstraints = false;
+        Column finalColumn = columns.isEmpty() ? null : columns.lastKey();
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
             ColumnMetrics metrics = entry.getValue();
+            if (last == null) metrics.reserveBefore(Math.max(0, metrics.chordLineBefore - Chord.STANDARD_RADIUS));
+            if (current.equals(finalColumn)) metrics.reserveAfter(Math.max(0, metrics.chordLineAfter - Chord.STANDARD_RADIUS));
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
-                if (last.grace > 0) fixed += GRACE_GAP;
+                if (last.grace > 0) fixed += Math.max(GRACE_GAP, metrics.chordLineGap(previous));
                 else {
                     double pulse = pulse(span);
                     fixed += style.noteClearance(pulse);
                     double gap = Math.max(1.7, pulse);
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
-                    double minimum = minimumGap(gap, span, 1.45);
+                    boolean sharesStaff = previous.lastStaff >= metrics.firstStaff && metrics.lastStaff >= previous.firstStaff;
+                    double minimum = minimumGap(gap, span, previous.dotted && span < .25 && sharesStaff ? 1.65 : 1.45);
                     // When another voice enters before any note in this column
                     // ends, give it the elapsed fraction of the shortest note's
                     // width. A dot can share the gap with that other voice.
@@ -381,12 +435,15 @@ final class HorizontalLayout {
                         // Allow the free flag, the next head and a narrow gap.
                         // The ordinary rhythmic spacing already covers most longer values.
                         double room = Chord.FLAG_GAP - previous.after - metrics.before;
+                        if (span <= .25 && previous.flagEnd > 0 && sharesStaff)
+                            room = Math.max(room, previous.flagEnd + .8 - previous.after);
                         minimum = Math.max(minimum, room);
                     }
                     // A clipped slide still needs a visible stroke between the
                     // head bearings. An upward flag projects beyond its head.
                     if (slides.contains(last))
                         minimum = Math.max(minimum, upFlags.contains(last.onset) ? 3.65 : 2.8);
+                    double chordFloor = metrics.chordLineGap(previous);
                     minimum = Math.max(minimum, previous.tremoloGap);
                     double ideal = Math.max(minimum, gap * stretch);
                     double credit = sharedGap(ideal - minimum, span, previous.after, metrics.before);
@@ -412,10 +469,20 @@ final class HorizontalLayout {
                     // Free flags and slides need the full gap for their own ink.
                     if (span < .25 && current.grace == 0 && previous.tremoloGap == 0
                             && !upFlags.contains(last.onset) && !slides.contains(last))
-                        underlay.shortGap(current, natural, Math.min(gap, pulse) * stretch);
+                        underlay.shortGap(current, natural, Math.min(gap, pulse) * stretch, minimum);
+                    double collisionReserve = minimum;
+                    if (chordFloor > 0) {
+                        // Protect this interval independently without widening every
+                        // other rhythmic gap to the mark's collision minimum.
+                        chordLineConstraints = true;
+                        double extra = Math.max(0, chordFloor - natural);
+                        fixed += extra;
+                        collisionReserve = Math.max(minimum, chordFloor - extra);
+                        underlay.protectedGap(current, natural, collisionReserve);
+                    }
                     spacingCredit += credit;
                     minimumScale = Math.max(minimumScale, minimum / natural);
-                    reserve += minimum;
+                    reserve += collisionReserve;
                     rhythmic += natural;
                 }
             }
@@ -467,6 +534,8 @@ final class HorizontalLayout {
             endGap += score.form().strokes().light() / 2;
             spacingCredit -= score.form().strokes().light() / 2;
         }
+        if (chordLineConstraints)
+            minimumScale = Math.max(minimumScale, Math.min(1, (reserve + minimumTail) / (rhythmic + endGap)));
         Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve, ledgerWeight);
         int count = rests.count(bar);
         if (count > 0) {

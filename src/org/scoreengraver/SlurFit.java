@@ -9,9 +9,15 @@ final class SlurFit {
     private final int sign;
     private final double x, endX, natural, limit, armRatio;
     private boolean fixedTips;
+    private final boolean nearNested;
     private double start, end, left, right, cost;
 
     static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic, boolean grace) {
+        return fit(line, from, to, direction, automatic, grace, automatic);
+    }
+
+    static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic, boolean grace,
+                     boolean automaticPlacement) {
         boolean mixed = automatic && !grace && from != null && to != null && from.stem() * to.stem() < 0;
         // A phrase with opposing endpoint stems prefers an upper arc, unless that side is obstructed.
         if (mixed) direction = 1;
@@ -21,13 +27,35 @@ final class SlurFit {
             if (other.cost + (mixed ? 1 : 0) < fit.cost) fit = other;
         }
         if (fit.x >= fit.endX) return null;
-        if (!grace || fit.endX - fit.x >= 4) fit.relaxShoulders(line, from, to);
-        if (!grace) fit.balancePhraseHeight(line);
-        return new Curve(CurveKind.SLUR, fit.x, fit.sign * fit.start, fit.endX, fit.sign * fit.end,
-                fit.sign * fit.left, fit.sign * fit.right, fit.thickness());
+        Curve curve = fit.settle(line, from, to, grace);
+        if (automaticPlacement && !grace && CurveGeometry.overlaps(line.obstacles(), curve)) {
+            // Voice direction is a preference for unplaced slurs. If an
+            // independent phrase occupies that side, try the opposite side.
+            var nested = new SlurFit(line, from, to, -fit.sign, false, true);
+            Curve candidate = nested.settle(line, from, to, false);
+            if (!CurveGeometry.overlaps(line.obstacles(), candidate)) return candidate;
+            var alternate = new SlurFit(line, from, to, fit.sign, false);
+            if (alternate.x < alternate.endX) {
+                candidate = alternate.settle(line, from, to, false);
+                if (!CurveGeometry.overlaps(line.obstacles(), candidate)) curve = candidate;
+            }
+        }
+        return curve;
+    }
+
+    private Curve settle(SystemLine line, Anchor from, Anchor to, boolean grace) {
+        if (!grace || endX - x >= 4) relaxShoulders(line, from, to);
+        if (!grace) balancePhraseHeight(line);
+        return new Curve(CurveKind.SLUR, x, sign * start, endX, sign * end,
+                sign * left, sign * right, thickness());
     }
 
     private SlurFit(SystemLine line, Anchor from, Anchor to, int direction, boolean grace) {
+        this(line, from, to, direction, grace, false);
+    }
+
+    private SlurFit(SystemLine line, Anchor from, Anchor to, int direction, boolean grace, boolean nearNested) {
+        this.nearNested = nearNested;
         sign = -direction;
         // Clear the grace flag and slash sideways, leaving room for an arc
         // to reach the principal head rather than climbing over the flag.
@@ -177,7 +205,8 @@ final class SlurFit {
                 if (z < a || b.x() == b.endX()) continue;
                 clearBeam(b, a);
                 clearBeam(b, z);
-            } else if (op instanceof Curve inner && inner.x() >= x && inner.endX() <= endX
+            } else if (op instanceof Curve inner && inner.x() >= x - (nearNested ? .5 : 0)
+                    && inner.endX() <= endX + (nearNested ? .5 : 0)
                     && sign * inner.leftLift() > 0) {
                 for (int i = 0; i <= 8; i++) {
                     double t = i / 8.0;

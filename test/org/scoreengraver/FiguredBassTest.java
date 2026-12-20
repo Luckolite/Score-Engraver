@@ -59,6 +59,7 @@ public final class FiguredBassTest {
         componentAppearance();
         absoluteFigureComponents();
         authoredAppearance();
+        nativeLocalClearance();
         alteredGlyphs();
         System.out.println("Figured bass checks passed");
     }
@@ -231,6 +232,89 @@ public final class FiguredBassTest {
         if (count != 1 || Svg.render(scene, new byte[0]).contains("FigureParenthesis"))
             throw new AssertionError("Native row parentheses or continuation");
     }
+    private static void nativeLocalClearance() throws Exception {
+        String nativeSource = """
+                <museScore version="4.70"><Score><Style><figuredBassYOffset>0</figuredBassYOffset>%s</Style><Staff>
+                <Measure><voice><FiguredBass><ticks>3840</ticks>%s
+                  <FiguredBassItem><digit>6</digit>%s</FiguredBassItem>
+                  <FiguredBassItem><digit>4</digit></FiguredBassItem></FiguredBass>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord></voice></Measure>
+                <Measure><voice>%s<Chord><durationType>whole</durationType><Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var local = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted("", "", "", "", 67, 15)
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        var remote = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted("", "", "", "", 36, 14)
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        double localY = figure(local).y() - local.anchors().get(0).top();
+        double remoteY = figure(remote).y() - remote.anchors().get(0).top();
+        if (Math.abs(localY - remoteY) > .001)
+            throw new AssertionError("A remote low note outside a native figure must not displace the figure");
+        String continuation = "<continuationLine>1</continuationLine>";
+        var held = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted("", "", continuation, "", 36, 14)
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        var heldFigure = figure(held);
+        var line = Scene.leaves(held.ink()).filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast)
+                .filter(l -> l.kind() == Score.Extension.Kind.FIGURE).findFirst().orElseThrow();
+        if (heldFigure.y() - held.anchors().get(0).top() <= localY + 5
+                || Math.abs(heldFigure.y() - line.y() - .1) > .001)
+            throw new AssertionError("A native figure with a continuation must clear the full interval while keeping the line level");
+        String second = "<FiguredBass><FiguredBassItem><digit>6</digit></FiguredBassItem></FiguredBass>";
+        var two = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted("", "", "", second, 36, 14)
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        var labels = Scene.leaves(two.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == FIGURED_BASS).toList();
+        if (labels.size() != 2 || Math.abs(labels.get(0).y() - two.anchors().get(0).top() - localY) > .001
+                || labels.get(1).y() - labels.get(0).y() <= 5)
+            throw new AssertionError("Native figures on the same system may have separate local clearances");
+        for (double gap : new double[]{0, .5, 2, 5}) {
+            String style = "<figuredBassMinDistance>" + gap + "</figuredBassMinDistance>";
+            var desired = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted(style, "", "", "", 67, 15)
+                    .getBytes(StandardCharsets.UTF_8))), null), 100);
+            if (Math.abs(figure(desired).y() - desired.anchors().get(0).top() - localY - gap + .5) > .001)
+                throw new AssertionError("Authored native figure minimum clearance uses staff spaces");
+        }
+        var override = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted("", "<minDistance>2</minDistance>", "", "", 67, 15)
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        if (Math.abs(figure(override).y() - override.anchors().get(0).top() - localY - 1.5) > .001)
+            throw new AssertionError("Per-element minimum clearance overrides the native score style");
+
+        String across = """
+                <museScore version="4.70"><Score><Style><figuredBassYOffset>0</figuredBassYOffset></Style><Staff>
+                <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>36</pitch><tpc>14</tpc></Note></Chord></voice></Measure>
+                <Measure><voice><FiguredBass><ticks>3840</ticks><FiguredBassItem><digit>6</digit><continuationLine>1</continuationLine></FiguredBassItem></FiguredBass>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord></voice>
+                <LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>
+                <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord></voice></Measure>
+                </Staff></Score></museScore>
+                """;
+        for (boolean low : List.of(false, true)) {
+            var crossing = MuseScore.read(Xml.parse(new ByteArrayInputStream(across.formatted(low ? 36 : 67, low ? 14 : 15)
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var end = crossing.staves().get(0).get(2).directions().stream().filter(d -> d.extension() != null).findFirst().orElseThrow();
+            if (!end.time().equals(new Time(4, 1)) || !end.extension().action().closes())
+                throw new AssertionError("Native figured-bass end points follow their duration across bar boundaries");
+            var crossingScene = Layout.engrave(crossing, 100);
+            var crossingLines = Scene.leaves(crossingScene.ink()).filter(Scene.ExtensionLine.class::isInstance)
+                    .map(Scene.ExtensionLine.class::cast).filter(l -> l.kind() == Score.Extension.Kind.FIGURE).toList();
+            double firstTop = crossingScene.anchors().stream().filter(a -> a.bar() == 1).findFirst().orElseThrow().top();
+            double secondTop = crossingScene.anchors().stream().filter(a -> a.bar() == 2).findFirst().orElseThrow().top();
+            if (crossingLines.size() != 2 || Math.abs(crossingLines.get(0).y() - firstTop - localY + .1) > .001)
+                throw new AssertionError("Unrelated low notes must not move the first figure before a system break");
+            double continued = crossingLines.get(1).y() - secondTop;
+            if (low ? continued <= 12 : Math.abs(continued - localY + .1) > .001)
+                throw new AssertionError("Continuation carries its staff-relative anchor while clearing notes on the new system");
+        }
+        String pickup = nativeSource.formatted("", "", continuation, "", 67, 15)
+                .replace("<Measure><voice><FiguredBass><ticks>3840</ticks>", "<Measure len='1/2'><voice><FiguredBass><ticks>5/4</ticks>")
+                .replaceFirst("<durationType>whole</durationType>", "<durationType>half</durationType>");
+        var pickupScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(pickup.getBytes(StandardCharsets.UTF_8))), null);
+        var pickupEnd = pickupScore.staves().get(0).get(1).directions().stream()
+                .filter(d -> d.extension() != null && d.extension().action().closes()).findFirst().orElseThrow();
+        if (!pickupEnd.time().equals(new Time(3, 1)))
+            throw new AssertionError("Native figure continuation uses the authored irregular measure duration");
+    }
+
     private static void authoredAppearance() throws Exception {
         String nativeSource = """
                 <museScore version="4.70"><Score><Style>%s</Style><Staff><Measure><voice>
