@@ -434,7 +434,7 @@ public final class Layout {
     }
 
     private double justify(List<Grid> grids, int first, int end, SystemPlan plan,
-                           double header, List<LyricLayout> lanes) {
+                           double header, List<LyricLayout> lanes, double[] shared) {
         double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0, ledgerWeight = 0;
         boolean lyrics = false;
         for (int i = first; i < end; i++) {
@@ -446,28 +446,41 @@ public final class Layout {
             fixed += grid.width.fixed;
             rhythmic += grid.width.rhythmic;
         }
-        Warning warning = warning(grids.get(end - 1), end, plan.trailer);
-        if (warning == null && !lyrics && plan.scale >= 1) return plan.scale;
-        if (warning == null && !lyrics && ledgerWeight == 0) {
+        var clefs = new ArrayList<ClefSpace>();
+        double allowance = 0;
+        for (int i = first + 1; i <= end; i++) {
+            var boundary = i == end ? plan.trailer : grids.get(i).prefix;
+            if (boundary.clefSpace() <= 0) continue;
+            var clef = clefSpace(grids.get(i - 1), i, boundary, i == end);
+            if (clef == null) continue;
+            allowance += clef.width;
+            clefs.add(clef);
+        }
+        if (clefs.isEmpty() && !lyrics && plan.scale >= 1) return plan.scale;
+        if (clefs.isEmpty() && !lyrics && ledgerWeight == 0) {
             if (graceReserve == 0) return plan.scale;
             if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
             return (target - fixed - graceReserve) / (rhythmic - graceReserve);
         }
         Space line = new Space(fixed, rhythmic, 0, graceReserve, ledgerWeight);
-        double low = 0, high = (target - fixed + (warning == null ? 0 : warning.width)) / rhythmic;
+        double low = 0, high = (target - fixed + allowance) / rhythmic;
         for (int step = 0; step < 30; step++) {
             double scale = (low + high) / 2;
-            double share = warning == null ? 0 : warning.shared(scale);
-            double used = line.at(scale) - share;
+            double used = line.at(scale);
+            for (ClefSpace clef : clefs) {
+                shared[clef.bar] = clef.shared(scale);
+                used -= shared[clef.bar];
+            }
             // Underlay padding never decreases between a chord and the end
             // of its measure. The unpadded clearance is a safe lower bound.
-            if (lyrics) used += fitUnderlay(grids, first, end, scale, header, lanes, false, share);
+            if (lyrics) used += fitUnderlay(grids, first, end, scale, header, lanes, false, shared[end - 1]);
             if (used > target) high = scale;
             else low = scale;
         }
         if (low == 0) throw new StaffFit.NoRoom(lyrics ? "Lyrics or chord diagrams exceed system width"
                 : "Grace notes exceed system width");
-        if (lyrics) fitUnderlay(grids, first, end, low, header, lanes, true, warning == null ? 0 : warning.shared(low));
+        for (ClefSpace clef : clefs) shared[clef.bar] = clef.shared(low);
+        if (lyrics) fitUnderlay(grids, first, end, low, header, lanes, true, shared[end - 1]);
         return low;
     }
 
@@ -507,9 +520,13 @@ public final class Layout {
     private record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
                               double padding, Signatures.Boundary trailer) {}
 
-    // A courtesy clef occupies only the staff that changes. Check its
+    private static boolean changesClef(List<Bar> bars, int end) {
+        return !bars.get(end - 1).closing().clef().equals(bars.get(end).opening().clef());
+    }
+
+    // A clef occupies only the staff that changes. Check its
     // clearance at the actual scale, including compressed ledger gaps.
-    private record Warning(double width, Space end, List<Space> edges) {
+    private record ClefSpace(int bar, double width, Space end, List<Space> edges) {
         double shared(double scale) {
             double right = end.at(scale);
             double spare = width;
@@ -518,20 +535,24 @@ public final class Layout {
         }
     }
 
-    private Warning warning(Grid grid, int end, Signatures.Boundary trailer) {
+    private ClefSpace clefSpace(Grid grid, int end, Signatures.Boundary trailer, boolean terminal) {
+        if (!terminal && (trailer.entry() > 0 || score.form().at(end) != Form.Rule.SINGLE
+                || score.form().forwards().contains(end))) return null;
         double width = trailer.clefSpace();
         if (width <= 0 || grid.offsets.isEmpty() || rests.count(end - 1) != 0 || rests.interior(end - 1))
             return null;
         double minimum = grid.width.reserve - grid.offsets.lastEntry().getValue().reserve;
         var edges = new ArrayList<Space>();
         for (int staff = 0; staff < grid.chords.size(); staff++) {
-            if (!trailer.warnsClef(score.staves().get(staff), end)) continue;
+            var bars = score.staves().get(staff);
+            boolean changed = terminal ? trailer.warnsClef(bars, end) : changesClef(bars, end);
+            if (!changed) continue;
             for (Chord chord : grid.chords.get(staff)) {
                 Space pos = grid.offsets.get(new Column(chord.event()));
                 edges.add(pos.shift(chord.after() + BAR_PADDING + minimum));
             }
         }
-        return new Warning(width, grid.width, edges);
+        return new ClefSpace(end - 1, width, grid.width, edges);
     }
 
     /** Minimize uneven density across a passage, respecting all written breaks. */
@@ -766,6 +787,7 @@ public final class Layout {
         var bridges = new CrossSlurs(score);
         var curves = bridges.local;
         SystemPlan[] plans = planSystems(grids, width, bridges.crossings(grids.size()));
+        double[] shared = new double[grids.size()];
         var heading = new Heading(score.credits(), paper, width);
         var lyrics = score.staves().stream().map(LyricLayout::new).toList();
         double y = 10, previousBottom = 0, previousRule = 0;
@@ -786,7 +808,7 @@ public final class Layout {
                     if (!rests.interior(i)) grids.set(i, grids.get(i).compact());
             }
             double left = plan.left, header = plan.header;
-            double scale = justify(grids, first, end, plan, header, lyrics);
+            double scale = justify(grids, first, end, plan, header, lyrics, shared);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
             var required = new java.util.BitSet(count);
             bridges.show(required, first, end);
@@ -889,6 +911,12 @@ public final class Layout {
                         int restCount = rests.count(i);
                         int next = i + Math.max(1, restCount);
                         x += span + Barlines.closing(score.form(), next);
+                        if (next < end && shared[i] > 0) {
+                            // Move the boundary on every staff. Only the staff
+                            // printing the clef loses usable measure width.
+                            x -= shared[i];
+                            if (changesClef(bars, next)) span -= shared[i];
+                        }
                         if (staff == leading) barlines.set(next, next == end ? ruleEnd : x,
                                 next == end ? Signatures.Boundary.EMPTY : grids.get(next).prefix);
                         if (restCount > 0) {

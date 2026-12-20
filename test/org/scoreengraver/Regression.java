@@ -1829,21 +1829,28 @@ public final class Regression {
         String sung = whole.replace("</note>", "<lyric><text>oh</text></lyric></note>");
         String busy = note.repeat(16);
         String ending = note.repeat(15) + note.replace("</note>", "<lyric><text>rainmaker</text></lyric></note>");
+        String interior = next.replace("<print new-system='yes'/>", "")
+                .replace("<time><beats>3</beats><beat-type>4</beat-type></time>", "");
+        for (String upper : List.of(whole, busy)) {
+            var score = parse(first + upper + "<backup><duration>16</duration></backup>"
+                    + bass.repeat(16) + interior).withLastSystemFillLimit(0);
+            Scene scene = Layout.engrave(score, 72);
+            double gap = smallBassClef(scene) - lastBass(scene);
+            check(upper.equals(whole) ? gap < 0 : gap > 1, "share space before an interior barline");
+        }
         for (int width : new int[]{48, 56}) {
             for (String upper : List.of(whole, sung, busy, ending)) {
                 Scene scene = Layout.engrave(parse(first + upper + "<backup><duration>16</duration></backup>"
                         + bass.repeat(16) + next), width);
-                var warning = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
-                        .filter(g -> g.code() == 0xe062 && g.scale() < 1).findFirst().orElseThrow();
-                double lastBass = scene.anchors().stream().filter(a -> a.bar() == 0 && a.staff() == 1)
-                        .mapToDouble(Scene.Anchor::headX).max().orElseThrow();
+                double clef = smallBassClef(scene);
+                double gap = clef - lastBass(scene);
                 boolean room = upper.equals(whole) || upper.equals(sung);
-                check(room ? lastBass > warning.x() : lastBass < warning.x() - 1,
+                check(room ? gap < 0 : gap > 1,
                         "share warning space only when the changing staff has room");
                 if (upper.equals(ending))
-                    check(lastBass < warning.x() - 5, "last syllable clears warning clef");
+                    check(gap > 5, "last syllable clears warning clef");
                 var meters = scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
-                        .filter(g -> g.code() == 0xe083 && g.x() > warning.x()).toList();
+                        .filter(g -> g.code() == 0xe083 && g.x() > clef).toList();
                 check(meters.size() == 2 && meters.get(0).x() == meters.get(1).x(), "aligned warning meter");
                 double edge = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
                         .filter(l -> l.thickness() == .11).mapToDouble(Scene.Line::endX).max().orElseThrow();
@@ -1851,6 +1858,16 @@ public final class Regression {
                 check(tail > 2 && tail < 2.7, "warning meter keeps its outer bearing");
             }
         }
+    }
+
+    private static double lastBass(Scene scene) {
+        return scene.anchors().stream().filter(a -> a.bar() == 0 && a.staff() == 1)
+                .mapToDouble(Scene.Anchor::headX).max().orElseThrow();
+    }
+
+    private static double smallBassClef(Scene scene) {
+        return scene.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(g -> g.code() == 0xe062 && g.scale() < 1).findFirst().orElseThrow().x();
     }
 
     private static void meterBreaks() throws Exception {

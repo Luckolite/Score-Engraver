@@ -345,7 +345,8 @@ and `Svg.render(scene, font)`.
   key and meter follow it. A warning meter uses its own side bearings at
   the end of a line. When the clef changes on just one staff, [notes on a
   different staff](../examples/changes.musicxml) can use the same horizontal
-  space. Layout checks the space after each affected chord before widening
+  space at both ordinary barlines and system breaks. Repeat signs retain
+  their own space. Layout checks each affected chord before widening
   the rhythmic gaps, including on compressed lines. Lyrics and chord
   diagrams retain their end clearance. Cancellation naturals appear once. MuseScore style
   settings and individual courtesy switches can suppress these warnings.
