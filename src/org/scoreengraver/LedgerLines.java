@@ -1,0 +1,50 @@
+package org.scoreengraver;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import static org.scoreengraver.Scene.*;
+
+/** Share ledger lines across voices and separate consecutive attacks on each row. */
+final class LedgerLines {
+    private record Segment(double column, double left, double right, double y, double size) {}
+    private final List<Segment> segments = new ArrayList<>();
+
+    void add(double column, double left, double right, double y, double size) {
+        segments.add(new Segment(column, left, right, y, size));
+    }
+
+    void draw(List<Ink> ink, int start) {
+        if (segments.isEmpty()) return;
+        segments.sort(Comparator.comparingDouble(Segment::y).thenComparingDouble(Segment::left));
+        int end = ink.size();
+        Segment previous = null;
+        double left = 0, right = 0;
+        for (Segment s : segments) {
+            double next = s.left;
+            // Keep a short overhang past the notehead even at the tightest spacing.
+            double limit = s.left + .25 * s.size;
+            for (int i = start; i < end; i++) {
+                if (!(ink.get(i) instanceof Glyph g) || !g.flag() || (g.code() & 1) != 0
+                        || g.x() >= s.left || g.y() - g.reach(-1) > s.y || g.y() + g.reach(1) < s.y) continue;
+                next = Math.max(next, Math.min(limit, g.x() + Chord.FLAG_WIDTH * g.scale() + .08));
+            }
+            if (previous != null) {
+                if (previous.y == s.y && previous.column == s.column && next <= right) {
+                    right = Math.max(right, s.right);
+                    continue;
+                }
+                if (previous.y == s.y && next < right + .14) {
+                    double cut = (right + next) / 2;
+                    right = Math.max(right - .25 * previous.size, cut - .07);
+                    next = Math.min(limit, cut + .07);
+                }
+                ink.add(new Line(left, previous.y, right, previous.y, .16));
+            }
+            previous = s;
+            left = next;
+            right = s.right;
+        }
+        ink.add(new Line(left, previous.y, right, previous.y, .16));
+    }
+}

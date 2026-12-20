@@ -24,12 +24,16 @@ final class UnderlayTest {
     }
 
     private static List<Double> positions(Path file, String content, double width) throws Exception {
+        return render(file, content, width).anchors().stream().map(Scene.Anchor::x).sorted().toList();
+    }
+
+    private static Scene render(Path file, String content, double width) throws Exception {
         Files.writeString(file, "<score-partwise><part><measure><attributes><divisions>1</divisions>"
                 + "<staves>2</staves></attributes>" + content + "</measure></part></score-partwise>");
         var scene = Layout.engrave(ScoreFiles.read(file), width);
         long systems = scene.anchors().stream().filter(a -> a.staff() == 0).map(Scene.Anchor::top).distinct().count();
         if (systems != 1) throw new AssertionError("Unexpected system break");
-        return scene.anchors().stream().map(Scene.Anchor::x).sorted().toList();
+        return scene;
     }
 
     private static void same(List<Double> expected, List<Double> actual) {
@@ -56,6 +60,17 @@ final class UnderlayTest {
         same(positions(file, tail + boundary + tail), across);
         var joined = positions(file, blank + sung + boundary + sung + blank, 44);
         if (joined.get(2) - joined.get(1) < clearance) throw new AssertionError("Crowded barline");
+
+        // A melisma can end on an attack just before a wide, centered syllable.
+        String start = note("<lyric><text>la</text><extend type='start'/></lyric>");
+        String stop = note("<lyric><extend type='stop'/></lyric>");
+        var scene = render(file, start + stop + sung.replace("summer", "midsummer") + blank, 39);
+        var word = scene.ink().stream().filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.text().equals("midsummer")).findFirst().orElseThrow();
+        var line = scene.ink().stream().filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .filter(l -> Math.abs(l.y() - word.y() - .07) < 1e-6).findFirst().orElseThrow();
+        if (line.endX() > word.x() - word.halfWidth() - .249)
+            throw new AssertionError("Extender reached next syllable");
 
         // A wider second row at the same attack must move both rows together.
         String both = note(LYRIC + VERSE.replace("summer", "midsummer"));

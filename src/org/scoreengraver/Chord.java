@@ -16,7 +16,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     static final double STEM_WIDTH = .12;
     static final double STEM_OFFSET = Notehead.NORMAL.printedRadius(4) - STEM_WIDTH / 2;
     // Stem left edge to outer flag contour, in staff spaces.
-    private static final double FLAG_WIDTH = 1.116;
+    static final double FLAG_WIDTH = 1.116;
     static final double FLAG_GAP = 2.4;
     static final double SECOND_GAP = 2 * STEM_OFFSET;
 

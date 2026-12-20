@@ -85,30 +85,32 @@ final class LyricLayout {
 
     private void drawLane(List<Ink> ink, Lane lane, double y, double left, double right) {
         Link link = links.remove(lane);
+        // A stop marks the last sung note. Wait for the next syllable before
+        // drawing, since its left edge can reach back over that note.
+        double stop = Double.POSITIVE_INFINITY;
         if (link != null) link = new Link(left, link.hyphen, link.until, link.single);
         for (var item : items) {
             if (!item.voice.equals(lane.voice)) continue;
             var lyric = item.lyric;
             if (lyric == null) {
+                if (Double.isFinite(stop)) continue;
                 if (link != null && link.until != null && item.time.compareTo(link.until) >= 0) {
-                    connect(ink, link, item.x + .55, y);
-                    link = null;
+                    stop = item.x + .55;
                 } else if (link != null && link.single && item.x > link.x) {
-                    connect(ink, link, item.x - .65, y);
-                    link = null;
+                    stop = item.x - .65;
                 }
                 continue;
             }
             if (!lyric.verse().equals(lane.verse) || lyric.above() != lane.above) continue;
             if (lyric.text().isEmpty()) {
-                if (link != null && !link.hyphen && lyric.extension() == Lyric.Extension.STOP) {
-                    connect(ink, link, item.x + .55, y);
-                    link = null;
+                if (!Double.isFinite(stop) && link != null && !link.hyphen && lyric.extension() == Lyric.Extension.STOP) {
+                    stop = item.x + .55;
                 }
                 continue;
             }
             double half = lyric.halfWidth();
-            if (link != null) connect(ink, link, item.x - half - .25, y);
+            if (link != null) connect(ink, link, Math.min(stop, item.x - half - .25), y);
+            stop = Double.POSITIVE_INFINITY;
             ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
             double from = item.x + half + .25;
             link = switch (lyric.extension()) {
@@ -119,8 +121,8 @@ final class LyricLayout {
             };
         }
         if (link != null) {
-            connect(ink, link, right - .25, y);
-            if (!link.single) links.put(lane, link);
+            connect(ink, link, Math.min(stop, right - .25), y);
+            if (!link.single && !Double.isFinite(stop)) links.put(lane, link);
         }
     }
 

@@ -5,6 +5,7 @@ import java.awt.Shape;
 import java.awt.font.FontRenderContext;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
+import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,6 +20,17 @@ import static org.scoreengraver.Scene.*;
 public final class InkAudit {
     private record Symbol(String kind, Ink source, Shape shape, Rectangle2D bounds) {
         Symbol(String kind, Ink source, Shape shape) { this(kind, source, shape, shape.getBounds2D()); }
+
+        boolean comparesWith(Symbol other) {
+            if (source instanceof Beam) return other.source instanceof Glyph;
+            if (kind.equals("clef")) return other.source instanceof Beam;
+            if (kind.equals("ledger")) {
+                // Stems, heads, hanging rests and inward flags can cross their own ledger.
+                return other.kind.equals("ledger") || other.source instanceof Glyph g
+                        && (g.accidental() || g.flag() && (g.code() & 1) == 0);
+            }
+            return true;
+        }
 
         boolean attachesTo(Symbol other) {
             if (!(source instanceof Line stem) || !stem.stem() || !(other.source instanceof Glyph g)) return false;
@@ -50,6 +62,7 @@ public final class InkAudit {
         if (ink instanceof Glyph g) {
             String kind;
             if (Notehead.radius(g.code()) > 0) kind = "head";
+            else if (g.code() >= 0xe050 && g.code() <= 0xe06f) kind = "clef";
             else if (g.accidental()) kind = "accidental";
             else if (g.flag()) kind = "flag";
             else if (g.rest()) kind = "rest";
@@ -59,6 +72,19 @@ public final class InkAudit {
             transform.scale(g.scale() / 1000, g.verticalScale() / 1000);
             return new Symbol(kind, g, transform.createTransformedShape(outlines.computeIfAbsent(g.code(), this::outline)));
         }
+        if (ink instanceof Beam b) {
+            var path = new Path2D.Double();
+            path.moveTo(b.x(), b.y());
+            path.lineTo(b.endX(), b.endY());
+            path.lineTo(b.endX(), b.endY() + b.thickness());
+            path.lineTo(b.x(), b.y() + b.thickness());
+            path.closePath();
+            return new Symbol("beam", b, path);
+        }
+        if (ink instanceof Line l && l.y() == l.endY() && l.thickness() >= .13 && l.thickness() <= .17
+                && l.endX() > l.x() && l.endX() - l.x() < 6)
+            return new Symbol("ledger", l, new Rectangle2D.Double(l.x(), l.y() - l.thickness() / 2,
+                    l.endX() - l.x(), l.thickness()));
         if (ink instanceof Line l && l.x() == l.endX()) {
             double height = Math.abs(l.endY() - l.y());
             if (l.stem() || l.thickness() >= .15 && height >= 1.9)
@@ -89,6 +115,7 @@ public final class InkAudit {
                 Symbol b = symbols.get(j);
                 if (b.bounds.getMinX() >= a.bounds.getMaxX()) break;
                 if (!a.bounds.intersects(b.bounds) || a.kind.equals("rule") && b.kind.equals("rule")) continue;
+                if (!a.comparesWith(b) || !b.comparesWith(a)) continue;
                 if (a.attachesTo(b) || b.attachesTo(a)) continue;
                 var overlap = new Area(a.shape);
                 overlap.intersect(new Area(b.shape));

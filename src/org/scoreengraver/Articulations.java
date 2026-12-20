@@ -55,6 +55,24 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         return false;
     }
 
+    // Wide turns and mordents can span more than one rhythmic column.
+    // Reuse the nearest clear row instead of building a staircase.
+    private static double clearOrnaments(List<Ink> ink, int first, Symbol symbol, double left, int side, double edge) {
+        double height = symbol.ascent + symbol.descent;
+        for (int i = first; i < ink.size(); i++) {
+            if (!(ink.get(i) instanceof Glyph g)) continue;
+            Symbol other = ornament(g.code());
+            if (other == null || g.x() >= left + symbol.width || g.x() + other.width <= left) continue;
+            double near = side * g.y() - (side > 0 ? other.ascent : other.descent);
+            double far = side * g.y() + (side > 0 ? other.descent : other.ascent);
+            if (edge + height + .32 > near && edge < far + .32) {
+                edge = far + .32;
+                i = first - 1; // The new row may meet a previously cleared mark.
+            }
+        }
+        return edge;
+    }
+
     void draw(List<Ink> ink, int first, List<Chord> chords, double top) {
         int automatic = polyphonic(chords) ? -chord.direction() : chord.direction();
         double above = Math.min(top, high) - 1, below = Math.max(top + 4, low) + 1;
@@ -86,6 +104,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 } else continue;
                 edge = Math.max(edge, obstacle + .42);
             }
+            if (s.ornament()) edge = clearOrnaments(ink, first, s, left, side, edge);
             double y = side * edge + (s.ornament() && side > 0 ? s.ascent : side * s.descent);
             ink.add(new Glyph(s.code + (side > 0 && !s.ornament() ? 1 : 0), left, y, 1));
             double next = edge + Math.max(1, s.ascent + s.descent + .36);

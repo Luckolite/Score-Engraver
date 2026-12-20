@@ -750,6 +750,24 @@ public final class Regression {
                 check(g.code() == 0xe567 + i && g.y() < scene.anchors().get(i).top(), "ornament type and side");
             }
         }
+        for (String side : List.of("above", "below")) {
+            String attack = """
+                    <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>32nd</type>
+                    <notations><ornaments><inverted-mordent long="yes" placement="%s"/></ornaments></notations></note>
+                    """.formatted(side);
+            var dense = Layout.engrave(parse("<measure><attributes><divisions>8</divisions></attributes>"
+                    + attack.repeat(32) + "</measure>"), 104);
+            var ornaments = dense.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                    .filter(g -> g.code() == 0xe56e).toList();
+            check(ornaments.size() == 32, "all dense mordents retained");
+            for (int i = 1; i < ornaments.size(); i++) {
+                var g = ornaments.get(i);
+                var previous = ornaments.get(i - 1);
+                check(g.x() - previous.x() < 3.94 && Math.abs(g.y() - previous.y()) >= 1.2,
+                        "adjacent long mordents clear each other");
+                if (i >= 2) check(Math.abs(g.y() - ornaments.get(i - 2).y()) < .01, "reuse ornament row");
+            }
+        }
         var voices = Layout.engrave(parse("""
                 <measure><note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration>
                   <voice>1</voice><type>quarter</type><stem>up</stem><notations><articulations>

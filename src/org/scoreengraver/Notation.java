@@ -32,6 +32,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 break;
             }
         }
+        var ledgers = new LedgerLines();
         for (Chord chord : chords) {
             Event e = chord.event();
             List<Integer> stack = null;
@@ -86,9 +87,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double reach = (.92 + Chord.extraRadius(e)) * size;
             double left = x + chord.left() - reach, right = x + chord.right() + reach;
             for (double y = baseY + measure.ruleInset() - 1; y >= high; y--)
-                ink.add(new Line(left, y, right, y, .16));
+                ledgers.add(column, left, right, y, size);
             for (double y = baseY + 5 - measure.ruleInset(); y <= low; y++)
-                ink.add(new Line(left, y, right, y, .16));
+                ledgers.add(column, left, right, y, size);
             int direction = chord.direction();
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low));
             if (e.value() == 1 && e.style().tremolo() == null && group.isEmpty()) continue;
@@ -98,7 +99,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (e.style().bridge() == null) group.add(stem);
             else cross.add(bar, staff, top, stem, factor);
         }
-        groups.values().forEach(group -> flush(ink, group, top));
+        var signs = BeamClearance.collect(ink, first);
+        for (var group : groups.values()) flush(ink, group, top, signs);
+        ledgers.draw(ink, first);
         for (var marks : pending) marks.draw(ink, first, chords, top);
         tuplets.collect(measure, chords, position);
     }
@@ -186,6 +189,10 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     static void flush(List<Ink> ink, List<Stem> group, double top) {
+        flush(ink, group, top, List.of());
+    }
+
+    private static void flush(List<Ink> ink, List<Stem> group, double top, List<BeamClearance> signs) {
         if (group.isEmpty()) return;
         Stem first = group.get(0), last = group.get(group.size() - 1);
         int sign = first.direction;
@@ -206,6 +213,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
             double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
+        }
+        if (!pair && group.size() > 1) {
+            int strips = ink.size();
+            drawBeams(ink, group, sign, start, slope, baseline, beamSize);
+            if (!signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
         }
         // Bury the stem tips in the primary strip so sloping beams have clean corners.
         double inset = group.size() > 1 && !pair ? sign * .25 * beamSize : 0;
@@ -231,7 +243,6 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
         }
         if (pair) TremoloLayout.pair(ink, first, last, baseline, slope);
-        else if (group.size() > 1) drawBeams(ink, group, sign, start, slope, baseline, beamSize);
         group.clear();
     }
 

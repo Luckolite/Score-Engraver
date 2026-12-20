@@ -419,7 +419,11 @@ and `Svg.render(scene, font)`.
   horizontal space before the next attack. Mixed percussion heads align
   their edges to the shaft attached to the outermost head.
   MuseScore `userLen` moves a free tip and its flag together. A shared beam
-  determines its own stem tips.
+  determines its own stem tips. A beam group moves as a unit to clear
+  accidentals and inline clefs, retaining its slope and strip spacing.
+* Ledger lines on the same row join across simultaneous voices. Adjacent
+  attacks shorten the overhang on each side of a crowded gap. A following
+  ledger can also give space to an upward flag, including on a grace note.
 * Tremolo stores the stroke count separately from note duration. BeamPlan
   pairs consecutive attacks in the same voice and measure. MuseScore marks
   the first chord of a pair. MusicXML supplies both endpoints. TremoloLayout
@@ -697,7 +701,9 @@ to check printed outlines in page coordinates. The audit compares noteheads,
 accidentals, rests, augmentation dots, flags and stems against each other
 and against vertical rules at least 1.9 spaces tall and 0.15 spaces thick.
 It permits stem attachments at head edges and flag origins, and contact
-between two heads only inside a shared stem. It does not check text or
+between two heads only inside a shared stem. The audit also compares beam
+polygons with glyphs (including clefs) and short horizontal ledger rules
+with each other, upward flags and accidentals. It does not check text or
 the distance between nonintersecting shapes.
 
 Run `java -cp build org.scoreengraver.BreakAudit build/paths.txt` to compare

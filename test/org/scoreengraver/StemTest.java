@@ -28,7 +28,37 @@ final class StemTest {
         if (Math.abs(actual - expected) > .001) throw new AssertionError(actual + " vs " + expected);
     }
 
+    private static void beamClearance() {
+        var ink = new java.util.ArrayList<Ink>();
+        ink.add(new Glyph(0xe050, 6, 5, .75));
+        ink.add(new Glyph(0xe260, 2, 3, 1, true));
+        var signs = BeamClearance.collect(ink, 1);
+        ink.add(new Beam(0, 0, 10, -.5, .5));
+        ink.add(new Beam(0, .78, 10, .28, .5));
+        double dy = BeamClearance.fit(ink, signs, 2, 1);
+        near(dy, -.08);
+        near(((Beam) ink.get(3)).yAt(2) + .5, 3 - 1.76 - .14);
+        near(((Beam) ink.get(2)).endY(), -.5 + dy);
+        ink.clear();
+        ink.add(new Beam(4, 1.4, 10, 1.4, .5));
+        near(BeamClearance.fit(ink, signs, 0, 1), 5 - .75 * (4.4 + .14) - 1.9);
+        ink.clear();
+        ink.add(new Beam(0, 4.1, 4, 4.1, -.5));
+        near(BeamClearance.fit(ink, signs, 0, -1), .25);
+    }
+
     static void run(Path file) throws Exception {
+        beamClearance();
+        var ledgers = new LedgerLines();
+        ledgers.add(4, 3, 5, -1, 1);
+        ledgers.add(2.4, 1.4, 3.4, -1, 1);
+        ledgers.add(4, 3.7, 5.7, -1, 1);
+        var rules = new java.util.ArrayList<Ink>();
+        ledgers.draw(rules, 0);
+        if (rules.size() != 2) throw new AssertionError("Share ledger lines across voices");
+        near(((Line) rules.get(1)).x() - ((Line) rules.get(0)).endX(), .10);
+        near(((Line) rules.get(1)).endX(), 5.7);
+
         var adjusted = render(file, SCORE.formatted(CHORD.formatted("up", 1.5, "right")
                 + CHORD.formatted("up", -1, "left") + CHORD.formatted("down", 1.5, "left")
                 + CHORD.formatted("down", -1, "right")));
