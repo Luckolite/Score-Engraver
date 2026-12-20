@@ -34,7 +34,8 @@ final class RestGroups {
             if (i - first >= minimum) groups.put(first, i - first);
             first = silent ? i : i + 1;
         }
-        return new Form(form.rules(), form.forwards(), form.endings(), groups);
+        return new Form(form.rules(), form.forwards(), form.endings(), groups,
+                form.doubleKeyWarnings(), form.doubleMeterWarnings());
     }
 
     private static boolean safe(Score score, int first, int end) {

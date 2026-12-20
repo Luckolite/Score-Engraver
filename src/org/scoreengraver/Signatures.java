@@ -87,7 +87,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 time = Math.max(time, s.meterWidth() * factor);
             }
             if (before + naturals + keys + time + entryWidth + afterClef == 0) return EMPTY;
-            boolean extra = warning && keys > 0 && !score.form().rules().containsKey(end);
+            Form form = score.form();
+            boolean extra = warning && !form.rules().containsKey(end)
+                    && (keys > 0 && form.doubleKeyWarnings() || time > 0 && form.doubleMeterWarnings());
             return new Boundary(before + naturals + (extra ? Barlines.DOUBLE_SPACE : 0), keys, time, extra, entryWidth,
                     naturals, afterClef, Barlines.opening(score.form(), end));
         }

@@ -76,9 +76,11 @@ final class MuseScore {
                 Element definition = definitions.get(staves.size());
                 spacers.staff(staves.size(), definition);
                 String initial = text(definition, "defaultClef");
-                if (!initial.isEmpty()) state.track.clef(Time.ZERO, clef(initial));
+                Clef defaultClef = initial.isEmpty() ? null : clef(initial);
                 boolean percussion = initial.startsWith("PERC");
                 for (var type : children(definition, "StaffType")) {
+                    state.track.staffSigns(number(type, "clef", 1) != 0,
+                            number(type, "keysig", 1) != 0, number(type, "timesig", 1) != 0);
                     double mag = decimal(type, "mag", 1);
                     if (number(type, "small", 0) != 0) mag *= smallStaff;
                     if (mag > 0 && Double.isFinite(mag) && mag != 1)
@@ -86,12 +88,13 @@ final class MuseScore {
                     if ("tablature".equals(type.getAttribute("group"))) {
                         state.staffLines = number(type, "lines", 6);
                         state.track.tabStyle = TabStyle.nativeScore(type);
-                        state.track.clef(Time.ZERO, clef("TAB"));
+                        defaultClef = clef("TAB");
                     } else if ("percussion".equals(type.getAttribute("group"))) {
                         percussion = true;
                         state.staffLines = number(type, "lines", 5);
                     }
                 }
+                if (defaultClef != null) state.track.clef(Time.ZERO, defaultClef);
                 var part = (Element) definition.getParentNode();
                 var instruments = children(part, "Instrument");
                 Element instrument = instruments.isEmpty() ? part : instruments.get(0);
@@ -301,10 +304,7 @@ final class MuseScore {
                             int noteIndex = 0;
                             for (Element note : children(item, "Note")) {
                                 if (visible(item) && visible(note)) {
-                                    int start = directions.size();
-                                    for (Element finger : children(note, "Fingering"))
-                                        Directions.nativeItem(finger, cursor, directions);
-                                    Directions.attach(directions, start, events.size());
+                                    Directions.nativeNote(note, cursor, directions, events.size());
                                 }
                                 DrumMap.Hit hit = drums == null ? null :
                                         drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines, value);

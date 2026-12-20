@@ -1,5 +1,6 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
@@ -95,16 +96,26 @@ final class Directions {
     static void note(Element note, Event event, List<Direction> result, int eventIndex) {
         Time time = event.onset();
         int start = result.size();
-        for (Element notation : printedNotations(note)) {
+        // Some exporters repeat an explicit SMuFL sign in a second notations
+        // group. Prefer the named technique regardless of the order of groups.
+        var groups = printedNotations(note);
+        if (groups.isEmpty()) return;
+        var symbols = new ArrayList<Element>();
+        for (Element notation : groups) {
             for (Element group : children(notation, "articulations")) {
                 for (Element item : children(group, null)) {
+                    if (item.getTagName().equals("other-articulation")) symbols.add(item);
                     if ((item.getTagName().equals("breath-mark") || item.getTagName().equals("caesura"))
                             && !"no".equals(item.getAttribute("print-object")))
                         result.add(Breath.musicXml(item, time.plus(event.duration())));
                 }
             }
-            for (Element ornaments : children(notation, "ornaments"))
+            for (Element ornaments : children(notation, "ornaments")) {
                 ExtensionReader.ornaments(ornaments, time, result);
+                symbols.addAll(children(ornaments, "other-ornament"));
+            }
+            for (Element item : children(notation, "other-notation"))
+                if ("single".equals(item.getAttribute("type"))) symbols.add(item);
             for (Element fermata : children(notation, "fermata")) {
                 if (!"no".equals(fermata.getAttribute("print-object")))
                     result.add(Fermata.musicXml(fermata, time, FERMATA));
@@ -117,10 +128,33 @@ final class Directions {
                             if (!has(group, "fret")) Fingering.stringNumber(mark.getTextContent(),
                                     mark.getAttribute("placement"), time, result);
                         }
+                        case "other-technical" -> {
+                            if (InstrumentDirection.find(mark.getAttribute("smufl")) != null) symbols.add(mark);
+                            else StringTechnique.musicXml(mark, time, result, start);
+                        }
                         case "fingering", "pluck" -> Fingering.musicXml(mark, time, result, start);
                         default -> StringTechnique.musicXml(mark, time, result, start);
                     }
                 }
+            }
+        }
+        for (Element symbol : symbols)
+            if (!"no".equals(symbol.getAttribute("print-object")))
+                StringTechnique.noteSymbol(symbol.getAttribute("smufl"), symbol.getAttribute("placement"), time, result, start);
+        attach(result, start, eventIndex);
+    }
+
+    static void nativeNote(Element note, Time time, List<Direction> result, int eventIndex) {
+        int start = result.size(), first = start;
+        // Chord articulations have already been attached to the first note.
+        while (first > 0 && result.get(first - 1).eventIndex() == eventIndex) first--;
+        for (var child = note.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (!(child instanceof Element item)) continue;
+            if (item.getTagName().equals("Fingering")) nativeItem(item, time, result);
+            else if (item.getTagName().equals("Symbol") && !"0".equals(text(item, "visible"))) {
+                String placement = text(item, "placement");
+                if (placement.isBlank()) placement = text(item, "direction");
+                StringTechnique.noteSymbol(text(item, "name"), placement, time, result, first);
             }
         }
         attach(result, start, eventIndex);

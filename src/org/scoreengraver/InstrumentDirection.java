@@ -54,7 +54,7 @@ final class InstrumentDirection {
     }
 
     static Symbol glyph(int code) {
-        return code >= 0xe5e1 && code <= 0xec62 ? GLYPHS.get(code) : null;
+        return code >= 0xe000 && code <= 0xf8ff ? GLYPHS.get(code) : null;
     }
 
     static String characters() {
@@ -98,7 +98,7 @@ final class InstrumentDirection {
         return extra;
     }
 
-    private static Symbol find(String name) {
+    static Symbol find(String name) {
         return SYMBOLS.get(name);
     }
 

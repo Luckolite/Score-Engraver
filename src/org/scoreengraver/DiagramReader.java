@@ -52,7 +52,7 @@ final class DiagramReader {
                 else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
             }
         }
-        return reader.finish(false, new Legend(label, right, unplayed), 1, true);
+        return reader.finish(false, new Legend(label, right, unplayed), 1, true, Geometry.DEFAULT);
     }
 
     private static boolean horizontal(String value, boolean fallback) {
@@ -64,9 +64,9 @@ final class DiagramReader {
     }
 
     record Defaults(int strings, int rows, boolean horizontal, boolean right, String suffix, double scale,
-                    boolean nut, boolean below) {
+                    boolean nut, boolean below, Geometry geometry) {
         Defaults(int strings, int rows, boolean horizontal) {
-            this(strings, rows, horizontal, false, "", 1, true, false);
+            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT);
         }
 
         static Defaults read(Element root) {
@@ -76,7 +76,11 @@ final class DiagramReader {
                         Set.of("1", "right").contains(text(style, "fretNumPos")),
                         number(style, "fretUseCustomSuffix", 0) == 1 ? text(style, "fretCustomSuffix", "fr") : "",
                         decimal(style, "fretMag", 1), number(style, "fretNut", 1) != 0,
-                        Set.of("1", "below").contains(text(style, "fretPlacement")));
+                        Set.of("1", "below").contains(text(style, "fretPlacement")),
+                        new Geometry(decimal(style, "fretStringSpacing", Geometry.DEFAULT.stringGap()),
+                                decimal(style, "fretFretSpacing", Geometry.DEFAULT.fretGap()),
+                                decimal(style, "fretDotSpatiumSize", Geometry.DEFAULT.dotDiameter()),
+                                decimal(style, "fretNutThickness", Geometry.DEFAULT.nutWidth())));
             return new Defaults(6, 4, false);
         }
     }
@@ -125,7 +129,7 @@ final class DiagramReader {
         String label = reader.first == 1 ? "" : reader.first + defaults.suffix;
         return reader.finish(horizontal(text(item, "orientation"), defaults.horizontal),
                 new Legend(label, defaults.right, "x"), decimal(item, "mag", defaults.scale),
-                number(item, "showNut", defaults.nut ? 1 : 0) != 0);
+                number(item, "showNut", defaults.nut ? 1 : 0) != 0, defaults.geometry);
     }
 
     private void marker(int index, Marker value) {
@@ -133,7 +137,7 @@ final class DiagramReader {
         markers.set(index, value);
     }
 
-    private FretDiagram finish(boolean horizontal, Legend legend, double scale, boolean nut) {
+    private FretDiagram finish(boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry) {
         for (Barre b : barres) {
             dots.removeIf(d -> d.fret() == b.fret() && d.string() >= b.left() && d.string() <= b.right()
                     && d.shape() == DotShape.ROUND && d.finger().isBlank());
@@ -142,6 +146,6 @@ final class DiagramReader {
                 for (int i = Math.max(0, b.left()); i <= b.right() && i < markers.size(); i++)
                     if (markers.get(i) == Marker.MUTED) marker(i, Marker.NONE);
         }
-        return new FretDiagram(first, rows, markers, dots, barres, horizontal, legend, scale, nut);
+        return new FretDiagram(first, rows, markers, dots, barres, horizontal, legend, scale, nut, geometry);
     }
 }

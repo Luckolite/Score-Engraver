@@ -3,11 +3,24 @@ package org.scoreengraver;
 import org.scoreengraver.Score.TextStyle;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
-import static org.scoreengraver.Xml.children;
+import static org.scoreengraver.Xml.*;
 
 /** Read MuseScore inline markup once for lyrics, directions and page credits. */
 final class NativeText {
     private NativeText() {}
+
+    /** Page text uses points. Staff text uses the score's staff-space scale. */
+    static TextStyle font(Element node, String prefix, TextStyle base, boolean points) {
+        boolean local = prefix.isEmpty();
+        int flags = number(node, local ? "fontStyle" : prefix + "Style", -1);
+        if (flags >= 0) base = base.withFlags((flags & 1) != 0, (flags & 2) != 0)
+                .withDecoration(TextDecoration.nativeFlags(flags));
+        String face = text(node, local ? "family" : prefix + "Face");
+        if (!face.isBlank()) base = base.withFamilies(TextFonts.parse(face));
+        String size = text(node, local ? "size" : prefix + "Size");
+        if (size.isBlank()) return base;
+        return base.withSize(points ? TextMetrics.points(size, base.size()) : TextMetrics.staffSize(size, base.size()));
+    }
 
     static StyledText read(Element item, TextStyle base) {
         return read(item, "text", base);

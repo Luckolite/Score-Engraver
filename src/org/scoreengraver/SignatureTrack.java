@@ -29,17 +29,36 @@ final class SignatureTrack {
     Courtesy defaults = Courtesy.ALL;
     private Courtesy carried = Courtesy.ALL;
 
+    // StaffType controls every occurrence, including implicit opening signs.
+    private boolean printClef = true, printKey = true, printMeter = true;
+
+    void staffSigns(boolean clef, boolean key, boolean meter) {
+        printClef = clef;
+        printKey = key;
+        printMeter = meter;
+        if (!clef) clef(Time.ZERO, current.clef());
+        if (!key) key(Time.ZERO, current.key());
+        if (!meter) meter(Time.ZERO, current.meter());
+    }
+
     private Change change(Time time) {
         if (time.compareTo(Time.ZERO) < 0) throw new IllegalArgumentException("Signature before measure");
         return pending.computeIfAbsent(time, key -> new Change());
     }
 
     void clef(Time time, Clef value) {
+        if (!printClef) value = value.hide();
         value = value.scaledChange(clefScale);
         change(time).clef = firstTabOnly && value.glyph() == 0xe06d ? value.firstOnly() : value;
     }
-    void key(Time time, KeySignature value) { change(time).key = value; }
-    void meter(Time time, Meter value) { change(time).meter = value; }
+    void key(Time time, KeySignature value) {
+        change(time).key = printKey || value.hidden() ? value : new KeySignature(value.fifths(), value.naturals(),
+                value.cancelled(), value.steps(), true, value.octaves());
+    }
+    void meter(Time time, Meter value) {
+        change(time).meter = printMeter || value.hidden() ? value : new Meter(value.beats(), value.unit(),
+                value.symbol(), value.groups(), value.parts(), value.separator(), value.label(), true, value.alternate());
+    }
 
     void afterBarline(Time time, boolean after) { change(time).afterBarline = after; }
     void showClef(Time time, boolean show) { change(time).showClef = show; }

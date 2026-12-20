@@ -109,6 +109,8 @@ public final class HarmonyTest {
     private static void nativeDiagramStyle() throws Exception {
         String source = """
                 <museScore version="4.00"><Score><Style>
+                  <fretStringSpacing>1.1</fretStringSpacing><fretFretSpacing>1.3</fretFretSpacing>
+                  <fretNutThickness>0.55</fretNutThickness><fretDotSpatiumSize>0.35</fretDotSpatiumSize>
                   <fretMag>1.5</fretMag><fretNut>0</fretNut><fretPlacement>1</fretPlacement>
                   <fretOrientation>1</fretOrientation><fretNumPos>1</fretNumPos>
                   <fretUseCustomSuffix>1</fretUseCustomSuffix><fretCustomSuffix>fr.</fretCustomSuffix>
@@ -128,7 +130,9 @@ public final class HarmonyTest {
         var local = diagrams.get(1);
         double staff = scene.anchors().get(0).top();
         if (!box.frame().horizontal() || box.frame().nut() || !local.frame().nut() || local.frame().scale() != 1
-                || box.frame().gridWidth() != local.frame().gridWidth() * 1.5
+                || box.frame().gridHeight() != local.frame().gridHeight() * 1.5
+                || Math.abs(box.frame().gridWidth() - 7.8) > 1e-6 || Math.abs(local.frame().gridWidth() - 5.435) > 1e-6
+                || Math.abs(local.frame().gridHeight() - 5.5) > 1e-6 || box.frame().geometry().dotDiameter() != .35
                 || box.top() < staff + 4 || local.top() > staff || !box.name().isEmpty()
                 || scene.ink().stream().noneMatch(i -> i instanceof Scene.Label l && l.value().equals("C") && l.y() < staff))
             throw new AssertionError("Board style, chord side or local override");

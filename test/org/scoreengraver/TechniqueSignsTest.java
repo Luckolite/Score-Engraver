@@ -13,6 +13,8 @@ final class TechniqueSignsTest {
     }
 
     static void run() throws Exception {
+        extendedSigns();
+        attachedSymbols();
         Scene scene = Layout.engrave(ScoreFiles.read(Path.of("examples/techniques.musicxml")), 370);
         var expected = List.of(0xe5f0, 0xe5f2, 0xe5f1, 0xe5f3, 0xe661, 0xe665, 0xe661, 0xe665,
                 0xe5e3, 0xe5e1, 0xe5e2, 0xe5e6, 0xe636, 0xe842, 0xe840, 0xe841,
@@ -39,5 +41,85 @@ final class TechniqueSignsTest {
             throw new AssertionError("Heel and toe substitutions");
         var labels = controls.ink().stream().filter(Label.class::isInstance).map(Label.class::cast).map(Label::value).toList();
         if (!labels.containsAll(List.of("+", "flutter"))) throw new AssertionError("Technical text " + labels);
+    }
+
+    private static void extendedSigns() throws Exception {
+        String xml = """
+                <score-partwise><part><measure>
+                <direction><direction-type><percussion><other-percussion smufl="pictOpenRimShot"/></percussion></direction-type></direction>
+                <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><technical>
+                  <other-technical smufl="windFlatEmbouchure"/>
+                  <other-technical smufl="vocalMouthOpen"/>
+                  <other-technical smufl="harpSalzedoDampBelow"/>
+                  <other-technical smufl="stringsTripleChopOutward"/>
+                </technical></notations></note>
+                </measure></part></score-partwise>""";
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var scene = Layout.engrave(score, 100);
+        var marks = signs(scene);
+        if (marks.size() != 5 || !marks.stream().map(Glyph::code).toList()
+                .containsAll(List.of(0xe7f5, 0xe5fb, 0xe642, 0xe699, 0xee8b)))
+            throw new AssertionError("Extended playing signs " + marks);
+        double staff = scene.anchors().get(0).top();
+        for (var g : marks)
+            if (g.code() == 0xe699 ? g.y() - 1.38 <= staff + 4 : g.y() >= staff)
+                throw new AssertionError("Playing sign placement " + g);
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice>
+                <Symbol><name>accdnPull</name></Symbol>
+                <StaffText><text>try <sym>stringsDownBowBeyondBridge</sym></text></StaffText>
+                <Chord><durationType>quarter</durationType>
+                  <Articulation><subtype>guitarBarreHalf</subtype></Articulation>
+                  <Articulation><subtype>keyboardBebung4DotsBelow</subtype></Articulation>
+                  <Note><pitch>67</pitch></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>""";
+        var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
+        var imported = Layout.engrave(MuseScore.read(root, null), 100);
+        if (!signs(imported).stream().map(Glyph::code).toList().containsAll(List.of(0xe8cc, 0xe849, 0xe66d))
+                || Scene.leaves(imported.ink()).noneMatch(i -> i instanceof Label l && l.value().equals("try \uee84")))
+            throw new AssertionError("Native playing signs " + signs(imported));
+    }
+
+    private static void attachedSymbols() throws Exception {
+        String xml = """
+                <score-partwise><part><measure>
+                <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations>
+                  <other-notation type="single" smufl="stringsHarmonic"/>
+                  <other-notation type="single" smufl="pictXyl"/>
+                  <other-notation type="single" smufl="pictXyl" placement="below"/>
+                  <other-notation type="single" smufl="pictMar" print-object="no"/>
+                  <other-notation type="start" smufl="miscEyeglasses"/>
+                  <articulations><other-articulation smufl="stringsUpBow"/></articulations>
+                  <ornaments><other-ornament smufl="keyboardBebung3DotsBelow"/></ornaments>
+                </notations>
+                <notations><technical><harmonic/><up-bow/><other-technical smufl="pictXyl"/></technical></notations>
+                </note></measure></part></score-partwise>""";
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var directions = score.staves().get(0).get(0).directions();
+        if (directions.size() != 5 || directions.stream().filter(Score.Direction::below).count() != 2
+                || directions.stream().filter(d -> d.value().equals("pictXyl")).count() != 2
+                || directions.stream().anyMatch(d -> d.eventIndex() != 0))
+            throw new AssertionError("Duplicate or lost MusicXML note symbols " + directions);
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice>
+                <Chord><durationType>quarter</durationType>
+                <Articulation><subtype>stringsHarmonic</subtype></Articulation>
+                <Note><pitch>64</pitch>
+                  <Symbol><name>stringsHarmonic</name></Symbol>
+                  <Symbol><name>noteheadParenthesisLeft</name></Symbol>
+                  <Symbol><visible>0</visible><name>miscEyeglasses</name></Symbol>
+                </Note>
+                <Note><pitch>67</pitch>
+                  <Symbol><name>stringsHarmonic</name></Symbol>
+                  <Symbol><name>pictXyl</name><placement>below</placement></Symbol>
+                </Note></Chord></voice></Measure></Staff></Score></museScore>""";
+        var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
+        var nativeScore = MuseScore.read(root, null);
+        var marks = nativeScore.staves().get(0).get(0).directions();
+        if (!marks.stream().map(Score.Direction::eventIndex).toList().equals(List.of(0, 1, 1))
+                || !marks.get(2).below() || !marks.get(2).value().equals("pictXyl"))
+            throw new AssertionError("Native symbols must stay with their chord tones " + marks);
     }
 }

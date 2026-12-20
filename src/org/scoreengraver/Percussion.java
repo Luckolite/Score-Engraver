@@ -197,7 +197,7 @@ final class Percussion {
     static void register(Map<String, Symbol> target) { target.putAll(SYMBOLS); }
 
     static Symbol symbol(String name) {
-        return name.startsWith("pict") ? SYMBOLS.get(name) : null;
+        return name.startsWith("pict") ? InstrumentDirection.find(name) : null;
     }
 
     private static String stick(Element stick) {

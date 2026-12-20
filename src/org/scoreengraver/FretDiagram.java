@@ -4,7 +4,23 @@ import java.util.List;
 
 /** String zero is leftmost on vertical grids and bottommost on horizontal grids. */
 public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
-                          boolean horizontal, Legend legend, double scale, boolean nut) {
+                          boolean horizontal, Legend legend, double scale, boolean nut, Geometry geometry) {
+    /** Board measurements in staff spaces, before applying local magnification. */
+    public record Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth) {
+        static final Geometry DEFAULT = new Geometry(.78, .91, .58, .27);
+
+        public Geometry {
+            if (!(stringGap > 0 && fretGap > 0 && dotDiameter > 0 && nutWidth >= 0
+                    && Double.isFinite(stringGap + fretGap + dotDiameter + nutWidth)))
+                throw new IllegalArgumentException("Invalid diagram measurements");
+        }
+    }
+
+    public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
+                       boolean horizontal, Legend legend, double scale, boolean nut) {
+        this(firstFret, rows, markers, dots, barres, horizontal, legend, scale, nut, Geometry.DEFAULT);
+    }
+
     public FretDiagram(int firstFret, int rows, List<Marker> markers, List<Dot> dots, List<Barre> barres,
                        boolean horizontal, Legend legend) {
         this(firstFret, rows, markers, dots, barres, horizontal, legend, 1, true);
@@ -41,6 +57,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     public FretDiagram {
         java.util.Objects.requireNonNull(legend);
+        java.util.Objects.requireNonNull(geometry);
         if (!(scale > 0 && Double.isFinite(scale))) throw new IllegalArgumentException("Invalid diagram magnification");
         markers = List.copyOf(markers);
         dots = List.copyOf(dots);
@@ -56,21 +73,25 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
                 throw new IllegalArgumentException("Barre outside fret diagram");
     }
 
-    static final double STRING = .78, FRET = .91;
-    double stringSpan() { return STRING * (markers.size() - 1); }
-    double fretSpan() { return rows * FRET; }
+    double topRule() { return nut && firstFret == 1 ? Math.max(.08, geometry.nutWidth) : .08; }
+    double nutInset() { return (topRule() - .08) / 2; }
+    double stringSpan() { return geometry.stringGap * (markers.size() - 1); }
+    double fretSpan() { return nutInset() + rows * geometry.fretGap; }
+    double fretCenter(int row) { return nutInset() + (row - .5) * geometry.fretGap; }
+    double markerRadius() { return Math.max(.1, .4 * geometry.stringGap - .05); }
+    double markerOffset() { return Math.max(.65, topRule() / 2 + markerRadius() + .19); }
     double gridWidth() { return scale * (horizontal ? fretSpan() : stringSpan()); }
     double gridHeight() { return scale * (horizontal ? stringSpan() : fretSpan()); }
     private boolean fingered() { return dots.stream().anyMatch(d -> !d.finger.isBlank()); }
 
     private double sideBearing() {
         if (!horizontal) {
-            if (legend.position.isBlank()) return .45;
+            if (legend.position.isBlank()) return Math.max(.45, Math.max(markerRadius(), geometry.dotDiameter / 2) + .1);
             double width = legend.position.equals(Integer.toString(firstFret))
                     ? legend.position.length() * .83 : TextMetrics.ems(legend.position) * 1.4;
             return .65 + width;
         }
-        double markers = fingered() ? 1.2 : 1;
+        double markers = Math.max(fingered() ? 1.2 : 1, markerOffset() + markerRadius() + .12);
         double number = TextMetrics.ems(legend.position) * .6;
         return Math.max(markers, number);
     }
@@ -80,7 +101,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         return Math.max(gridWidth() / 2 + sideBearing() * scale, HarmonyLayout.width(name, stacks) / 2);
     }
     double gridTop(String name) {
-        double above = !horizontal ? 1.2 : legend.right && !legend.position.isBlank() ? 1.65 : .5;
+        double above = !horizontal ? markerOffset() + markerRadius() + .32 : legend.right && !legend.position.isBlank() ? 1.65 : .5;
         return (name.isBlank() ? 0 : 2.5) + above * scale;
     }
     double height(String name) {

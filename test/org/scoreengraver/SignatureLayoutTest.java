@@ -10,6 +10,8 @@ final class SignatureLayoutTest {
     static void run() throws Exception {
         openingKeySpace();
         inheritedSigns();
+        doubleRules();
+        staffSigns();
         clefSide();
         courtesySignatures();
         boundarySignatures();
@@ -86,6 +88,61 @@ final class SignatureLayoutTest {
                     .mapToDouble(op -> ((Scene.Glyph) op).x()).max().orElseThrow();
             check(bass.x() > dots + .4, "clef clears forward repeat dots");
         }
+    }
+
+    private static void staffSigns() throws Exception {
+        String xml = """
+                <museScore><Score><Part><Staff id="1"><defaultClef>F</defaultClef>
+                <StaffType group="pitched">%s</StaffType></Staff></Part><Staff id="1">
+                <Measure><voice><KeySig><concertKey>1</concertKey></KeySig>
+                <Rest><durationType>measure</durationType></Rest></voice>
+                <LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>
+                <Measure><voice><Clef><concertClefType>G</concertClefType></Clef>
+                <KeySig><concertKey>-2</concertKey></KeySig><TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        for (String tag : List.of("clef", "keysig", "timesig", "genClef")) {
+            var score = nativeScore(xml.formatted("<" + tag + ">0</" + tag + ">"));
+            var bars = score.staves().get(0);
+            check(bars.get(0).opening().clef().glyph() == 0xe062 && bars.get(1).opening().clef().glyph() == 0xe050
+                    && bars.get(1).opening().fifths() == -2 && bars.get(1).events().get(0).duration().equals(new Time(3, 1)),
+                    "staff display flags preserve register, key and measure length");
+            var signs = Layout.engrave(score, 120).ink().stream().filter(Scene.Glyph.class::isInstance)
+                    .map(Scene.Glyph.class::cast).toList();
+            check(signs.stream().noneMatch(g -> g.clefWidth() > 0) == tag.equals("clef")
+                    && signs.stream().noneMatch(g -> g.code() == 0xe260 || g.code() == 0xe262) == tag.equals("keysig")
+                    && signs.stream().noneMatch(g -> g.code() == 0xe083 || g.code() == 0xe084) == tag.equals("timesig"),
+                    "staff-local suppression of opening, changed and courtesy signs");
+        }
+    }
+
+    private static void doubleRules() throws Exception {
+        String nativeXml = """
+                <museScore><Score><Style>
+                <keySigCourtesyBarlineMode>%d</keySigCourtesyBarlineMode>
+                <timeSigCourtesyBarlineMode>%d</timeSigCourtesyBarlineMode>
+                <genCourtesyKeysig>%d</genCourtesyKeysig><genCourtesyTimesig>%d</genCourtesyTimesig>
+                </Style><Staff id="1">
+                <Measure><voice><Rest><durationType>measure</durationType></Rest>%s</voice></Measure>
+                <Measure><voice><KeySig><concertKey>1</concertKey></KeySig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure>
+                <Measure><voice><TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>
+                <Rest><durationType>measure</durationType></Rest></voice></Measure>
+                </Staff></Score></museScore>
+                """;
+        for (int key : List.of(0, 1, 2)) for (int meter : List.of(0, 1, 2)) for (int print : List.of(0, 1)) {
+            var score = nativeScore(nativeXml.formatted(key, meter, print, print, ""));
+            for (int boundary : List.of(1, 2)) {
+                int mode = boundary == 1 ? key : meter;
+                check((score.form().at(boundary) == Form.Rule.DOUBLE) == (mode == 1),
+                        "always double rules at internal changes");
+                var warning = Signatures.Boundary.at(score, boundary, true);
+                check(warning.doubleRule() == (mode == 2 && print == 1),
+                        "only add a courtesy rule beside a printed warning");
+            }
+        }
+        var single = nativeScore(nativeXml.formatted(1, 1, 1, 1, "<BarLine><subtype>normal</subtype></BarLine>"));
+        check(single.form().at(1) == Form.Rule.SINGLE, "explicit barline overrides automatic double rule");
     }
 
     private static void inheritedSigns() throws Exception {

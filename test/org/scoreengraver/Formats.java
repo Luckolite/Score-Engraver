@@ -145,8 +145,24 @@ final class Formats {
                 .noneMatch(i -> i instanceof Scene.Caption c && c.role() == Credits.Role.RIGHTS));
         require(Layout.engrave(score, 100).ink().stream()
                 .anyMatch(i -> i instanceof Scene.Caption c && c.role() == Credits.Role.RIGHTS));
+        for (String literal : java.util.List.of(start.replace(">$C<", ">$$C<"),
+                start.replace("<footerFirstPage>1", "<footerFirstPage>0"))) {
+            Files.writeString(file, literal + bar + end);
+            require(!ScoreFiles.read(file).numbering().running().suppliesRights());
+        }
         Files.writeString(file, start + bar + end);
         require(margins(Layout.pages(ScoreFiles.read(file), Paper.A4).get(0).scene()).get(0).equals("A & B /1//1 $"));
+        Files.writeString(file, start.replace("<oddHeaderC>", """
+                <headerFontFace>Georgia</headerFontFace><headerFontStyle>5</headerFontStyle>
+                <oddHeaderC>""").replace("$:workTitle: $p/$P/$N/$n $$", "$:com<i>poser: $p$P</i>") + bar + end);
+        var styled = Layout.pages(ScoreFiles.read(file), Paper.A4).get(0).scene().ink().stream()
+                .filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.PAGE).findFirst().orElseThrow();
+        require(styled.text().equals("Author $1 1"));
+        var nativeRuns = styled.content().runs();
+        require(nativeRuns.size() == 2 && nativeRuns.get(0).text().equals("Author $1") && nativeRuns.get(1).style().italic());
+        require(nativeRuns.stream().allMatch(r -> r.style().bold() && r.style().families().contains("Georgia")
+                && !r.style().decoration().equals(TextDecoration.NONE)));
 
         Files.writeString(file, """
                 <score-partwise>

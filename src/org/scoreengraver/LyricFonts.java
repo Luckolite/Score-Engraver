@@ -67,14 +67,7 @@ final class LyricFonts {
         }
 
         private static TextStyle apply(Element node, String prefix, TextStyle base) {
-            boolean local = prefix.isEmpty();
-            int flags = number(node, local ? "fontStyle" : prefix + "Style", -1);
-            if (flags >= 0) base = base.withFlags((flags & 1) != 0, (flags & 2) != 0)
-                    .withDecoration(TextDecoration.nativeFlags(flags));
-            String face = text(node, local ? "family" : prefix + "Face");
-            if (!face.isBlank()) base = base.withFamilies(TextFonts.parse(face));
-            String size = text(node, local ? "size" : prefix + "Size");
-            return size.isBlank() ? base : base.withSize(TextMetrics.staffSize(size, base.size()));
+            return NativeText.font(node, prefix, base, false);
         }
     }
 }

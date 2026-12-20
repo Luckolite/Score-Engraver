@@ -54,19 +54,14 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
     static TextStyle rehearsalStyle(Element styles) {
         var base = TextStyle.standard(Score.Mark.REHEARSAL);
         for (Element style : children(styles, "Style")) {
-            int flags = number(style, "rehearsalMarkFontStyle", 1);
-            base = new TextStyle((flags & 1) != 0, (flags & 2) != 0,
-                    TextMetrics.staffSize(text(style, "rehearsalMarkFontSize"), base.size()),
-                    nativeFrame(style, "rehearsalMarkFrame", base.enclosure()))
-                    .withDecoration(TextDecoration.nativeFlags(flags));
+            base = NativeText.font(style, "rehearsalMarkFont", base, false)
+                    .withEnclosure(nativeFrame(style, "rehearsalMarkFrame", base.enclosure()));
         }
         return base;
     }
 
     static TextStyle nativeItem(Element item, TextStyle base) {
-        int flags = number(item, "fontStyle", -1);
-        if (flags >= 0) base = base.withFlags((flags & 1) != 0, (flags & 2) != 0)
-                .withDecoration(TextDecoration.nativeFlags(flags));
+        base = NativeText.font(item, "", base, false);
         return base.withEnclosure(nativeFrame(item, "frame", base.enclosure()));
     }
 

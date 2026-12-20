@@ -65,16 +65,17 @@ final class StringTechnique {
         signs.put("brassMuteHalfClosed", new Sign(0xe5e6, 1.22, 1.22));
         signs.put("brassMuteOpen", new Sign(0xe5e7, 1.22, 1.22));
         TechniqueSigns.register(signs);
+        ExtendedTechniques.register(signs);
         return Map.copyOf(signs);
     }
 
-    private static final boolean[] CODES = new boolean[0xe843 - 0xe5e1];
+    private static final boolean[] CODES = new boolean[0xee8c - 0xe5e1];
     static {
         for (Sign s : SIGNS.values()) CODES[s.code - 0xe5e1] = true;
     }
 
     static boolean isSign(int code) {
-        return code >= 0xe5e1 && code <= 0xe842 && CODES[code - 0xe5e1];
+        return code >= 0xe5e1 && code - 0xe5e1 < CODES.length && CODES[code - 0xe5e1];
     }
 
     static void musicXml(Element item, Time time, List<Direction> out, int start) {
@@ -140,12 +141,33 @@ final class StringTechnique {
 
     private static void add(String name, String side, Time time, List<Direction> out) {
         if (!SIGNS.containsKey(name)) return;
-        boolean lower = switch (side) {
+        out.add(new Direction(time, Mark.STRING_TECHNIQUE, name, below(name, side)));
+    }
+
+    private static boolean below(String name, String side) {
+        return switch (side) {
             case "above", "up" -> false;
             case "below", "down" -> true;
             default -> name.endsWith("Below") || name.endsWith("Turned");
         };
-        out.add(new Direction(time, Mark.STRING_TECHNIQUE, name, lower));
+    }
+
+    static void noteSymbol(String name, String side, Time time, List<Direction> out, int first) {
+        if (InstrumentDirection.find(name) == null) return;
+        boolean lower = below(name, side);
+        for (int i = first; i < out.size(); i++) {
+            var existing = out.get(i);
+            if (existing.below() != lower) continue;
+            String prior = switch (existing.mark()) {
+                case OPEN_STRING -> "stringsHarmonic";
+                case BOW -> existing.value().equals("up-bow") ? "stringsUpBow" : "stringsDownBow";
+                case STRING_TECHNIQUE, INSTRUMENT_SYMBOL -> existing.value();
+                default -> "";
+            };
+            if (prior.equals(name)) return;
+        }
+        Mark mark = SIGNS.containsKey(name) ? Mark.STRING_TECHNIQUE : Mark.INSTRUMENT_SYMBOL;
+        out.add(new Direction(time, mark, name, lower));
     }
 
     static boolean draw(List<Ink> ink, List<Range> ranges, Direction d, double x, double top, double height) {

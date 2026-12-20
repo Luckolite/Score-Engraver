@@ -150,18 +150,12 @@ public final class Credits {
             Role role = role(text(label, "style"));
             if (role == null) role = Role.SUBTITLE;
             String key = role == Role.SUBTITLE ? "subTitle" : role.name().toLowerCase(Locale.ROOT);
-            double size = points(role);
-            int flags = 0;
-            for (Element style : children(styles, "Style")) {
-                size = TextMetrics.points(text(style, key + "FontSize"), size);
-                flags = number(style, key + "FontStyle", flags);
-            }
-            flags = number(label, "fontStyle", flags);
-            size = TextMetrics.points(text(label, "size"), size);
-            var base = new TextStyle((flags & 1) != 0, (flags & 2) != 0, size)
-                    .withDecoration(TextDecoration.nativeFlags(flags));
+            var base = new TextStyle(false, false, points(role));
+            for (Element style : children(styles, "Style"))
+                base = NativeText.font(style, key + "Font", base, true);
+            base = NativeText.font(label, "", base, true);
             for (Element run : children(label, "text"))
-                printed.add(role, NativeText.credit(run, base), size);
+                printed.add(role, NativeText.credit(run, base), base.size());
         }
         double height = Math.max(0, decimal(item, "height", 0));
         boolean autoSize = !printed.entries.isEmpty() && number(item, "boxAutoSize", 1) != 0;

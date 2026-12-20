@@ -6,7 +6,12 @@ import java.util.Set;
 
 /** Boundary indices count completed measures. Ending spans are half-open. */
 public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
-                   Map<Integer, Integer> multipleRests) {
+                   Map<Integer, Integer> multipleRests, boolean doubleKeyWarnings, boolean doubleMeterWarnings) {
+    public Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings,
+                Map<Integer, Integer> multipleRests) {
+        this(rules, forwards, endings, multipleRests, true, false);
+    }
+
     public Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending> endings) {
         this(rules, forwards, endings, Map.of());
     }

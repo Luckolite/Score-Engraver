@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Scene.*;
+import org.scoreengraver.Score.TextStyle;
 import static org.scoreengraver.Xml.*;
 
 /** Native running text and page-specific MusicXML credits, resolved after page turns. */
@@ -49,17 +50,19 @@ public final class PageText {
         if (!has(style, "show" + name) && !has(style, "odd" + name + "L")
                 && !has(style, "odd" + name + "C") && !has(style, "odd" + name + "R")) return null;
         if (number(style, "show" + name, 1) == 0) return new Band(false, List.of(), List.of());
-        double points = TextMetrics.points(text(style, key + "FontSize"), 9);
-        var odd = fields(style, "odd" + name, footer, points);
-        var even = number(style, key + "OddEven", 1) == 0 ? odd : fields(style, "even" + name, footer, points);
+        var base = NativeText.font(style, key + "Font", new TextStyle(false, false, 9), true);
+        var odd = fields(style, "odd" + name, footer, base);
+        var even = number(style, key + "OddEven", 1) == 0 ? odd : fields(style, "even" + name, footer, base);
         return new Band(number(style, key + "FirstPage", footer ? 1 : 0) != 0, odd, even);
     }
 
-    private static List<Field> fields(Element style, String prefix, boolean footer, double size) {
+    private static List<Field> fields(Element style, String prefix, boolean footer, TextStyle base) {
         var fields = new ArrayList<Field>();
         for (Align align : Align.values()) {
-            String value = text(style, prefix + align.name().charAt(0));
-            if (!value.isBlank()) fields.add(new Field(footer, align, value, size));
+            for (Element item : children(style, prefix + align.name().charAt(0))) {
+                StyledText content = NativeText.credit(item, base);
+                if (!content.value().isBlank()) fields.add(new Field(footer, align, content, base.size(), false));
+            }
         }
         return List.copyOf(fields);
     }
@@ -88,13 +91,17 @@ public final class PageText {
 
     boolean suppliesRights() {
         if (footer == null || metadata.getOrDefault("copyright", "").isBlank()) return false;
-        return java.util.stream.Stream.concat(footer.odd.stream(), footer.even.stream())
-                .anyMatch(f -> f.content.value().contains("$C") || f.content.value().contains("$c") || f.content.value().contains("$:copyright:"));
+        // Only replace first-page rights when that page actually prints the credit.
+        return footer.at(1).stream().flatMap(f -> TOKEN.matcher(f.content.value()).results())
+                .anyMatch(m -> switch (m.group()) {
+                    case "$C", "$c", "$:copyright:" -> true;
+                    default -> false;
+                });
     }
 
-    private String expand(String text, int page, int total) {
+    private String replacement(java.util.regex.MatchResult match, int page, int total) {
         String current = Integer.toString(page);
-        return TOKEN.matcher(text).replaceAll(match -> java.util.regex.Matcher.quoteReplacement(switch (match.group()) {
+        return switch (match.group()) {
             case "$p" -> page == 1 ? "" : current;
             case "$P" -> current;
             case "$N" -> total == 1 ? "" : current;
@@ -102,7 +109,31 @@ public final class PageText {
             case "$c", "$C" -> page > 1 && match.group().equals("$C") ? "" : metadata.getOrDefault("copyright", "");
             case "$$" -> "$";
             default -> metadata.getOrDefault(match.group(1), "");
-        }));
+        };
+    }
+
+    private StyledText expand(StyledText content, int page, int total) {
+        if (content.value().indexOf('$') < 0) return content;
+        var matcher = TOKEN.matcher(content.value());
+        if (content.runs().isEmpty())
+            return new StyledText(matcher.replaceAll(m -> java.util.regex.Matcher.quoteReplacement(replacement(m, page, total))));
+        // Match against the entire field. A placeholder split across font changes
+        // inherits the style of its dollar sign, even when the replacement is empty.
+        var result = new StyledText.Builder();
+        int offset = 0, consumed = 0;
+        boolean found = matcher.find();
+        for (var run : content.runs()) {
+            int end = offset + run.text().length();
+            while (found && matcher.start() < end) {
+                result.append(content.value().substring(Math.max(offset, consumed), matcher.start()), run.style());
+                result.append(replacement(matcher, page, total), run.style());
+                consumed = matcher.end();
+                found = matcher.find();
+            }
+            if (consumed < end) result.append(content.value().substring(Math.max(offset, consumed), end), run.style());
+            offset = end;
+        }
+        return result.buildLine();
     }
 
     void draw(List<Ink> ink, Paper paper, int page, int total, Align automatic) {
@@ -123,7 +154,7 @@ public final class PageText {
         for (Field f : fields) {
             if (below != f.footer) continue;
             StyledText content = header == null && footer == null ? f.content
-                    : new StyledText(expand(f.content.value(), page, total));
+                    : expand(f.content, page, total);
             for (var line : content.lines())
                 if (!line.value().isBlank()) columns.computeIfAbsent(f.align, k -> new ArrayList<>())
                         .add(new Field(below, f.align, line.strip(), f.points, f.number));

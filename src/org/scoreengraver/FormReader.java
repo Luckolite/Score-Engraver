@@ -25,12 +25,46 @@ final class FormReader {
     private record Start(int bar, String label) {}
 
     Form finish(int count) {
+        return finish(count, true, false);
+    }
+
+    private Form finish(int count, boolean keyWarnings, boolean meterWarnings) {
         rules.putIfAbsent(count, Rule.FINAL);
-        return new Form(rules, forwards, endings.values().stream().toList(), rests);
+        return new Form(rules, forwards, endings.values().stream().toList(), rests, keyWarnings, meterWarnings);
+    }
+
+    private enum DoubleRule {
+        NEVER, ALWAYS, WARNING;
+
+        static DoubleRule read(Element style, String tag, DoubleRule fallback) {
+            return switch (number(style, tag, -1)) {
+                case 0 -> NEVER;
+                case 1 -> ALWAYS;
+                case 2 -> WARNING;
+                default -> fallback;
+            };
+        }
     }
 
     Form nativeForm(List<List<Score.Bar>> staves, Element styles) {
-        Form form = finish(staves.isEmpty() ? 0 : staves.get(0).size());
+        DoubleRule key = DoubleRule.WARNING, meter = DoubleRule.NEVER;
+        for (Element style : children(styles, "Style")) {
+            key = DoubleRule.read(style, "keySigCourtesyBarlineMode", key);
+            meter = DoubleRule.read(style, "timeSigCourtesyBarlineMode", meter);
+        }
+        // Unconditional rules belong to the measure boundary. Warning-only
+        // rules depend on the eventual system breaks and printed signs.
+        if (key == DoubleRule.ALWAYS || meter == DoubleRule.ALWAYS) {
+            for (var staff : staves) for (int i = 1; i < staff.size(); i++) {
+                var prev = staff.get(i - 1).closing();
+                var next = staff.get(i).opening();
+                if (key == DoubleRule.ALWAYS && !prev.key().sameKey(next.key())
+                        || meter == DoubleRule.ALWAYS && !prev.meter().equals(next.meter()))
+                    rules.putIfAbsent(i, Rule.DOUBLE);
+            }
+        }
+        Form form = finish(staves.isEmpty() ? 0 : staves.get(0).size(),
+                key == DoubleRule.WARNING, meter == DoubleRule.WARNING);
         // Older documents include display measures with explicit counts.
         if (staves.isEmpty() || !rests.isEmpty()) return form;
         for (Element style : children(styles, "Style")) {

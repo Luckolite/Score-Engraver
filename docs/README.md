@@ -53,7 +53,9 @@ visibility and odd/even left, center and right fields.
 Fields fit within the page margins. The renderer estimates text widths
 and uses browser fonts for SVG and installed or Java logical fonts for PDF.
 MusicXML words, lyrics and credits retain explicit font-family lists, and
-MuseScore inline font face changes retain their effect across line breaks.
+MuseScore headers, footers, frame text, lyrics and rehearsal marks share
+the same font and decoration settings. A page macro inherits the style
+of its opening dollar sign, even across inline font changes.
 MusicXML words, lyrics and credits preserve underline, overline and strike-through,
 including parallel rules in PDF. SVG uses browser text decorations, rendering a
 requested triple rule as a double rule. MuseScore inline underline and strike-through
@@ -377,6 +379,8 @@ and `Svg.render(scene, font)`.
   A clef marked for placement after the barline follows the opening repeat.
   At a line break it follows the outgoing full-size clef on the new line.
   MuseScore can suppress repeated header clefs and keys independently.
+  Its key and meter settings select double barlines for every change,
+  only for a printed warning, or never. Explicit barlines take precedence.
   At a system break, the warning clef precedes the barline and the upcoming
   key and meter follow it. A warning meter uses its own side bearings at
   the end of a line. When the clef changes on just one staff, [notes on a
@@ -452,6 +456,9 @@ and `Svg.render(scene, font)`.
   Written harp pedal changes keep the named pedals on their original rows.
   Percussion uses named music glyphs for instruments,
   beaters and playing positions, with text for unsupported combinations.
+  ExtendedTechniques registers additional bowing, guitar, harp, percussion,
+  wind, keyboard, vocal and accordion symbols. Note-attached symbols keep
+  the event they belong to when two voices share an onset.
 * SystemLayout applies the opening rule settings to the visible staves on
   each system. A single staff defaults to an open left edge.
 * HorizontalLayout reserves space for chord names before breaking systems.
