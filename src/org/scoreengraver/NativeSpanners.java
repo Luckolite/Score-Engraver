@@ -101,6 +101,7 @@ final class NativeSpanners {
                           Directions.NativeStyle defaults) throws SAXException {
         String type = item.getAttribute("type");
         boolean hairpin = type.equalsIgnoreCase("HairPin");
+        boolean ottava = type.equals("Ottava");
         if (hairpin) type = "HairPin";
         Extension.Kind family = switch (type) {
             case "HairPin", "TextLine" -> Extension.Kind.DASHES;
@@ -108,7 +109,7 @@ final class NativeSpanners {
             case "Trill" -> Extension.Kind.TRILL;
             default -> null;
         };
-        if (family == null) return false;
+        if (family == null && !ottava) return false;
         Links links = lines.computeIfAbsent(type, ignored -> new Links());
         var here = new Point(track, bar, time, 0, -1);
         for (var prev : children(item, "prev")) {
@@ -121,12 +122,19 @@ final class NativeSpanners {
                 // form is possible. Only the matching opening will consume it.
                 if (words || start != null && start.track > track)
                     ExtensionReader.closeNative(family, time, out, "hairpin:" + id);
-            } else ExtensionReader.closeNative(family, time, out, Integer.toString(id));
+            } else if (ottava) out.add(new Direction(time, Mark.OCTAVE_END, "stop", false)
+                    .withOctaveSpan(new OctaveSpan(Integer.toString(id), "", 0, true)));
+            else ExtensionReader.closeNative(family, time, out, Integer.toString(id));
         }
         for (var line : children(item, type)) {
             var next = children(item, "next");
             int id = links.begin(here, next.isEmpty() ? null : here.relative(next.get(0)));
-            if (number(item, "visible", 1) == 0 || number(line, "visible", 1) == 0) continue;
+            boolean printed = number(item, "visible", 1) != 0 && number(line, "visible", 1) != 0;
+            if (ottava) {
+                Directions.nativeOctave(line, time, out, defaults, Integer.toString(id), printed);
+                continue;
+            }
+            if (!printed) continue;
             if (hairpin) {
                 if (Directions.nativeHairpin(line, time, out, id, defaults.hairpins())) textHairpins.add(id);
             } else ExtensionReader.openNative(family, line, time, out, Integer.toString(id), defaults);
@@ -176,13 +184,14 @@ final class NativeSpanners {
             SlideStyle slide = SlideStyle.PLAIN;
             StrokePattern stroke = StrokePattern.SOLID;
             SlurPlacement placement = SlurPlacement.NONE;
-            CurveAppearance appearance = type == CurveKind.SLUR || type == CurveKind.TIE
+            CurveAppearance appearance = type == CurveKind.SLUR || type == CurveKind.TIE || type.connectsHeads()
                     ? CurveAppearance.nativeItem(span) : CurveAppearance.DEFAULT;
             for (Element detail : children(span, name)) {
                 if (type == CurveKind.SLIDE) slide = slide(detail);
                 else stroke = StrokePattern.nativeLine(detail);
                 if (type == CurveKind.SLUR) placement = SlurPlacement.nativeScore(detail, false);
-                if (type == CurveKind.SLUR || type == CurveKind.TIE) appearance = CurveAppearance.nativeItem(detail, appearance);
+                if (type == CurveKind.SLUR || type == CurveKind.TIE || type.connectsHeads())
+                    appearance = CurveAppearance.nativeItem(detail, appearance);
                 direction = MuseScore.direction(text(detail, "up"));
             }
             // A native slide can connect individual heads of two chords. Its

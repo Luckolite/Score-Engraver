@@ -155,8 +155,7 @@ final class InstrumentDirection {
         if (find(override) != null) symbol = override;
         if (!symbol.isEmpty()) {
             double normal = symbol.startsWith("pict") ? .78 : 1;
-            out.add(new Direction(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below"),
-                    MarkAppearance.symbolStyle(item, Mark.INSTRUMENT_SYMBOL, normal, false)));
+            out.add(MarkAppearance.symbolDirection(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below"), item, normal, false));
         }
         else if (item.getTagName().equals("scordatura")) {
             String tuning = scordatura(item);
@@ -222,8 +221,7 @@ final class InstrumentDirection {
             if (find(symbol) == null || !field.getTextContent().strip().equals(symbol)) return false;
         }
         if (symbol.isEmpty()) return false;
-        out.add(new Direction(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below") || placement.equals("down"),
-                MarkAppearance.symbolStyle(item, Mark.INSTRUMENT_SYMBOL, 1, true)));
+        out.add(MarkAppearance.symbolDirection(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below") || placement.equals("down"), item, 1, true));
         return true;
     }
 
@@ -262,8 +260,10 @@ final class InstrumentDirection {
         int color = direction.style().argb();
         double width = (harp ? 8 : accordion ? 3.13 : symbol.width) * scale;
         double depth = (harp ? 3 : accordion ? 3.13 : symbol.height) * scale;
-        double x = Math.max(left, Math.min(right - width, item.x() - width / 2));
-        double y = rows.reserve(x - .15, x + width + .15, .05, direction.below(), depth, 0);
+        LabelPlacement position = direction.placement();
+        double anchored = position.left(item.x() - width / 2, item.x(), item.measureStart(), width, Align.CENTER);
+        double x = Math.max(left, Math.min(right - width, anchored));
+        double y = rows.reserve(x - .15, x + width + .15, .05, direction.below(), depth, 0, position);
         if (harp) {
             ink.add(new Glyph(0xe683, x + 3 * scale, y, scale, false, scale, color));
             for (int i = 0; i < 7; i++) {

@@ -15,7 +15,28 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
                            StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
                            Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
-                           NativeStaffVisibility nativeVisibility) {
+                           NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles,
+                           Map<Integer, List<HorizontalFrame>> horizontalFrames) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
+                        NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, lines, slurs, rules, ties,
+                nativeVisibility, nativeProfiles, Map.of());
+    }
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
+                        NativeStaffVisibility nativeVisibility) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, lines, slurs, rules, ties,
+                nativeVisibility, Map.of());
+    }
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
@@ -209,6 +230,22 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     public List<Frame> framesAt(int measure) { return frames.getOrDefault(measure, List.of()); }
 
+    public List<HorizontalFrame> horizontalBefore(int measure) {
+        var items = horizontalFrames.getOrDefault(measure, List.of());
+        return measure == 0 || items.isEmpty() ? items : items.subList(horizontalSplit(items), items.size());
+    }
+
+    public List<HorizontalFrame> horizontalAfter(int boundary, int measures) {
+        var items = horizontalFrames.getOrDefault(boundary, List.of());
+        return boundary == measures || items.isEmpty() ? items : items.subList(0, horizontalSplit(items));
+    }
+
+    private static int horizontalSplit(List<HorizontalFrame> items) {
+        int split = 0;
+        for (int i = 0; i < items.size(); i++) if (items.get(i).breakAfter().forced()) split = i + 1;
+        return split;
+    }
+
     record FrameGroup(List<Frame> frames, boolean pageBefore) {}
     record FrameGroups(List<FrameGroup> independent, List<Frame> attached) {
         static final FrameGroups EMPTY = new FrameGroups(List.of(), List.of());
@@ -251,6 +288,13 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     public SystemLayout {
         java.util.Objects.requireNonNull(nativeVisibility);
+        var profiles = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Boolean>>();
+        nativeProfiles.forEach((staff, changes) -> profiles.put(staff,
+                java.util.Collections.unmodifiableNavigableMap(new java.util.TreeMap<>(changes))));
+        nativeProfiles = Map.copyOf(profiles);
+        var horizontal = new HashMap<Integer, List<HorizontalFrame>>();
+        horizontalFrames.forEach((bar, items) -> horizontal.put(bar, List.copyOf(items)));
+        horizontalFrames = Map.copyOf(horizontal);
         java.util.Objects.requireNonNull(lines);
         java.util.Objects.requireNonNull(slurs);
         java.util.Objects.requireNonNull(ties);
@@ -311,10 +355,22 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         return entry == null ? StaffRules.DEFAULT : entry.getValue();
     }
 
+    boolean nativeProfile(int staff, int measure) {
+        var changes = nativeProfiles.get(staff);
+        return changes != null && changes.containsKey(measure);
+    }
+
+    boolean barlinesVisible(int staff, int measure, boolean fallback) {
+        var changes = nativeProfiles.get(staff);
+        var entry = changes == null ? null : changes.floorEntry(measure);
+        return entry == null ? fallback : entry.getValue();
+    }
+
     boolean sizeChange(int measure) {
         if (measure <= 0) return false;
         for (int staff : rules.keySet())
-            if (!rulesAt(staff, measure).equals(rulesAt(staff, measure - 1))) return true;
+            if (!nativeProfile(staff, measure) && !rulesAt(staff, measure).equals(rulesAt(staff, measure - 1)))
+                return true;
         for (int staff : staffSizes.keySet())
             if (staffSize(staff, measure) != staffSize(staff, measure - 1)) return true;
         return false;

@@ -65,7 +65,20 @@ public record OrnamentSigns(List<Sign> signs) {
     }
 
     private static Accidental written(Element mark) {
-        return new Accidental(Accidental.xmlName(mark), Accidental.xmlDisplay(mark), 0, MarkAppearance.fontScale(mark, SIZE));
+        double normal = SIZE;
+        String size = mark.getAttribute("size");
+        if (!size.isBlank()) {
+            var appearance = NoteSize.Appearance.read(mark.getOwnerDocument().getDocumentElement());
+            normal = switch (size) {
+                case "full" -> 1;
+                case "cue" -> appearance.cue().chord();
+                case "grace-cue" -> appearance.graceCue();
+                case "large" -> appearance.large().chord();
+                default -> SIZE;
+            };
+        }
+        double magnification = Math.min(4, normal / SIZE * MarkAppearance.fontScale(mark, normal));
+        return new Accidental(Accidental.xmlName(mark), Accidental.xmlDisplay(mark), 0, magnification, NoteOffsets.relative(mark));
     }
 
     private static String key(Accidental accidental, int color) {
@@ -75,7 +88,10 @@ public record OrnamentSigns(List<Sign> signs) {
             case SQUARE -> "[" + name + "]";
             default -> name;
         };
-        return MarkAppearance.write(name, color, accidental.magnification());
+        var offset = accidental.offset();
+        var position = offset.equals(Score.Offset.ZERO) ? LabelPlacement.AUTO
+                : new LabelPlacement(null, null, offset.x(), offset.y(), null, LabelPlacement.Vertical.BASELINE);
+        return MarkAppearance.write(name, color, accidental.magnification(), position);
     }
 
     private static Accidental decoded(MarkAppearance appearance) {
@@ -84,12 +100,13 @@ public record OrnamentSigns(List<Sign> signs) {
         if (name.startsWith("(") && name.endsWith(")")) display = Accidental.Display.ROUND;
         else if (name.startsWith("[") && name.endsWith("]")) display = Accidental.Display.SQUARE;
         if (display != Accidental.Display.PLAIN) name = name.substring(1, name.length() - 1);
-        return new Accidental(name, display, 0, appearance.scale());
+        return new Accidental(name, display, 0, appearance.scale(),
+                new Score.Offset(appearance.position().x(), appearance.position().y()));
     }
 
     double width() {
         double width = 0;
-        for (Sign s : signs) width = Math.max(width, s.accidental.width() * SIZE);
+        for (Sign s : signs) width = Math.max(width, s.accidental.width() * SIZE + 2 * Math.abs(s.accidental.offset().x()));
         return width;
     }
 
@@ -118,9 +135,13 @@ public record OrnamentSigns(List<Sign> signs) {
             up = Math.max(up, enclosure);
             down = Math.max(down, enclosure);
             depth += .2;
+            int side = below ? 1 : -1;
+            double outward = side * accidental.offset().y();
+            // Authored spacing may extend the stack. Keep inwards offsets from crossing its preceding sign.
+            double correction = side * Math.max(0, -outward);
             if (ink != null) accidental.draw(ink, center - accidental.width() * SIZE / 2,
-                    below ? edge + depth + up : edge - depth - down, SIZE, sign.argb);
-            depth += up + down;
+                    (below ? edge + depth + up : edge - depth - down) + correction, SIZE, sign.argb);
+            depth += up + down + Math.max(0, outward);
         }
         return depth;
     }

@@ -162,11 +162,11 @@ public final class MusicXml {
         return new Score(result, grouping.symbols(), grouping.joins(), paper,
                 form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper), Numbering.musicXml(root, images),
                 groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
-                layout.finish(), grouping.mensurstriche());
+                layout.finish(), grouping.mensurstriche(), HorizontalStyle.musicXml(root));
     }
 
     private static final class Staff {
-        int staffLines, octaveShift;
+        int staffLines;
         boolean slashes, slashStems;
         final Tuplets tuplets = new Tuplets();
         final SignatureTrack track = new SignatureTrack();
@@ -217,33 +217,23 @@ public final class MusicXml {
             }
         }
 
-        final java.util.NavigableMap<Time, Integer> shifts = new java.util.TreeMap<>();
+        final OctaveTrack shifts = new OctaveTrack();
 
         boolean prepareOctaves() {
-            shifts.clear();
-            shifts.put(Time.ZERO, octaveShift);
-            for (Direction d : directions) {
-                if (d.mark() == Mark.OCTAVE_END) shifts.put(d.time(), 0);
-                if (d.mark() == Mark.OCTAVE) {
-                    int octaves = switch (d.value().charAt(0)) { case '1' -> 2; case '2' -> 3; default -> 1; };
-                    shifts.put(d.time(), d.below() ? octaves : -octaves);
-                }
-            }
-            octaveShift = shifts.lastEntry().getValue();
-            return shifts.size() > 1 || octaveShift != 0;
+            return shifts.prepare(directions);
         }
 
         void applyOctaves(List<Staff> group, PartPlacement placement, OctavePlacement octaves) {
             // Use an explicit local shift first, then the voice's source staff.
             events.replaceAll(e -> {
                 if (e.step() == null || e.style().unpitched()) return e;
-                int shift = shifts.floorEntry(e.onset()).getValue();
+                Integer shift = shifts.shift(e.onset(), e.voice());
                 int origin = placement.origin(e.voice());
-                if (shift == 0 && origin >= 0) {
-                    shift = group.get(origin).shifts.floorEntry(e.onset()).getValue();
-                    if (shift != 0) octaves.moved(bars.size(), e.voice(), origin);
+                if (shift == null && origin >= 0) {
+                    shift = group.get(origin).shifts.shift(e.onset(), e.voice());
+                    if (shift != null && shift != 0) octaves.moved(bars.size(), e.voice(), origin);
                 }
-                return shift == 0 ? e : e.spelled(e.step() + 7 * shift, e.accidental());
+                return shift == null || shift == 0 ? e : e.spelled(e.step() + 7 * shift, e.accidental());
             });
         }
 
@@ -318,7 +308,7 @@ public final class MusicXml {
                 direction, slide, technique, null, start && (kind == CurveKind.TIE || kind == CurveKind.LET_RING)
                         ? StrokePattern.musicXml(item) : StrokePattern.SOLID, kind.connectsHeads() ? part : 0,
                 kind == CurveKind.TIE ? SlurPlacement.musicXml(item, divisions) : SlurPlacement.NONE,
-                kind == CurveKind.TIE || kind == CurveKind.LET_RING ? CurveAppearance.musicXml(item, CurveAppearance.DEFAULT)
+                kind == CurveKind.TIE || kind == CurveKind.LET_RING || kind.connectsHeads() ? CurveAppearance.musicXml(item, CurveAppearance.DEFAULT)
                         : CurveAppearance.DEFAULT));
         return true;
     }
@@ -457,6 +447,7 @@ public final class MusicXml {
                         side = "";
                     } else name = Articulations.musicXml(mark);
                     if (!name.startsWith("jazz/")) name = MarkAppearance.musicXml(name, mark);
+                    else name = MarkAppearance.write(name, NoteColors.color(mark, NoteColors.BLACK));
                     if (group.getTagName().equals("ornaments")) name = OrnamentSigns.following(mark).attach(name);
                     marks.add(Articulations.placed(name, side));
                 }

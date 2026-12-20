@@ -45,9 +45,7 @@ final class SignatureTrack {
         printClef = clef;
         printKey = key;
         printMeter = meter;
-        if (!clef) clef(Time.ZERO, current.clef());
-        if (!key) key(Time.ZERO, current.key());
-        if (!meter) meter(Time.ZERO, current.meter());
+
     }
 
     private Change change(Time time) {
@@ -56,13 +54,11 @@ final class SignatureTrack {
     }
 
     void clef(Time time, Clef value) {
-        if (!printClef) value = value.hide();
         value = value.scaledChange(clefScale);
         change(time).clef = firstTabOnly && value.tablature() ? value.firstOnly() : value;
     }
     void key(Time time, KeySignature value) {
-        change(time).key = printKey || value.hidden() ? value : new KeySignature(value.fifths(), value.naturals(),
-                value.cancelled(), value.steps(), true, value.octaves(), value.spacing());
+        change(time).key = value;
     }
     void meterStyle(MeterStyle style) {
         if (style != MeterStyle.DEFAULT) meter(Time.ZERO, current.meter(), style);
@@ -71,10 +67,9 @@ final class SignatureTrack {
         meter(time, value, openingMeter().style());
     }
     private void meter(Time time, Meter value, MeterStyle style) {
-        boolean hidden = !printMeter || value.hidden();
-        change(time).meter = hidden == value.hidden() && style == value.style() ? value
+        change(time).meter = style == value.style() ? value
                 : new Meter(value.beats(), value.unit(), value.symbol(), value.groups(), value.parts(),
-                        value.separator(), value.label(), hidden, value.alternate(), style);
+                        value.separator(), value.label(), value.hidden(), value.alternate(), style);
     }
 
     void afterBarline(Time time, boolean after) { change(time).afterBarline = after; }
@@ -99,10 +94,23 @@ final class SignatureTrack {
         return first == null || first.meter == null ? current.meter() : first.meter;
     }
 
+    private Signature printed(Signature signature) {
+        Clef clef = printClef ? signature.clef() : signature.clef().hide();
+        KeySignature key = signature.key();
+        Meter meter = signature.meter();
+        if (!printKey && !key.hidden())
+            key = new KeySignature(key.fifths(), key.naturals(), key.cancelled(), key.steps(), true, key.octaves(), key.spacing());
+        if (!printMeter && !meter.hidden())
+            meter = new Meter(meter.beats(), meter.unit(), meter.symbol(), meter.groups(), meter.parts(),
+                    meter.separator(), meter.label(), true, meter.alternate(), meter.style());
+        return clef == signature.clef() && key == signature.key() && meter == signature.meter() ? signature
+                : new Signature(clef, key, meter);
+    }
+
     Bar finish(Score.Break before, int lines, List<Event> events, List<Direction> directions,
                List<Tuplet> tuplets, double stretch) {
         TreeMap<Time, Signature> result = new TreeMap<>();
-        result.put(Time.ZERO, current);
+        result.put(Time.ZERO, printed(current));
         Time end = Time.ZERO;
         for (Event event : events) {
             Time stop = event.onset().plus(event.duration());
@@ -128,11 +136,12 @@ final class SignatureTrack {
                 else carried = flags;
             }
             Signature next = change.apply(current);
+            Signature visible = printed(next);
             // A clef at the closing barline belongs to the next measure.
             if (!change.additional.isEmpty()) {
                 if (closing) closingClefs = change.additional;
-                else result.put(entry.getKey(), new Signature(next.clef(), next.key(), next.meter(), change.additional));
-            } else if (!next.equals(current) && !closing) result.put(entry.getKey(), next);
+                else result.put(entry.getKey(), new Signature(visible.clef(), visible.key(), visible.meter(), change.additional));
+            } else if (!visible.equals(printed(current)) && !closing) result.put(entry.getKey(), visible);
             current = next;
         }
         pending.clear();

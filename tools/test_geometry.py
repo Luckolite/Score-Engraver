@@ -31,6 +31,19 @@ class GeometryTest(unittest.TestCase):
         rows, _ = geometry.extract(io.StringIO(svg), True)
         self.assertEqual(len(rows[0]), 2)
 
+    def test_interrupted_staff_keeps_one_pitch_grid(self):
+        space = geometry.MUSESCORE_SPACE
+        rules = "".join(f'<polyline class="StaffLines" points="{left},{y} {right},{y}"/>'
+                        for i in range(5) for y in [i * space]
+                        for left, right in [(0, 300), (500, 800)])
+        heads = "".join(f'<path class="Note" transform="matrix(1,0,0,1,{x},{2 * space})" '
+                        'd="M0,0 L20,0 L20,10 L0,10"/>'
+                        for x in (100, 600))
+        rows, widths = geometry.extract(io.StringIO("<svg>" + rules + heads + "</svg>"), True)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows[0]), 2)
+        self.assertAlmostEqual(widths[0], 800 / space)
+
     def test_size_relative_to_staff(self):
         rows, _ = geometry.extract(page([(1, 1), (2, .7)]), True)
         regular, cue = rows[0]

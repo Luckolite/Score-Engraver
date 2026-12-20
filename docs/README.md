@@ -494,7 +494,10 @@ and `Svg.render(scene, font)`.
   authored colors and sizes, including composite signs.
 * SystemLayout applies the opening rule settings to the visible staves on
   each system. A single staff defaults to an open left edge.
-* HorizontalLayout reserves space for chord names before breaking systems.
+* HorizontalLayout respects native density reductions, minimum measure widths, bar-to-note spacing
+  and additional note clearance. MusicXML scores with authored page layout receive the imported
+  minimum measure floor. Horizontal frames contribute fixed space during justification.
+  HorizontalLayout reserves space for chord names before breaking systems.
   A measure that cannot fit at the preferred width can stack labels.
 * GuitarBend pairs native MuseScore spanners by voice and string. Each
   chain uses the original pitch to label partial releases. Tablature keeps
@@ -776,7 +779,11 @@ and `Svg.render(scene, font)`.
   and closing pages preserve their order and participate in page numbering.
   Closing frames without a page turn stay with the last system. Stacked frames keep
   their order. Frame margins use millimetres and gaps use staff spaces.
-  Fixed frames reserve at least their requested height. Auto-sized frames
+  Native horizontal frames interrupt the staff without adding a measure. Their fixed widths and
+  gaps participate in system breaking, optional headers restart the clef and key, and
+  text or images stay inside the frame. Leading, trailing, and break-ending horizontal frames
+  remain in source order.
+  Fixed vertical frames reserve at least their requested height. Auto-sized frames
   fit the text and use the saved height as a spacing preference. Inline
   raster images in native frames and timed image directions accept PNG or JPEG
   assets beside the score, inside a compressed score or as inline image data.
@@ -944,7 +951,10 @@ and `Svg.render(scene, font)`.
   Expressions reserves space for the entire block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
   and leaves the narrow end open at a break. Octave shifts use SMuFL signs
-  for 8, 15 and 22 above or below the staff. MuseScore's ottavaNumbersOnly
+  for 8, 15 and 22 above or below the staff. Numbered MusicXML octave ranges track each
+  voice independently, including written-time offsets and nested scopes. A hidden scope still
+  determines written pitch without printing its bracket. MusicXML dash lengths, gap lengths,
+  symbol size and authored coordinates are retained. MuseScore's ottavaNumbersOnly
   style and each sign's numbersOnly override control suffixes. Continuations omit the label by default and can retain authored native continuation text. Each dashed line fits whole dashes between its ends, so the
   final dash meets the closing hook. Octave lines ending on
   a downbeat close before the barline and any courtesy clef. System
@@ -1034,7 +1044,7 @@ It checks printed augmentation dots against notehead ellipses within each
 system. The library replay covered 9,435 dots. The check ignores stems, flags
 and other symbols near the dot. It does not compare to a reference.
 Append `JUSTIFY` or `RAGGED` to exercise a final system override. Both
-passed on all 184 files with 155,587 anchors and 709 pages each.
+in an earlier run passed on all 184 files with 155,587 anchors and 709 pages each.
 
 Run `java -cp build org.scoreengraver.InkAudit Bravura.otf build/paths.txt`
 to check printed outlines in page coordinates. The audit compares noteheads,

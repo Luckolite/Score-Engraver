@@ -61,9 +61,11 @@ public record NoteColors(int head, int stem, int flag, int accidental, List<Inte
 
     private static int nativeColor(Element item) { return nativeColor(item, BLACK); }
 
-    static int nativeColor(Element item, int fallback) {
+    static int nativeColor(Element item, int fallback) { return nativeColor(item, "color", fallback); }
+
+    static int nativeColor(Element item, String property, int fallback) {
         for (var node = item.getFirstChild(); node != null; node = node.getNextSibling()) {
-            if (!(node instanceof Element color) || !color.getTagName().equals("color")) continue;
+            if (!(node instanceof Element color) || !color.getTagName().equals(property)) continue;
             try {
                 return channel(color, "a", 255) << 24 | channel(color, "r", 0) << 16
                         | channel(color, "g", 0) << 8 | channel(color, "b", 0);

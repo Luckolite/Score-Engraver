@@ -451,6 +451,37 @@ final class GuitarTest {
             throw new AssertionError("Unknown duration font continues with the default modern style");
     }
 
+    private static void nativeTabProfileChange(Path file) throws Exception {
+        String score = Files.readString(Path.of("examples/tab-rhythm.mscx"));
+        String change = """
+                <StaffTypeChange><StaffType group="tablature">
+                  <lines>4</lines><lineDistance>2</lineDistance><onLines>0</onLines><useNumbers>0</useNumbers>
+                  <stemless>1</stemless><durations>1</durations>
+                  <durationFontName>MuseScore Tab Italian</durationFontName><durationFontSize>15</durationFontSize>
+                </StaffType></StaffTypeChange>
+                """;
+        int second = score.lastIndexOf("<Measure>") + "<Measure>".length();
+        Scene scene = render(file, score.substring(0, second) + change + score.substring(second));
+        var bars = ScoreFiles.read(file).staves().get(0);
+        if (bars.get(0).lines() != 6 || bars.get(1).lines() != 4 || bars.get(1).ruleSpacing() != 2
+                || bars.get(1).tabStyle().numbers() || bars.get(1).tabStyle().onLines()
+                || bars.get(1).tabStyle().durations().face() != TabStyle.DurationFace.ITALIAN)
+            throw new AssertionError("Measure-level staff profile carries the changed TAB geometry and notation");
+        var rules = find(scene, Line.class).stream().filter(l -> l.role() == LineRole.STAFF).toList();
+        if (rules.size() != 10 || rules.get(5).endX() != rules.get(6).x()
+                || rules.get(0).y() != rules.get(6).y()
+                || rules.get(1).y() - rules.get(0).y() != 1.5
+                || rules.get(7).y() - rules.get(6).y() != 2)
+            throw new AssertionError("String course changes at the barline in the same system");
+        if (!find(scene, TabNumber.class).stream().map(TabNumber::text).toList()
+                .equals(List.of("0", "0", "1", "3", "0", "b", "a", "d")))
+            throw new AssertionError("Changed TAB profile applies to later fret notation");
+        var lines = find(scene, Line.class).stream().filter(l -> l.role() == LineRole.PLAIN && l.x() == l.endX()).toList();
+        if (lines.stream().noneMatch(l -> l.x() == rules.get(5).endX() && Math.abs(l.y() - l.endY()) == 7.5)
+                || lines.stream().noneMatch(l -> l.x() > rules.get(6).x() && Math.abs(l.y() - l.endY()) == 6))
+            throw new AssertionError("Each closing barline spans the corresponding staff profile");
+    }
+
     private static void deadNotes(Path file) throws Exception {
         String source = Files.readString(Path.of("examples/lettered-tab.mscx"))
                 .replace("<fret>0", "<dead>1</dead><head>normal</head><fret>0")
@@ -523,6 +554,7 @@ final class GuitarTest {
         tabRhythm(file);
         tabLongRhythm(file);
         historicalTabRhythm(file);
+        nativeTabProfileChange(file);
         tabTies(file);
         tabDottedValues(file);
         tabArticulations(file);

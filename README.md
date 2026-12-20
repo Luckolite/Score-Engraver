@@ -150,7 +150,7 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 ## Benchmarks
 
 A local replay checked **184 scores** and **155,587 event anchors**. All 4,399 written system breaks were preserved.
-At default settings, five scores needed extra page turns. Combining [staff fitting](docs/README.md#staff-height) with `--staves=fit` preserved all 497 written turns, with two extra turns after readable line breaking. This mode looks for silent staves only on pages that overflow.
+At default settings, all 497 written page turns were preserved and additional turns were inserted in 17 scores to respect readable spacing. [Staff fitting](docs/README.md#staff-height) is available for compact editions.
 
 <details>
 <summary>See all results, differences and comparison limits</summary>
@@ -158,23 +158,23 @@ At default settings, five scores needed extra page turns. Combining [staff fitti
 | Check | Result | What it measures |
 | --- | --- | --- |
 | Score replay | 184/184 passed | Import, event coverage, bounds and page continuity |
-| Written system breaks | 179/181 scores matched | All 4,399 breaks preserved, with 42 additional systems in two dense scores |
-| Written page turns | 163/168 scores matched | All 497 turns preserved, with 11 additional turns across 5 scores |
-| Written turns with [fitted staff height](docs/README.md#staff-height) | 166/168 scores matched | All 497 turns preserved, with 2 additional turns using `--staves=fit --fit-staff-mm=6.5` |
-| Written turns with [empty staves hidden](docs/README.md#empty-staves) | 165/168 scores matched | All 497 turns preserved, with 4 additional turns in 3 scores using `--staves=fit` |
+| Written system breaks | 175/181 scores matched | All 4,399 breaks preserved, with 50 additional systems across six scores |
+| Written page turns | 151/168 scores matched | All 497 turns preserved, with 28 additional turns across 17 scores |
+| Written turns with [fitted staff height](docs/README.md#staff-height) | 163/168 scores matched | All 497 turns preserved, with 11 additional turns using `--staves=fit --fit-staff-mm=6.5` |
+| Written turns with [empty staves hidden](docs/README.md#empty-staves) | 153/168 scores matched | All 497 turns preserved, with 22 additional turns across 15 scores using `--staves=fit` |
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
 | Slur geometry | 4,390/4,390 passed | Outline shape, arch height and clearance from noteheads, stems and beams |
 | Tie geometry | 4,509/4,509 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
-| Vector PDF | 184/184 parsed | Page count and paper dimensions across 713 pages |
+| Vector PDF | 184/184 parsed | Page count and paper dimensions across 730 pages |
 | MuseScore across the library | 182/184 files matched | Total counts of checked symbols across 744 reference pages |
 | MuseScore accidentals | 184/184 scores matched | 2,432 note accidental paths across the library, excluding key signatures |
-| MuseScore page layout | 157/184 files matched | Page count and checked symbol counts on every page |
+| MuseScore page layout | 167/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
-| MuseScore noteheads | 136,678/136,678 matched | Counts by staff row, height and size class in 160 comparable files |
-| MuseScore horizontal placement | 0.2019% mean absolute difference, 0.1303% median | Measured as a fraction of staff width across 136,678 matched noteheads |
-| MuseScore staff placement | 0.613 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
+| MuseScore noteheads | 138,118/138,118 matched | Counts by staff row, height and size class in 164 comparable files |
+| MuseScore horizontal placement | 0.2080% mean absolute difference, 0.1312% median | Measured as a fraction of staff width across 138,118 matched noteheads |
+| MuseScore staff placement | 0.601 staff spaces mean absolute difference | 6,414 staff rows across 158 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
 Two scores differ in overall symbol counts. MuseScore's MusicXML import
@@ -183,20 +183,18 @@ In the other, two notes in a chord specify the same fermata. MuseScore
 exports two identical paths at the same position. Score Engraver draws
 one sign. The comparison counts both reference paths.
 
-All 160 files with comparable staff rows matched every notehead by row,
-written height and size class. Page turns also matched in 148 files.
+All 164 files with comparable staff rows matched every notehead by row,
+written height and size class. Page turns also matched in 158 files.
 In a six-page piano score with changing meters, all 27 systems and page
 turns matched. The median horizontal difference across its 1,651 noteheads
 was 0.50% of the staff width. The largest difference was 4.42%.
 
-The twelve remaining page-turn differences include two dense scores with
-additional system breaks for readable note spacing. Both retain every written
-system and page break. Other comparable files may paginate differently while
-retaining the same note inventory.
+Six files with comparable staff rows still differ in page turns. Written
+system and page boundaries remain intact across the library.
 
-The row comparison excludes two files with tablature and 22 where MuseScore added systems
-between written breaks. Across those 22 files, all 9,131 noteheads matched in staff order
-by written height and size class in a separate [sequence check](docs/README.md#verification).
+The row comparison excludes two tablature files and 18 files with different
+staff row counts. A separate [sequence check](docs/README.md#verification)
+matched all 145,005 noteheads traced in 181 files across line and page breaks.
 
 [Comparison method and limits](docs/README.md#verification)
 

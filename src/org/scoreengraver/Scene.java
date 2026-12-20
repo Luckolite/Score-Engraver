@@ -78,7 +78,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return width;
         }
     }
-    public record Slide(double x, double y, double endX, double endY, Score.SlideStyle style) implements Ink {
+    public record Slide(double x, double y, double endX, double endY, Score.SlideStyle style, int argb) implements Ink {
+        public Slide(double x, double y, double endX, double endY, Score.SlideStyle style) {
+            this(x, y, endX, endY, style, NoteColors.BLACK);
+        }
+        Slide withColor(int color) {
+            return argb == color ? this : new Slide(x, y, endX, endY, style, color);
+        }
         public Slide(double x, double y, double endX, double endY) {
             this(x, y, endX, endY, Score.SlideStyle.PLAIN);
         }

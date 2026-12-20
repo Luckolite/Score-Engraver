@@ -163,12 +163,13 @@ final class ExtensionLines {
                                double left, double right, double top, double height, OrnamentSigns signs, int argb) {
         double width = mark.width;
         x = Math.max(left, Math.min(x - width / 2, right - width));
-        double limit = edge(ranges, x, x + width, below, top, height);
+        double extra = Math.max(0, (signs.width() - width) / 2);
+        double limit = edge(ranges, x - extra, x + width + extra, below, top, height);
         double above = signs.depth(false), under = signs.depth(true);
         double bottom = below ? limit + .7 + mark.depth() + above : limit - .7 - under;
         mark.draw(ink, x, bottom, argb);
         signs.draw(ink, x + width / 2, bottom - mark.depth(), bottom);
-        ranges.add(new Range(x, x + width, bottom - mark.depth() - above, bottom + under));
+        ranges.add(new Range(x - extra, x + width + extra, bottom - mark.depth() - above, bottom + under));
     }
 
     private static void fragment(Span span, double end, Extension closing, double left, double right,
@@ -190,8 +191,11 @@ final class ExtensionLines {
         double extent = Math.max(span.x + prefix, lift ? liftX + Symbol.LIFT.width : end);
         if (extent <= span.x) return;
         double depth = kind.family() == PEDAL ? PEDAL_DEPTH : prefix > 0 ? mark.depth() : .65;
-        double edge = edge(ranges, span.x, extent, d.below(), top, height);
         var signs = span.first ? d.extension().ornamentSigns() : OrnamentSigns.NONE;
+        double signWidth = prefix > 0 ? prefix : Math.min(2, extent - span.x);
+        double extra = Math.max(0, (signs.width() - signWidth) / 2);
+        double signEdge = Math.max(extent, span.x + signWidth + extra);
+        double edge = edge(ranges, span.x - extra, signEdge, d.below(), top, height);
         var line = span.line.fragment(span.first, closed && !lift ? closing.line() : null);
         double above = signs.depth(false), under = signs.depth(true);
         if (kind.family() == PEDAL) {
@@ -207,9 +211,8 @@ final class ExtensionLines {
         double y = bottom - depth / 2;
         if (prefix > 0) mark.draw(ink, span.x, bottom, line.argb());
         double start = span.x + (prefix == 0 ? 0 : prefix + .35);
-        double signWidth = prefix > 0 ? prefix : Math.min(2, extent - span.x);
         signs.draw(ink, span.x + signWidth / 2, bottom - depth, bottom);
-        ranges.add(new Range(span.x, extent, bottom - depth - above, bottom + under));
+        ranges.add(new Range(span.x - extra, signEdge, bottom - depth - above, bottom + under));
         if (lift) {
             if (liftX < start) symbol(Symbol.LIFT, end, d.below(), ink, ranges, span.x, right, top, height, OrnamentSigns.NONE, line.argb());
             else Symbol.LIFT.draw(ink, liftX, bottom, line.argb());

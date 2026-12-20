@@ -98,7 +98,40 @@ final class ChordLineTest {
         TestScores.check(svg.contains("stroke-dasharray="), "printed slide dashes");
     }
 
+    private static void authoredColors() throws Exception {
+        String first = """
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><slide type="start" line-type="dashed" color="#804080C0"/>
+                <articulations><scoop color="#105020"/></articulations></notations></note>
+                """;
+        String stop = """
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><slide type="stop"/></notations></note>
+                """;
+        var page = Layout.engrave(TestScores.parse("<measure>" + first + stop + "</measure>"), 90);
+        var colored = lines(page);
+        TestScores.check(colored.stream().map(Slide::argb).toList().equals(List.of(0xff105020, 0x804080c0)),
+                "Authored MusicXML inflection and slide colors");
+        String svg = Svg.render(page, new byte[0]);
+        TestScores.check(svg.contains("color='#105020'") && svg.contains("color='#4080c0'"),
+                "SVG draws authored slide colors");
+        String nativeXml = """
+                <museScore><Score><Staff><Measure><voice>
+                <Chord><durationType>half</durationType><Note><pitch>60</pitch>
+                <Spanner type="Glissando"><Glissando><subtype>1</subtype><color r="16" g="80" b="32"/>%s</Glissando>
+                <next/></Spanner></Note><ChordLine><subtype>4</subtype><color r="30" g="60" b="90"/></ChordLine></Chord>
+                <Chord><durationType>half</durationType><Note><pitch>67</pitch><Spanner type="Glissando"><prev/></Spanner></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var visible = lines(Layout.engrave(TestScores.nativeScore(nativeXml.formatted("")), 90));
+        TestScores.check(visible.stream().map(Slide::argb).toList().equals(List.of(0xff1e3c5a, 0xff105020)),
+                "Authored native glissando and chord line colors");
+        var hidden = lines(Layout.engrave(TestScores.nativeScore(nativeXml.formatted("<visible>0</visible>")), 90));
+        TestScores.check(hidden.size() == 1 && hidden.get(0).argb() == 0xff1e3c5a, "Hidden native glissando");
+    }
+
     static void run() throws Exception {
+        authoredColors();
         customDashes();
         nativeSlides();
         nativePatterns();

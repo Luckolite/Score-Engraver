@@ -13,6 +13,53 @@ final class PageLayoutTest {
         turnWindows();
         pageSpacing();
         continuationClearance();
+        generatedPageOverflow();
+        continuationPageOverflow();
+        sourceFirstPageOverflow();
+    }
+
+    private static void generatedPageOverflow() {
+        var staff = new Paper.StaffSpacing(6.5, 6.5, 3.5, .5);
+        var spacing = new Paper.VerticalSpacing(7, 7, 8.5, 32, 6, 2.5, staff);
+        var paper = new Paper(100, 68, 4, 4, 4, 4, 1.75, null, spacing);
+        var scene = new Scene(100, 68, List.of(), List.of());
+        for (boolean generated : new boolean[]{false, true}) {
+            var rows = new java.util.ArrayList<Pagination.SystemBox>();
+            for (int i = 0; i < 5; i++)
+                rows.add(new Pagination.SystemBox(i, i + 1, i == 4, 0, 10, 2,
+                        0, 0, 0, 0, 1, 2, 2, 0, generated && i == 2));
+            var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
+            var turns = pages.stream().map(Pagination.Page::end).toList();
+            check(turns.equals(generated ? List.of(3, 4, 5) : List.of(4, 5)),
+                    "generated systems overflow while complete written pages keep their turn");
+        }
+    }
+
+    private static void continuationPageOverflow() {
+        var paper = new Paper(100, 68, 4, 4, 4, 4, 1.75, null, Paper.VerticalSpacing.DEFAULT);
+        var scene = new Scene(100, 68, List.of(), List.of());
+        for (boolean ordinary : new boolean[]{false, true}) {
+            var rows = new java.util.ArrayList<Pagination.SystemBox>();
+            for (int i = 0; i < 6; i++)
+                rows.add(new Pagination.SystemBox(i, i + 1, i == 1 || i == 5, 0, 10, 2,
+                        0, 0, 0, 0, 1, 2, 2, 0, false, ordinary));
+            var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
+            check(pages.stream().map(Pagination.Page::end).toList().equals(
+                            ordinary ? List.of(1, 4, 5, 6) : List.of(1, 5, 6)),
+                    "ordinary written continuation retains natural rule spacing");
+        }
+    }
+
+    private static void sourceFirstPageOverflow() {
+        var paper = new Paper(100, 68, 4, 4, 4, 4, 1.75, null, Paper.VerticalSpacing.DEFAULT);
+        var scene = new Scene(100, 68, List.of(), List.of());
+        var rows = new java.util.ArrayList<Pagination.SystemBox>();
+        for (int i = 0; i < 5; i++)
+            rows.add(new Pagination.SystemBox(i, i + 1, i == 4, 0, 10, 2,
+                    0, 0, 0, 0, 1, 2, 2, 0, false, true));
+        var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
+        check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(3, 4, 5)),
+                "source first page respects ordinary staff rule spacing");
     }
 
     private static void defaultPaper() throws Exception {

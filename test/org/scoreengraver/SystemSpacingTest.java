@@ -13,8 +13,42 @@ final class SystemSpacingTest {
         automaticSystems();
         finalSystemSpacing();
         writtenSpacing();
+        nativeSpacingControls();
         flagClearance();
         lineEnding();
+    }
+
+    private static Score spacedNative(String styles) throws Exception {
+        String chord = """
+                <Chord><durationType>%s</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                """;
+        var measures = new StringBuilder();
+        for (int i = 0; i < 18; i++) {
+            int count = new int[]{8, 4, 16, 2}[i % 4];
+            String duration = new String[]{"eighth", "quarter", "16th", "half"}[i % 4];
+            measures.append("<Measure><voice>").append(chord.formatted(duration).repeat(count))
+                    .append("</voice></Measure>");
+        }
+        return nativeScore("<museScore version='4.70'><Score><Style>" + styles + "</Style>"
+                + "<Part><Staff id='1'><StaffType group='pitched'/></Staff></Part><Staff id='1'>"
+                + measures + "</Staff></Score></museScore>");
+    }
+
+    private static void nativeSpacingControls() throws Exception {
+        Score normal = spacedNative("");
+        Score wide = spacedNative("<spacingDensity>0.5</spacingDensity>");
+        Score dense = spacedNative("<spacingDensity>1.5</spacingDensity>");
+        int systems = Layout.prepare(normal, normal.paper()).boxes().size();
+        check(Layout.prepare(wide, wide.paper()).boxes().size() > systems, "authored lower density expands systems");
+        check(Layout.prepare(dense, dense.paper()).boxes().size() == systems, "native density above one is capped");
+        Score limits = spacedNative("<minNoteDistance>1.4</minNoteDistance><minMeasureWidth>20</minMeasureWidth>"
+                + "<barNoteDistance>4</barNoteDistance>");
+        var style = limits.horizontalStyle();
+        check(style.noteDistance() == 1.4 && style.minimumMeasureWidth() == 20 && style.barNoteDistance() == 4,
+                "retain native spacing controls");
+        check(limits.withStaffVisibility(StaffVisibility.FIT).horizontalStyle().equals(style),
+                "retain spacing through display policy");
+        check(Layout.prepare(limits, limits.paper()).boxes().size() > systems, "authored measure and note clearances");
     }
 
     private static void lineEnding() throws Exception {

@@ -142,13 +142,39 @@ public final class Layout {
         }
     }
 
+    private static void appendRules(List<Ink> ink, Bar bar, StaffRules pattern, double left, double right,
+                                    double top, double thickness) {
+        for (int i = 0; i < bar.lines(); i++) {
+            int numberFromBottom = bar.lines() - i;
+            double stroke = pattern.width(numberFromBottom, thickness);
+            if (stroke == 0) continue;
+            double line = top + bar.ruleInset() + i * bar.ruleSpacing();
+            ink.add(new Line(left, line, right, line, stroke, LineRole.STAFF,
+                    pattern.patterns().getOrDefault(numberFromBottom, StrokePattern.SOLID)));
+        }
+    }
+
+    private static void endRules(List<Ink> ink, int from, double right) {
+        for (int i = from; i < ink.size(); i++) {
+            Line rule = (Line) ink.get(i);
+            ink.set(i, new Line(rule.x(), rule.y(), right, rule.endY(), rule.thickness(), rule.role(), rule.stroke()));
+        }
+    }
+
+    private static double maxHeight(List<Bar> bars, int first, int end) {
+        double height = 0;
+        for (int i = first; i < end; i++) height = Math.max(height, bars.get(i).height());
+        return height;
+    }
+
     private Expressions.Extent finishSection(List<Bar> bars, int first, int end,
                                               double left, double right, double top, double width, double tempoRight, double tieLeft,
-                                              int inkStart, int anchorStart, TupletLayout tuplets,
+                                              int inkStart, int expressionStart, double headerPadding, int anchorStart, TupletLayout tuplets,
                                               Expressions marks, LyricLayout lyrics, Curves curves) {
         Bar start = bars.get(first);
-        tuplets.draw(ink, inkStart, top, start.height(), left, right);
-        var line = new Curves.SystemLine(left, right, top, start.height(), start.ruleSpacing(),
+        double height = maxHeight(bars, first, end);
+        tuplets.draw(ink, inkStart, top, height, left, right);
+        var line = new Curves.SystemLine(left, right, top, height, start.ruleSpacing(),
                 anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())), tieLeft);
         curves.draw(line, first, end, ink, marks);
         // Closing directions at the next downbeat belong to the previous fragment.
@@ -159,8 +185,8 @@ public final class Layout {
                         && d.extension().action().closes()))
                     marks.add(d, right - .45);
         }
-        var extent = marks.finish(ink, inkStart, left, right, top, start.height(), width, tempoRight);
-        return lyrics.draw(ink, extent, left, right, top, top + start.height());
+        var extent = marks.finish(ink, expressionStart, left, right, top, height, width, tempoRight, headerPadding);
+        return lyrics.draw(ink, extent, left, right, top, top + height);
     }
 
     private double frameBox(int measure, SystemLayout.FrameGroup group, double top, double width) {
@@ -178,6 +204,7 @@ public final class Layout {
         var grids = horizontal.measure();
         // With written turns, give spare height to the space between systems.
         // Automatic pagination uses the roomier clearance when costing page breaks.
+        boolean sourcePaper = paper.equals(score.paper().systemArea());
         boolean fixedPages = paged && paper.spacing().staves() == null
                 && grids.stream().skip(1).anyMatch(grid -> grid.before() == Break.PAGE);
         var bridges = new CrossSlurs(score);
@@ -206,6 +233,8 @@ public final class Layout {
             double inkTop = y, minimumGap = 0;
             int flexibleGaps = 0;
             var adjustment = adjustments == null ? null : adjustments[boxes.size()];
+            boolean measuredHeader = adjustment != null && adjustment.measuredHeader();
+            double headerPadding = measuredHeader ? 1 : Expressions.HEADER_PADDING;
             double tighten = compression == null ? 0 : compression[boxes.size()];
             SystemPlan plan = plans[first];
             int end = plan.end();
@@ -213,7 +242,10 @@ public final class Layout {
                 for (int i = first; i < end; i++)
                     if (!rests.interior(i)) grids.set(i, grids.get(i).compact());
             }
-            double left = plan.left(), header = plan.header();
+            double left = plan.left() + horizontal.frameWidth(first), header = plan.header();
+            var horizontalPlacements = new ArrayList<HorizontalFrame.Placement>();
+            var openingFrames = score.systemLayout().horizontalBefore(first);
+            if (!openingFrames.isEmpty()) horizontalPlacements.add(new HorizontalFrame.Placement(openingFrames, plan.left()));
             double scale = horizontal.justify(grids, first, end, plan, header, lyrics, shared);
             var visible = score.visibility().select(score, first, end, curves, expressions, lyrics);
             if (compact != null && first > 0 && compact.get(boxes.size()))
@@ -291,24 +323,20 @@ public final class Layout {
                 boolean numberStaff = staff == (numberStyle.below() ? occupied.length() - 1 : leading);
                 var measureNumbers = new ArrayList<Caption>();
                 double x = left + header;
-                var extent = new Expressions.Extent(top - Expressions.HEADER_PADDING,
-                        top + start.height() + Expressions.HEADER_PADDING, new Skyline(width / factor, top, top + start.height()));
+                var extent = new Expressions.Extent(top - headerPadding,
+                        top + start.height() + headerPadding, new Skyline(width / factor, top, top + start.height()));
                 for (int section = first; section < end;) {
                     int stop = sections.runEnd(staff, section);
                     boolean printed = sections.prints(staff, section);
-                    double lineStart = section == first ? left : x;
-                    double sectionLeft = section == first ? left + header : x;
+                    double lineStart = section == first ? left : x + horizontal.frameWidth(section);
+                    double sectionLeft = section == first ? left + header : lineStart;
                     int sectionInk = ink.size(), sectionAnchor = anchors.size();
-                    var pattern = score.systemLayout().rulesAt(staff, section);
-                    for (int i = 0; i < start.lines(); i++) {
-                        int numberFromBottom = start.lines() - i;
-                        double stroke = pattern.width(numberFromBottom, score.systemLayout().lines().staff());
-                        if (stroke == 0) continue;
-                        double line = top + start.ruleInset() + i * start.ruleSpacing();
-                        ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, stroke, LineRole.STAFF,
-                                pattern.patterns().getOrDefault(numberFromBottom, StrokePattern.SOLID)));
-                    }
-                    int afterRules = ink.size();
+                    var ruleInk = new ArrayList<Ink>();
+                    Bar profile = bars.get(section);
+                    StaffRules pattern = score.systemLayout().rulesAt(staff, section);
+                    appendRules(ruleInk, profile, pattern, lineStart / factor, staffEnd / factor,
+                            top, score.systemLayout().lines().staff());
+                    int lastRuleRun = 0;
                     if (section == first) signs.draw(staff, ink, left / factor, top, openingRule,
                             openingCount > 1, lateClef / factor);
                     int inkStart = ink.size();
@@ -317,6 +345,31 @@ public final class Layout {
                     var tuplets = new TupletLayout();
                     var joins = groupIndex.section(staff, section, stop);
                     for (int i = section; i < stop; i++) {
+                        Bar current = bars.get(i);
+                        StaffRules currentPattern = score.systemLayout().rulesAt(staff, i);
+                        boolean framed = i != first && horizontal.hasFrameBefore(i);
+                        double frameGap = framed ? horizontal.frameWidth(i) : 0;
+                        if (frameGap > 0) {
+                            if (staff == leading)
+                                horizontalPlacements.add(new HorizontalFrame.Placement(score.systemLayout().horizontalBefore(i), x));
+                            if (i > section) {
+                                endRules(ruleInk, lastRuleRun, x / factor);
+                                lastRuleRun = ruleInk.size();
+                                appendRules(ruleInk, current, currentPattern, (x + frameGap) / factor, staffEnd / factor,
+                                        top, score.systemLayout().lines().staff());
+                                profile = current;
+                                pattern = currentPattern;
+                            }
+                            x += frameGap;
+                        } else if (i > section && (current.lines() != profile.lines() || current.ruleSpacing() != profile.ruleSpacing()
+                                || current.ruleInset() != profile.ruleInset() || !currentPattern.equals(pattern))) {
+                            endRules(ruleInk, lastRuleRun, x / factor);
+                            lastRuleRun = ruleInk.size();
+                            appendRules(ruleInk, current, currentPattern, x / factor, staffEnd / factor,
+                                    top, score.systemLayout().lines().staff());
+                            profile = current;
+                            pattern = currentPattern;
+                        }
                         Grid grid = grids.get(i);
                         double measureStart = i == first ? left : x;
                         if (numberStaff && printed) {
@@ -328,13 +381,21 @@ public final class Layout {
                                 marks.reserveNumber(numberStyle.bounds(caption, top * factor, start.height() * factor), factor);
                             }
                         }
-                        if (i != first && grid.prefix() != Signatures.Boundary.EMPTY) {
+                        if (i != first && horizontal.frameHeader(i)) {
+                            var renewed = new Signatures.Header(score, i, visible);
+                            double renewedWidth = horizontal.frameHeaderWidth(i);
+                            double late = x + renewedWidth - renewed.lateColumn() + Barlines.opening(score.form(), i);
+                            renewed.draw(staff, ink, x / factor, top, false, openingCount > 1, late / factor);
+                            x += renewedWidth;
+                            if (i == section) sectionLeft = x;
+                        } else if (i != first && grid.prefix() != Signatures.Boundary.EMPTY) {
                             if (StaffSections.reentry(score, staff, i) && !sections.prints(staff, i - 1))
                                 grid.prefix().reentry(ink, bars, i, x, top, factor);
-                            else grid.prefix().interior(ink, bars, i, x, barlines.closingWidthAfterClef(i), top, factor);
+                            else grid.prefix().interior(ink, bars, i, x, framed ? 0 : barlines.closingWidthAfterClef(i), top, factor);
                             x += grid.prefix().width();
                             if (i == section) sectionLeft = x;
                         }
+                        if (framed && staff == leading) barlines.frameAt(i, x);
                         x += Barlines.opening(score.form(), i);
                         var ruleWidths = Barlines.inlineWidths(score.form(), i);
                         if (staff == leading) for (var rule : ruleWidths.entrySet()) {
@@ -361,7 +422,7 @@ public final class Layout {
                             if (changesClef(bars, next)) span -= shared[i];
                         }
                         if (staff == leading) barlines.set(next, next == end ? ruleEnd : x,
-                                next == end ? Signatures.Boundary.EMPTY : grids.get(next).prefix());
+                                next == end || horizontal.hasFrameBefore(next) ? Signatures.Boundary.EMPTY : grids.get(next).prefix());
                         if (restCount > 0) {
                             rests.draw(ink, anchors, bars, staff, i, origin / factor, top, span / factor);
                             for (Direction d : bars.get(i).directions())
@@ -372,12 +433,10 @@ public final class Layout {
                                     tuplets, barlines, curves.get(staff), factor, joins, i == first);
                         }
                     }
-                    if (stop < end) {
-                        for (int i = sectionInk; i < afterRules; i++) {
-                            Line rule = (Line) ink.get(i);
-                            ink.set(i, new Line(rule.x(), rule.y(), x / factor, rule.endY(), rule.thickness(), rule.role(), rule.stroke()));
-                        }
-                    }
+                    if (stop < end) endRules(ruleInk, lastRuleRun, x / factor);
+                    ink.addAll(sectionInk, ruleInk);
+                    int afterRules = sectionInk + ruleInk.size();
+                    inkStart += ruleInk.size();
                     if (printed || authored) {
                         // A short final staff can leave most of the printable row empty.
                         // Tempo instructions may use that space without extending the staff.
@@ -388,7 +447,7 @@ public final class Layout {
                         if (section == first && curves.get(staff).continues() && Barlines.opening(score.form(), first) == 0)
                             tieLeft = TieFit.entry(ink, afterRules, inkStart, tieLeft);
                         var fragment = finishSection(bars, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
-                                top, width / factor, tempoRight / factor, tieLeft, inkStart, sectionAnchor, tuplets, marks, lyrics.get(staff), curves.get(staff));
+                                top, width / factor, tempoRight / factor, tieLeft, inkStart, measuredHeader ? afterRules : inkStart, headerPadding, sectionAnchor, tuplets, marks, lyrics.get(staff), curves.get(staff));
                         if (printed && section == first && stop == end) extent = fragment;
                         else if (printed) {
                             extent.skyline().merge(fragment.skyline());
@@ -468,7 +527,7 @@ public final class Layout {
                 if (staff == leading) {
                     inkTop = edge + shift;
                 }
-                bottomLine = top + start.height() * factor;
+                bottomLine = top + maxHeight(bars, first, end) * factor;
                 tops[staff] = top;
                 bottoms[staff] = bottomLine;
                 skyline.move(shift);
@@ -505,7 +564,11 @@ public final class Layout {
                 tops[staff] += inset;
                 bottoms[staff] -= inset;
             }
-            barlines.draw(ink, tops, bottoms, score, occupied, sections);
+            barlines.draw(ink, tops, score, occupied, sections);
+            var closingFrames = score.systemLayout().horizontalAfter(end, grids.size());
+            if (!closingFrames.isEmpty()) horizontalPlacements.add(new HorizontalFrame.Placement(closingFrames, staffEnd));
+            for (var placement : horizontalPlacements)
+                placement.draw(ink, tops[leading], bottoms[occupied.length() - 1], paper);
             double labelEdge = left - labelShift;
             score.names().draw(ink, first, labelEdge, labelEdge - paper.left(), tops, bottoms, opening);
             groups.draw(ink, left, tops, bottoms, opening);
@@ -538,7 +601,9 @@ public final class Layout {
             }
             boxes.add(new Pagination.SystemBox(first, end, grids.get(first).before() == Break.PAGE,
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), occupied.cardinality(),
-                    tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1], flexibleGaps));
+                    tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1], flexibleGaps,
+                    first > 0 && grids.get(first).before() == Break.AUTO, count == 1 && sourcePaper
+                            && score.staves().get(0).subList(first, end).stream().allMatch(b -> b.lines() == 5 && !b.tab())));
             previousRule = bottomLine;
             y = bottomLine + 16;
             if (paged && end == grids.size()) {

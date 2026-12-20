@@ -17,11 +17,13 @@ final class StringTechnique {
     record Sign(int code, double left, double width, double ascent, double descent) {
         Sign(int code, double width, double ascent) { this(code, 0, width, ascent, 0); }
 
-        void place(List<Ink> ink, MarkRows rows, boolean lower, double center, double scale, int color) {
-            double x = center - width * scale / 2;
+        void place(List<Ink> ink, MarkRows rows, Direction direction, double center, double measureStart) {
+            double scale = MarkAppearance.symbolScale(direction);
+            LabelPlacement position = direction.placement();
+            double x = position.left(center - width * scale / 2, center, measureStart, width * scale, Align.CENTER);
             // Leave clearance from stems just outside a narrow sign's box.
-            double baseline = rows.reserve(x, x + width * scale, .25, lower, ascent * scale, descent * scale);
-            ink.add(new Glyph(code, x - left * scale, baseline, scale, false, scale, color));
+            double baseline = rows.reserve(x, x + width * scale, .25, direction.below(), ascent * scale, descent * scale, position);
+            ink.add(new Glyph(code, x - left * scale, baseline, scale, false, scale, direction.style().argb()));
         }
     }
 
@@ -81,7 +83,7 @@ final class StringTechnique {
         boolean lower = placement.equals("below");
         String tag = item.getTagName();
         if (tag.equals("up-bow") || tag.equals("down-bow")) {
-            out.add(new Direction(time, Mark.BOW, tag, lower, MarkAppearance.symbolStyle(item, Mark.BOW, 1, false)));
+            out.add(MarkAppearance.symbolDirection(time, Mark.BOW, tag, lower, item, 1, false));
             return;
         }
         if (tag.equals("tap") && !item.getTextContent().isBlank()) {
@@ -96,7 +98,7 @@ final class StringTechnique {
                     && prior.value().equals(heel ? "keyboardPedalToe2" : "keyboardPedalHeel1")
                     && (placement.isBlank() || lower == prior.below())) {
                 String pair = heel ? "keyboardPedalToeToHeel" : "keyboardPedalHeelToToe";
-                out.set(out.size() - 1, new Direction(time, Mark.STRING_TECHNIQUE, pair, prior.below(), prior.style()));
+                out.set(out.size() - 1, new Direction(time, Mark.STRING_TECHNIQUE, pair, prior.below(), prior.style()).positioned(prior.placement()));
                 return;
             }
         }
@@ -123,7 +125,7 @@ final class StringTechnique {
                         || d.mark() == Mark.STRING_TECHNIQUE && d.value().equals(name))) return;
             }
             if (tag.equals("open-string")) {
-                out.add(new Direction(time, Mark.OPEN_STRING, "open", lower, MarkAppearance.symbolStyle(item, Mark.OPEN_STRING, 1, false)));
+                out.add(MarkAppearance.symbolDirection(time, Mark.OPEN_STRING, "open", lower, item, 1, false));
                 return;
             }
         }
@@ -131,18 +133,18 @@ final class StringTechnique {
             out.add(new Direction(time, Mark.WORDS, item.getTextContent().strip(), lower));
             return;
         }
-        add(name, placement, time, out, MarkAppearance.symbolStyle(item, Mark.STRING_TECHNIQUE, 1, false));
+        add(name, placement, time, out, item, false);
     }
 
     static void nativeItem(Element item, Time time, List<Direction> out) {
         String side = Xml.text(item, "placement");
         if (side.isBlank()) side = Xml.text(item, "direction");
-        add(Xml.text(item, "subtype"), side, time, out, MarkAppearance.symbolStyle(item, Mark.STRING_TECHNIQUE, 1, true));
+        add(Xml.text(item, "subtype"), side, time, out, item, true);
     }
 
-    private static void add(String name, String side, Time time, List<Direction> out, TextStyle style) {
+    private static void add(String name, String side, Time time, List<Direction> out, Element item, boolean nativeFormat) {
         if (!SIGNS.containsKey(name)) return;
-        out.add(new Direction(time, Mark.STRING_TECHNIQUE, name, below(name, side), style));
+        out.add(MarkAppearance.symbolDirection(time, Mark.STRING_TECHNIQUE, name, below(name, side), item, 1, nativeFormat));
     }
 
     private static boolean below(String name, String side) {
@@ -170,16 +172,16 @@ final class StringTechnique {
         }
         Mark mark = SIGNS.containsKey(name) ? Mark.STRING_TECHNIQUE : Mark.INSTRUMENT_SYMBOL;
         double normal = mark == Mark.INSTRUMENT_SYMBOL && name.startsWith("pict") ? .78 : 1;
-        out.add(new Direction(time, mark, name, lower, MarkAppearance.symbolStyle(item, mark, normal, nativeFormat)));
+        out.add(MarkAppearance.symbolDirection(time, mark, name, lower, item, normal, nativeFormat));
     }
 
-    static void draw(List<Ink> ink, MarkRows rows, Direction d, double x) {
+    static void draw(List<Ink> ink, MarkRows rows, Direction d, double x, double measureStart) {
         Sign sign = switch (d.mark()) {
             case OPEN_STRING -> SIGNS.get("stringsHarmonic");
             case BOW -> SIGNS.get(d.value().equals("up-bow") ? "stringsUpBow" : "stringsDownBow");
             case STRING_TECHNIQUE -> SIGNS.get(d.value());
             default -> null;
         };
-        if (sign != null) sign.place(ink, rows, d.below(), x, MarkAppearance.symbolScale(d), d.style().argb());
+        if (sign != null) sign.place(ink, rows, d, x, measureStart);
     }
 }

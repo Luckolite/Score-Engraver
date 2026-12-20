@@ -25,7 +25,7 @@ final class StaffShift {
         if (op instanceof BendStroke b)
             return new BendStroke(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.label(), b.shape());
         if (op instanceof Modulation m) return new Modulation(m.x() + dx, m.y() + dy, m.parts());
-        if (op instanceof Slide s) return new Slide(s.x() + dx, s.y() + dy, s.endX() + dx, s.endY() + dy, s.style());
+        if (op instanceof Slide s) return new Slide(s.x() + dx, s.y() + dy, s.endX() + dx, s.endY() + dy, s.style(), s.argb());
         if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy, a.style());
         if (op instanceof Raster image)
             return new Raster(image.x() + dx, image.y() + dy, image.width(), image.height(), image.asset(), image.pageCredit());

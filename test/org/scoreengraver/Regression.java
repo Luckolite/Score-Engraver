@@ -11,6 +11,7 @@ import static org.scoreengraver.TestScores.*;
 public final class Regression {
     public static void main(String[] files) throws Exception {
         PageLayoutTest.run();
+        HorizontalFrameTest.run();
         StaffLayoutTest.run();
         SystemSpacingTest.run();
         CurveLayoutTest.run();

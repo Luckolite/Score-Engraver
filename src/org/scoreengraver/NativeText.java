@@ -12,7 +12,9 @@ final class NativeText {
     /** Page text uses points. Staff text uses the score's staff-space scale. */
     static TextStyle font(Element node, String prefix, TextStyle base, boolean points) {
         boolean local = prefix.isEmpty();
-        if (local) base = base.withColor(NoteColors.nativeColor(node, base.argb()));
+        String color = local ? "color" : prefix.endsWith("Font")
+                ? prefix.substring(0, prefix.length() - 4) + "Color" : prefix + "Color";
+        base = base.withColor(NoteColors.nativeColor(node, color, base.argb()));
         int flags = number(node, local ? "fontStyle" : prefix + "Style", -1);
         if (flags >= 0) base = base.withFlags((flags & 1) != 0, (flags & 2) != 0)
                 .withDecoration(TextDecoration.nativeFlags(flags));

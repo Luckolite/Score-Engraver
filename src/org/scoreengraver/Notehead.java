@@ -53,6 +53,23 @@ public enum Notehead {
     RECTANGULAR_CLUSTER_MIDDLE(0xe146, .688, 0xe146, .688, 0xe143, .688),
     RECTANGULAR_CLUSTER_BOTTOM(0xe147, .688, 0xe147, .688, 0xe144, .688),
     ORNATE_X(0xe0aa, .496),
+    ORNATE_X_ELLIPSE(0xe0ab, .500),
+    WITH_X(0xe0b5, .840, 0xe0b6, .588, 0xe0b7, .578, 0xe0b4, 1.194),
+    WIDE_DIAMOND(0xe0de, .806, 0xe0da, .686, 0xe0dc, .680),
+    CIRCLED_LARGE(0xe0ea, 1.082, 0xe0e9, .590, 0xe0e8, .588, 0xe0eb, 1.108),
+    CIRCLED_X_LARGE(0xe0ec, .914),
+    VERTICAL_SLASH(0xe100, .730),
+    SLASH_DIAMOND(0xe104, 1),
+    VERTICAL_SLASH_SMALL(0xe105, .366),
+    VERTICAL_SLASH_MUTED(0xe107, .730),
+    HORIZONTAL_SLASH_MUTED(0xe108, 1.060),
+    WHITE_SLASH_MUTED(0xe109, 1.562),
+    ROUND_DOT_LARGE(0xe112, 1.002),
+    ROUND_SLASH_LARGE(0xe117, 1.002, 0xe117, 1.002, 0xe116, 1.002),
+    ROUND_SLASH(0xe119, .498, 0xe119, .498, 0xe118, .498),
+    ROUND_DOUBLE_SLASH(0xe11d, .500, 0xe11d, .500, 0xe11c, .500),
+    SQUARE_LARGE(0xe11a, 1.002),
+    SQUARE_BLACK_WHITE(0xe11b, 1.002),
     LEFT_TRIANGLE(0xe0bf, .678, 0xe0bf, .678, 0xe0c0, .678),
     CIRCLED(0xe0e6, .874, 0xe0e5, .586, 0xe0e4, .59, 0xe0e7, 1.206),
     CIRCLE_DOT(0xe115, .502),
@@ -185,8 +202,28 @@ public enum Notehead {
             case SLASHED, BACK_SLASHED -> value <= 0 ? printedRadius(value) : value == 1 ? .93 : .96;
             case HEAVY_X_HAT -> 1.07;
             case CIRCLED -> value <= 1 ? printedRadius(value) : .70;
-            default -> printedRadius(value);
+            default -> Math.max(printedRadius(value), protrusionRadius(glyph(value)));
         };
+    }
+
+    // A few glyphs are wider than their advance because strokes surround the notehead.
+    static double protrusionRadius(int code) {
+        return switch (code) {
+            case 0xe0ab -> .768;
+            case 0xe0e8 -> .832;
+            case 0xe0e9 -> .806;
+            case 0xe107 -> .782;
+            case 0xe116 -> 2.062;
+            case 0xe117 -> 1.966;
+            case 0xe118, 0xe119 -> 1.842;
+            case 0xe11c, 0xe11d -> .748;
+            default -> radius(code);
+        };
+    }
+
+    /** Circled heads extend sideways at the pitch itself; diagonal slash overhangs do not. */
+    static double tieRadius(int code) {
+        return code == 0xe0e8 || code == 0xe0e9 ? protrusionRadius(code) : radius(code);
     }
 
     // Vertical attachment relative to the head centre, positive down the page.
@@ -204,6 +241,14 @@ public enum Notehead {
             case SLASH, SLASH_X -> -.94 * sign;
             case CROSS, HEAVY_X_HAT, HEAVY_X -> -.41 * sign;
             case ORNATE_X -> -.28 * sign;
+            case ORNATE_X_ELLIPSE -> -.316 * sign;
+            case WITH_X -> -.16 * sign;
+            case CIRCLED_LARGE -> -.17 * sign;
+            case VERTICAL_SLASH, VERTICAL_SLASH_MUTED -> -.66 * sign;
+            case VERTICAL_SLASH_SMALL -> -.25 * sign;
+            case HORIZONTAL_SLASH_MUTED, WHITE_SLASH_MUTED, SQUARE_BLACK_WHITE -> -.93 * sign;
+            case UP_RIGHT_TRIANGLE -> sign > 0 ? -.43 : -.5;
+            case ROUND_DOWN_TRIANGLE -> -.312;
             case TI -> -.14;
             default -> 0;
         };
@@ -220,12 +265,26 @@ public enum Notehead {
         return switch (code) {
             case 0xe0e6 -> side < 0 ? .844 : .9;
             case 0xe0e7 -> side < 0 ? .852 : .872;
+            case 0xe0ab -> .676;
+            case 0xe0b4 -> .616;
+            case 0xe0da, 0xe0dc, 0xe0de -> .564;
+            case 0xe0e8 -> side < 0 ? .824 : .828;
+            case 0xe0e9 -> .808;
+            case 0xe0ea -> side < 0 ? .844 : .808;
+            case 0xe0eb -> side < 0 ? .864 : .828;
+            case 0xe0ec -> .912;
             case 0xe0ed -> side < 0 ? 1.14 : .62;
             case 0xe0ee, 0xe0ef, 0xe0f0 -> side < 0 ? 1 : .5;
             case 0xe0f1 -> side < 0 ? .62 : 1.14;
             case 0xe0f2, 0xe0f3, 0xe0f4 -> side > 0 ? 1 : .5;
             case 0xe0f9 -> side < 0 ? 1.04 : .5;
-            case 0xe101, 0xe102, 0xe103, 0xe106, 0xe10a, 0xe110, 0xe111 -> 1;
+            case 0xe100 -> side < 0 ? .996 : 1.004;
+            case 0xe101, 0xe102, 0xe103, 0xe104, 0xe106, 0xe10a, 0xe110, 0xe111, 0xe112, 0xe11a, 0xe11b -> 1;
+            case 0xe107 -> side < 0 ? 1.032 : 1.040;
+            case 0xe108, 0xe109 -> 1.036;
+            case 0xe116, 0xe117 -> 1.956;
+            case 0xe118, 0xe119 -> 1.840;
+            case 0xe11c, 0xe11d -> .748;
             case 0xe120, 0xe121, 0xe122, 0xe123 -> side < 0 ? 2.5 : .5;
             case 0xe124 -> side < 0 ? 1.14 : .62;
             case 0xe125, 0xe126, 0xe127, 0xe138, 0xe139 -> side < 0 ? 1 : .5;
@@ -351,6 +410,14 @@ public enum Notehead {
         // These compound clusters encode white/black before the component.
         if (name.startsWith("noteheadDiamondCluster") || name.startsWith("noteheadRectangularCluster"))
             return name.contains("Black") ? HeadType.FILLED : HeadType.HALF;
+        switch (name) {
+            case "noteheadDoubleWholeWithX": return HeadType.BREVE;
+            case "noteheadWholeWithX", "noteheadDiamondWhiteWide": return HeadType.WHOLE;
+            case "noteheadHalfWithX", "noteheadDiamondHalfWide", "noteheadRoundWhiteSlashedLarge",
+                 "noteheadRoundWhiteSlashed", "noteheadRoundWhiteDoubleSlashed": return HeadType.HALF;
+            case "noteheadVoidWithX", "noteheadDiamondBlackWide", "noteheadRoundBlackSlashedLarge",
+                 "noteheadRoundBlackSlashed", "noteheadRoundBlackDoubleSlashed": return HeadType.FILLED;
+        }
         String variant = name.replaceFirst("(?:Old|Large|[12])$", "");
         if (variant.endsWith("DoubleWhole")) return HeadType.BREVE;
         if (variant.endsWith("Whole")) return HeadType.WHOLE;
@@ -434,6 +501,24 @@ public enum Notehead {
             case "noteheadRoundWhiteWithDot" -> CIRCLE_DOT;
             case "noteheadNull" -> NONE;
             case "noteheadXOrnate" -> ORNATE_X;
+            case "noteheadXOrnateEllipse" -> ORNATE_X_ELLIPSE;
+            case "noteheadDoubleWholeWithX", "noteheadWholeWithX", "noteheadHalfWithX", "noteheadVoidWithX" -> WITH_X;
+            case "noteheadDiamondHalfWide", "noteheadDiamondBlackWide", "noteheadDiamondWhiteWide" -> WIDE_DIAMOND;
+            case "noteheadCircledBlackLarge", "noteheadCircledHalfLarge", "noteheadCircledWholeLarge",
+                 "noteheadCircledDoubleWholeLarge" -> CIRCLED_LARGE;
+            case "noteheadCircledXLarge" -> CIRCLED_X_LARGE;
+            case "noteheadSlashVerticalEnds" -> VERTICAL_SLASH;
+            case "noteheadSlashDiamondWhite" -> SLASH_DIAMOND;
+            case "noteheadSlashVerticalEndsSmall" -> VERTICAL_SLASH_SMALL;
+            case "noteheadSlashVerticalEndsMuted" -> VERTICAL_SLASH_MUTED;
+            case "noteheadSlashHorizontalEndsMuted" -> HORIZONTAL_SLASH_MUTED;
+            case "noteheadSlashWhiteMuted" -> WHITE_SLASH_MUTED;
+            case "noteheadRoundWhiteWithDotLarge" -> ROUND_DOT_LARGE;
+            case "noteheadRoundBlackSlashedLarge", "noteheadRoundWhiteSlashedLarge" -> ROUND_SLASH_LARGE;
+            case "noteheadRoundBlackSlashed", "noteheadRoundWhiteSlashed" -> ROUND_SLASH;
+            case "noteheadRoundBlackDoubleSlashed", "noteheadRoundWhiteDoubleSlashed" -> ROUND_DOUBLE_SLASH;
+            case "noteheadSquareBlackLarge" -> SQUARE_LARGE;
+            case "noteheadSquareBlackWhite" -> SQUARE_BLACK_WHITE;
             case "noteShapeKeystoneWhite", "noteShapeKeystoneBlack" -> KEYSTONE;
             case "noteShapeQuarterMoonWhite", "noteShapeQuarterMoonBlack" -> QUARTER_MOON;
             case "noteShapeIsoscelesTriangleWhite", "noteShapeIsoscelesTriangleBlack" -> ISOSCELES;

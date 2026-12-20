@@ -11,6 +11,7 @@ final class RhythmLayoutTest {
         beamGroups();
         tupletBreaks();
         octavesAndTuplets();
+        octaveScopes();
     }
 
     private static void nativeCrossBeams() throws Exception {
@@ -201,6 +202,87 @@ final class RhythmLayoutTest {
                 .map(Scene.TupletMark.class::cast).toList();
         check(layer.size() == 2 && layer.get(0).label().equals("5:4") && layer.get(1).label().equals("3:2")
                 && layer.get(1).y() - layer.get(0).y() > 2, "separate inner and outer brackets");
+    }
+
+    private static void octaveScopes() throws Exception {
+        String first = "<note><pitch><step>C</step><octave>6</octave></pitch><duration>1</duration>"
+                + "<voice>1</voice><type>quarter</type></note>";
+        String second = first.replace("<octave>6", "<octave>4").replace("<voice>1", "<voice>2");
+        String start = "<direction><direction-type><octave-shift type='down' number='1'/></direction-type>"
+                + "<voice>1</voice></direction>";
+        String stop = start.replace("type='down'", "type='stop'");
+        String other = start.replace("type='down'", "type='up' size='15'").replace("<voice>1", "<voice>2");
+        String endOther = other.replace("type='up'", "type='stop'");
+        var score = parse("<measure>" + start + first.repeat(3) + stop + first
+                + "<backup><duration>4</duration></backup>" + second + other + second.repeat(2) + endOther + second
+                + "</measure>");
+        var notes = score.staves().get(0).get(0).events();
+        check(notes.stream().filter(e -> e.voice().equals("1")).map(Event::step).toList()
+                .equals(java.util.List.of(35, 35, 35, 42)), "octave range retains its own voice");
+        check(notes.stream().filter(e -> e.voice().equals("2")).map(Event::step).toList()
+                .equals(java.util.List.of(28, 42, 42, 28)), "overlapping reused number resolves a separate voice");
+        var fragments = Scene.leaves(Layout.engrave(score, 100).ink()).filter(Scene.Ottava.class::isInstance)
+                .map(Scene.Ottava.class::cast).toList();
+        check(fragments.size() == 2 && fragments.stream().allMatch(Scene.Ottava::end)
+                && fragments.stream().anyMatch(Scene.Ottava::below)
+                && fragments.stream().anyMatch(o -> !o.below()), "independent printed octave ranges");
+
+        // A numbered voice scope adds to the staff-wide shift and ends independently.
+        String outer = start.replace("<voice>1</voice>", "");
+        String inner = start.replace("number='1'", "number='2' size='15'");
+        String innerEnd = inner.replace("type='down'", "type='stop'").replace("<voice>1</voice>", "");
+        var nested = parse("<measure>" + outer + first + inner + first + innerEnd + first
+                + outer.replace("type='down'", "type='stop'") + first + "</measure>");
+        check(nested.staves().get(0).get(0).events().stream().map(Event::step).toList()
+                .equals(java.util.List.of(35, 21, 35, 42)), "nested range restores underlying shift");
+
+        // A hidden octave line still changes the displayed pitch.
+        var hidden = parse("<measure>" + start.replace("<direction>", "<direction print-object='no'>")
+                + first + stop + first + "</measure>");
+        check(hidden.staves().get(0).get(0).events().stream().map(Event::step).toList()
+                .equals(java.util.List.of(35, 42)), "hidden octave shift retains pitch meaning");
+        check(Scene.leaves(Layout.engrave(hidden, 80).ink()).noneMatch(Scene.Ottava.class::isInstance),
+                "hidden octave shift has no printed fragment");
+
+        // Offsets address musical time, even when the direction appears after notes.
+        var delayed = parse("<measure>" + first + first
+                + start.replace("<voice>", "<offset>-2</offset><voice>") + stop + first + "</measure>");
+        check(delayed.staves().get(0).get(0).events().stream().map(Event::step).toList()
+                .equals(java.util.List.of(35, 35, 42)), "octave shift endpoints sorted by written time");
+        var styled = parse("<measure>" + start.replace("number='1'", "number='1' dash-length='9' space-length='7'"
+                + " font-size='15' relative-x='5' default-y='80'") + first.repeat(2) + stop + "</measure>");
+        var printed = Scene.leaves(Layout.engrave(styled, 80).ink()).filter(Scene.Ottava.class::isInstance)
+                .map(Scene.Ottava.class::cast).findFirst().orElseThrow();
+        double glyphSize = styled.paper().spaceMm() * OctaveGlyph.SIZE * 72 / 25.4;
+        check(Math.abs(printed.style().glyphScale() - 15 / glyphSize) < 1e-8 && printed.style().line().stroke().ink() == .9
+                && printed.style().line().stroke().gap() == .7, "authored MusicXML octave line style");
+
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note></Chord>";
+        String nativeOpen = "<museScore><Score><Staff><Measure><voice>";
+        String nativeClose = "</voice></Measure></Staff></Score></museScore>";
+        String openOne = "<Spanner type='Ottava'><Ottava><subtype>8va</subtype></Ottava>"
+                + "<next><location><fractions>1/2</fractions></location></next></Spanner>";
+        String openTwo = openOne.replace("8va", "15mb");
+        String close = "<Spanner type='Ottava'><prev><location><fractions>-1/2</fractions></location></prev></Spanner>";
+        var nativeOverlap = nativeScore(nativeOpen + openOne + chord + openTwo + chord
+                + close + chord + close + chord + nativeClose);
+        var nativeFragments = Scene.leaves(Layout.engrave(nativeOverlap, 100).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(nativeFragments.size() == 2 && nativeFragments.get(0).label().equals("8va")
+                && nativeFragments.get(1).label().equals("15mb")
+                && nativeFragments.get(0).endX() < nativeFragments.get(1).endX(),
+                "native octave brackets match reciprocal locations");
+        var legacyOverlap = nativeScore(nativeOpen + "<Ottava id='3'><subtype>8va</subtype></Ottava>" + chord
+                + "<Ottava id='4'><subtype>15mb</subtype></Ottava>" + chord + "<endSpanner id='3'/>" + chord
+                + "<endSpanner id='4'/>" + chord + nativeClose);
+        var legacyFragments = Scene.leaves(Layout.engrave(legacyOverlap, 100).ink())
+                .filter(Scene.Ottava.class::isInstance).map(Scene.Ottava.class::cast).toList();
+        check(legacyFragments.size() == 2 && legacyFragments.get(0).label().equals("8va")
+                && legacyFragments.get(1).label().equals("15mb"), "legacy octave ids match non-LIFO endpoints");
+        var hiddenNative = nativeScore(nativeOpen + openOne.replace("<Ottava>", "<Ottava><visible>0</visible>")
+                + chord.repeat(2) + close + chord + nativeClose);
+        check(Scene.leaves(Layout.engrave(hiddenNative, 100).ink()).noneMatch(Scene.Ottava.class::isInstance),
+                "native hidden octave scope has no printed fragment");
     }
 
     private static void octavesAndTuplets() throws Exception {

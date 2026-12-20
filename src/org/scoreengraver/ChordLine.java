@@ -6,7 +6,7 @@ import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
 
 /** Jazz inflections touch one chord; a glissando instead connects two attacks. */
-record ChordLine(boolean incoming, boolean upper, double length, SlideStyle style) {
+record ChordLine(boolean incoming, boolean upper, double length, SlideStyle style, int argb) {
     private static String mark(String name, String length, String line, boolean straight) {
         return "jazz/" + name + "/" + length + "/" + line + "/" + (straight ? "straight" : "curved");
     }
@@ -38,6 +38,8 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
     static ChordLine read(String value) {
         int start = value.indexOf(':') + 1;
         if (!value.startsWith("jazz/", start)) return null;
+        var appearance = MarkAppearance.read(value);
+        value = appearance.name();
         String[] fields = value.substring(start).split("/");
         if (fields.length != 5 && fields.length != 7) return null;
         boolean incoming = fields[1].equals("plop") || fields[1].equals("scoop");
@@ -60,7 +62,7 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
             var stroke = new StrokePattern(Double.parseDouble(fields[5]), Double.parseDouble(fields[6]), style.stroke().cap());
             style = new SlideStyle(line, "", shape, stroke);
         }
-        return new ChordLine(incoming, upper, length, style);
+        return new ChordLine(incoming, upper, length, style, appearance.argb());
     }
 
     double reserve(Chord chord) {
@@ -74,7 +76,7 @@ record ChordLine(boolean incoming, boolean upper, double length, SlideStyle styl
         double farX = nearX + (incoming ? -1 : 1) * length * size;
         double nearY = (upper ? high : low) + (upper ? -.23 : .23) * size;
         double farY = nearY + (upper ? -1 : 1) * Math.min(length, 1.65) * size;
-        ink.add(incoming ? new Slide(farX, farY, nearX, nearY, style) : new Slide(nearX, nearY, farX, farY, style));
+        ink.add(incoming ? new Slide(farX, farY, nearX, nearY, style, argb) : new Slide(nearX, nearY, farX, farY, style, argb));
     }
 
     static void draw(Drawing drawing, Slide slide) {

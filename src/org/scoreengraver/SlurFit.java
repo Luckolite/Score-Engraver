@@ -248,9 +248,26 @@ final class SlurFit {
     }
 
     private void glyph(Glyph g) {
-        if (g.x() > endX || g.x() + 4 < x) return;
         int code = g.code();
+        var profile = HeadContour.glyph(code);
         double y = sign * g.y();
+        if (profile != null) {
+            double radius = Notehead.protrusionRadius(code) * g.scale();
+            double center = g.x() + Notehead.radius(code) * g.scale();
+            double step = 2 * radius / HeadContour.BANDS;
+            double gap = .3 * g.scale();
+            for (int band = 0; band < HeadContour.BANDS; band++) {
+                double a = Math.max(x, center - radius + band * step);
+                double b = Math.min(endX, center - radius + (band + 1) * step);
+                if (a > b) continue;
+                double required = y + gap + profile.reach(sign, band) * g.verticalScale();
+                clear(a, required);
+                clear((a + b) / 2, required);
+                clear(b, required);
+            }
+            return;
+        }
+        if (g.x() > endX || g.x() + 4 < x) return;
         if (Notehead.radius(code) > 0) {
             double radius = Notehead.radius(code) * g.scale();
             // Keep the clearance proportional to the written note size.

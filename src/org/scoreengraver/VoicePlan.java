@@ -77,8 +77,14 @@ final class VoicePlan {
                         Event note = bar.events().get(a.index()), other = bar.events().get(b.index());
                         if (!note.visible() || !other.visible()) continue;
                         Placement here = note.style().placement(), there = other.style().placement();
-                        double distance = Math.abs((a.y() + here.headY()) - (b.y() + there.headY()));
-                        if (distance > .5) continue;
+                        double deltaY = (a.y() + here.headY()) - (b.y() + there.headY());
+                        double distance = Math.abs(deltaY);
+                        int movingCode = note.style().head().glyph(note.headValue(), chord.direction());
+                        int fixedCode = other.style().head().glyph(other.headValue(), prior.direction());
+                        double contourSpacing = HeadContour.separation(movingCode,
+                                note.headScale() * Notehead.opticalScaleForGlyph(movingCode), fixedCode,
+                                other.headScale() * Notehead.opticalScaleForGlyph(fixedCode), deltaY);
+                        if (distance > .5 && contourSpacing == 0) continue;
                         if (distance == 0 && a.accidental() != 0 && Chord.splitUnison(note, other))
                             separate.set(index);
                         double separation = a.offset() + here.headX() - (b.offset() + there.headX() + prior.shift());
@@ -95,7 +101,8 @@ final class VoicePlan {
                         }
                         boolean whole = !note.stemmedValue() || !other.stemmedValue();
                         boolean second = distance == .5 && here.headX() != there.headX();
-                        double width = whole ? 1.85 : second ? Chord.SECOND_GAP : 1.32;
+                        double width = distance > .5 ? contourSpacing
+                                : Math.max(contourSpacing, whole ? 1.85 : second ? Chord.SECOND_GAP : 1.32);
                         if (note.style().parentheses().left()) width += HeadParentheses.PAD * note.headScale();
                         if (other.style().parentheses().right()) width += HeadParentheses.PAD * other.headScale();
                         dx = Math.max(dx, width - separation);

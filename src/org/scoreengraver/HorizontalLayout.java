@@ -20,6 +20,7 @@ final class HorizontalLayout {
     private final Arpeggios arpeggios;
     private final double labelShift;
     private final double spacingExponent;
+    private final HorizontalStyle style;
     private final BitSet chordBars = new BitSet();
 
     HorizontalLayout(Score score, Paper paper, RestGroups rests, Arpeggios arpeggios, double labelShift) {
@@ -29,6 +30,7 @@ final class HorizontalLayout {
         this.arpeggios = arpeggios;
         this.labelShift = labelShift;
         spacingExponent = Math.log(score.spacingRatio()) / Math.log(2);
+        style = score.horizontalStyle();
     }
 
     List<Grid> measure() {
@@ -217,7 +219,7 @@ final class HorizontalLayout {
         });
         Map<Column, Double> pauses = null;
         var prefix = Signatures.Boundary.at(score, bar, false);
-        double stretch = 1, minimumWidth = 0, minimumScale = 0;
+        double stretch = 1, minimumWidth = style.minimumMeasureWidth(), minimumScale = 0;
         Break before = Break.AUTO;
         Time duration = Time.ZERO;
         for (int staff = 0; staff < score.staves().size(); staff++) {
@@ -225,8 +227,12 @@ final class HorizontalLayout {
             double size = Math.max(1, score.systemLayout().staffSize(staff, bar));
             if (measure.stretch() != 1) stretch = measure.stretch();
             before = before.combine(measure.before());
-            if (bar > 0 && measure.lines() != score.staves().get(staff).get(bar - 1).lines())
-                before = before.combine(Break.SYSTEM);
+            if (bar > 0) {
+                Bar prior = score.staves().get(staff).get(bar - 1);
+                if (measure.lines() != prior.lines() && !(measure.tab() && prior.tab())
+                        && !score.systemLayout().nativeProfile(staff, bar))
+                    before = before.combine(Break.SYSTEM);
+            }
             for (var change : measure.signatures().tailMap(Time.ZERO, false).entrySet()) {
                 Time time = change.getKey();
                 double ruleWidth = ruleWidths.containsKey(time) ? ruleWidths.get(time) + Barlines.INLINE_CLEARANCE : 0;
@@ -307,7 +313,7 @@ final class HorizontalLayout {
         }
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
-        double fixed = FIRST_ATTACK, rhythmic = 0, reserve = 0, graceReserve = 0, ledgerWeight = 0, spacingCredit = 0;
+        double fixed = style.initialAttack(FIRST_ATTACK), rhythmic = 0, reserve = 0, graceReserve = 0, ledgerWeight = 0, spacingCredit = 0;
         Column last = null;
         ColumnMetrics previous = null;
         for (var entry : columns.entrySet()) {
@@ -318,6 +324,7 @@ final class HorizontalLayout {
                 if (last.grace > 0) fixed += GRACE_GAP;
                 else {
                     double pulse = pulse(span);
+                    fixed += style.noteClearance(pulse);
                     double gap = Math.max(1.7, pulse);
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
@@ -435,12 +442,13 @@ final class HorizontalLayout {
                 underlay.build(offsets, width), minimumScale, spacingCredit);
     }
 
-    private static double fitUnderlay(List<Grid> grids, int first, int end, double scale,
+    private double fitUnderlay(List<Grid> grids, int first, int end, double scale,
                                       double header, List<LyricLayout> lanes, boolean apply, double share) {
         var cursor = new Underlay.Cursor(header, lanes);
         double padding = 0;
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
+            cursor.advance(frameWidth(i) + (i == first ? 0 : frameHeaderWidth(i)));
             if (grid.words == null) {
                 cursor.advance(grid.width.at(scale));
                 continue;
@@ -486,7 +494,7 @@ final class HorizontalLayout {
         var clefs = new ArrayList<ClefSpace>();
         for (int i = first + 1; i <= end; i++) {
             var boundary = i == end ? plan.trailer : grids.get(i).prefix;
-            if (boundary.clefSpace() <= 0) continue;
+            if (boundary.clefSpace() <= 0 || hasFrameBefore(i) || frameAfter(i, grids.size()) > 0) continue;
             var clef = clefSpace(grids.get(i - 1), i, boundary, i == end);
             if (clef == null) continue;
             allowance += clef.width;
@@ -558,7 +566,7 @@ final class HorizontalLayout {
 
     private double pulse(double quarters) {
         // Anchor the quarter note. Each doubling multiplies its gap by the score's spacing ratio.
-        return QUARTER_SPACE * Math.pow(quarters, spacingExponent);
+        return QUARTER_SPACE * Math.pow(quarters, spacingExponent) / style.density();
     }
 
     static Signatures inline(Bar bar, Time time) {
@@ -638,6 +646,30 @@ final class HorizontalLayout {
         return new ClefSpace(end - 1, width, grid.width, edges);
     }
 
+    boolean hasFrameBefore(int measure) { return !score.systemLayout().horizontalBefore(measure).isEmpty(); }
+
+    double frameWidth(int measure) {
+        return HorizontalFrame.span(score.systemLayout().horizontalBefore(measure));
+    }
+
+    boolean frameHeader(int measure) {
+        var frames = score.systemLayout().horizontalBefore(measure);
+        return !frames.isEmpty() && frames.get(frames.size() - 1).header();
+    }
+
+    double frameHeaderWidth(int measure) {
+        if (!frameHeader(measure)) return 0;
+        var header = new Signatures.Header(score, measure, null);
+        double width = 0;
+        for (int staff = 0; staff < score.staves().size(); staff++)
+            width = Math.max(width, header.width(staff) * score.systemLayout().staffSize(staff, measure));
+        return width + header.lateColumn();
+    }
+
+    private double frameAfter(int boundary, int measures) {
+        return HorizontalFrame.span(score.systemLayout().horizontalAfter(boundary, measures));
+    }
+
     private record Opening(double width, double adjustment) {}
 
     private Opening systemOpening(int first, Grid grid) {
@@ -715,7 +747,8 @@ final class HorizontalLayout {
             // its minimum clearance before allocating the label margin.
             Grid single = grids.get(first);
             double rules = Barlines.opening(score.form(), first) + Barlines.closing(score.form(), first + 1)
-                    + trailers[first + 1].before() + trailers[first + 1].after();
+                    + trailers[first + 1].before() + trailers[first + 1].after()
+                    + frameWidth(first) + frameAfter(first + 1, count);
             double margin = printable - labelShift - header - rules - single.width.fixed - single.width.reserve;
             double indent = Math.min(score.names().indent(first, printable - labelShift), Math.max(0, margin));
             if (score.names().above(first, Math.max(insets.left() - labelShift, indent))) indent = 0;
@@ -725,7 +758,7 @@ final class HorizontalLayout {
             // to read. Keep the longest readable prefix on its original system.
             // Leave ordinary automatic wrapping and indivisible bars alone.
             writtenColumns += single.offsets.size();
-            writtenMinimum += single.width.fixed + single.width.reserve;
+            writtenMinimum += single.width.fixed + single.width.reserve + frameWidth(first);
             boolean denseLine = (first == 0 ? writtenEnd < count : single.before.forced())
                     && writtenMinimum <= capacity && writtenColumns * MIN_ATTACK_SPACE > capacity;
             // A measure cannot split across lines. On a very narrow staff let chord names
@@ -749,8 +782,13 @@ final class HorizontalLayout {
                 if (i != first && next.before.forced()) break;
                 changedMeter |= next.prefix.time() > 0;
                 columns += next.offsets.size();
-                fixed += next.width.fixed + (i == first ? 0 : next.prefix.width())
+                double gap = frameWidth(i);
+                double headerAfterFrame = i == first ? 0 : frameHeaderWidth(i);
+                double prefixWidth = i == first ? 0 : frameHeader(i) ? headerAfterFrame : next.prefix.width();
+                fixed += next.width.fixed + gap + prefixWidth
                         + Barlines.opening(score.form(), i) + Barlines.closing(score.form(), i + 1);
+                if (underlay == null) leading += gap + headerAfterFrame;
+                else underlay.advance(gap + headerAfterFrame);
                 rhythmic += next.width.rhythmic;
                 spacingCredit += next.spacingCredit;
                 reserve += next.width.reserve;
@@ -773,7 +811,7 @@ final class HorizontalLayout {
                 int end = i + 1;
                 if (rests.interior(end)) continue;
                 var trailer = trailers[end];
-                double available = capacity - trailer.before() - trailer.after();
+                double available = capacity - trailer.before() - trailer.after() - frameAfter(end, count);
                 if (fixed >= available) continue;
                 double scale = (available - fixed) / rhythmic;
                 // Keep an authored final line under the same rules as earlier lines.

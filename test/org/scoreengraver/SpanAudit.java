@@ -46,6 +46,7 @@ public final class SpanAudit {
         }
         for (var staff : score.staves()) {
             var open = new HashMap<Key, ArrayDeque<Start>>();
+            var octaveKeys = new HashMap<OctaveSpan.Key, Key>();
             var signs = new java.util.HashSet<String>();
             var hiddenLines = new java.util.HashSet<String>();
             for (int row = 0; row < systems.size(); row++) {
@@ -126,11 +127,23 @@ public final class SpanAudit {
                             default -> null;
                         };
                         if (kind == null) continue;
-                        var key = new Key(kind, "", kind == Kind.OCTAVE ? "" : d.value(), null);
                         boolean start = d.mark() != Mark.STOP && d.mark() != Mark.OCTAVE_END;
                         // A stop at the next downbeat closes on the preceding system.
                         boolean atBreak = !start && i == system.first() && d.time().equals(Time.ZERO);
-                        record(open, expected, key, start, atBreak ? row - 1 : row, i, input);
+                        Key key;
+                        boolean visible = true;
+                        if (kind == Kind.OCTAVE) {
+                            var span = d.octaveSpan();
+                            key = new Key(kind, span.voice(), span.number(), null);
+                            if (start) {
+                                octaveKeys.put(span.key(), key);
+                                visible = span.printed();
+                            } else {
+                                var match = OctaveSpan.matching(octaveKeys, span.key());
+                                if (match != null) key = octaveKeys.remove(match);
+                            }
+                        } else key = new Key(kind, "", d.value(), null);
+                        record(open, expected, key, start, atBreak ? row - 1 : row, i, -1, input, visible);
                     }
                 }
             }

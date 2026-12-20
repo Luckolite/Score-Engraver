@@ -33,13 +33,20 @@ final class OctavePlacement {
                         ends.add(new Endpoint(bar, d));
             }
             ends.sort(Comparator.comparingInt(Endpoint::bar).thenComparing(e -> e.direction.time()));
-            for (int i = 1; i < ends.size(); i++) {
-                Endpoint start = ends.get(i - 1), stop = ends.get(i);
-                if (start.direction.mark() != Mark.OCTAVE || stop.direction.mark() != Mark.OCTAVE_END) continue;
-                int target = destination(staves, staff, start, stop);
+            var open = new HashMap<OctaveSpan.Key, Endpoint>();
+            for (Endpoint end : ends) {
+                var key = end.direction.octaveSpan().key();
+                if (end.direction.mark() == Mark.OCTAVE) {
+                    open.put(key, end);
+                    continue;
+                }
+                var matched = OctaveSpan.matching(open, key);
+                if (matched == null) continue;
+                Endpoint start = open.remove(matched);
+                int target = destination(staves, staff, start, end);
                 if (target < 0) continue;
                 transfer(bars, staves.get(target), start);
-                transfer(bars, staves.get(target), stop);
+                transfer(bars, staves.get(target), end);
             }
         }
     }
@@ -52,7 +59,7 @@ final class OctavePlacement {
             for (int i = start.bar; i <= stop.bar && i < bars.size(); i++) {
                 for (Event e : bars.get(i).events()) {
                     if (!e.visible() || e.step() == null || e.style().unpitched()
-                            || start.after(i, e.onset()) || !stop.after(i, e.onset())) continue;
+                            || !start.direction.octaveSpan().appliesTo(e.voice()) || start.after(i, e.onset()) || !stop.after(i, e.onset())) continue;
                     if (staff == source) return -1;
                     if (origins.getOrDefault(new Track(i, e.voice()), -1) == source) moved = true;
                     else local = true;
@@ -61,18 +68,33 @@ final class OctavePlacement {
             if (!moved) continue;
             // Mixed hands or another bracket make the intended staff ambiguous.
             if (local || destination >= 0 || stop.bar >= bars.size()) return -1;
-            int active = 0;
+            var active = new HashMap<OctaveSpan.Key, OctaveSpan>();
             for (int i = 0; i <= stop.bar; i++) {
-                for (Direction d : bars.get(i).directions()) {
-                    if (d.mark() != Mark.OCTAVE && d.mark() != Mark.OCTAVE_END) continue;
-                    if (start.after(i, d.time())) active += d.mark() == Mark.OCTAVE ? 1 : -1;
-                    else if (stop.after(i, d.time()) || i == stop.bar && d.time().equals(stop.direction.time())) return -1;
+                var directions = bars.get(i).directions().stream().filter(d -> d.octaveSpan() != null)
+                        .sorted(Comparator.comparing(Direction::time)).toList();
+                for (Direction d : directions) {
+                    OctaveSpan span = d.octaveSpan();
+                    if (!start.after(i, d.time())) {
+                        if (stop.after(i, d.time()) || i == stop.bar && d.time().equals(stop.direction.time())) {
+                            if (d.mark() == Mark.OCTAVE && overlaps(start.direction.octaveSpan(), span)) return -1;
+                        }
+                        continue;
+                    }
+                    if (d.mark() == Mark.OCTAVE) active.put(span.key(), span);
+                    else {
+                        var matched = OctaveSpan.matching(active, span.key());
+                        if (matched != null) active.remove(matched);
+                    }
                 }
             }
-            if (active != 0) return -1;
+            if (active.values().stream().anyMatch(span -> overlaps(start.direction.octaveSpan(), span))) return -1;
             destination = staff;
         }
         return destination;
+    }
+
+    private static boolean overlaps(OctaveSpan a, OctaveSpan b) {
+        return a.voice().isEmpty() || b.voice().isEmpty() || a.voice().equals(b.voice());
     }
 
     private static void transfer(List<Bar> from, List<Bar> to, Endpoint end) {

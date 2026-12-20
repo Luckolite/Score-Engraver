@@ -39,7 +39,7 @@ final class Harmony {
 
     record Defaults(DiagramReader.Defaults diagrams, boolean automatic, boolean minorLower, boolean bassLower,
                     boolean standardBelow, boolean romanBelow, boolean nashvilleBelow, HarmonyFonts fonts,
-                    HarmonyAlign align, ChordSpelling spelling, boolean allCaps) {
+                    HarmonyAlign align, ChordSpelling spelling, boolean allCaps, HarmonyPositions positions) {
         private static boolean placement(Element element, String name, boolean fallback) {
             return switch (text(element, name)) {
                 case "below", "1" -> true;
@@ -65,9 +65,9 @@ final class Harmony {
                         placement(style, "harmonyPlacement", false), placement(style, "romanNumeralPlacement", true),
                         placement(style, "nashvilleNumberPlacement", false), HarmonyFonts.read(style),
                         alignment(text(style, "chordSymPosition"), HarmonyAlign.CENTER), ChordSpelling.read(style),
-                        number(style, "allCapsNoteNames", 0) != 0);
+                        number(style, "allCapsNoteNames", 0) != 0, HarmonyPositions.read(style));
             return new Defaults(diagrams, true, false, false, false, true, false, HarmonyFonts.DEFAULT,
-                    HarmonyAlign.CENTER, ChordSpelling.STANDARD, false);
+                    HarmonyAlign.CENTER, ChordSpelling.STANDARD, false, HarmonyPositions.DEFAULT);
         }
     }
 
@@ -151,7 +151,7 @@ final class Harmony {
             if (bass >= -1) value += "/" + numeral(bass, fifths, true);
             directions.set(index, new Direction(original.time(), Mark.HARMONY, new StyledText(value), original.below(),
                     original.style(), original.eventIndex(), original.diagram(), null, null, original.stacks(),
-                    WedgeStyle.PLAIN, original.harmonyAlign()));
+                    WedgeStyle.PLAIN, original.harmonyAlign()).positioned(original.placement()));
         }
     }
 
@@ -194,7 +194,8 @@ final class Harmony {
         String value = pitch + name + (bass.isEmpty() ? "" : "/" + bass);
         TextStyle style = defaults.fonts().forItem(item);
         if (diagram != null) diagram = diagram.withChordStyle(style);
-        add(result, time, value, below, diagram, List.of(), style, defaults.align());
+        add(result, time, value, below, diagram, List.of(), style, defaults.align(),
+                diagram == null ? defaults.positions().forItem(item, below) : LabelPlacement.AUTO);
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
@@ -234,7 +235,8 @@ final class Harmony {
         if (diagram != null) diagram = diagram.withChordStyle(style);
         // A polychord remains a single label. Do not apply one group's alignment to the rest.
         add(result, time, groups.toString(), "below".equals(item.getAttribute("placement")), diagram, columns,
-                style, roots.size() == 1 ? align : HarmonyAlign.LEFT);
+                style, roots.size() == 1 ? align : HarmonyAlign.LEFT,
+                diagram == null ? LabelPlacement.musicXml(item) : LabelPlacement.AUTO);
     }
 
     private static String chord(List<Element> group, String pitchName, boolean roman,
@@ -375,14 +377,15 @@ final class Harmony {
 
     private static void add(List<Direction> result, Time time, String value, boolean below,
                             FretDiagram diagram, List<DegreeStack> columns) {
-        add(result, time, value, below, diagram, columns, HarmonyFonts.BASE, HarmonyAlign.CENTER);
+        add(result, time, value, below, diagram, columns, HarmonyFonts.BASE, HarmonyAlign.CENTER, LabelPlacement.AUTO);
     }
 
     private static void add(List<Direction> result, Time time, String value, boolean below,
-                            FretDiagram diagram, List<DegreeStack> columns, TextStyle style, HarmonyAlign align) {
+                            FretDiagram diagram, List<DegreeStack> columns, TextStyle style, HarmonyAlign align,
+                            LabelPlacement position) {
         if (!value.isBlank() || diagram != null)
             result.add(new Direction(time, Mark.HARMONY, new StyledText(value), below,
-                    style, -1, diagram, null, null, columns, WedgeStyle.PLAIN, align));
+                    style, -1, diagram, null, null, columns, WedgeStyle.PLAIN, align).positioned(position));
     }
 
     private static String quality(String kind) {

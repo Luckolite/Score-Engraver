@@ -34,7 +34,58 @@ public final class HarmonyTest {
         return runs;
     }
 
+    private static void authoredHarmonyPositions() throws Exception {
+        String nativeScore = """
+                <museScore version="4.70"><Score>%s<Staff id="1"><Measure><voice>
+                <Harmony>%s<harmonyInfo><root>14</root><name>7</name></harmonyInfo></Harmony>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String[] tags = {"", "<offset x='2' y='-3'/>",
+                "<placement>below</placement><offset x='2' y='4'/>",
+                "<harmonyType>2</harmonyType><offset x='2' y='-3'/>"};
+        double[] heights = {-2.5, -3, 8, -3};
+        for (int i = 0; i < tags.length; i++) {
+            Score score = MuseScore.read(Xml.parse(new ByteArrayInputStream(
+                    nativeScore.formatted("", tags[i]).getBytes(StandardCharsets.UTF_8))), null);
+            var scene = Layout.engrave(score, 100);
+            var label = chordLabel(scene);
+            var anchor = scene.anchors().get(0);
+            double width = HarmonyLayout.width(label.value(), label.stacks(), label.style());
+            if (Math.abs(label.y() - anchor.top() - heights[i]) > .001
+                    || Math.abs(label.x() + width / 2 - anchor.x() - (i == 0 ? 0 : 2)) > .001)
+                throw new AssertionError("Native chord baseline and authored offset survive the harmony transform");
+        }
+        String style = "<Style><chordSymbolAPosAbove x='1' y='-4'/></Style>";
+        var styled = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(
+                nativeScore.formatted(style, "").getBytes(StandardCharsets.UTF_8))), null), 100);
+        var label = chordLabel(styled);
+        var anchor = styled.anchors().get(0);
+        if (Math.abs(label.y() - anchor.top() + 4) > .001
+                || Math.abs(label.x() + HarmonyLayout.width(label.value(), label.stacks(), label.style()) / 2
+                - anchor.x() - 1) > .001)
+            throw new AssertionError("Native chord style supplies the default written position");
+
+        String xml = """
+                <score-partwise><part><measure><harmony default-x="%d" default-y="50" relative-x="5" relative-y="5">
+                <root><root-step>C</root-step></root><kind halign="center">dominant</kind></harmony>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure></part></score-partwise>
+                """;
+        var a = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.formatted(30).getBytes(StandardCharsets.UTF_8))), 100);
+        var b = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.formatted(50).getBytes(StandardCharsets.UTF_8))), 100);
+        if (Math.abs(chordLabel(a).y() - a.anchors().get(0).top() + 5.5) > .001
+                || Math.abs(chordLabel(b).x() - chordLabel(a).x() - 2) > .001)
+            throw new AssertionError("MusicXML chord placement combines default and relative coordinates");
+    }
+
+    private static Scene.Label chordLabel(Scene scene) {
+        return scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
+    }
+
     public static void main(String[] args) throws Exception {
+        authoredHarmonyPositions();
         String c = "<root><root-step>C</root-step></root>";
         String sharp = "<root><root-step>C</root-step><root-alter>1</root-alter></root>";
         var split = check("C♯m7/G♭", sharp + """

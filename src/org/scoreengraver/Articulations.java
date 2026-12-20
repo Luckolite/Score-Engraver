@@ -351,6 +351,10 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 double near = s.flank(chord) + .87 * chord.size();
                 double left = s.incoming() ? x - near - s.width * size : x + near;
                 double y = side < 0 ? high - .12 * size : low + (.12 + s.ascent) * size;
+                var placed = appearance.position();
+                double width = s.width * size;
+                left = placed.left(left, x, x + chord.left() - Chord.STANDARD_RADIUS * chord.size(), width, Align.LEFT);
+                y = placed.baseline(y, top, side > 0, s.ascent * size, s.descent * size);
                 ink.add(new Glyph(s.code, left, y, size, false, size, appearance.argb()));
                 signs.draw(ink, left + s.width * size / 2, y - s.ascent * size, y + s.descent * size);
                 continue;
@@ -358,7 +362,15 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             double scale = appearance.scale();
             s = s.scaled(scale);
             cross *= scale;
-            double ascent = s.ascent, descent = s.descent, glyphLeft = center - s.width / 2;
+            double ascent = s.ascent, descent = s.descent;
+            var placed = appearance.position();
+            double glyphLeft = center - s.width / 2;
+            if (!placed.equals(LabelPlacement.AUTO)) {
+                double requested = placed.left(glyphLeft, center, x + chord.left() - Chord.STANDARD_RADIUS * chord.size(),
+                        s.width, Align.LEFT);
+                center += requested - glyphLeft;
+                glyphLeft = requested;
+            }
             if (!signs.signs().isEmpty()) s = new Symbol(s.code, Math.max(s.width, signs.width()),
                     ascent + signs.depth(false), descent + signs.depth(true));
             double left = center - s.width / 2;
@@ -391,9 +403,18 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                     double radius = Notehead.radius(g.code());
                     boolean rest = g.rest(), duration = tablature && TabDurations.sign(g.code());
                     if (radius == 0 && !rest && !g.flag() && !duration) continue;
-                    double width = duration ? TabDurations.width(g.code()) : Math.max(1.4, 2 * radius);
-                    if (g.x() > left + s.width || g.x() + width * g.scale() < left) continue;
-                    obstacle = side * g.y() + (radius > 0 ? .5 * g.scale() : g.reach(side));
+                    var contour = HeadContour.glyph(g.code());
+                    if (contour != null) {
+                        double inkRadius = Notehead.protrusionRadius(g.code()) * g.scale();
+                        double headCenter = g.x() + radius * g.scale();
+                        if (headCenter - inkRadius > left + s.width || headCenter + inkRadius < left) continue;
+                        double from = (left - headCenter) / inkRadius, to = (left + s.width - headCenter) / inkRadius;
+                        obstacle = side * g.y() + contour.reach(side, from, to) * g.verticalScale();
+                    } else {
+                        double width = duration ? TabDurations.width(g.code()) : Math.max(1.4, 2 * radius);
+                        if (g.x() > left + s.width || g.x() + width * g.scale() < left) continue;
+                        obstacle = side * g.y() + (radius > 0 ? .5 * g.scale() : g.reach(side));
+                    }
                 } else continue;
                 edge = Math.max(edge, obstacle + (obstacle < staffEdge - .2 ? headGap : clearance));
             }
@@ -413,7 +434,14 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             }
             // A strong accent's point may face the note instead of away from it.
             boolean reflected = articulation && (side > 0) != inverted;
-            double y = side * (edge + ((side > 0) != reflected ? s.ascent : s.descent));
+            double originOffset = (side > 0) != reflected ? s.ascent : s.descent;
+            double y = side * (edge + originOffset);
+            if (!placed.equals(LabelPlacement.AUTO)) {
+                double requested = placed.baseline(y, top, side > 0, s.ascent, s.descent);
+                edge = Math.max(edge, side * requested - originOffset);
+                edge = clearMarks(ink, first, s, left, side, edge);
+                y = side * (edge + originOffset);
+            }
             if (s.code != 0) ink.add(new Glyph(s.code + (reflected ? 1 : 0), glyphLeft, y, scale, false, scale, appearance.argb()));
             if (cross != 0) ink.add(new Glyph(0xe59f, glyphLeft + cross, y, scale, false, scale, appearance.argb()));
             signs.draw(ink, center, y - ascent, y + descent);

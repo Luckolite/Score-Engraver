@@ -118,11 +118,76 @@ final class OrnamentTest {
             throw new AssertionError("Native standalone trill color or duplicate " + nativeTrill);
     }
 
+    private static void markPositions() throws Exception {
+        String note = """
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><articulations><accent placement="above" %s/></articulations></notations></note>
+                """;
+        var base = marks(engrave(note.formatted(""), 90)).get(0);
+        var shifted = marks(engrave(note.formatted("relative-x='8' relative-y='12'"), 90)).get(0);
+        if (Math.abs(shifted.x() - base.x() - .8) > 1e-9 || Math.abs(shifted.y() - base.y() + 1.2) > 1e-9)
+            throw new AssertionError("Authored relative articulation position " + base + " to " + shifted);
+        var absoluteScene = engrave(note.formatted("default-x='20' default-y='100'"), 90);
+        var absolute = marks(absoluteScene).get(0);
+        var anchor = absoluteScene.anchors().get(0);
+        if (Math.abs(absolute.y() - anchor.top() + 10) > 1e-9
+                || Math.abs(absolute.x() - anchor.headX() + Chord.STANDARD_RADIUS - 2) > 1e-9)
+            throw new AssertionError("Authored absolute articulation position " + absolute);
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Articulation><subtype>articAccentAbove</subtype><direction>up</direction>
+                <offset x=".8" y="-1.2"/></Articulation><Note><pitch>69</pitch></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeMark = marks(Layout.engrave(nativeScore, 90)).get(0);
+        if (Math.abs(nativeMark.x() - shifted.x()) > 1e-9 || Math.abs(nativeMark.y() - shifted.y()) > 1e-9)
+            throw new AssertionError("Native articulation offset " + nativeMark);
+    }
+
+    private static void auxiliaryPositionsAndSizes() throws Exception {
+        String note = """
+                <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><ornaments><%s/><accidental-mark %s>sharp</accidental-mark></ornaments></notations></note>
+                """;
+        for (String name : List.of("turn", "trill-mark")) {
+            var base = engrave(note.formatted(name, ""), 90);
+            var moved = engrave(note.formatted(name, "relative-x='8' relative-y='12'"), 90);
+            var first = Scene.leaves(base.ink()).filter(op -> op instanceof Glyph g && g.code() == 0xe262)
+                    .map(Glyph.class::cast).findFirst().orElseThrow();
+            var second = Scene.leaves(moved.ink()).filter(op -> op instanceof Glyph g && g.code() == 0xe262)
+                    .map(Glyph.class::cast).findFirst().orElseThrow();
+            int ornament = name.equals("turn") ? 0xe567 : 0xe566;
+            var parentFirst = Scene.leaves(base.ink()).filter(op -> op instanceof Glyph g && g.code() == ornament)
+                    .map(Glyph.class::cast).findFirst().orElseThrow();
+            var parentSecond = Scene.leaves(moved.ink()).filter(op -> op instanceof Glyph g && g.code() == ornament)
+                    .map(Glyph.class::cast).findFirst().orElseThrow();
+            if (Math.abs((second.x() - parentSecond.x()) - (first.x() - parentFirst.x()) - .8) > 1e-9
+                    || Math.abs((second.y() - parentSecond.y()) - (first.y() - parentFirst.y()) + 1.2) > 1e-9)
+                throw new AssertionError("Authored auxiliary offsets " + name + " " + first + " to " + second);
+        }
+        String xml = """
+                <score-partwise><defaults><appearance><note-size type="cue">60</note-size>
+                <note-size type="grace-cue">40</note-size><note-size type="large">140</note-size></appearance></defaults>
+                <part><measure>%s</measure></part></score-partwise>
+                """;
+        String notes = note.formatted("turn", "size='full'") + note.formatted("turn", "size='cue'")
+                + note.formatted("turn", "size='grace-cue'") + note.formatted("turn", "size='large'");
+        var sizes = Scene.leaves(Layout.engrave(MusicXml.read(input(xml.formatted(notes))), 100).ink())
+                .filter(op -> op instanceof Glyph g && g.code() == 0xe262).map(Glyph.class::cast).toList();
+        double[] expected = {1, .6, .4, 1.4};
+        if (sizes.size() != expected.length) throw new AssertionError("Auxiliary sign size count");
+        for (int i = 0; i < expected.length; i++)
+            if (Math.abs(sizes.get(i).scale() - expected[i]) > 1e-9)
+                throw new AssertionError("Auxiliary authored symbol size " + sizes);
+    }
+
     static void run() throws Exception {
         markColors();
         markSizes();
         markEnclosures();
         standaloneTrill();
+        markPositions();
+        auxiliaryPositionsAndSizes();
         String[] signs = {"shake", "schleifer", "haydn", "mordent long='yes'",
                 "inverted-mordent long='yes' approach='above'", "inverted-mordent long='yes' approach='below'",
                 "inverted-mordent long='yes' departure='above'", "inverted-mordent long='yes' departure='below'",

@@ -68,6 +68,18 @@ def staff_coordinates(item, x=0.0, y=0.0, scale=1.0):
         yield from staff_coordinates(child, x, y, scale)
 
 
+def merge_collinear_rules(lines):
+    """Treat separated sections of the same staff rule as one logical pitch grid."""
+    rows = []
+    for left, y, right, _ in sorted(lines, key=lambda line: line[1]):
+        if rows and abs(y - rows[-1][1]) < 1e-6:
+            rows[-1][0] = min(rows[-1][0], left)
+            rows[-1][2] = max(rows[-1][2], right)
+        else:
+            rows.append([left, y, right, y])
+    return rows
+
+
 def extract(path, reference, allow_empty=False, *, tops=None):
     musescore = False
     lines, heads, stems, ledgers = [], [], [], []
@@ -97,7 +109,7 @@ def extract(path, reference, allow_empty=False, *, tops=None):
             offset = float(item.get("data-head-radius", .85 if item.text == "\ue0a2" else .59))
             heads.append(Head(tx + factor * (float(item.attrib["x"]) + offset * scale),
                               ty + factor * float(item.attrib["y"]), factor * scale))
-    lines.sort(key=lambda line: line[1])
+    lines = merge_collinear_rules(lines)
     if allow_empty and not lines and not heads:
         return [], []
     if not lines or len(lines) % 5 or (not heads and not allow_empty):

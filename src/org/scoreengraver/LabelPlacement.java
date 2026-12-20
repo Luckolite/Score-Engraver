@@ -4,7 +4,11 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** Optional authored offsets for text labels, expressed in staff spaces. */
-public record LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical) {
+public record LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
+                             boolean staffBottom) {
+    public LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical) {
+        this(measureX, staffY, x, y, align, vertical, false);
+    }
     public enum Vertical { BASELINE, TOP, MIDDLE, BOTTOM }
 
     static final LabelPlacement AUTO = new LabelPlacement(null, null, 0, 0, null, Vertical.BASELINE);
@@ -25,11 +29,14 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
                 x == null ? 0 : x, y == null ? 0 : -y, align, vertical);
     }
 
-    static LabelPlacement nativeItem(Element item) {
+    static LabelPlacement nativeItem(Element item) { return nativeItem(item, ""); }
+
+    static LabelPlacement nativeItem(Element item, String inheritedAlignment) {
         var offset = children(item, "offset").stream().findFirst().orElse(null);
         double x = offset == null ? 0 : coordinate(offset, "x");
         double y = offset == null ? 0 : coordinate(offset, "y");
-        String[] alignment = text(item, "align").split(",");
+        String value = text(item, "align");
+        String[] alignment = (value.isBlank() ? inheritedAlignment : value).split(",");
         Scene.Align align = switch (alignment[0].strip()) {
             case "left" -> Scene.Align.LEFT;
             case "center" -> Scene.Align.CENTER;
@@ -68,13 +75,17 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
     }
 
     double baseline(double natural, double top, boolean below, double rise, double drop) {
+        return baseline(natural, top, 0, below, rise, drop);
+    }
+
+    double baseline(double natural, double top, double height, boolean below, double rise, double drop) {
         double inset = switch (vertical) {
             case TOP -> rise;
             case MIDDLE -> (rise - drop) / 2;
             case BOTTOM -> -drop;
             case BASELINE -> 0;
         };
-        double requested = (staffY == null ? natural : top + staffY + inset) + y;
+        double requested = (staffY == null ? natural : top + (staffBottom ? height : 0) + staffY + inset) + y;
         // Respect the authored position wherever the notation leaves space.
         return below ? Math.max(natural, requested) : Math.min(natural, requested);
     }

@@ -11,7 +11,13 @@ import java.util.Set;
 public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                     List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
                     double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout,
-                    Set<Integer> mensurstriche) {
+                    Set<Integer> mensurstriche, HorizontalStyle horizontalStyle) {
+    public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
+                 List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
+                 double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout, Set<Integer> mensurstriche) {
+        this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, visibility, spacingRatio,
+                lastSystemFillLimit, systemLayout, mensurstriche, HorizontalStyle.DEFAULT);
+    }
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                  List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
                  double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout) {
@@ -26,7 +32,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public Score withStaffVisibility(StaffVisibility policy) {
         if (policy == visibility) return this;
         return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
-                java.util.Objects.requireNonNull(policy), spacingRatio, lastSystemFillLimit, systemLayout, mensurstriche);
+                java.util.Objects.requireNonNull(policy), spacingRatio, lastSystemFillLimit, systemLayout, mensurstriche, horizontalStyle);
     }
 
     /** Override the occupied fraction below which the last system keeps natural spacing.
@@ -34,7 +40,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public Score withLastSystemFillLimit(double fraction) {
         if (fraction == lastSystemFillLimit) return this;
         return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
-                visibility, spacingRatio, fraction, systemLayout, mensurstriche);
+                visibility, spacingRatio, fraction, systemLayout, mensurstriche, horizontalStyle);
     }
 
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
@@ -106,6 +112,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public Score {
         java.util.Objects.requireNonNull(systemLayout);
+        java.util.Objects.requireNonNull(horizontalStyle);
         if (!(spacingRatio >= 1 && spacingRatio <= 2))
             throw new IllegalArgumentException("Spacing ratio must be between uniform and proportional");
         if (!(lastSystemFillLimit >= 0 && lastSystemFillLimit <= 1))
@@ -306,7 +313,15 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                             FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
-                            WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster, OctaveStyle octave) {
+                            WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
+                            OctaveStyle octave, OctaveSpan octaveSpan) {
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
+                         WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
+                         OctaveStyle octave) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, null);
+        }
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
                          WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster) {
@@ -316,7 +331,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         Direction withOctave(OctaveStyle appearance) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, appearance);
+                    wedge, harmonyAlign, placement, raster, appearance, octaveSpan);
+        }
+
+        Direction withOctaveSpan(OctaveSpan span) {
+            return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, span);
         }
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
@@ -358,6 +378,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (placement == null) placement = LabelPlacement.AUTO;
             if (wedge == null) wedge = WedgeStyle.PLAIN;
             if (mark == Mark.OCTAVE && octave == null) octave = OctaveStyle.standard(below, style.argb());
+            if ((mark == Mark.OCTAVE || mark == Mark.OCTAVE_END) && octaveSpan == null)
+                octaveSpan = OctaveSpan.standard(mark, content.value(), below);
             stacks = DegreeStack.checked(content.value(), stacks);
             if ((mark == Mark.IMAGE) != (raster != null))
                 throw new IllegalArgumentException("Expected image data only for image marks");
@@ -375,11 +397,11 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public String value() { return content.value(); }
         Direction attached(int index) {
             return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge,
-                    harmonyAlign, placement, raster, octave);
+                    harmonyAlign, placement, raster, octave, octaveSpan);
         }
         Direction positioned(LabelPlacement requested) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, requested, raster, octave);
+                    wedge, harmonyAlign, requested, raster, octave, octaveSpan);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);

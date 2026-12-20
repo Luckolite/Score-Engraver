@@ -61,7 +61,8 @@ public enum StaffVisibility {
     }
 
     static boolean silent(Score.Bar bar) {
-        if (bar.repeat() != null || !bar.directions().isEmpty() || !bar.tuplets().isEmpty() || bar.signatures().size() > 1) return false;
+        if (bar.repeat() != null || bar.directions().stream().anyMatch(d -> d.octaveSpan() == null || d.octaveSpan().printed())
+                || !bar.tuplets().isEmpty() || bar.signatures().size() > 1) return false;
         for (var note : bar.events()) {
             if (note.step() != null || !note.marks().isEmpty() || !note.style().lyrics().isEmpty()
                     || !note.style().endpoints().isEmpty()) return false;

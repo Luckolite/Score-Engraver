@@ -111,18 +111,20 @@ record TieFit(double top, double spacing, int lines) {
         // A written dot belongs inside the left attachment. Stop before
         // courtesy accidentals at the destination, including after a break.
         for (Ink op : line.obstacles()) {
-            if (!(op instanceof Glyph g) || g.x() > right) continue;
+            if (!(op instanceof Glyph g)) continue;
             // Wide heads can cover a standard tip. Moving the tip horizontally
             // keeps each tie at its own pitch instead of pushing the whole
             // stack past the outermost head.
             double radius = Notehead.radius(g.code()) * g.scale();
-            if (radius > .68) {
+            double bearing = Notehead.tieRadius(g.code()) * g.scale();
+            if (g.x() - (bearing - radius) > right) continue;
+            if (bearing > .68) {
                 double center = g.x() + radius;
                 if (from != null && Math.abs(center - from.headX()) < .001 && Math.abs(g.y() - start) < .001)
-                    x = Math.max(x, Math.min(center + radius + .08, right - .65));
+                    x = Math.max(x, Math.min(center + bearing + .08, right - .65));
                 if (to != null && Math.abs(center - to.headX()) < .001 && Math.abs(g.y() - end) < .001) {
                     wideArrival = from == null;
-                    right = Math.min(right, Math.max(x + .65, center - radius - .08));
+                    right = Math.min(right, Math.max(x + .65, center - bearing - .08));
                 }
             }
             if (g.x() + 1.5 < x) continue;

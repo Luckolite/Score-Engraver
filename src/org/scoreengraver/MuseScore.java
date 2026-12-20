@@ -53,6 +53,7 @@ final class MuseScore {
         var sources = children(score, "Staff");
         var spacers = new StaffSpacers.Reader();
         var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
+        var horizontalFrames = new java.util.HashMap<Integer, List<HorizontalFrame>>();
         var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
         var rules = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, StaffRules>>();
         double cueScale = spacing(styles, "smallNoteMag", .1, 2, NoteSize.DEFAULT_CUE);
@@ -62,6 +63,7 @@ final class MuseScore {
         for (Element s : children(styles, "Style")) smallStaff = decimal(s, "smallStaffMag", smallStaff);
         int division = number(score, "Division", 480);
         var changes = new IdentityHashMap<Element, InstrumentTrack>();
+        var nativeProfiles = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Boolean>>();
         // A change can follow the affected notes in file order (another voice or staff).
         // Only scan staves containing changes, using the regular rhythmic cursor.
         for (int i = 0; i < sources.size(); i++) {
@@ -98,26 +100,14 @@ final class MuseScore {
                 Clef defaultClef = initial.isEmpty() ? null : clef(initial);
                 boolean percussion = initial.startsWith("PERC");
                 for (var type : children(definition, "StaffType")) {
-                    state.headScheme = text(type, "noteheadScheme");
-                    state.track.staffSigns(number(type, "clef", 1) != 0,
-                            number(type, "keysig", 1) != 0, number(type, "timesig", 1) != 0);
-                    if (number(type, "invisible", 0) != 0)
-                        rules.computeIfAbsent(staves.size(), key -> new java.util.TreeMap<>()).put(0, StaffRules.NONE);
+                    state.staffType(type, styles);
+                    staffAppearance(type, staves.size(), 0, smallStaff, rules, sizes);
                     if (number(type, "barlines", 1) == 0) form.hideBarlines(staves.size());
-                    double mag = decimal(type, "mag", 1);
-                    if (number(type, "small", 0) != 0) mag *= smallStaff;
-                    if (mag > 0 && Double.isFinite(mag) && mag != 1)
-                        sizes.computeIfAbsent(staves.size(), key -> new java.util.TreeMap<>()).put(0, mag);
                     if ("tablature".equals(type.getAttribute("group"))) {
-                        state.staffLines = 6;
-                        state.track.tabStyle = TabStyle.nativeScore(type, styles);
-                        state.fingers = number(type, "showTabFingering", 0) != 0
-                                ? Fingering.Visibility.TAB : Fingering.Visibility.NONE;
                         if (defaultClef == null || !defaultClef.tablature()) defaultClef = clef("TAB");
                     } else if ("percussion".equals(type.getAttribute("group"))) {
                         percussion = true;
                     }
-                    state.staffLines = number(type, "lines", state.staffLines);
                 }
                 if (defaultClef != null) state.track.clef(Time.ZERO, defaultClef);
                 var part = (Element) definition.getParentNode();
@@ -131,6 +121,14 @@ final class MuseScore {
             List<Bar> bars = new ArrayList<>();
             for (Element measure : children(staff, null)) {
                 String tag = measure.getTagName();
+                if (tag.equals("HBox")) {
+                    if (staff == sources.get(0) && !text(measure, "visible").equals("0")) {
+                        var frame = HorizontalFrame.read(measure, styles, images, paper);
+                        horizontalFrames.computeIfAbsent(bars.size(), k -> new ArrayList<>()).add(frame);
+                        state.before = state.before.combine(frame.breakAfter());
+                    }
+                    continue;
+                }
                 if (tag.equals("VBox") || tag.equals("TBox")) {
                     if (staff == sources.get(0) && !text(measure, "visible").equals("0")) {
                         var frame = Credits.nativeFrame(measure, styles, state.before == Break.PAGE, images, paper);
@@ -147,6 +145,19 @@ final class MuseScore {
                     continue;
                 }
                 spacers.measure(staves.size(), bars.size(), measure);
+                for (Element change : children(measure, "StaffTypeChange"))
+                    for (Element type : children(change, "StaffType")) {
+                        String group = type.getAttribute("group");
+                        boolean wasTab = state.track.tablatureAt(Time.ZERO);
+                        state.staffType(type, styles);
+                        int staffId = staves.size(), barId = bars.size();
+                        nativeProfiles.computeIfAbsent(staffId, key -> new java.util.TreeMap<>()).put(barId,
+                                number(type, "barlines", 1) != 0);
+                        staffAppearance(type, staffId, barId, smallStaff, rules, sizes);
+                        if ("tablature".equals(group) && !wasTab) state.track.clef(Time.ZERO, clef("TAB"));
+                        else if (wasTab && !"tablature".equals(group))
+                            state.track.clef(Time.ZERO, "percussion".equals(group) ? Clef.percussion(false) : clef("G"));
+                    }
                 var parsed = state.bar(measure);
                 form.nativeMeasure(measure, bars.size(), staves.size(), parsed, state.inlineRules);
                 bars.add(parsed);
@@ -160,7 +171,7 @@ final class MuseScore {
         var staffVisibility = NativeStaffVisibility.read(definitions, root.getAttribute("version"), automaticVisibility);
         var layout = new SystemLayout(Map.of(), Map.of(), frames, staffVisibility.cutaways(staves), sizes, spacers.build(),
                 SystemLayout.OpeningRules.nativeScore(styles, legacy, definitions), lines, SlurStyle.nativeScore(styles, "slur"),
-                rules, SlurStyle.nativeScore(styles, "tie"), staffVisibility);
+                rules, SlurStyle.nativeScore(styles, "tie"), staffVisibility, nativeProfiles, horizontalFrames);
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size(), styles, legacy),
                 StaffGroups.nativeBarlines(definitions, staves.size()), paper,
                 form.nativeForm(staves, styles, legacy), Credits.nativeScore(score, layout.framesAt(0)),
@@ -168,7 +179,21 @@ final class MuseScore {
                 PartNames.nativeScore(score, styles, staves.size(), changes),
                 staffVisibility.rules().isEmpty() ? automaticVisibility : StaffVisibility.NATIVE,
                 spacing(styles, "measureSpacing", 1, 2, Score.DEFAULT_SPACING_RATIO),
-                spacing(styles, "lastSystemFillLimit", 0, 1, Score.DEFAULT_LAST_SYSTEM_FILL), layout);
+                spacing(styles, "lastSystemFillLimit", 0, 1, Score.DEFAULT_LAST_SYSTEM_FILL), layout,
+                java.util.Set.of(), HorizontalStyle.nativeScore(styles));
+    }
+
+    private static void staffAppearance(Element type, int staff, int bar, double smallStaff,
+                                        Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules,
+                                        Map<Integer, java.util.NavigableMap<Integer, Double>> sizes) {
+        boolean invisible = number(type, "invisible", 0) != 0;
+        if (invisible || rules.containsKey(staff))
+            rules.computeIfAbsent(staff, key -> new java.util.TreeMap<>()).put(bar,
+                    invisible ? StaffRules.NONE : StaffRules.DEFAULT);
+        double mag = decimal(type, "mag", 1);
+        if (number(type, "small", 0) != 0) mag *= smallStaff;
+        if (mag > 0 && Double.isFinite(mag) && (mag != 1 || sizes.containsKey(staff)))
+            sizes.computeIfAbsent(staff, key -> new java.util.TreeMap<>()).put(bar, mag);
     }
 
     private static double spacing(Element styles, String name, double min, double max, double fallback) {
@@ -223,6 +248,23 @@ final class MuseScore {
         final List<Form.InlineRule> inlineRules = new ArrayList<>();
         final List<Harmony.Nashville> numbers = new ArrayList<>();
         Break before = Break.AUTO;
+
+        void staffType(Element type, Element styles) {
+            headScheme = text(type, "noteheadScheme");
+            track.staffSigns(number(type, "clef", 1) != 0,
+                    number(type, "keysig", 1) != 0, number(type, "timesig", 1) != 0);
+            if ("tablature".equals(type.getAttribute("group"))) {
+                staffLines = 6;
+                track.tabStyle = TabStyle.nativeScore(type, styles);
+                fingers = number(type, "showTabFingering", 0) != 0
+                        ? Fingering.Visibility.TAB : Fingering.Visibility.NONE;
+            } else {
+                staffLines = 5;
+                track.tabStyle = TabStyle.STANDARD;
+                fingers = Fingering.Visibility.ALL;
+            }
+            staffLines = number(type, "lines", staffLines);
+        }
 
         Bar bar(Element measure) throws SAXException {
             inlineRules.clear();
@@ -404,12 +446,15 @@ final class MuseScore {
                 case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions, directionStyle);
                 case "Ottava" -> {
-                    ottavas.add(item.getAttribute("id"));
-                    Directions.nativeItem(item, cursor, directions, directionStyle);
+                    String id = item.getAttribute("id");
+                    ottavas.add(id);
+                    Directions.nativeOctave(item, cursor, directions, directionStyle, id, number(item, "visible", 1) != 0);
                 }
                 case "endSpanner" -> {
-                    if (ottavas.remove(item.getAttribute("id")))
-                        directions.add(new Direction(cursor, Mark.OCTAVE_END, "stop", false));
+                    String id = item.getAttribute("id");
+                    if (ottavas.remove(id))
+                        directions.add(new Direction(cursor, Mark.OCTAVE_END, "stop", false)
+                                .withOctaveSpan(new OctaveSpan(id, "", 0, true)));
                 }
                 case "Clef" -> {
                     track.showClef(cursor, number(item, "showCourtesyClef", 1) != 0);

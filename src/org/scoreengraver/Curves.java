@@ -199,7 +199,7 @@ final class Curves {
             }
             if (span.mark.kind().connectsHeads()) {
                 Slide slide = slide(line, from, to, item);
-                if (slide != null) ink.add(slide);
+                if (slide != null) ink.add(slide.withColor(span.mark.appearance().argb()));
                 continue;
             }
             Curve curve = switch (span.mark.kind()) {

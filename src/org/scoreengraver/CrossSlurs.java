@@ -168,7 +168,7 @@ final class CrossSlurs {
                 double start = a != null ? a.y() : line.top() + line.height() / 2;
                 var slide = Curves.slide(line, a, b, local.get(span.from.staff), local.get(span.to.staff),
                         start, rise, span.from.mark.slide());
-                if (slide != null) ink.add(slide);
+                if (slide != null) ink.add(slide.withColor(span.from.mark.appearance().argb()));
                 continue;
             }
             int direction = span.from.mark.direction();

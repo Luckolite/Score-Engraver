@@ -21,6 +21,15 @@ public record OctaveStyle(DirectionLine line, boolean visible, String start, Str
                 false, DirectionLine.End.NONE, end, .12, color), true, null, "");
     }
 
+    static OctaveStyle musicXml(Element item, boolean below, int color) {
+        var normal = standard(below, color);
+        var stroke = new StrokePattern(StrokePattern.length(item, "dash-length", StrokePattern.OCTAVE.ink()),
+                StrokePattern.length(item, "space-length", StrokePattern.OCTAVE.gap()), StrokePattern.Cap.BUTT);
+        var line = new DirectionLine(stroke, false, normal.line().start(), normal.line().end(), normal.line().width(), color);
+        double scale = MarkAppearance.fontScale(item, .8);
+        return new OctaveStyle(line, true, null, "", 0, scale);
+    }
+
     static OctaveStyle nativeItem(Element element, boolean below, DirectionLine.Defaults defaults, double scale) {
         DirectionLine base = defaults.line(element, below);
         double hook = decimal(element, "endHookHeight", below ? -Math.abs(defaults.height()) : Math.abs(defaults.height()));

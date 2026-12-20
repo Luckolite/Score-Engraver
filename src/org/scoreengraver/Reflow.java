@@ -32,6 +32,6 @@ public enum Reflow {
         }
         return new Score(staves, score.groups(), score.joinedBarlines(), score.paper(), score.form(), score.credits(),
                 score.numbering(), score.names(), score.visibility(), score.spacingRatio(), score.lastSystemFillLimit(),
-                score.systemLayout(), score.mensurstriche());
+                score.systemLayout(), score.mensurstriche(), score.horizontalStyle());
     }
 }

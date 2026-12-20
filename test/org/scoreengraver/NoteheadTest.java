@@ -20,6 +20,10 @@ final class NoteheadTest {
         namedHeads();
         shapeSchemes();
         smuflHeads();
+        contourClearance();
+        protrudingTieHeads();
+        specialHeadStemAnchors();
+        exceptionalVoiceSeparation();
         explicitSmuflVariants();
         headTypes();
         longValues();
@@ -164,10 +168,22 @@ final class NoteheadTest {
                 "noteheadCircledBlack", "noteheadLargeArrowUpBlack", "noteheadLargeArrowDownBlack",
                 "noteheadSlashedBlack1", "noteheadSlashedBlack2", "noteheadSlashHorizontalEnds",
                 "noteheadRoundWhiteWithDot", "noteheadHeavyX", "noteheadCircleSlash", "noteheadRoundBlack",
-                "noteheadRoundBlackLarge", "noteheadMoonBlack"};
+                "noteheadRoundBlackLarge", "noteheadMoonBlack",
+                "noteheadXOrnateEllipse", "noteheadDoubleWholeWithX", "noteheadWholeWithX", "noteheadHalfWithX",
+                "noteheadVoidWithX", "noteheadDiamondHalfWide", "noteheadDiamondBlackWide", "noteheadDiamondWhiteWide",
+                "noteheadCircledBlackLarge", "noteheadCircledHalfLarge", "noteheadCircledWholeLarge",
+                "noteheadCircledDoubleWholeLarge", "noteheadCircledXLarge", "noteheadSlashVerticalEnds",
+                "noteheadSlashDiamondWhite", "noteheadSlashVerticalEndsSmall", "noteheadSlashVerticalEndsMuted",
+                "noteheadSlashHorizontalEndsMuted", "noteheadSlashWhiteMuted", "noteheadRoundWhiteWithDotLarge",
+                "noteheadRoundBlackSlashedLarge", "noteheadRoundWhiteSlashedLarge", "noteheadRoundBlackSlashed",
+                "noteheadRoundWhiteSlashed", "noteheadSquareBlackLarge", "noteheadSquareBlackWhite",
+                "noteheadRoundBlackDoubleSlashed", "noteheadRoundWhiteDoubleSlashed"};
         int[] codes = {0xe0a9, 0xe0af, 0xe0b3, 0xe0b9, 0xe0be, 0xe0c7, 0xe0c0,
                 0xe0c2, 0xe0c9, 0xe0cd, 0xe0db, 0xe0e2, 0xe0e4, 0xe0f0, 0xe0f4,
-                0xe0cf, 0xe0d0, 0xe101, 0xe115, 0xe0f8, 0xe0f7, 0xe113, 0xe110, 0xe0cb};
+                0xe0cf, 0xe0d0, 0xe101, 0xe115, 0xe0f8, 0xe0f7, 0xe113, 0xe110, 0xe0cb,
+                0xe0ab, 0xe0b4, 0xe0b5, 0xe0b6, 0xe0b7, 0xe0da, 0xe0dc, 0xe0de,
+                0xe0e8, 0xe0e9, 0xe0ea, 0xe0eb, 0xe0ec, 0xe100, 0xe104, 0xe105, 0xe107,
+                0xe108, 0xe109, 0xe112, 0xe116, 0xe117, 0xe118, 0xe119, 0xe11a, 0xe11b, 0xe11c, 0xe11d};
         var note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
                 + "<type>quarter</type><notehead smufl='%s'>other</notehead></note>";
         for (int i = 0; i < names.length; i++) {
@@ -175,6 +191,128 @@ final class NoteheadTest {
             var glyphs = Scene.leaves(Layout.engrave(score, 90).ink()).filter(op -> op instanceof Glyph g
                     && Notehead.radius(g.code()) > 0).map(op -> ((Glyph) op).code()).toList();
             if (!glyphs.equals(List.of(codes[i]))) throw new AssertionError(names[i] + " " + glyphs);
+            var event = score.staves().get(0).get(0).events().get(0);
+            if (event.value() != 4 || !event.duration().equals(new Score.Time(1, 1)))
+                throw new AssertionError("An exact head glyph changed rhythm");
+        }
+        var silentHead = TestScores.parse("<measure>" + note.formatted("noteheadNull") + "</measure>");
+        if (Scene.leaves(Layout.engrave(silentHead, 90).ink()).anyMatch(op -> op instanceof Glyph g && Notehead.radius(g.code()) > 0))
+            throw new AssertionError("The explicit null head must omit notehead ink");
+        if (Notehead.ROUND_SLASH.inkRadius(4) < 1.8 || Notehead.verticalReach(0xe118, -1) < 1.8)
+            throw new AssertionError("Tall slash contour must extend beyond its round head");
+    }
+
+    private static void contourClearance() throws Exception {
+        for (String shape : List.of("noteheadRoundBlackSlashed", "noteheadRoundWhiteSlashed",
+                "noteheadRoundBlackSlashedLarge", "noteheadRoundWhiteSlashedLarge",
+                "noteheadSlashVerticalEnds", "noteheadSlashVerticalEndsMuted", "noteheadSlashHorizontalEndsMuted",
+                "noteheadSlashWhiteMuted", "noteheadSquareBlackWhite")) {
+            for (String side : List.of("above", "below")) {
+                int sign = side.equals("above") ? -1 : 1;
+                String stem = sign < 0 ? "down" : "up";
+                String outer = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                        + "<type>quarter</type><stem>" + stem + "</stem>";
+                String middle = "<note><pitch><step>C</step><octave>" + (sign < 0 ? "5" : "4") + "</octave></pitch>"
+                        + "<duration>1</duration><type>quarter</type><stem>" + stem
+                        + "</stem><notehead smufl='" + shape + "'>other</notehead>";
+                var slurred = Layout.engrave(TestScores.parse("<measure>" + outer + "<notations><slur type='start' placement='"
+                        + side + "'/></notations></note>" + middle + "</note>" + outer
+                        + "<notations><slur type='stop'/></notations></note></measure>"), 90);
+                var curve = Scene.leaves(slurred.ink()).filter(Scene.Curve.class::isInstance)
+                        .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+                var head = Scene.leaves(slurred.ink()).filter(op -> op instanceof Glyph g && Notehead.radius(g.code()) > 0)
+                        .map(Glyph.class::cast).toList().get(1);
+                var contour = HeadContour.glyph(head.code());
+                double center = head.x() + Notehead.radius(head.code()) * head.scale();
+                double radius = Notehead.protrusionRadius(head.code()) * head.scale();
+                double step = 2 * radius / HeadContour.BANDS;
+                for (int band = 0; band < HeadContour.BANDS; band++) {
+                    double x = center - radius + (band + .5) * step;
+                    if (x < curve.x() || x > curve.endX()) continue;
+                    if (sign * (curve.yAtX(x) - head.y()) < contour.reach(sign, band) * head.verticalScale() + .1)
+                        throw new AssertionError("Slur intersects extended head band " + shape + " " + side);
+                }
+                for (String name : List.of("accent", "staccato", "tenuto")) {
+                    var marked = Layout.engrave(TestScores.parse("<measure>" + middle + "<notations><articulations><"
+                            + name + " placement='" + side + "'/></articulations></notations></note></measure>"), 90);
+                    var glyphs = Scene.leaves(marked.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+                    head = glyphs.stream().filter(g -> Notehead.radius(g.code()) > 0).findFirst().orElseThrow();
+                    var mark = glyphs.stream().filter(g -> Articulations.symbol(g.code()) != null).findFirst().orElseThrow();
+                    var symbol = Articulations.symbol(mark.code());
+                    center = head.x() + Notehead.radius(head.code()) * head.scale();
+                    radius = Notehead.protrusionRadius(head.code()) * head.scale();
+                    double from = (mark.x() - center) / radius, to = (mark.x() + symbol.width() * mark.scale() - center) / radius;
+                    double depth = contour.reach(sign, from, to) * head.verticalScale();
+                    double inward = (sign < 0 ? symbol.descent() : symbol.ascent()) * mark.scale();
+                    if (sign * (mark.y() - head.y()) - inward < depth + .05)
+                        throw new AssertionError("Mark intersects extended head " + shape + " " + side + " " + name);
+                }
+            }
+        }
+    }
+
+    private static void protrudingTieHeads() throws Exception {
+        for (String shape : List.of("noteheadCircledBlackLarge", "noteheadCircledHalfLarge")) {
+            for (String side : List.of("above", "below")) {
+                String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration>"
+                        + "<type>quarter</type><notehead smufl='" + shape + "'>other</notehead>";
+                var scene = Layout.engrave(TestScores.parse("<measure>" + note + "<notations><tied type='start' placement='"
+                        + side + "'/></notations></note>" + note + "<notations><tied type='stop'/></notations></note></measure>"), 90);
+                var tie = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                        .findFirst().orElseThrow();
+                var heads = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && Notehead.radius(g.code()) > 0)
+                        .map(Glyph.class::cast).toList();
+                Glyph first = heads.get(0), second = heads.get(1);
+                double left = first.x() + (Notehead.radius(first.code()) + Notehead.tieRadius(first.code())) * first.scale();
+                double right = second.x() + (Notehead.radius(second.code()) - Notehead.tieRadius(second.code())) * second.scale();
+                if (tie.x() < left + .05 || tie.endX() > right - .05)
+                    throw new AssertionError("Tie tip intersects circled-head overhang " + shape + " " + side);
+            }
+        }
+    }
+
+    private static void specialHeadStemAnchors() throws Exception {
+        String[] names = {"noteheadTriangleUpRightWhite", "noteheadTriangleRoundDownBlack",
+                "noteheadSlashHorizontalEndsMuted", "noteheadSlashWhiteMuted", "noteheadSquareBlackWhite"};
+        double[] up = {-.43, -.312, -.93, -.93, -.93};
+        double[] down = {-.5, -.312, .93, .93, .93};
+        for (int i = 0; i < names.length; i++) {
+            for (String direction : List.of("up", "down")) {
+                var score = TestScores.parse("<measure><note><pitch><step>A</step><octave>4</octave></pitch>"
+                        + "<duration>1</duration><type>quarter</type><stem>" + direction + "</stem><notehead smufl='"
+                        + names[i] + "'>other</notehead></note></measure>");
+                var scene = Layout.engrave(score, 90);
+                var shaft = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                        .map(Scene.Line.class::cast).findFirst().orElseThrow();
+                double expected = direction.equals("up") ? up[i] : down[i];
+                if (Math.abs(shaft.y() - scene.anchors().get(0).y() - expected) > 1e-9)
+                    throw new AssertionError("Stem attachment " + names[i] + " " + direction);
+            }
+        }
+    }
+
+    private static void exceptionalVoiceSeparation() throws Exception {
+        for (String shape : List.of("noteheadRoundBlackSlashed", "noteheadRoundWhiteSlashedLarge",
+                "noteheadSquareBlackWhite", "noteheadCircledBlackLarge")) {
+            for (String pitch : List.of("E", "F", "G", "A")) {
+                String first = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                        + "<voice>1</voice><type>quarter</type><stem>up</stem><notehead smufl='" + shape + "'>other</notehead></note>";
+                String second = "<note><pitch><step>" + pitch + "</step><octave>4</octave></pitch><duration>1</duration>"
+                        + "<voice>2</voice><type>quarter</type><stem>down</stem></note>";
+                var scene = Layout.engrave(TestScores.parse("<measure>" + first + "<backup><duration>1</duration></backup>"
+                        + second + "</measure>"), 90);
+                var heads = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && Notehead.radius(g.code()) > 0)
+                        .map(Glyph.class::cast).sorted(java.util.Comparator.comparingDouble(g ->
+                                g.x() + Notehead.radius(g.code()) * g.scale())).toList();
+                var fixed = heads.get(0);
+                var moving = heads.get(1);
+                double separation = moving.x() + Notehead.radius(moving.code()) * moving.scale()
+                        - fixed.x() - Notehead.radius(fixed.code()) * fixed.scale();
+                double depth = HeadContour.separation(moving.code(), moving.scale(), fixed.code(), fixed.scale(),
+                        moving.y() - fixed.y());
+                if (separation + 1e-8 < depth)
+                    throw new AssertionError("Exceptional head overlap in simultaneous voices " + shape + " " + pitch);
+            }
         }
     }
 

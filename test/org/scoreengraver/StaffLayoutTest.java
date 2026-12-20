@@ -26,6 +26,8 @@ final class StaffLayoutTest {
         staffSizes();
         impliedStaffSizes();
         pitchedStaffLines();
+        nativeStaffProfiles();
+        nativeProfileBarlines();
     }
 
     private static void nativeEmptyStaffPolicies() throws Exception {
@@ -607,6 +609,74 @@ final class StaffLayoutTest {
         var fragments = phrased.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
         check(fragments.size() == 2 && fragments.get(0).endX() < fragments.get(1).x(),
                 "slur continues only over printed staff fragments");
+    }
+
+    private static void nativeStaffProfiles() throws Exception {
+        String opening = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="pitched"><lines>5</lines></StaffType><defaultClef>G</defaultClef>
+                </Staff></Part><Staff id="1">
+                """;
+        String end = "</Staff></Score></museScore>";
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>";
+        String measure = "<Measure>%s<voice>%s" + chord + "</voice></Measure>";
+        String profile = "<StaffTypeChange><StaffType group='pitched'>%s</StaffType></StaffTypeChange>";
+        String first = measure.formatted("", "");
+        String shape = profile.formatted("<lines>3</lines><noteheadScheme>shape-4</noteheadScheme>");
+        Score changed = nativeScore(opening + first + measure.formatted(shape, "") + end);
+        var scene = Layout.engrave(changed, 120);
+        var lines = scene.ink().stream().filter(i -> i instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).toList();
+        check(lines.size() == 8 && lines.get(4).endX() == lines.get(5).x()
+                && scene.anchors().get(0).top() == scene.anchors().get(1).top(), "native staff profile changes rules in one system");
+        check(changed.staves().get(0).get(0).events().get(0).style().head() == Notehead.NORMAL
+                && changed.staves().get(0).get(1).events().get(0).style().head() != Notehead.NORMAL,
+                "native staff type notehead scheme changes");
+        String hidden = profile.formatted("<invisible>1</invisible><clef>0</clef><keysig>0</keysig><timesig>0</timesig>");
+        String signs = """
+                <Clef><concertClefType>F</concertClefType><transposingClefType>F</transposingClefType></Clef>
+                <KeySig><concertKey>2</concertKey></KeySig><TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>
+                """;
+        String reset = profile.formatted("");
+        String authored = opening + first + measure.formatted(hidden, signs) + measure.formatted(reset, "") + end;
+        Score restored = nativeScore(authored);
+        var bars = restored.staves().get(0);
+        check(bars.get(1).opening().clef().hidden() && bars.get(1).opening().key().hidden()
+                && bars.get(1).opening().meter().hidden(), "profile hides the underlying written signatures");
+        check(bars.get(2).opening().clef().glyph() == 0xe062 && !bars.get(2).opening().clef().hidden()
+                && bars.get(2).opening().fifths() == 2 && !bars.get(2).opening().key().hidden()
+                && bars.get(2).opening().meter().beats() == 3 && !bars.get(2).opening().meter().hidden(),
+                "restoring the profile reveals the authored signatures and their intervening changes");
+        var rules = Layout.engrave(restored, 120).ink().stream().filter(i -> i instanceof Scene.Line l
+                && l.role() == Scene.LineRole.STAFF).map(Scene.Line.class::cast).toList();
+        check(rules.size() == 10 && rules.get(4).endX() < rules.get(5).x(), "invisible rule segment retains music");
+        var explicitlyHidden = nativeScore(authored.replace("<Clef>", "<Clef><visible>0</visible>"));
+        check(explicitlyHidden.staves().get(0).get(2).opening().clef().hidden(), "explicitly hidden clef remains hidden");
+    }
+
+    private static void nativeProfileBarlines() throws Exception {
+        String head = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="pitched"><barlines>%d</barlines></StaffType></Staff></Part><Staff id="1">
+                """;
+        String note = "<voice><Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord></voice>";
+        String profile = "<StaffTypeChange><StaffType group='pitched'><barlines>%d</barlines></StaffType></StaffTypeChange>";
+        for (int initial : List.of(0, 1)) {
+            String first = "<Measure>" + note + "</Measure>";
+            String second = "<Measure>" + profile.formatted(1 - initial) + note + "</Measure>";
+            String last = "<Measure>" + profile.formatted(initial) + note + "</Measure>";
+            String source = head.formatted(initial) + first + second + last + "</Staff></Score></museScore>";
+            Score score = nativeScore(source);
+            var scene = Layout.engrave(score, 120);
+            var rules = scene.ink().stream().filter(i -> i instanceof Scene.Line l && l.role() == Scene.LineRole.PLAIN
+                    && l.x() == l.endX() && Math.abs(l.endY() - l.y()) == 4).toList();
+            check(rules.size() == (initial == 0 ? 1 : 3), "native profile toggles each closing barline");
+            String repeated = head.formatted(initial) + first.replace("</Measure>", "<endRepeat>2</endRepeat></Measure>")
+                    + second.replace("<Measure>", "<Measure><startRepeat/>") + last + "</Staff></Score></museScore>";
+            var repeat = Layout.engrave(nativeScore(repeated), 120);
+            long dots = repeat.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe044).count();
+            check(dots == (initial == 0 ? 2 : 4), "opening repeat survives while prior profile suppresses its closing partner");
+        }
     }
 
     private static void pitchedStaffLines() throws Exception {

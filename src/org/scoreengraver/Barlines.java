@@ -15,6 +15,7 @@ final class Barlines {
     private final int first;
     private final double[] positions;
     private double[] splitRepeats;
+    private boolean[] frameBoundaries;
     private record TimedPosition(int bar, Score.Time time, double right) {}
     private final List<TimedPosition> timed = new java.util.ArrayList<>();
 
@@ -80,6 +81,18 @@ final class Barlines {
         positions[index] = x;
     }
 
+    void frameAt(int boundary, double opening) {
+        int index = boundary - first;
+        if (frameBoundaries == null) frameBoundaries = new boolean[positions.length];
+        if (splitRepeats == null) splitRepeats = new double[positions.length];
+        frameBoundaries[index] = true;
+        splitRepeats[index] = opening - positions[index];
+    }
+
+    private boolean frameBoundary(int index) {
+        return frameBoundaries != null && frameBoundaries[index];
+    }
+
     private double openingX(int index) {
         return positions[index] + (splitRepeats == null ? 0 : splitRepeats[index]);
     }
@@ -140,10 +153,11 @@ final class Barlines {
 
     private double dynamicStart(int bar, int staff, boolean below, Score score) {
         int join = below ? staff : staff - 1;
-        if (bar == first || !forward(bar - first) && form.hiddenBarlines().contains(join)
+        if (bar == first || !forward(bar - first) && hidden(score, join, bar - 1)
                 || (!score.joinedBarlines().contains(join) && !score.mensurstriche().contains(join)))
             return Double.NEGATIVE_INFINITY;
         int index = bar - first;
+        if (!forward(index) && frameBoundary(index)) return Double.NEGATIVE_INFINITY;
         if (forward(index)) {
             double start = openingX(index);
             boolean combined = shared(rule(index)) && start == positions[index];
@@ -162,6 +176,7 @@ final class Barlines {
         int index = boundary - first;
         Rule rule = local(index, staff);
         double x = axis(index, rule);
+        if (opening && frameBoundary(index) && !forward(index)) return openingX(index);
         if (forward(index)) {
             double start = openingX(index);
             if (shared(rule) && start == x) return x - strokes.heavy() / 2;
@@ -183,7 +198,7 @@ final class Barlines {
         return true;
     }
 
-    void draw(List<Ink> ink, double[] tops, double[] bottoms, Score score,
+    void draw(List<Ink> ink, double[] tops, Score score,
               java.util.BitSet occupied, StaffSections sections) {
         for (int i = 0; i < positions.length; i++) {
             double boundary = positions[i];
@@ -201,20 +216,21 @@ final class Barlines {
                 }
                 Rule rule = local == null ? common : local.getOrDefault(staff, common);
                 double x = local == null ? boundary : axis(i, rule);
-                double top = tops[staff], bottom = bottoms[staff];
+                double top = tops[staff], bottom = top + boundaryHeight(score, sections, staff, first + i);
                 int above = previous;
                 previous = staff;
                 // Keep explicit closing rules and repeat signs on the staves.
                 var between = score.mensurstriche();
                 if (!forward && rule.light() && rule != Rule.SHORT && rule != Rule.TICK && !between.isEmpty()) {
-                    if (connected(between, above, staff)) lightRule(ink, rule, x, bottoms[above], top);
+                    if (connected(between, above, staff)) lightRule(ink, rule, x, tops[above] + boundaryHeight(score, sections, above, first + i), top);
                     // Preserve a continuous rule within an adjacent multi-staff part.
                     if ((between.contains(staff - 1) || between.contains(staff))
                             && !score.joinedBarlines().contains(staff - 1)
                             && !score.joinedBarlines().contains(staff)) continue;
                 }
-                double start = connected(score.joinedBarlines(), above, staff) ? bottoms[above] : top;
-                boolean hidden = form.hiddenBarlines().contains(staff);
+                double start = connected(score.joinedBarlines(), above, staff)
+                        ? tops[above] + boundaryHeight(score, sections, above, first + i) : top;
+                boolean hidden = hidden(score, staff, boundaryMeasure(score, sections, staff, first + i));
                 double center = (top + bottom) / 2;
                 if (local != null) {
                     // With mixed rules the upper staff draws its own join down
@@ -230,7 +246,7 @@ final class Barlines {
                 if (forward || rule == Rule.BACKWARD) {
                     // An even-line staff has a space at its center. Skip the
                     // two bordering rules so neither dot lands on a line.
-                    var bar = score.staves().get(staff).get(first);
+                    var bar = boundaryBar(score, sections, staff, first + i);
                     double distance = bar.ruleSpacing() * score.systemLayout().staffSize(staff, first);
                     offset = bar.lines() % 2 == 0 ? distance : distance / 2;
                 }
@@ -251,10 +267,11 @@ final class Barlines {
                     dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), center, offset);
                     if (openingTip != Wing.NONE)
                         tips(ink, openingTip, axis, true, top, bottom, start == top, lastTip);
-                    if (!shared(rule)) continue;
+                    if (!shared(rule) && !frameBoundary(i)) continue;
                 }
                 // The upper staff owns the join down to this staff's top line.
-                if (above >= 0 && form.hiddenBarlines().contains(above)) start = top;
+                if (above >= 0 && hidden(score, above, boundaryMeasure(score, sections, above, first + i)))
+                    start = top;
                 if (hidden) {
                     if (start == top) continue;
                     bottom = top;
@@ -268,7 +285,24 @@ final class Barlines {
                 }
             }
         }
-        drawInline(ink, tops, bottoms, score, occupied, sections);
+        drawInline(ink, tops, score, occupied, sections);
+    }
+
+    private boolean hidden(Score score, int staff, int bar) {
+        return !score.systemLayout().barlinesVisible(staff, bar, !form.hiddenBarlines().contains(staff));
+    }
+
+    private static int boundaryMeasure(Score score, StaffSections sections, int staff, int boundary) {
+        int bar = sections.prints(staff, boundary - 1) ? boundary - 1 : boundary;
+        return Math.min(bar, score.staves().get(staff).size() - 1);
+    }
+
+    private static Score.Bar boundaryBar(Score score, StaffSections sections, int staff, int boundary) {
+        return score.staves().get(staff).get(boundaryMeasure(score, sections, staff, boundary));
+    }
+
+    private double boundaryHeight(Score score, StaffSections sections, int staff, int boundary) {
+        return boundaryBar(score, sections, staff, boundary).height() * score.systemLayout().staffSize(staff, first);
     }
 
     private void paintRule(List<Ink> ink, Rule rule, double x, double start, double top, double bottom, double unit) {
@@ -297,7 +331,7 @@ final class Barlines {
         }
     }
 
-    private void drawInline(List<Ink> ink, double[] tops, double[] bottoms, Score score,
+    private void drawInline(List<Ink> ink, double[] tops, Score score,
                             java.util.BitSet occupied, StaffSections sections) {
         for (var position : timed) {
             var authored = form.inlineRules().get(position.bar);
@@ -305,14 +339,15 @@ final class Barlines {
             for (var mark : authored) if (mark.time().equals(position.time)) rules.put(mark.staff(), mark);
             for (var entry : rules.entrySet()) {
                 int staff = entry.getKey();
-                if (!occupied.get(staff) || !sections.prints(staff, position.bar) || form.hiddenBarlines().contains(staff))
+                if (!occupied.get(staff) || !sections.prints(staff, position.bar) || hidden(score, staff, position.bar))
                     continue;
                 var mark = entry.getValue();
                 Rule rule = mark.rule();
-                double top = tops[staff], bottom = bottoms[staff], center = (top + bottom) / 2;
+                double top = tops[staff], bottom = top + score.staves().get(staff).get(position.bar).height()
+                        * score.systemLayout().staffSize(staff, position.bar), center = (top + bottom) / 2;
                 int below = occupied.nextSetBit(staff + 1);
                 if (below >= 0 && mark.sameRule(rules.get(below)) && sections.prints(below, position.bar)
-                        && !form.hiddenBarlines().contains(below) && connected(score.joinedBarlines(), staff, below)
+                        && !hidden(score, below, position.bar) && connected(score.joinedBarlines(), staff, below)
                         && rule != Rule.SHORT && rule != Rule.TICK) bottom = tops[below];
                 double unit = score.systemLayout().staffSize(staff, position.bar);
                 if (!mark.repeat()) {

@@ -17,7 +17,7 @@ final class Directions {
 
     static void musicXml(Element direction, Time cursor, Divisions divisions, List<Direction> result,
                          RasterSources.Resolver images) {
-        if ("no".equals(direction.getAttribute("print-object"))) return;
+        boolean visible = !"no".equals(direction.getAttribute("print-object"));
         Time time = divisions.at(direction, cursor);
         String placement = direction.getAttribute("placement");
         int first = result.size();
@@ -25,7 +25,8 @@ final class Directions {
             var items = children(type, null);
             for (int i = 0; i < items.size(); i++) {
                 Element item = items.get(i);
-                if ("no".equals(item.getAttribute("print-object"))) continue;
+                boolean printed = visible && !"no".equals(item.getAttribute("print-object"));
+                if (!printed && !item.getTagName().equals("octave-shift")) continue;
                 int start = result.size();
                 switch (item.getTagName()) {
                     case "percussion" -> Percussion.musicXml(item, time, result, placement);
@@ -64,18 +65,7 @@ final class Directions {
                             add(result, time, mark, Metronome.equation(rhythm), placement);
                         }
                     }
-                    case "octave-shift" -> {
-                        String typeName = item.getAttribute("type");
-                        if (typeName.equals("stop")) add(result, time, OCTAVE_END, "stop", placement);
-                        if (typeName.equals("up") || typeName.equals("down")) {
-                            boolean lower = typeName.equals("up");
-                            String size = item.getAttribute("size");
-                            if (size.isEmpty()) size = "8";
-                            String suffix = size.equals("8") ? lower ? "vb" : "va" : lower ? "mb" : "ma";
-                            result.add(new Direction(time, OCTAVE, size + suffix, lower,
-                                    TextStyle.standard(OCTAVE).withColor(NoteColors.color(item, NoteColors.BLACK))));
-                        }
-                    }
+                    case "octave-shift" -> octaveShift(direction, item, time, placement, printed, result);
                     case "pedal", "dashes", "bracket" -> ExtensionReader.musicXml(item, time, placement, result, first);
                     case "wedge" -> {
                         Mark mark = switch (item.getAttribute("type")) {
@@ -91,6 +81,31 @@ final class Directions {
                 if (result.size() > start) placeLabels(result, start, LabelPlacement.musicXml(item));
             }
         }
+    }
+
+    private static void octaveShift(Element direction, Element item, Time time,
+                                    String placement, boolean printed, List<Direction> result) {
+        String type = item.getAttribute("type");
+        String number = item.getAttribute("number"), voice = text(direction, "voice");
+        var position = LabelPlacement.musicXml(item);
+        if (type.equals("stop")) {
+            result.add(new Direction(time, OCTAVE_END, "stop", placement.equals("below"))
+                    .withOctaveSpan(new OctaveSpan(number, voice, 0, printed)).positioned(position));
+        } else if (type.equals("up") || type.equals("down")) {
+            boolean lower = type.equals("up");
+            String size = item.getAttribute("size");
+            if (size.isEmpty()) size = "8";
+            if (!size.equals("8") && !size.equals("15") && !size.equals("22")) return;
+            int amount = size.equals("15") ? 2 : size.equals("22") ? 3 : 1;
+            String suffix = size.equals("8") ? lower ? "vb" : "va" : lower ? "mb" : "ma";
+            var style = TextStyle.standard(OCTAVE).withColor(NoteColors.color(item, NoteColors.BLACK));
+            result.add(new Direction(time, OCTAVE, size + suffix, lower, style)
+                    .withOctave(OctaveStyle.musicXml(item, lower, style.argb()))
+                    .withOctaveSpan(new OctaveSpan(number, voice, lower ? amount : -amount, printed))
+                    .positioned(position));
+        }
+        // Continue endpoints indicate a written line break, which the pagination
+        // pass already handles without changing the active pitch displacement.
     }
 
     private static void placeLabels(List<Direction> result, int start, LabelPlacement position) {
@@ -258,11 +273,10 @@ final class Directions {
                     Direction hold = Fermata.nativeMark(item, subtype, placement, time);
                     if (!result.contains(hold)) result.add(hold);
                 } else if (subtype.equals("stringsOpenString"))
-                    result.add(new Direction(time, OPEN_STRING, "open", below(OPEN_STRING, placement),
-                            MarkAppearance.symbolStyle(item, OPEN_STRING, 1, true)));
+                    result.add(MarkAppearance.symbolDirection(time, OPEN_STRING, "open", below(OPEN_STRING, placement), item, 1, true));
                 else if (subtype.equals("stringsUpBow") || subtype.equals("stringsDownBow"))
-                    result.add(new Direction(time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow", below(BOW, placement),
-                            MarkAppearance.symbolStyle(item, BOW, 1, true)));
+                    result.add(MarkAppearance.symbolDirection(time, BOW, subtype.equals("stringsUpBow") ? "up-bow" : "down-bow",
+                            below(BOW, placement), item, 1, true));
                 else StringTechnique.nativeItem(item, time, result);
             }
             case "Dynamic" -> {
@@ -311,16 +325,7 @@ final class Directions {
                 var base = Enclosure.nativeItem(item, defaults.rehearsal);
                 addWords(result, time, REHEARSAL, NativeText.read(item, base), placement, base);
             }
-            case "Ottava" -> {
-                String label = text(item, "subtype");
-                if (label.matches("(8v|15m|22m)[ab]")) {
-                    boolean numbers = number(item, "numbersOnly", defaults.octaveNumbers ? 1 : 0) != 0;
-                    String display = numbers ? label.substring(0, label.length() - 2) : label;
-                    result.add(new Direction(time, OCTAVE, display, label.endsWith("b"),
-                            TextStyle.standard(OCTAVE).withColor(NoteColors.nativeColor(item, NoteColors.BLACK)))
-                            .withOctave(OctaveStyle.nativeItem(item, label.endsWith("b"), defaults.octaveLine, defaults.octaveScale)));
-                }
-            }
+            case "Ottava" -> nativeOctave(item, time, result, defaults, item.getAttribute("id"), true);
             case "Spanner" -> {
                 if ("Ottava".equals(item.getAttribute("type"))) {
                     if (has(item, "prev")) add(result, time, OCTAVE_END, "stop", placement);
@@ -330,6 +335,20 @@ final class Directions {
             }
         }
         if (result.size() > start) placeLabels(result, start, LabelPlacement.nativeItem(item));
+    }
+
+    static void nativeOctave(Element item, Time time, List<Direction> result, NativeStyle defaults,
+                             String number, boolean printed) {
+        String label = text(item, "subtype");
+        if (!label.matches("(8v|15m|22m)[ab]")) return;
+        boolean lower = label.endsWith("b");
+        boolean numbers = number(item, "numbersOnly", defaults.octaveNumbers ? 1 : 0) != 0;
+        String display = numbers ? label.substring(0, label.length() - 2) : label;
+        var span = OctaveSpan.standard(OCTAVE, label, lower);
+        result.add(new Direction(time, OCTAVE, display, lower,
+                TextStyle.standard(OCTAVE).withColor(NoteColors.nativeColor(item, NoteColors.BLACK)))
+                .withOctave(OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale))
+                .withOctaveSpan(new OctaveSpan(number, "", span.octaves(), printed)));
     }
 
     // Native HairPin spans share the same endpoint syntax for wedges and text lines.

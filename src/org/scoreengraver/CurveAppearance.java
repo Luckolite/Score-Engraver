@@ -2,7 +2,7 @@ package org.scoreengraver;
 
 import org.w3c.dom.Element;
 
-/** Authored visibility and color of a slur or tie. */
+/** Authored visibility and color of connecting notation. */
 public record CurveAppearance(boolean visible, int argb) {
     static final CurveAppearance DEFAULT = new CurveAppearance(true, NoteColors.BLACK);
 

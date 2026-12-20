@@ -99,7 +99,11 @@ abstract class Drawing {
                 if (t.argb() != NoteColors.BLACK) restore();
             } else if (op instanceof MultiRest r) multiRest(r);
             else if (op instanceof Arpeggio a) arpeggio(a);
-            else if (op instanceof Slide s) slide(s);
+            else if (op instanceof Slide s) {
+                if (s.argb() != NoteColors.BLACK) color(s.argb());
+                slide(s);
+                if (s.argb() != NoteColors.BLACK) restore();
+            }
             else if (op instanceof BendStroke b) BendLayout.draw(this, b);
             else if (op instanceof Line l) {
                 if (l.argb() != NoteColors.BLACK) color(l.argb());

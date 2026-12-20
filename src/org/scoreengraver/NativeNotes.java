@@ -161,13 +161,13 @@ final class NativeNotes {
                         String side = text(symbol, "placement");
                         if (side.isBlank()) side = text(symbol, "direction");
                         String mark = Articulations.explicit(text(symbol, "name"), side);
-                        if (mark != null) result.add(MarkAppearance.write(mark, NoteColors.nativeColor(symbol, NoteColors.BLACK)));
+                        if (mark != null) result.add(MarkAppearance.nativeMark(mark, symbol));
                     }
                 continue;
             }
             if (item.getTagName().equals("ChordLine") && visible(item)) {
                 String mark = ChordLine.nativeMark(item);
-                if (mark != null) result.add(mark);
+                if (mark != null) result.add(MarkAppearance.write(mark, NoteColors.nativeColor(item, NoteColors.BLACK)));
                 continue;
             }
             if (!item.getTagName().equals("Articulation") && !item.getTagName().equals("Ornament")) continue;
@@ -176,7 +176,7 @@ final class NativeNotes {
             // Native TAB uses the direction to orient the glyph, while its
             // articulation row stays above the staff unless placed explicitly.
             String side = tablature ? text(item, "placement") : text(item, "direction");
-            if (mark != null) result.add(MarkAppearance.write(Articulations.placed(mark, side), NoteColors.nativeColor(item, NoteColors.BLACK)));
+            if (mark != null) result.add(MarkAppearance.nativeMark(Articulations.placed(mark, side), item));
         }
         return result;
     }
