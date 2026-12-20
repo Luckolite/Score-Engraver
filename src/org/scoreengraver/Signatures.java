@@ -40,7 +40,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (prior != null && b.courtesy().clefAfterBarline() && !start.clef().hidden()
                 && !prior.clef().equals(start.clef())) {
             late = start.clef();
-            start = new Signature(prior.clef(), start.key(), start.meter());
+            start = new Signature(prior.clef(), start.key(), start.meter(), start.additional());
         }
         return new Signatures(prior, start, system, b.height(), b.tab(),
                 rules.repeatClef(), rules.repeatKey() || changedKey, late);
@@ -82,8 +82,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                     continue;
                 }
                 Signatures s = warning ? preview(bars, end) : opening(bars, end, false);
-                before = Math.max(before, s.clefWidth() * factor);
-                afterClef = Math.max(afterClef, s.lateWidth() * factor);
+                double early = s.earlyCues();
+                before = Math.max(before, (s.clefWidth() + early) * factor);
+                afterClef = Math.max(afterClef, (s.lateWidth() - early) * factor);
                 double leading = s.beforeBarline() ? s.naturalWidth() : 0;
                 if (leading > 0) naturals = Math.max(naturals, (leading + GAP) * factor);
                 keys = Math.max(keys, (s.keyWidth() - leading) * factor);
@@ -134,12 +135,19 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         private void draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor,
                           double late) {
             s.drawClef(ink, clef / factor, top);
+            if (!s.current.additional().isEmpty()) {
+                double x = clef / factor + s.clefWidth();
+                for (var cue : s.current.additional()) if (!cue.afterBarline()) {
+                    ink.add(cue.glyph(x, top));
+                    x += cue.width();
+                }
+            }
             if (s.beforeBarline()) {
                 s.drawNaturals(ink, (clef + clefSpace()) / factor + GAP / 2, top);
                 s.drawFifths(ink, key / factor, top);
             } else s.drawKey(ink, key / factor, top);
             s.drawMeter(ink, (key + keys) / factor, top);
-            s.drawLateClef(ink, late / factor, top);
+            s.drawLateClef(ink, late / factor, top, true);
         }
     }
 
@@ -182,7 +190,17 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return system ? CLEF_COLUMN : smallWidth(current.clef());
     }
 
-    double lateWidth() { return lateClef == null ? 0 : smallWidth(lateClef); }
+    private double earlyCues() {
+        double width = 0;
+        for (var cue : current.additional()) if (!cue.afterBarline()) width += cue.width();
+        return width;
+    }
+
+    double lateWidth() {
+        double width = lateClef == null ? 0 : smallWidth(lateClef);
+        for (var extra : current.additional()) width += extra.width();
+        return width;
+    }
 
     /** A hidden clef leaves the key and meter in their shared system columns. */
     static final class Header {
@@ -220,12 +238,12 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         void draw(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
             Signatures s = at(staff);
             s.drawHeader(ink, left, top, rule, multiple, hasClef, spacing);
-            s.drawLateClef(ink, late, top);
+            s.drawLateClef(ink, late, top, false);
         }
     }
 
     double width() {
-        if (!clef() && !meter() && !key() && lateClef == null) return 0;
+        if (!clef() && !meter() && !key() && lateClef == null && current.additional().isEmpty()) return 0;
         return clefWidth() + keyWidth() + meterWidth() + lateWidth() + GAP;
     }
 
@@ -268,10 +286,17 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return meter() ? MeterLayout.width(current.meter()) : 0;
     }
 
-    private void drawLateClef(List<Ink> ink, double left, double top) {
-        if (lateClef == null) return;
-        double y = tab ? top + height / 2 : top + 5 - lateClef.line();
-        ink.add(new Glyph(lateClef.glyph(), left + .25, y, lateClef.changeScale()));
+    private void drawLateClef(List<Ink> ink, double left, double top, boolean boundary) {
+        if (lateClef != null) {
+            double y = tab ? top + height / 2 : top + 5 - lateClef.line();
+            ink.add(new Glyph(lateClef.glyph(), left + .25, y, lateClef.changeScale()));
+            left += smallWidth(lateClef);
+        }
+        for (var extra : current.additional()) {
+            if (boundary && !extra.afterBarline()) continue;
+            ink.add(extra.glyph(left, top));
+            left += extra.width();
+        }
     }
 
     /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
@@ -310,6 +335,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         double x = left + clefWidth();
         drawKey(ink, system && clef() ? x - .16 : x, top);
         drawMeter(ink, x + keyWidth(), top);
+        if (!current.additional().isEmpty()) drawLateClef(ink, x + keyWidth() + meterWidth(), top, false);
     }
 
     private void drawClef(List<Ink> ink, double left, double top) {

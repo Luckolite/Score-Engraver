@@ -195,9 +195,10 @@ public final class Regression {
                     if (c.role() == Credits.Role.TITLE) check(bar == 0, "title outside first page");
                 }
                 if (op instanceof Scene.Diagram d) {
-                    double half = d.frame().halfWidth(d.name());
-                    check(d.x() >= half && d.x() + half <= scene.width() && d.top() >= 0
-                            && d.top() + d.frame().height(d.name()) <= scene.height(), "diagram outside page");
+                    var extent = d.frame().reach(d.name(), d.stacks());
+                    check(d.x() >= extent.left() && d.x() + extent.right() <= scene.width() && d.top() >= 0
+                            && d.top() + d.frame().height(d.name()) + 2 * DegreeStack.padding(d.stacks()) <= scene.height(),
+                            "diagram outside page");
                 }
                 if (op instanceof Scene.Arpeggio a)
                     check(a.x() > 0 && a.x() < scene.width() && a.top() >= 0 && a.bottom() <= scene.height()

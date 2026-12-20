@@ -23,8 +23,12 @@ final class Underlay {
     // line only the rhythmic part of a short interval should stretch.
     // Under compression, protect a free flag only when scaled spacing
     // would put it inside the next attack. Preserve longer duration ratios.
-    private record Gap(double planned, double pulse, double floor) {
+    private record Gap(double planned, double pulse, double floor, double bearing) {
+        Gap(double planned, double pulse, double floor) { this(planned, pulse, floor, 0); }
         double adjustment(double scale) {
+            // The sign is already counted in the fixed part of the grid.
+            // Reclaim only the space that the scaled beat can spare.
+            if (bearing > 0) return Math.max(floor, pulse * scale - bearing) - planned * scale;
             return scale <= 1 ? Math.max(0, floor - planned * scale)
                     : Math.max(planned, pulse * scale) - planned * scale;
         }
@@ -35,6 +39,10 @@ final class Underlay {
 
         void shortGap(Column column, double planned, double pulse) {
             if (pulse < planned) gaps.put(column, new Gap(planned, pulse, 0));
+        }
+
+        void accidentalGap(Column column, double planned, double pulse, double floor, double bearing) {
+            gaps.put(column, new Gap(planned, pulse, floor, bearing));
         }
 
         void flagGap(Column column, double planned, double minimum) {
@@ -59,9 +67,13 @@ final class Underlay {
                         new Mark(.5 * factor, Math.max(0, width - .5) * factor, false));
                 return;
             }
-            double half = direction.diagram() == null ? FiguredBass.halfWidth(direction.value())
-                    : direction.diagram().halfWidth(direction.value(), direction.stacks());
-            add(column, new Row(staff, null, direction.below()), half * factor, false);
+            var row = new Row(staff, null, direction.below());
+            if (direction.diagram() == null) {
+                add(column, row, FiguredBass.halfWidth(direction.value()) * factor, false);
+            } else {
+                var extent = direction.diagram().reach(direction.value(), direction.stacks());
+                add(column, row, new Mark(extent.left() * factor, extent.right() * factor, false));
+            }
         }
 
         private void add(Column column, Row row, double half, boolean extend) {
@@ -108,6 +120,13 @@ final class Underlay {
     private final Map<Column, Gap> gaps;
 
     boolean hasMarks() { return !marks.isEmpty(); }
+
+    // Bounds for the line solver when a gap can return space to the line.
+    double bearings() {
+        double sum = 0;
+        for (Gap gap : gaps.values()) sum += gap.bearing;
+        return sum;
+    }
 
     double expansionCredit() {
         double credit = 0;

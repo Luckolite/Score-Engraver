@@ -385,6 +385,10 @@ and `Svg.render(scene, font)`.
   single number but did not preserve the note symbols or separators.
 * SignatureTrack merges timed clef, key and meter changes across voices. Signatures
   reserves shared columns and draws cancellations and compact changes.
+  MusicXML clefs with `additional="yes"` appear locally and leave the
+  primary clef in effect. The display uses the sign's default line,
+  vertical placement and authored size, including grace-cue scaling.
+  A clef without a staff number applies to the first staff of its part.
   By default a new clef precedes an ordinary barline. The key and
   meter follow it, aligned across staves even when just one clef changes.
   Closing repeats precede these changes and opening repeats follow them.
@@ -585,6 +589,8 @@ and `Svg.render(scene, font)`.
   numbers in SVG and PDF. MuseScore diagrams inherit the score's
   `fretOrientation` unless a diagram specifies its own `orientation`.
   Horizontal grids place the nut on the left and keep labels upright.
+  The layout reserves each side of the board separately so a position
+  label uses space only on the side where it appears.
   Native diagrams preserve straight or arched barres, their width and the
   alignment of the chord name against the left, center or right of the grid.
   See [the four-chord example](../examples/frames.musicxml).
@@ -782,7 +788,9 @@ and `Svg.render(scene, font)`.
   On expanded lines, short tuplets and thirty-second notes follow the
   rhythmic ratio once the gap clears the noteheads. The minimum clearance
   stays fixed as the line stretches.
-  Accidentals and dots share part of the rhythmic gap. When the next
+  Accidentals and dots share part of the rhythmic gap. On an even run
+  with room for an accidental, the sign fits inside the beat. Narrow
+  gaps expand to protect the sign and the preceding head. When the next
   attack is more than a quarter note away, the gap absorbs more of the
   first dot, including at a barline.
   When another voice enters before the shortest note at the previous

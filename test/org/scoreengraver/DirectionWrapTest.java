@@ -8,6 +8,7 @@ final class DirectionWrapTest {
     static void run() throws Exception {
         customDynamics();
         dynamicSymbols();
+        framedDynamics();
         noteDynamics();
         staggeredCues();
         var marks = new Expressions();
@@ -194,5 +195,43 @@ final class DirectionWrapTest {
         require(directions.get(1).value().equals("dolce \ue540"));
         String svg = Svg.render(Layout.engrave(score, 90), new byte[0]);
         require(svg.contains("&#" + 0xe549 + ";") && svg.contains("&#" + 0xe540 + ";"));
+    }
+
+    private static void framedDynamics() throws Exception {
+        var score = TestScores.parse("""
+                <measure>
+                <direction><direction-type><dynamics enclosure="circle"><ff/></dynamics></direction-type></direction>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><dynamics placement="above" enclosure="diamond"><sf/><mp/></dynamics></notations></note>
+                <direction><direction-type><dynamics enclosure="none"><f/></dynamics></direction-type></direction>
+                <note><rest/><duration>1</duration><type>quarter</type></note>
+                </measure>""");
+        var signs = score.staves().get(0).get(0).directions();
+        require(signs.get(0).style().enclosure().shape() == Enclosure.Shape.CIRCLE);
+        require(signs.get(1).style().enclosure().shape() == Enclosure.Shape.DIAMOND);
+        require(!signs.get(2).style().enclosure().visible());
+        String svg = Svg.render(Layout.engrave(score, 90), new byte[0]);
+        require(svg.split("enclosure").length == 3);
+        for (var glyph : List.of(DynamicGlyph.FF, DynamicGlyph.SF, DynamicGlyph.MP, DynamicGlyph.F))
+            require(svg.contains("&#" + glyph.code + ";"));
+        var marks = new Expressions();
+        var ink = new ArrayList<Scene.Ink>();
+        marks.add(signs.get(0), 12);
+        marks.add(new Direction(Time.ZERO, Mark.CRESCENDO, "1", true), 12);
+        marks.add(new Direction(Time.ZERO, Mark.STOP, "1", true), 30);
+        marks.finish(ink, 0, 0, 45, 20, 4, 60);
+        var frame = signs.get(0).style().enclosure();
+        var box = DynamicGlyph.measure("ff").frame(frame);
+        require(box.width() == box.height() && box.width() > DynamicGlyph.FF.width());
+        require(ink.stream().anyMatch(op -> op instanceof Scene.Hairpin h
+                && h.x() > 12 + (box.width() + frame.stroke()) / 2));
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                <Dynamic><subtype>mp</subtype><frameType>1</frameType><framePadding>0.47</framePadding>
+                <frameWidth>0.15</frameWidth></Dynamic>
+                <Chord><durationType>quarter</durationType><Note><pitch>64</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>""");
+        var nativeFrame = nativeScore.staves().get(0).get(0).directions().get(0).style().enclosure();
+        require(nativeFrame.equals(new Enclosure(Enclosure.Shape.RECTANGLE, .47, .15, 0)));
     }
 }

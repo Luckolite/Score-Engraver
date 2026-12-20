@@ -62,7 +62,7 @@ public final class MusicXml {
                             if (count < 1 || count > 128) throw new SAXException("Invalid staff count");
                             while (group.size() < count) group.add(new Staff());
                             if (cursor.equals(Time.ZERO)) layout.staffDetails(e, group.get(0).bars.size(), result.size(), group.size());
-                            for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1, cursor);
+                            for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1, cursor, appearance);
                         }
                         case "backup", "forward" -> {
                             int sign = e.getTagName().equals("backup") ? -1 : 1;
@@ -162,7 +162,7 @@ public final class MusicXml {
         final List<Direction> directions = new ArrayList<>();
         final List<Event> events = new ArrayList<>();
 
-        void attributes(Element attributes, int index, Time time) {
+        void attributes(Element attributes, int index, Time time, NoteSize.Appearance appearance) {
             for (Element item : children(attributes, null)) {
                 String staff = item.getAttribute("number");
                 if (!staff.isEmpty() && Integer.parseInt(staff) != index) continue;
@@ -177,6 +177,8 @@ public final class MusicXml {
                     case "key" -> track.key(time, KeySignature.musicXml(item));
                     case "time" -> track.meter(time, MeterReader.musicXml(item, track.openingMeter()));
                     case "clef" -> {
+                        // Unlike a key or time signature, an unnumbered clef belongs to staff one.
+                        if (staff.isEmpty() && index != 1) continue;
                         String sign = text(item, "sign");
                         int defaultLine = switch (sign) {
                             case "F" -> 4;
@@ -184,6 +186,13 @@ public final class MusicXml {
                             case "TAB" -> 5;
                             default -> 2;
                         };
+                        if ("yes".equals(item.getAttribute("additional"))) {
+                            if (!"no".equals(item.getAttribute("print-object")) && !"none".equals(sign)) {
+                                Clef cue = Clef.of(sign, defaultLine, number(item, "clef-octave-change", 0));
+                                track.additional(time, AdditionalClef.musicXml(item, cue, appearance));
+                            }
+                            continue;
+                        }
                         Clef clef = Clef.of(sign, number(item, "line", defaultLine),
                                 number(item, "clef-octave-change", 0));
                         String print = item.getAttribute("print-object");

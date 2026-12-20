@@ -39,7 +39,8 @@ final class DiagramPainter {
         if (!number.isBlank()) {
             Type type = new Type(1.17, false, false);
             if (frame.horizontal()) pen.text(number, left + frame.fretCenter(1),
-                    frame.legend().right() ? top - .45 : bottom + 1.32, Align.CENTER, type, false);
+                    frame.legend().right() ? top - .45 - frame.extraRim() : bottom + 1.32 + frame.extraRim(),
+                    Align.CENTER, type, false);
             else if (frame.legend().right()) pen.text(number, right + .4, top + frame.fretCenter(1) + .36, Align.LEFT, type, false);
             else pen.text(number, left - .4, top + frame.fretCenter(1) + .36, Align.RIGHT, type, false);
         }

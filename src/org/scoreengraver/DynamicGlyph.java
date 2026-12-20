@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 
 /** SMuFL dynamics with rounded Bravura ink bounds in staff spaces, relative to the baseline. */
 enum DynamicGlyph {
@@ -111,4 +112,39 @@ enum DynamicGlyph {
     }
 
     double width() { return right - left; }
+
+    static final double GAP = .08;
+    record Metrics(double width, double ascent, double descent, double inset, boolean compound) {
+        TextFrame frame(Enclosure enclosure) {
+            return TextFrame.fit(enclosure, width, ascent + descent, (ascent - descent) / 2, 0, List.of());
+        }
+    }
+
+    static Metrics measure(String value) {
+        var glyph = DynamicGlyph.find(value);
+        boolean compound = glyph == null && value.length() > 1 && DynamicGlyph.code(value.charAt(0)) != null
+                && value.chars().allMatch(c -> DynamicGlyph.code(c) != null);
+        double width, ascent, descent, inset;
+        if (compound) {
+            width = ascent = descent = inset = 0;
+            for (int i = 0; i < value.length(); i++) {
+                var part = DynamicGlyph.code(value.charAt(i));
+                width += part.width() + (i == 0 ? 0 : GAP);
+                ascent = Math.max(ascent, part.ascent);
+                descent = Math.max(descent, part.descent);
+            }
+        } else if (glyph != null) {
+            width = glyph.width();
+            ascent = glyph.ascent;
+            descent = glyph.descent;
+            inset = -glyph.left;
+        } else {
+            var first = value.isEmpty() ? null : InstrumentDirection.glyph(value.charAt(0));
+            inset = first == null ? 0 : Math.max(0, -first.left()) * Metronome.SIZE / 4;
+            width = TextMetrics.ems(value) * 2.2 + InstrumentDirection.extraWidth(value, 2.2) + inset;
+            ascent = Math.max(1.65, Metronome.ascent(value));
+            descent = Math.max(.65, InstrumentDirection.descent(value));
+        }
+        return new Metrics(width, ascent, descent, inset, compound);
+    }
 }

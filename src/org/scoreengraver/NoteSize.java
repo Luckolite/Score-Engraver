@@ -24,9 +24,10 @@ public record NoteSize(double chord, double head) {
         return new NoteSize(scale, inner ? scale * cue : scale);
     }
 
-    record Appearance(NoteSize cue, NoteSize large) {
+    record Appearance(NoteSize cue, NoteSize large, double graceCue) {
         static Appearance read(Element root) {
             NoteSize cue = new NoteSize(DEFAULT_CUE, DEFAULT_CUE), large = NORMAL;
+            double graceCue = 0;
             for (Element defaults : children(root, "defaults"))
                 for (Element appearance : children(defaults, "appearance"))
                     for (Element item : children(appearance, "note-size")) {
@@ -40,9 +41,10 @@ public record NoteSize(double chord, double head) {
                         switch (item.getAttribute("type")) {
                             case "cue" -> cue = new NoteSize(scale, scale);
                             case "large" -> large = new NoteSize(scale, scale);
+                            case "grace-cue" -> graceCue = scale;
                         }
                     }
-            return new Appearance(cue, large);
+            return new Appearance(cue, large, graceCue > 0 ? graceCue : cue.chord() * DEFAULT_CUE);
         }
 
         NoteSize size(Element note) {

@@ -334,6 +334,24 @@ abstract class Drawing {
     }
 
     private void label(Label label) {
+        if (label.mark() == Score.Mark.DYNAMIC && label.style().enclosure().visible()) {
+            var metrics = DynamicGlyph.measure(label.value());
+            var box = metrics.frame(label.style().enclosure());
+            box.border(this, label);
+            double x = label.x() + (box.width() - metrics.width()) / 2;
+            if (metrics.compound()) {
+                for (int i = 0; i < label.value().length(); i++) {
+                    var part = DynamicGlyph.code(label.value().charAt(i));
+                    music(part.code, x - part.left, label.y(), 4);
+                    x += part.width() + DynamicGlyph.GAP;
+                }
+            } else {
+                var plain = new Label(label.mark(), label.content(), x + metrics.inset(), label.y(),
+                        label.style().withEnclosure(Enclosure.NONE));
+                labelLine(plain, plain.content(), plain.y());
+            }
+            return;
+        }
         if (label.mark() == Score.Mark.REHEARSAL || label.style().enclosure().visible()) {
             TextFrame.measure(label.content(), label.style()).draw(this, label);
             return;

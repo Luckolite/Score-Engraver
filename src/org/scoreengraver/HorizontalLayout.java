@@ -132,7 +132,7 @@ final class HorizontalLayout {
     private static final class ColumnMetrics {
         double before, after;
         Time release;
-        boolean dotted;
+        boolean dotted, accidental;
         private BitSet ledgers;
 
         // Each staff has two independent rows, one for each side.
@@ -267,6 +267,7 @@ final class HorizontalLayout {
                         if (head.y() >= 5 - measure.ruleInset()) metrics.ledger(2 * staff + 1);
                     }
                     if (note.printedDots() > 0) metrics.dotted = true;
+                    if (head.accidental() != 0) metrics.accidental = true;
                     if (!note.visible()) continue;
                     if (note.style().roll() != null) rolled.add(column);
                     if (metrics.reserveMarks(note, chord, measure.tab(), size)) slides.add(column);
@@ -340,6 +341,9 @@ final class HorizontalLayout {
                         spacingCredit += shared;
                     } else if (upFlags.contains(last.onset)) {
                         underlay.flagGap(current, natural, minimum);
+                    } else if (metrics.accidental && previous.after == 0 && span >= .25
+                            && !slides.contains(last) && metrics.before > 0) {
+                        underlay.accidentalGap(current, natural, ideal, minimum, metrics.before);
                     } else if (natural < 2.4 && previous.sharesLedger(metrics)) {
                         // Keep the weight within the scalable width in either mode.
                         ledgerWeight += Math.min(natural, LEDGER_BIAS * (natural - minimum));
@@ -454,6 +458,7 @@ final class HorizontalLayout {
             if (grid.words != null) {
                 fitColumns = true;
                 expansionCredit += grid.words.expansionCredit();
+                allowance += grid.words.bearings();
             }
             target += grid.width.fixed + grid.width.rhythmic * plan.scale;
             graceReserve += grid.width.graceReserve;

@@ -14,34 +14,19 @@ import static org.scoreengraver.Score.Mark.*;
 final class Expressions {
     static final double HEADER_PADDING = 2;
     private record Dynamic(double at, double left, double right, double baseline) {
-        private static final double GLYPH_GAP = .08;
-
         static Dynamic place(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
                              double left, double right, double top, double height) {
             Direction d = item.direction;
-            var glyph = DynamicGlyph.find(d.value());
-            boolean compound = glyph == null && d.value().length() > 1 && DynamicGlyph.code(d.value().charAt(0)) != null
-                    && d.value().chars().allMatch(c -> DynamicGlyph.code(c) != null);
-            double width, ascent, descent, inset;
-            if (compound) {
-                width = ascent = descent = inset = 0;
-                for (int i = 0; i < d.value().length(); i++) {
-                    var part = DynamicGlyph.code(d.value().charAt(i));
-                    width += part.width() + (i == 0 ? 0 : GLYPH_GAP);
-                    ascent = Math.max(ascent, part.ascent);
-                    descent = Math.max(descent, part.descent);
-                }
-            } else if (glyph != null) {
-                width = glyph.width();
-                ascent = glyph.ascent;
-                descent = glyph.descent;
-                inset = -glyph.left;
-            } else {
-                var first = d.value().isEmpty() ? null : InstrumentDirection.glyph(d.value().charAt(0));
-                inset = first == null ? 0 : Math.max(0, -first.left()) * Metronome.SIZE / 4;
-                width = TextMetrics.ems(d.value()) * 2.2 + InstrumentDirection.extraWidth(d.value(), 2.2) + inset;
-                ascent = Math.max(1.65, Metronome.ascent(d.value()));
-                descent = Math.max(.65, InstrumentDirection.descent(d.value()));
+            var metrics = DynamicGlyph.measure(d.value());
+            var frame = d.style().enclosure();
+            boolean compound = metrics.compound() && !frame.visible();
+            double width = metrics.width(), ascent = metrics.ascent(), descent = metrics.descent(), inset = metrics.inset();
+            if (frame.visible()) {
+                var box = metrics.frame(frame);
+                width = box.width() + frame.stroke();
+                ascent = box.ascent() + frame.stroke() / 2;
+                descent = box.height() - box.ascent() + frame.stroke() / 2;
+                inset = frame.stroke() / 2;
             }
             // Keep the onset for matching wedges, but inset the printed sign from a joined rule.
             double x = Math.max(left - 1, Math.min(right - width, Math.max(item.minimumX, item.x - width / 2)));
@@ -54,7 +39,7 @@ final class Expressions {
                 for (int i = 0; i < d.value().length(); i++) {
                     var part = DynamicGlyph.code(d.value().charAt(i));
                     ink.add(new Label(DYNAMIC, part.text, origin - part.left, y, d.style()));
-                    origin += part.width() + GLYPH_GAP;
+                    origin += part.width() + DynamicGlyph.GAP;
                 }
             } else ink.add(new Label(DYNAMIC, d.content(), x + inset, y, d.style()));
             rows.set(ranges.size());
@@ -224,16 +209,17 @@ final class Expressions {
                         continue;
                     }
                     if (d.diagram() != null) {
-                        double half = d.diagram().halfWidth(d.value(), d.stacks());
-                        double center = Math.max(left + half, Math.min(item.x, right - half));
-                        double limit = edge(ranges, center - half, center + half, d.below(), top, height);
+                        var extent = d.diagram().reach(d.value(), d.stacks());
+                        double center = Math.max(left + extent.left(), Math.min(item.x, right - extent.right()));
+                        double x1 = center - extent.left(), x2 = center + extent.right();
+                        double limit = edge(ranges, x1, x2, d.below(), top, height);
                         double size = d.diagram().height(d.value()) + 2 * DegreeStack.padding(d.stacks());
                         var gap = d.diagram().spacing();
                         double y = d.below()
                                 ? Math.max(top + height + gap.staff(), Math.max(limit, harmonyBottom) + gap.clearance())
                                 : Math.min(top - gap.staff(), Math.min(limit, harmonyTop) - gap.clearance()) - size;
                         ink.add(new Diagram(center, y, d.value(), d.diagram(), d.stacks()));
-                        ranges.add(new Range(center - half, center + half, y, y + size));
+                        ranges.add(new Range(x1, x2, y, y + size));
                         continue;
                     }
                     boolean framed = d.mark() == REHEARSAL || d.style().enclosure().visible();

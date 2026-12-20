@@ -90,23 +90,33 @@ final class Directions {
     // A single dynamics group can spell one sign in several parts, e.g. sf + mp.
     private static void dynamics(Element item, Time time, List<Direction> result, String placement) {
         var components = children(item, null);
+        if (components.isEmpty()) return;
+        var style = item.hasAttribute("enclosure") ? Enclosure.musicXml(item, false) : TextStyle.standard(DYNAMIC);
+        if (components.size() == 1) {
+            dynamic(result, time, dynamicText(components.get(0)), placement, style);
+            return;
+        }
         var value = new StringBuilder();
         var inline = new StringBuilder();
         for (Element symbol : components) {
-            String text = symbol.getTagName().equals("other-dynamics")
-                    ? DynamicGlyph.named(symbol.getAttribute("smufl"), symbol.getTextContent())
-                    : symbol.getTagName();
-            if (components.size() == 1) {
-                add(result, time, DYNAMIC, text, placement);
-                return;
-            }
+            String text = dynamicText(symbol);
             value.append(text);
             var glyph = DynamicGlyph.find(text);
             if (glyph == null) inline.append(text);
             else inline.appendCodePoint(glyph.code);
         }
         String combined = value.toString();
-        add(result, time, DYNAMIC, DynamicGlyph.find(combined) == null ? inline.toString() : combined, placement);
+        dynamic(result, time, DynamicGlyph.find(combined) == null ? inline.toString() : combined, placement, style);
+    }
+
+    private static String dynamicText(Element symbol) {
+        return symbol.getTagName().equals("other-dynamics")
+                ? DynamicGlyph.named(symbol.getAttribute("smufl"), symbol.getTextContent())
+                : symbol.getTagName();
+    }
+
+    private static void dynamic(List<Direction> out, Time time, String text, String placement, TextStyle style) {
+        if (!text.isBlank()) out.add(new Direction(time, DYNAMIC, text.strip(), below(DYNAMIC, placement), style));
     }
 
     static void note(Element note, Event event, List<Direction> result, int eventIndex) {
@@ -222,18 +232,19 @@ final class Directions {
             }
             case "Dynamic" -> {
                 String subtype = text(item, "subtype");
+                var style = TextStyle.standard(DYNAMIC);
+                if (has(item, "frameType")) style = Enclosure.nativeItem(item, style);
                 if (has(item, "text")) {
-                    var style = TextStyle.standard(DYNAMIC);
                     var words = NativeText.read(item, style);
                     if (!words.value().isEmpty()) {
                         var glyph = words.value().length() == 1 ? DynamicGlyph.code(words.value().charAt(0)) : null;
-                        if (glyph != null) add(result, time, DYNAMIC, glyph.text, placement);
+                        if (glyph != null) dynamic(result, time, glyph.text, placement, style);
                         else addWords(result, time, DYNAMIC, words, placement, style);
                         return;
                     }
                 }
                 if (!subtype.equals("other-dynamics") && !subtype.equals("other"))
-                    add(result, time, DYNAMIC, subtype, placement);
+                    dynamic(result, time, subtype, placement, style);
             }
             case "InstrumentChange" -> {
                 TextStyle base = TextStyle.standard(INSTRUMENT_CHANGE);

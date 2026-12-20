@@ -140,34 +140,65 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         return depth == 0 ? 0 : 1.2 + (depth - 1) * FINGER_STEP;
     }
 
-    private double sideBearing() {
-        if (!horizontal) {
-            if (legend.position.isBlank()) return Math.max(.45, Math.max(markerRadius(), geometry.dotDiameter / 2) + .1);
-            double width = legend.position.equals(Integer.toString(firstFret))
-                    ? legend.position.length() * .83 : TextMetrics.ems(legend.position) * 1.4;
-            return .65 + width;
+    record Reach(double left, double right) {}
+
+    // Reserve each edge independently: a position legend, a horizontal
+    // board's markers, or an aligned chord may project to just one side.
+    Reach reach(String name, List<DegreeStack> stacks) {
+        double half = gridWidth() / 2;
+        double left, right;
+        String position = legend.position;
+        if (horizontal) {
+            left = half + scale * Math.max(1, markerOffset() + markerRadius() + .12);
+            right = half + scale * Math.max(.45, fingerSpace());
+            if (!position.isBlank()) {
+                double number = scale * TextMetrics.ems(position) * .65;
+                double center = scale * fretCenter(1) - half;
+                left = Math.max(left, number - center);
+                right = Math.max(right, number + center);
+            }
+        } else {
+            left = right = half + scale * Math.max(.45, Math.max(markerRadius(), geometry.dotDiameter / 2) + .1);
+            if (!position.isBlank()) {
+                double width = position.equals(Integer.toString(firstFret))
+                        ? position.length() * .83 : TextMetrics.ems(position) * 1.4;
+                double labeled = half + scale * (.65 + width);
+                if (legend.right) right = Math.max(right, labeled);
+                else left = Math.max(left, labeled);
+            }
         }
-        double markers = Math.max(Math.max(1, fingerSpace()), markerOffset() + markerRadius() + .12);
-        double number = TextMetrics.ems(legend.position) * .6;
-        return Math.max(markers, number);
+        double width = HarmonyLayout.width(name, stacks);
+        double start = switch (legend.chordAlign) {
+            case LEFT -> -half;
+            case CENTER -> -width / 2;
+            case RIGHT -> half - width;
+        };
+        return new Reach(Math.max(left, -start), Math.max(right, start + width));
     }
 
-    double halfWidth(String name) { return halfWidth(name, List.of()); }
-    double halfWidth(String name, List<DegreeStack> stacks) {
-        double half = gridWidth() / 2;
-        double width = HarmonyLayout.width(name, stacks);
-        // An edge-aligned name can extend past the opposite end of the board.
-        double overhang = legend.chordAlign == Scene.Align.CENTER ? width / 2 : width - half;
-        return Math.max(half + sideBearing() * scale, overhang);
+    double halfWidth(String name) {
+        var reach = reach(name, List.of());
+        return Math.max(reach.left, reach.right);
     }
+
+    // On rotated boards, outer-string markers and stops project above
+    // and below the grid. Move any position label with the outer margin.
+    double extraRim() {
+        double stop = geometry.dotDiameter / 2;
+        if (!geometry.barreSlur && !barres.isEmpty()) stop *= Math.max(1, geometry.barreLineWidth);
+        return Math.max(0, Math.max(markerRadius() + .05, stop + .08) - .5);
+    }
+
     double gridTop(String name) {
-        double above = !horizontal ? markerOffset() + markerRadius() + .32 : legend.right && !legend.position.isBlank() ? 1.65 : .5;
+        double above = horizontal ? extraRim() + (legend.right && !legend.position.isBlank() ? 1.65 : .5)
+                : markerOffset() + markerRadius() + .32;
         if (name.isBlank()) return above * scale;
         double edge = horizontal ? .04 : topRule() / 2;
         return Math.max(2.5 + above * scale, HarmonyLayout.ASCENT + spacing.chord + edge * scale);
     }
     double height(String name) {
-        double below = horizontal ? (legend.right || legend.position.isBlank() ? .5 : 1.65) : Math.max(.15, fingerSpace());
+        double below = horizontal ? extraRim() + (legend.right || legend.position.isBlank() ? .5 : 1.65)
+                : Math.max(.15, fingerSpace());
         return gridTop(name) + gridHeight() + below * scale;
     }
 }

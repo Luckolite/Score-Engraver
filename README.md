@@ -93,8 +93,8 @@ See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader
 - **[Microtones](examples/microtones.musicxml)** — Print quarter tones, arrow accidentals, Turkish comma signs and Persian koron and sori.
 - **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
-- **[Phrasing and dynamics](examples/phrases.musicxml)** — Fit tapered slurs around notes and beams, [between voices](examples/voices.musicxml) or [across piano staves](examples/hands.musicxml). Preserve [dotted and dashed curves](examples/threads.musicxml) and authored curve shapes from [MuseScore](examples/manual-slur.mscx) or [MusicXML](examples/xml-slur-coordinates.musicxml). Carry ties, hairpins and octave lines across systems.
-- **[Clefs](examples/clef-registers.musicxml)** — Read octave and double-octave signs, French violin, baritone and sub-bass clefs.
+- **[Phrasing and dynamics](examples/phrases.musicxml)** — Fit tapered slurs around notes and beams, [between voices](examples/voices.musicxml) or [across piano staves](examples/hands.musicxml). Preserve [dotted and dashed curves](examples/threads.musicxml) and authored curve shapes from [MuseScore](examples/manual-slur.mscx) or [MusicXML](examples/xml-slur-coordinates.musicxml). Carry ties, hairpins and octave lines across systems. Keep enclosures around single and compound dynamic markings.
+- **[Clefs](examples/clef-registers.musicxml)** — Read octave and double-octave signs, French violin, baritone and sub-bass clefs. Print additional MusicXML clefs without changing the pitches that follow.
 - **[Key changes](examples/key-changes.musicxml)** — Place cancellation naturals before or after a new key or ahead of its barline. Combine sharps and flats in a [custom key](examples/custom-keys.musicxml).
 - **[Interchangeable meters](examples/dual-meters.musicxml)** — Set two signatures side by side, in brackets or parentheses, or with an equals sign, hyphen or slash.
 - **[Direction brackets](examples/bracket-lines.musicxml)** — Carry overlapping instructions across systems with hooks, arrows and solid, dotted, dashed or wavy lines.
@@ -173,8 +173,8 @@ At default settings, three scores needed extra page turns. Combining [staff fitt
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
-| MuseScore horizontal placement | 0.2104% mean absolute difference, 0.1335% median | Measured as a fraction of staff width across 133,481 matched noteheads |
-| MuseScore staff placement | 0.615 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
+| MuseScore horizontal placement | 0.2025% mean absolute difference, 0.1297% median | Measured as a fraction of staff width across 133,481 matched noteheads |
+| MuseScore staff placement | 0.616 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
 Four scores differ in overall symbol counts. MuseScore added line breaks in two,
@@ -188,7 +188,7 @@ All 158 files with comparable staff rows matched every notehead by row,
 written height and size class. Page turns also matched in 148 files.
 In a six-page piano score with changing meters, all 27 systems and page
 turns matched. The median horizontal difference across its 1,651 noteheads
-was 0.62% of the staff width. The largest difference was 4.85%.
+was 0.60% of the staff width. The largest difference was 4.55%.
 
 The ten remaining page-turn differences cover five pairs of editions. Two
 files have automatic turns throughout. The other eight retain all written

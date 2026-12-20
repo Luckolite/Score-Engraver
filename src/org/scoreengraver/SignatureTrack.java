@@ -12,6 +12,12 @@ final class SignatureTrack {
         Meter meter;
         boolean showClef = true, showKey = true, showMeter = true;
         boolean afterBarline;
+        List<AdditionalClef> additional = List.of();
+
+        List<AdditionalClef> cues() {
+            if (additional.isEmpty()) additional = new java.util.ArrayList<>();
+            return additional;
+        }
 
 
         Signature apply(Signature old) {
@@ -28,6 +34,9 @@ final class SignatureTrack {
     double clefScale = Clef.DEFAULT_CHANGE_SCALE;
     Courtesy defaults = Courtesy.ALL;
     private Courtesy carried = Courtesy.ALL;
+    private List<AdditionalClef> closingClefs = List.of();
+
+    void additional(Time time, AdditionalClef clef) { change(time).cues().add(clef); }
 
     // StaffType controls every occurrence, including implicit opening signs.
     private boolean printClef = true, printKey = true, printMeter = true;
@@ -87,6 +96,10 @@ final class SignatureTrack {
             Time stop = event.onset().plus(event.duration());
             if (stop.compareTo(end) > 0) end = stop;
         }
+        if (!closingClefs.isEmpty()) {
+            change(Time.ZERO).cues().addAll(0, closingClefs);
+            closingClefs = List.of();
+        }
         Courtesy opening = carried;
         carried = Courtesy.ALL;
         for (var entry : pending.entrySet()) {
@@ -104,8 +117,10 @@ final class SignatureTrack {
             }
             Signature next = change.apply(current);
             // A clef at the closing barline belongs to the next measure.
-            if (!next.equals(current) && !closing)
-                result.put(entry.getKey(), next);
+            if (!change.additional.isEmpty()) {
+                if (closing) closingClefs = change.additional;
+                else result.put(entry.getKey(), new Signature(next.clef(), next.key(), next.meter(), change.additional));
+            } else if (!next.equals(current) && !closing) result.put(entry.getKey(), next);
             current = next;
         }
         pending.clear();

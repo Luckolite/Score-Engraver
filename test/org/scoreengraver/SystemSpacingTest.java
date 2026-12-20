@@ -194,13 +194,19 @@ final class SystemSpacingTest {
         String sharp = plainNote.replace("<step>G</step>", "<step>A</step><alter>1</alter>");
         var marked = parse("<measure>" + plainNote + sharp + plainNote.repeat(2) + "</measure>")
                 .withLastSystemFillLimit(0);
-        var attacks = Layout.engrave(marked, 40).anchors();
+        var attacks = Layout.engrave(marked, 34).anchors();
         double signedGap = attacks.get(1).x() - attacks.get(0).x();
         double clearGap = attacks.get(2).x() - attacks.get(1).x();
         check(signedGap > clearGap && signedGap < clearGap + 1.4,
                 "sharp shares space with rhythm without losing clearance");
         check(Math.abs(attacks.get(3).x() - attacks.get(2).x() - clearGap) < 1e-6,
                 "ordinary beats remain even after accidental");
+        for (int width : new int[]{40, 50, 60}) {
+            var even = Layout.engrave(marked, width).anchors();
+            double pulse = even.get(2).x() - even.get(1).x();
+            check(Math.abs(even.get(1).x() - even.get(0).x() - pulse) < 1e-6,
+                    "an accidental inside the available gap leaves even beats aligned");
+        }
         String brief = plainNote.replace("quarter", "32nd").replace("<step>G", "<step>D").replace("octave>4", "octave>5");
         var shortRun = parse("<measure><attributes><divisions>8</divisions></attributes>" + brief.repeat(8)
                 + plainNote.replace("<duration>1", "<duration>8").repeat(3) + "</measure>").withLastSystemFillLimit(0);

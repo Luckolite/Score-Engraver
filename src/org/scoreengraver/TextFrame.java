@@ -9,7 +9,6 @@ import static org.scoreengraver.Score.TextStyle;
 record TextFrame(double width, double height, double ascent, double leading, List<StyledText> lines) {
     static TextFrame measure(StyledText text, TextStyle style) {
         var frame = style.enclosure();
-        var shape = frame.shape();
         var lines = text.lines();
         double size = text.height(style.size()), leading = 1.25 * size;
         double span = (lines.size() - 1) * leading;
@@ -19,6 +18,11 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
         // Uppercase rehearsal letters and digits have no descenders.
         boolean capitals = text.value().codePoints().allMatch(c -> c >= 'A' && c <= 'Z' || c >= '0' && c <= '9');
         double h = (capitals ? .73 : .91) * size + span;
+        return fit(frame, w, h, (capitals ? .34 : .27) * size - span / 2, leading, lines);
+    }
+
+    static TextFrame fit(Enclosure frame, double w, double h, double baseline, double leading, List<StyledText> lines) {
+        var shape = frame.shape();
         double padding = frame.visible() ? frame.padding() : 0;
         double offset = 0;
         if (shape == CIRCLE) {
@@ -38,17 +42,21 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
         }
         w += 2 * padding;
         h += 2 * padding;
-        return new TextFrame(w, h, (h - span) / 2 + (capitals ? .34 : .27) * size + offset, leading, lines);
+        return new TextFrame(w, h, h / 2 + baseline + offset, leading, lines);
     }
 
-    void draw(Drawing pen, Scene.Label label) {
-        var style = label.style();
-        var frame = style.enclosure();
+    void border(Drawing pen, Scene.Label label) {
+        var frame = label.style().enclosure();
         if (frame.visible() && frame.stroke() > 0) {
             pen.begin("enclosure", frame.stroke(), false, false);
             outline(pen, frame, label.x(), label.y() - ascent);
             pen.end();
         }
+    }
+
+    void draw(Drawing pen, Scene.Label label) {
+        var style = label.style();
+        border(pen, label);
         double x = label.x() + width / 2, y = label.y();
         var type = new Drawing.Type(style.size(), style.bold(), style.italic());
         for (var line : lines) {

@@ -11,6 +11,9 @@ final class ClefDisplayTest {
 
     static void run() throws Exception {
         tabHeaders();
+        additionalClefs();
+        cueSizes();
+        staffClefs();
         compactTab();
         changeScale();
         writtenSignature();
@@ -168,6 +171,89 @@ final class ClefDisplayTest {
                         .mapToDouble(op -> ((Glyph) op).x()).min().orElseThrow();
                 if ((meter - clef.x() < 2.5) != compact || (clef.reach(1) < 2.5) != compact)
                     throw new AssertionError("TAB clef width and skyline must follow the chosen glyph");
+            }
+        }
+    }
+
+    private static void cueSizes() throws Exception {
+        String xml = """
+                <score-partwise><defaults><appearance><note-size type="cue">65</note-size>
+                <note-size type="large">120</note-size><note-size type="grace-cue">42</note-size>
+                </appearance></defaults><part><measure><attributes>
+                <clef additional="yes" size="cue"><sign>F</sign></clef>
+                <clef additional="yes" size="grace-cue"><sign>F</sign></clef>
+                <clef additional="yes" size="large"><sign>F</sign></clef>
+                <clef additional="yes" size="full"><sign>F</sign></clef></attributes>
+                <note><rest/><duration>4</duration></note></measure></part></score-partwise>
+                """;
+        var scene = Layout.engrave(MusicXml.read(Xml.parse(stream(xml))), 120);
+        var scales = scene.ink().stream().filter(i -> i instanceof Glyph g && g.code() == 0xe062)
+                .map(i -> ((Glyph) i).scale()).toList();
+        if (!scales.equals(List.of(.65, .42, 1.2, 1.0)))
+            throw new AssertionError("Additional clefs ignore appearance settings " + scales);
+    }
+
+    private static void staffClefs() throws Exception {
+        String xml = """
+                <score-partwise><part><measure><attributes><staves>2</staves>
+                <clef number="1"><sign>G</sign></clef><clef number="2"><sign>F</sign></clef></attributes>
+                <note><rest/><duration>4</duration></note></measure>
+                <measure><attributes><clef %s><sign>C</sign><line>3</line></clef></attributes>
+                <note><rest/><duration>4</duration></note></measure></part></score-partwise>
+                """;
+        for (String option : List.of("", "additional='yes'", "additional='yes' number='2'")) {
+            var staves = MusicXml.read(Xml.parse(stream(xml.formatted(option)))).staves();
+            var upper = staves.get(0).get(1).opening();
+            var lower = staves.get(1).get(1).opening();
+            boolean bottom = option.contains("number");
+            if (upper.clef().glyph() != (option.isEmpty() ? 0xe05c : 0xe050) || lower.clef().glyph() != 0xe062
+                    || upper.additional().size() != (option.isEmpty() || bottom ? 0 : 1)
+                    || lower.additional().size() != (bottom ? 1 : 0))
+                throw new AssertionError("An unnumbered clef must affect only the first staff");
+        }
+    }
+
+    private static void additionalClefs() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>";
+        String extra = "<attributes><clef additional='yes' size='cue' default-y='-5' after-barline='%s'>"
+                + "<sign>F</sign><line>2</line></clef></attributes>";
+        String source = """
+                <score-partwise><defaults><appearance><note-size type="cue">65</note-size></appearance></defaults>
+                <part><measure><attributes><clef><sign>G</sign><line>2</line></clef></attributes>%s</measure>
+                <measure>%s</measure><measure><print new-system="yes"/>%s</measure></part></score-partwise>
+                """;
+        for (String position : List.of("start", "mid", "no", "yes", "end", "split", "hidden")) {
+            String cue = extra.formatted(position.equals("yes") ? "yes" : "no");
+            String first = switch (position) {
+                case "start" -> cue + note + note;
+                case "mid" -> note + cue + note;
+                case "end" -> note + note + cue;
+                case "hidden" -> cue.replace("<clef ", "<clef print-object='no' ") + note + note;
+                default -> note + note;
+            };
+            String second = switch (position) {
+                case "split" -> "<print new-system='yes'/>" + cue;
+                case "yes", "no" -> cue;
+                default -> "";
+            };
+            var score = MusicXml.read(Xml.parse(stream(source.formatted(first, second + note + note, note + note))));
+            var scene = Layout.engrave(score, 130);
+            if (scene.anchors().stream().anyMatch(a -> Math.abs(a.y() - a.top() - 3) > .001))
+                throw new AssertionError("An additional clef must leave primary pitches unchanged");
+            var signs = scene.ink().stream().filter(i -> i instanceof Glyph g && g.code() == 0xe062)
+                    .map(Glyph.class::cast).toList();
+            if (signs.size() != (position.equals("hidden") ? 0 : 1))
+                throw new AssertionError("An additional clef prints only once at its authored location");
+            if (signs.isEmpty()) continue;
+            Glyph sign = signs.get(0);
+            if (sign.scale() != .65 || scene.anchors().stream().noneMatch(a -> Math.abs(a.top() + .5 - sign.y()) < .001))
+                throw new AssertionError("Missing cue scale or additional clef offset");
+            if (position.equals("no") || position.equals("yes")) {
+                double rule = scene.ink().stream().filter(i -> i instanceof Line l && l.x() == l.endX() && !l.stem()
+                        && l.y() < sign.y() && l.endY() > sign.y())
+                        .mapToDouble(i -> ((Line) i).x()).min().orElseThrow();
+                if (position.equals("yes") ? sign.x() <= rule : sign.x() + sign.clefWidth() >= rule)
+                    throw new AssertionError("Wrong side of the barline for an additional clef");
             }
         }
     }

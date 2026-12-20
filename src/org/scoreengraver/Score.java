@@ -432,7 +432,13 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Signature(Clef clef, KeySignature key, Meter meter) {
+    public record Signature(Clef clef, KeySignature key, Meter meter, List<AdditionalClef> additional) {
+        public Signature {
+            additional = List.copyOf(additional);
+        }
+        public Signature(Clef clef, KeySignature key, Meter meter) {
+            this(clef, key, meter, List.of());
+        }
         public Signature(Clef clef, int fifths, Meter meter) {
             this(clef, new KeySignature(fifths), meter);
         }
