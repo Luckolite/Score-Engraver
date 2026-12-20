@@ -7,6 +7,8 @@ import static org.scoreengraver.Score.*;
 final class DirectionWrapTest {
     static void run() throws Exception {
         customDynamics();
+        dynamicSymbols();
+        noteDynamics();
         staggeredCues();
         var marks = new Expressions();
         var ink = new ArrayList<Scene.Ink>();
@@ -123,6 +125,7 @@ final class DirectionWrapTest {
         var score = TestScores.parse("""
                 <measure><direction><direction-type><dynamics>
                 <other-dynamics smufl="dynamicFortePiano"/>
+                </dynamics><dynamics>
                 <other-dynamics smufl="unknown">echo</other-dynamics>
                 </dynamics></direction-type></direction>
                 <note><rest/><duration>1</duration><type>quarter</type></note></measure>""");
@@ -137,5 +140,59 @@ final class DirectionWrapTest {
             double gap = labels.get(1).y() - labels.get(0).y();
             require(below ? gap > 2.7 : gap < -2.7);
         }
+    }
+
+    private static void noteDynamics() throws Exception {
+        var score = TestScores.parse("""
+                <measure>
+                <direction placement="above"><direction-type>
+                <dynamics placement="below"><sf/><p/></dynamics>
+                </direction-type></direction>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>
+                <notations><dynamics placement="below"><sf/><mp/></dynamics></notations>
+                <notations print-object="no"><dynamics><fff/></dynamics></notations></note>
+                <note><rest/><duration>1</duration><type>quarter</type>
+                <notations><dynamics placement="above"><ff/></dynamics></notations></note>
+                </measure>""");
+        var signs = score.staves().get(0).get(0).directions();
+        require(signs.size() == 3 && signs.get(0).value().equals("sfp") && !signs.get(0).below());
+        require(signs.get(1).eventIndex() == 0 && signs.get(1).below());
+        require(signs.get(2).eventIndex() == 1 && !signs.get(2).below() && signs.get(2).value().equals("ff"));
+        var marks = new Expressions();
+        var ink = new ArrayList<Scene.Ink>();
+        marks.add(signs.get(1), 12);
+        marks.add(new Direction(Time.ZERO, Mark.CRESCENDO, "1", true), 12);
+        marks.add(new Direction(Time.ZERO, Mark.STOP, "1", true), 30);
+        marks.finish(ink, 0, 0, 45, 20, 4, 60);
+        var labels = ink.stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+        require(labels.size() == 2 && labels.get(0).value().equals("sf") && labels.get(1).value().equals("mp"));
+        require(labels.get(0).y() == labels.get(1).y()
+                && labels.get(0).x() + DynamicGlyph.SF.right < labels.get(1).x() + DynamicGlyph.MP.left);
+        require(ink.stream().anyMatch(op -> op instanceof Scene.Hairpin h
+                && h.x() > labels.get(1).x() + DynamicGlyph.MP.right));
+    }
+
+    private static void dynamicSymbols() throws Exception {
+        var names = List.of("CrescendoHairpin", "DiminuendoHairpin", "MessaDiVoce", "NienteForHairpin",
+                "HairpinParenthesisLeft", "HairpinParenthesisRight", "HairpinBracketLeft", "HairpinBracketRight",
+                "CombinedSeparatorColon", "CombinedSeparatorHyphen", "CombinedSeparatorSpace", "CombinedSeparatorSlash");
+        var captions = List.of("<", ">", "<>", "niente", "(", ")", "[", "]", ":", "-", " ", "/");
+        for (int i = 0; i < names.size(); i++) {
+            String name = "dynamic" + names.get(i), expected = Character.toString(0xe53e + i);
+            require(InstrumentDirection.inline(name).equals(expected) && DynamicGlyph.named(name, "").equals(expected));
+            require(Metronome.unicode(expected).equals(captions.get(i)));
+        }
+        var score = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                <Dynamic><subtype>other-dynamics</subtype>
+                <text><sym>dynamicPiano</sym><sym>dynamicCombinedSeparatorSlash</sym><sym>dynamicForte</sym></text>
+                </Dynamic><StaffText><text>dolce <sym>dynamicMessaDiVoce</sym></text></StaffText>
+                <Chord><durationType>quarter</durationType><Note><pitch>64</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>""");
+        var directions = score.staves().get(0).get(0).directions();
+        require(directions.get(0).value().equals("\ue520\ue549\ue522"));
+        require(directions.get(1).value().equals("dolce \ue540"));
+        String svg = Svg.render(Layout.engrave(score, 90), new byte[0]);
+        require(svg.contains("&#" + 0xe549 + ";") && svg.contains("&#" + 0xe540 + ";"));
     }
 }

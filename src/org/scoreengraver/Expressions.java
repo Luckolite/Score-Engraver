@@ -14,23 +14,49 @@ import static org.scoreengraver.Score.Mark.*;
 final class Expressions {
     static final double HEADER_PADDING = 2;
     private record Dynamic(double at, double left, double right, double baseline) {
+        private static final double GLYPH_GAP = .08;
+
         static Dynamic place(Located item, List<Ink> ink, List<Range> ranges, BitSet rows,
                              double left, double right, double top, double height) {
             Direction d = item.direction;
             var glyph = DynamicGlyph.find(d.value());
-            var first = glyph == null && !d.value().isEmpty() ? InstrumentDirection.glyph(d.value().charAt(0)) : null;
-            double inset = first == null ? 0 : Math.max(0, -first.left()) * Metronome.SIZE / 4;
-            double width = glyph == null ? TextMetrics.ems(d.value()) * 2.2
-                    + InstrumentDirection.extraWidth(d.value(), 2.2) + inset : glyph.width();
+            boolean compound = glyph == null && d.value().length() > 1 && DynamicGlyph.code(d.value().charAt(0)) != null
+                    && d.value().chars().allMatch(c -> DynamicGlyph.code(c) != null);
+            double width, ascent, descent, inset;
+            if (compound) {
+                width = ascent = descent = inset = 0;
+                for (int i = 0; i < d.value().length(); i++) {
+                    var part = DynamicGlyph.code(d.value().charAt(i));
+                    width += part.width() + (i == 0 ? 0 : GLYPH_GAP);
+                    ascent = Math.max(ascent, part.ascent);
+                    descent = Math.max(descent, part.descent);
+                }
+            } else if (glyph != null) {
+                width = glyph.width();
+                ascent = glyph.ascent;
+                descent = glyph.descent;
+                inset = -glyph.left;
+            } else {
+                var first = d.value().isEmpty() ? null : InstrumentDirection.glyph(d.value().charAt(0));
+                inset = first == null ? 0 : Math.max(0, -first.left()) * Metronome.SIZE / 4;
+                width = TextMetrics.ems(d.value()) * 2.2 + InstrumentDirection.extraWidth(d.value(), 2.2) + inset;
+                ascent = Math.max(1.65, Metronome.ascent(d.value()));
+                descent = Math.max(.65, InstrumentDirection.descent(d.value()));
+            }
             // Keep the onset for matching wedges, but inset the printed sign from a joined rule.
             double x = Math.max(left - 1, Math.min(right - width, Math.max(item.minimumX, item.x - width / 2)));
             double edge = edge(ranges, x, x + width, d.below(), top, height, rows);
-            double ascent = glyph == null ? Math.max(1.65, Metronome.ascent(d.value())) : glyph.ascent;
-            double descent = glyph == null ? Math.max(.65, InstrumentDirection.descent(d.value())) : glyph.descent;
             double gap = d.below() ? Math.max(.4, 2.05 - ascent) : Math.max(.4, 1 - descent);
             edge = cueEdge(ranges, rows, x, x + width, d.below(), edge, ascent + descent, gap);
             double y = d.below() ? edge + Math.max(2.05, ascent + .4) : edge - Math.max(1, descent + .4);
-            ink.add(new Label(DYNAMIC, d.content(), glyph == null ? x + inset : x - glyph.left, y, d.style()));
+            if (compound) {
+                double origin = x;
+                for (int i = 0; i < d.value().length(); i++) {
+                    var part = DynamicGlyph.code(d.value().charAt(i));
+                    ink.add(new Label(DYNAMIC, part.text, origin - part.left, y, d.style()));
+                    origin += part.width() + GLYPH_GAP;
+                }
+            } else ink.add(new Label(DYNAMIC, d.content(), x + inset, y, d.style()));
             rows.set(ranges.size());
             ranges.add(new Range(x - .25, x + width + .25, y - ascent, y + descent));
             return new Dynamic(item.x, x, x + width, y);

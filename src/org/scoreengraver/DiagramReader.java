@@ -119,20 +119,29 @@ final class DiagramReader {
         Element grid = nested.isEmpty() ? item : nested.get(0);
         for (Element string : children(grid, "string")) {
             int index = Integer.parseInt(string.getAttribute("no"));
-            reader.marker(index, switch (text(string, "marker")) {
+            String mark = text(string, "marker");
+            reader.marker(index, switch (mark) {
                 case "circle", "79" -> Marker.OPEN;
                 case "cross", "88" -> Marker.MUTED;
-                default -> Marker.NONE;
+                // Direct legacy grids used character codes: X was muted,
+                // any other numeric marker indicated an open string.
+                default -> grid == item && !mark.isEmpty() && mark.chars().allMatch(Character::isDigit)
+                        ? Marker.OPEN : Marker.NONE;
             });
             for (Element dot : children(string, "dot")) {
                 String value = dot.hasAttribute("fret") ? dot.getAttribute("fret") : dot.getTextContent().strip();
+                int fret = Integer.parseInt(value);
+                // Native zero clears earlier stops on this string. Markers
+                // survive the reset, and later dots can still add new stops.
+                if (fret == 0) reader.dots.removeIf(previous -> previous.string() == index);
+                if (fret <= 0) continue;
                 DotShape shape = switch (dot.getTextContent().strip()) {
                     case "cross" -> DotShape.CROSS;
                     case "square" -> DotShape.SQUARE;
                     case "triangle" -> DotShape.TRIANGLE;
                     default -> DotShape.ROUND;
                 };
-                reader.dots.add(new Dot(index, Integer.parseInt(value), text(string, "fingering"), shape));
+                reader.dots.add(new Dot(index, fret, text(string, "fingering"), shape));
             }
         }
         for (Element barre : children(grid, "barre")) {

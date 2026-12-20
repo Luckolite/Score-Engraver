@@ -57,6 +57,19 @@ enum DynamicGlyph {
     static DynamicGlyph find(String text) { return SYMBOLS.get(text); }
 
     static void register(Map<String, InstrumentDirection.Symbol> target) {
+        // Inline hairpins and separators in custom dynamics, not time-spanning wedges.
+        target.put("dynamicCrescendoHairpin", new InstrumentDirection.Symbol(0xe53e, 2.93, 1.05, -.37, .02));
+        target.put("dynamicDiminuendoHairpin", new InstrumentDirection.Symbol(0xe53f, 2.93, 1.05, -.37, .02));
+        target.put("dynamicMessaDiVoce", new InstrumentDirection.Symbol(0xe540, 6.21, 1.05, -.37, .02));
+        target.put("dynamicNienteForHairpin", new InstrumentDirection.Symbol(0xe541, .54, .54, .27));
+        target.put("dynamicHairpinParenthesisLeft", new InstrumentDirection.Symbol(0xe542, .44, 2, 1));
+        target.put("dynamicHairpinParenthesisRight", new InstrumentDirection.Symbol(0xe543, .44, 2, 1));
+        target.put("dynamicHairpinBracketLeft", new InstrumentDirection.Symbol(0xe544, .31, 2, 1));
+        target.put("dynamicHairpinBracketRight", new InstrumentDirection.Symbol(0xe545, .31, 2, 1));
+        target.put("dynamicCombinedSeparatorColon", new InstrumentDirection.Symbol(0xe546, .45, .84, -.08, .12));
+        target.put("dynamicCombinedSeparatorHyphen", new InstrumentDirection.Symbol(0xe547, .88, .15, -.43, .12));
+        target.put("dynamicCombinedSeparatorSpace", new InstrumentDirection.Symbol(0xe548, .7, 0));
+        target.put("dynamicCombinedSeparatorSlash", new InstrumentDirection.Symbol(0xe549, 1.2, 2.74, .6, -.15));
         for (DynamicGlyph glyph : values()) {
             String suffix = switch (glyph) {
                 case P -> "Piano";
@@ -91,7 +104,9 @@ enum DynamicGlyph {
 
     static String named(String name, String fallback) {
         var symbol = InstrumentDirection.find(name);
-        var dynamic = symbol == null ? null : code(symbol.code());
+        if (symbol == null) return fallback;
+        if (symbol.code() >= 0xe53e && symbol.code() <= 0xe549) return Character.toString(symbol.code());
+        var dynamic = code(symbol.code());
         return dynamic == null ? fallback : dynamic.text;
     }
 

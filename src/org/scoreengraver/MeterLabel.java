@@ -1,10 +1,22 @@
 package org.scoreengraver;
 
 /** Printed overrides for a time signature. An empty lower row centers the upper row. */
-public record MeterLabel(String upper, String lower) {
+public record MeterLabel(String upper, String lower, boolean freeTime) {
+    public MeterLabel(String upper, String lower) { this(upper, lower, false); }
+
     public MeterLabel {
-        if (!valid(upper) || !lower.isEmpty() && !valid(lower))
+        boolean supported = freeTime ? lower.isEmpty() && !upper.isBlank()
+                : valid(upper) && (lower.isEmpty() || valid(lower));
+        if (!supported)
             throw new IllegalArgumentException("Unsupported meter label");
+    }
+
+    int freeTimeGlyph() {
+        return switch (upper) {
+            case "X", "x", "×" -> 0xe09c;
+            case "~", "∼" -> 0xe09d;
+            default -> 0;
+        };
     }
 
     // Reject an entire unrecognized expression instead of silently dropping characters.

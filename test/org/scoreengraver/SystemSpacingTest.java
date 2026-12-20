@@ -14,6 +14,22 @@ final class SystemSpacingTest {
         finalSystemSpacing();
         writtenSpacing();
         flagClearance();
+        lineEnding();
+    }
+
+    private static void lineEnding() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+        String bar = "<measure>" + note.repeat(4) + "</measure>";
+        var score = parse(bar.repeat(2) + bar.replace("<measure>", "<measure><print new-system='yes'/>"));
+        for (int width : new int[]{55, 75, 95}) {
+            var notes = Layout.engrave(score, width).anchors();
+            double beat = notes.get(7).headX() - notes.get(6).headX();
+            double tail = width - 4 - notes.get(7).headX();
+            double toRule = tail - Barlines.LIGHT / 2;
+            check(Math.abs(toRule + Chord.STEM_OFFSET - beat) < .02, "last beat follows the justified pulse");
+            check(Math.abs(notes.get(1).headX() - notes.get(0).headX() - beat) < 1e-6,
+                    "adjust the complete line uniformly");
+        }
     }
 
     private static void flagClearance() throws Exception {

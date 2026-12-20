@@ -728,7 +728,10 @@ and `Svg.render(scene, font)`.
   multiplies its nominal gap by this ratio, from uniform spacing (1) to
   proportional spacing (2). The default is 1.5. In tight written
   systems, it reserves space for short notes before distributing the remaining
-  width. On compact automatic lines it usually keeps 20% of the flexible
+  width. At a plain single barline ending a justified system, the last
+  beat shares the pulse of the preceding notes. The adjustment protects
+  the minimum gap and leaves compact lines, courtesy signs and the final
+  system alone. On compact automatic lines it usually keeps 20% of the flexible
   space and a margin of 15% above the minimum rhythmic width. If the average
   column is narrower than a quarter note, the flexible share rises to 30%.
   A complete passage between meter changes can use more of that space while

@@ -11,7 +11,15 @@ final class MeterReader {
     private MeterReader() {}
 
     static Meter musicXml(Element time, Meter prior) {
-        boolean hidden = "no".equals(time.getAttribute("print-object")) || has(time, "senza-misura");
+        boolean hidden = "no".equals(time.getAttribute("print-object"));
+        if (has(time, "senza-misura")) {
+            // The free-time sign replaces the displayed fraction. Keep the prior
+            // duration as a fallback for rests without a stated measure length.
+            String sign = text(time, "senza-misura");
+            if (sign.isBlank()) return display(prior, true, null);
+            return new Meter(prior.beats(), prior.unit(), MeterSymbol.SINGLE_NUMBER, prior.groups(),
+                    List.of(), MeterSeparator.NONE, new MeterLabel(sign, "", true), hidden, null);
+        }
         Meter primary = fraction(time, prior);
         var alternatives = children(time, "interchangeable");
         if (alternatives.isEmpty()) return hidden ? display(primary, true, null) : primary;
@@ -80,7 +88,14 @@ final class MeterReader {
         int beats = number(time, "sigN", prior.beats());
         int unit = number(time, "sigD", prior.unit());
         String upper = row(time, "textN"), lower = row(time, "textD");
-        if (upper.isEmpty() && lower.isEmpty()) return simple(beats, unit, text(time, "subtype"));
+        if (upper.isEmpty() && lower.isEmpty()) {
+            String subtype = text(time, "subtype");
+            return switch (subtype) {
+                case "3" -> new Meter(beats, unit, MeterSymbol.CUT_TWO, List.of());
+                case "4" -> new Meter(beats, unit, MeterSymbol.CUT_THREE, List.of());
+                default -> simple(beats, unit, subtype);
+            };
+        }
         String count = Integer.toString(beats), base = Integer.toString(unit);
         if (upper.isEmpty()) upper = count;
         MeterSymbol form = lower.isEmpty() ? MeterSymbol.SINGLE_NUMBER : MeterSymbol.NUMERIC;

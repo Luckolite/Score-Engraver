@@ -348,7 +348,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public enum MeterSymbol { NUMERIC, COMMON, CUT, SINGLE_NUMBER, NOTE, DOTTED_NOTE }
+    public enum MeterSymbol { NUMERIC, COMMON, CUT, SINGLE_NUMBER, NOTE, DOTTED_NOTE, CUT_TWO, CUT_THREE }
     public enum MeterSeparator { NONE, HORIZONTAL, DIAGONAL, VERTICAL, ADJACENT }
 
     public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
@@ -404,6 +404,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                 if (!groups.equals(combined)) throw new IllegalArgumentException("Composite meter groups disagree");
             }
             if (!groups.isEmpty() && (symbol == MeterSymbol.COMMON || symbol == MeterSymbol.CUT
+                    || symbol == MeterSymbol.CUT_TWO || symbol == MeterSymbol.CUT_THREE
                     || groups.stream().anyMatch(n -> n < 1)
                     || groups.stream().mapToLong(Integer::longValue).sum() != beats))
                 throw new IllegalArgumentException("Invalid beat grouping");

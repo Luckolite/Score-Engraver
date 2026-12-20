@@ -84,6 +84,18 @@ final class HorizontalLayout {
             return new Grid(offsets, chords, changes, pauseInsets, prefix, width.compact(), duration, before, null, 0, spacingCredit);
         }
 
+        // At a single rule, the padding after the last beat can stretch
+        // with the pulse. Aim the beat at the stem side of the notehead,
+        // keeping enough room for the final column even on a tight line.
+        double endAdjustment(double scale) {
+            if (offsets.size() < 2 || words != null && words.hasMarks()) return 0;
+            Space last = offsets.lastEntry().getValue();
+            double tail = (width.rhythmic - last.rhythmic) * scale;
+            double free = Math.max(0, tail - Math.max(width.reserve - last.reserve, 1.45));
+            double elastic = BAR_PADDING - Barlines.LIGHT / 2;
+            return Math.max(-free, Math.min(BAR_PADDING, elastic * (scale - 1) - Chord.STEM_OFFSET));
+        }
+
         // A final double rule already provides a visual stop. Keep the last
         // head's minimum clearance and any bearings for dots, flags or text.
         double finalTrim(double scale, double rule) {
@@ -458,9 +470,16 @@ final class HorizontalLayout {
             allowance += clef.width;
             clefs.add(clef);
         }
-        if (clefs.isEmpty() && !fitColumns && plan.scale >= 1) return plan.scale;
+        double scaleHint = plan.scale;
+        if (!plan.compact && end < grids.size() && plan.trailer == Signatures.Boundary.EMPTY
+                && score.form().at(end) == Form.Rule.SINGLE && clefs.isEmpty() && rhythmic > 0) {
+            double shift = grids.get(end - 1).endAdjustment(scaleHint);
+            target -= shift;
+            scaleHint -= shift / rhythmic;
+        }
+        if (clefs.isEmpty() && !fitColumns && scaleHint >= 1) return scaleHint;
         if (clefs.isEmpty() && !fitColumns && ledgerWeight == 0) {
-            if (graceReserve == 0) return plan.scale;
+            if (graceReserve == 0) return scaleHint;
             if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
             return (target - fixed - graceReserve) / (rhythmic - graceReserve);
         }

@@ -77,6 +77,18 @@ final class InstrumentDirection {
         String finger = Fingering.caption(code);
         if (finger != null) return finger;
         return switch (NAMES.get(code)) {
+            case "dynamicCrescendoHairpin" -> "<";
+            case "dynamicDiminuendoHairpin" -> ">";
+            case "dynamicMessaDiVoce" -> "<>";
+            case "dynamicNienteForHairpin" -> "niente";
+            case "dynamicHairpinParenthesisLeft" -> "(";
+            case "dynamicHairpinParenthesisRight" -> ")";
+            case "dynamicHairpinBracketLeft" -> "[";
+            case "dynamicHairpinBracketRight" -> "]";
+            case "dynamicCombinedSeparatorColon" -> ":";
+            case "dynamicCombinedSeparatorHyphen" -> "-";
+            case "dynamicCombinedSeparatorSpace" -> " ";
+            case "dynamicCombinedSeparatorSlash" -> "/";
             case "pictXyl" -> "xylophone";
             case "pictMar" -> "marimba";
             default -> NAMES.get(code).replaceFirst("^(pict|misc|strings|plucked)", "")

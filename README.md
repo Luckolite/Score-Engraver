@@ -173,6 +173,7 @@ At default settings, three scores needed extra page turns. Combining [staff fitt
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 133,481/133,481 matched | Counts by staff row, height and size class in 158 comparable files |
+| MuseScore horizontal placement | 0.2104% mean absolute difference, 0.1335% median | Measured as a fraction of staff width across 133,481 matched noteheads |
 | MuseScore staff placement | 0.615 staff spaces mean absolute difference | 6,174 staff rows across 148 aligned scores |
 | MuseScore note order | 181/181 comparable files matched | 145,005 noteheads across line and page breaks. Two tablature scores and one with hidden staves excluded |
 
@@ -187,7 +188,7 @@ All 158 files with comparable staff rows matched every notehead by row,
 written height and size class. Page turns also matched in 148 files.
 In a six-page piano score with changing meters, all 27 systems and page
 turns matched. The median horizontal difference across its 1,651 noteheads
-was 1.09% of the staff width. The largest difference was 5.94%.
+was 0.62% of the staff width. The largest difference was 4.85%.
 
 The ten remaining page-turn differences cover five pairs of editions. Two
 files have automatic turns throughout. The other eight retain all written

@@ -188,6 +188,7 @@ class Result:
     overlaps: int
     same_turns: bool
     vertical_errors: tuple[float, ...] = ()
+    horizontal_errors: tuple[float, ...] = ()
 
     @property
     def exact(self):
@@ -261,7 +262,8 @@ def measure(output, reference, more_output=(), more_reference=(), trace_staves=N
     if not (unmatched or overlaps) and turns == ref_turns:
         vertical = tuple(abs(a - b) for a, b in zip(tops, ref_tops))
         print(f"Vertical error in staff spaces: mean {statistics.mean(vertical):.3f}, max {max(vertical):.3f}")
-    return Result(len(errors), total, unmatched, overlaps, turns == ref_turns, vertical)
+    return Result(len(errors), total, unmatched, overlaps, turns == ref_turns, vertical,
+                  tuple(errors) if not (unmatched or overlaps) else ())
 
 
 def compare(output, reference, more_output=(), more_reference=(), trace_staves=None):
@@ -313,7 +315,7 @@ def batch(manifest, classpath, trace_staves=None, fill=None, last_system=None):
     entries = manifest_entries(manifest)
     traces = []
     compared = exact = aligned = matched = total = overlaps = 0
-    vertical = []
+    vertical, horizontal = [], []
     for i, pages, refs, roster in render_batch(manifest, entries, classpath, trace_staves, fill, last_system):
         print(f"Input {i}")
         try:
@@ -322,6 +324,7 @@ def batch(manifest, classpath, trace_staves=None, fill=None, last_system=None):
             print(f"Cannot compare: {exc}")
             continue
         vertical.extend(result.vertical_errors)
+        horizontal.extend(result.horizontal_errors)
         compared += 1
         exact += result.exact
         aligned += not result.unmatched
@@ -331,6 +334,9 @@ def batch(manifest, classpath, trace_staves=None, fill=None, last_system=None):
     print(f"{compared}/{len(entries)} comparable, {aligned} matched all heads, "
           f"{exact} passed including page turns and close pairs")
     print(f"{matched}/{total} output heads matched, {overlaps} close pairs")
+    if horizontal:
+        print(f"Horizontal error for {len(horizontal)} heads in fully matched rows: "
+              f"mean {statistics.mean(horizontal):.4%}, median {statistics.median(horizontal):.4%} of staff width")
     if vertical:
         print(f"Vertical error for {len(vertical)} staff rows in {exact} aligned scores: "
               f"mean {statistics.mean(vertical):.3f}, median {statistics.median(vertical):.3f} staff spaces")

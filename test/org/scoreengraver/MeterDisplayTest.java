@@ -39,7 +39,9 @@ final class MeterDisplayTest {
         }
 
         inheritedVisibility();
+        freeTime();
         nativeStyle();
+        cutNumbers();
         Meter hidden = read("<time print-object='no'><beats>5</beats><beat-type>8</beat-type></time>");
         check(hidden.hidden() && hidden.duration().equals(new Time(5, 2)), "invisible fraction still controls time");
         check(draw(hidden).size() == 1, "only the opening clef is visible");
@@ -57,6 +59,21 @@ final class MeterDisplayTest {
         var shortBeat = draw(read("<time symbol='note'><beats>3</beats><beat-type>1024</beat-type></time>"));
         check(shortBeat.stream().anyMatch(i -> i instanceof Scene.Glyph g && g.code() == 0xecb6
                 && g.y() + 6.98 * g.scale() <= 4.001), "shortest flag fits inside the staff");
+    }
+
+    private static void cutNumbers() throws Exception {
+        for (int type : List.of(3, 4)) {
+            Meter meter = read("<TimeSig><subtype>" + type + "</subtype><sigN>6</sigN><sigD>8</sigD></TimeSig>");
+            var ink = draw(meter);
+            var number = ink.stream().filter(i -> i instanceof Scene.Glyph g && g.code() == (type == 3 ? 0xe082 : 0xe083))
+                    .map(Scene.Glyph.class::cast).findFirst().orElseThrow();
+            check(meter.duration().equals(new Time(3, 1)) && !has(ink, 0xe086) && !has(ink, 0xe088),
+                    "cut numeral does not change the stored pulse");
+            check(ink.stream().anyMatch(i -> i instanceof Scene.Line l && l.x() == l.endX()
+                    && l.x() > number.x() + .75 && l.x() < number.x() + .95
+                    && l.y() < number.y() - 1.4 && l.endY() > number.y() + 1.4),
+                    "cut stroke centered through the whole numeral");
+        }
     }
 
     private static void nativeStyle() throws Exception {
@@ -85,6 +102,22 @@ final class MeterDisplayTest {
                 && g.code() == 0xe08a).map(Scene.Glyph.class::cast).toList();
         check(common.size() == 2 && common.stream().allMatch(g -> g.scale() == 1.5 && g.verticalScale() == 1.25),
                 "style applies to meter changes and courtesy signs across a break");
+    }
+
+    private static void freeTime() throws Exception {
+        var prior = new Meter(7, 8);
+        for (String sign : List.of("X", "~", "libero")) {
+            String xml = "<time symbol='cut'><senza-misura>" + sign + "</senza-misura></time>";
+            var time = MeterReader.musicXml(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), prior);
+            var ink = draw(time);
+            check(time.duration().equals(prior.duration()) && !has(ink, 0xe08b), "free time has its own display");
+            if (sign.equals("libero")) {
+                check(ink.stream().anyMatch(i -> i instanceof Scene.Label l && sign.equals(l.value())),
+                        "free-time text survives");
+            } else check(has(ink, sign.equals("X") ? 0xe09c : 0xe09d), "free-time music glyph");
+        }
+        check(draw(read("<time print-object='no'><senza-misura>X</senza-misura></time>")).size() == 1,
+                "hidden free-time sign");
     }
 
     private static void inheritedVisibility() throws Exception {

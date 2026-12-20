@@ -115,11 +115,13 @@ public final class HarmonyTest {
         denseChart();
         diagramLegend();
         diagramShapes();
+        nativeDotReset();
         shapeDimensions();
         barreStyles();
         diagramAlignment();
         diagramSpacing();
         frameDimensions();
+        multipleFingerings();
         extendedBoard();
         nativeDiagramStyle();
         nativeNumbers();
@@ -255,6 +257,28 @@ public final class HarmonyTest {
         }
     }
 
+    private static void multipleFingerings() throws Exception {
+        String source = """
+                <frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                  <frame-note><string>2</string><fret>1</fret><fingering>1</fingering></frame-note>
+                  <frame-note><string>2</string><fret>3</fret><fingering>3</fingering></frame-note>
+                </frame>
+                """;
+        var grid = DiagramReader.musicXml(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))));
+        for (boolean horizontal : List.of(false, true)) {
+            var frame = new FretDiagram(1, 4, grid.markers(), grid.dots(), grid.barres(), horizontal);
+            var scene = new Scene(24, 24, List.of(new Scene.Diagram(12, 1, "", frame)), List.of());
+            var svg = Xml.parse(new ByteArrayInputStream(Svg.render(scene, new byte[0]).getBytes(StandardCharsets.UTF_8)));
+            var labels = Xml.children(svg, "text");
+            String axis = horizontal ? "x" : "y";
+            double first = Double.parseDouble(labels.get(0).getAttribute(axis));
+            double second = Double.parseDouble(labels.get(1).getAttribute(axis));
+            double edge = horizontal ? 12 + frame.halfWidth("") : 1 + frame.height("");
+            if (second - first < 1 || second >= edge)
+                throw new AssertionError("Stacked fingering placement");
+        }
+    }
+
     private static void frameDimensions() throws Exception {
         String xml = """
                 <frame %s><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
@@ -376,6 +400,31 @@ public final class HarmonyTest {
         }
         if (stops != 3 || Math.abs(frame.markerRadius() - .44) > 1e-6)
             throw new AssertionError("Fret shape and marker scaling");
+    }
+
+    private static void nativeDotReset() throws Exception {
+        String source = """
+                <FretDiagram>
+                  <string no="0"><marker>111</marker><dot>0</dot></string>
+                  <string no="1"><dot>1</dot><dot>0</dot></string>
+                  <string no="2"><dot>0</dot><dot>2</dot></string>
+                  <string no="3"><marker>88</marker></string>
+                </FretDiagram>
+                """;
+        var defaults = new DiagramReader.Defaults(4, 4, false);
+        var legacy = DiagramReader.nativeItem(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), defaults);
+        String modern = """
+                <FretDiagram><fretDiagram>
+                  <string no="0"><marker>circle</marker><dot fret="0">normal</dot></string>
+                  <string no="1"><dot fret="1">normal</dot><dot fret="0">normal</dot></string>
+                  <string no="2"><dot fret="2">normal</dot><dot fret="-1">normal</dot></string>
+                  <string no="3"><marker>cross</marker></string>
+                </fretDiagram></FretDiagram>
+                """;
+        var parsed = DiagramReader.nativeItem(Xml.parse(new ByteArrayInputStream(modern.getBytes(StandardCharsets.UTF_8))), defaults);
+        if (!legacy.equals(parsed) || !parsed.dots().equals(List.of(new FretDiagram.Dot(2, 2, "")))
+                || parsed.markers().get(0) != FretDiagram.Marker.OPEN || parsed.markers().get(3) != FretDiagram.Marker.MUTED)
+            throw new AssertionError("Native dot reset must preserve markers and neighboring strings");
     }
 
     private static void diagramShapes() throws Exception {

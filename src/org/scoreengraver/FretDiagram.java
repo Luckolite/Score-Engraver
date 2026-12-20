@@ -125,7 +125,20 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     }
     double gridWidth() { return scale * (horizontal ? fretSpan() : stringSpan()); }
     double gridHeight() { return scale * (horizontal ? stringSpan() : fretSpan()); }
-    private boolean fingered() { return dots.stream().anyMatch(d -> !d.finger.isBlank()); }
+    static final double FINGER_STEP = 1.1;
+
+    // Fingerings share the string coordinate. Multiple stops on one
+    // string need separate rows (or columns for a horizontal board).
+    private double fingerSpace() {
+        int[] counts = null;
+        int depth = 0;
+        for (Dot dot : dots) {
+            if (dot.finger.isBlank()) continue;
+            if (counts == null) counts = new int[markers.size()];
+            depth = Math.max(depth, ++counts[dot.string]);
+        }
+        return depth == 0 ? 0 : 1.2 + (depth - 1) * FINGER_STEP;
+    }
 
     private double sideBearing() {
         if (!horizontal) {
@@ -134,7 +147,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
                     ? legend.position.length() * .83 : TextMetrics.ems(legend.position) * 1.4;
             return .65 + width;
         }
-        double markers = Math.max(fingered() ? 1.2 : 1, markerOffset() + markerRadius() + .12);
+        double markers = Math.max(Math.max(1, fingerSpace()), markerOffset() + markerRadius() + .12);
         double number = TextMetrics.ems(legend.position) * .6;
         return Math.max(markers, number);
     }
@@ -154,7 +167,7 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         return Math.max(2.5 + above * scale, HarmonyLayout.ASCENT + spacing.chord + edge * scale);
     }
     double height(String name) {
-        double below = horizontal ? (legend.right || legend.position.isBlank() ? .5 : 1.65) : (fingered() ? 1.2 : .15);
+        double below = horizontal ? (legend.right || legend.position.isBlank() ? .5 : 1.65) : Math.max(.15, fingerSpace());
         return gridTop(name) + gridHeight() + below * scale;
     }
 }

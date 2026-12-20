@@ -91,6 +91,16 @@ class GeometryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             geometry.staff_sequences([[a], [], [b], [c]], [1], 2)
 
+    def test_horizontal_sample_requires_matching_heads(self):
+        rules = "".join(f'<path stroke-width="0.11" d="M0 {i} L20 {i}"/>' for i in range(5))
+        note = '<text x="4.41" y="1" font-size="4">&#xE0A4;</text>'
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg">{rules}{note}</svg>'
+        with redirect_stdout(io.StringIO()):
+            matched = geometry.measure(io.StringIO(svg), page([(1, 1)]))
+            partial = geometry.measure(io.StringIO(svg), page([(1, 1), (2, 1)]))
+        self.assertAlmostEqual(matched.horizontal_errors[0], .125)
+        self.assertEqual(partial.horizontal_errors, ())
+
     def test_sequence_trace_survives_different_breaks(self):
         rules = "".join(f'<path stroke-width="0.11" d="M0 {i} L20 {i}"/>' for i in range(5))
         notes = ''.join(f'<text x="{x}" y="{x}" font-size="4">&#xE0A4;</text>' for x in (1, 2))

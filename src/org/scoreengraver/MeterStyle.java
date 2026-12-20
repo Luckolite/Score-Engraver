@@ -47,7 +47,7 @@ public record MeterStyle(double width, double height, double rowGap, double offs
             } else if (mark instanceof Line l) {
                 ink.set(i, new Line(x + (l.x() - x) * width, middle + offset + (l.y() - middle) * height,
                         x + (l.endX() - x) * width, middle + offset + (l.endY() - middle) * height,
-                        l.thickness() * Math.min(width, height)));
+                        l.thickness() * (l.x() == l.endX() ? width : height)));
             }
         }
     }

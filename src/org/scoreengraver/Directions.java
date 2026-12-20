@@ -26,14 +26,7 @@ final class Directions {
                     case "eyeglasses", "damp", "damp-all", "harp-pedals", "accordion-registration",
                             "principal-voice", "string-mute", "other-direction" ->
                             InstrumentDirection.musicXml(item, time, result, placement);
-                    case "dynamics" -> {
-                        for (Element symbol : children(item, null)) {
-                            String value = symbol.getTagName().equals("other-dynamics")
-                                    ? DynamicGlyph.named(symbol.getAttribute("smufl"), symbol.getTextContent())
-                                    : symbol.getTagName();
-                            add(result, time, DYNAMIC, value, placement);
-                        }
-                    }
+                    case "dynamics" -> dynamics(item, time, result, placement);
                     case "segno", "coda" -> result.add(Navigation.musicXml(item, time, placement.equals("below"), false));
                     case "words" -> {
                         TextStyle style = Enclosure.musicXml(item, false);
@@ -94,6 +87,28 @@ final class Directions {
         }
     }
 
+    // A single dynamics group can spell one sign in several parts, e.g. sf + mp.
+    private static void dynamics(Element item, Time time, List<Direction> result, String placement) {
+        var components = children(item, null);
+        var value = new StringBuilder();
+        var inline = new StringBuilder();
+        for (Element symbol : components) {
+            String text = symbol.getTagName().equals("other-dynamics")
+                    ? DynamicGlyph.named(symbol.getAttribute("smufl"), symbol.getTextContent())
+                    : symbol.getTagName();
+            if (components.size() == 1) {
+                add(result, time, DYNAMIC, text, placement);
+                return;
+            }
+            value.append(text);
+            var glyph = DynamicGlyph.find(text);
+            if (glyph == null) inline.append(text);
+            else inline.appendCodePoint(glyph.code);
+        }
+        String combined = value.toString();
+        add(result, time, DYNAMIC, DynamicGlyph.find(combined) == null ? inline.toString() : combined, placement);
+    }
+
     static void note(Element note, Event event, List<Direction> result, int eventIndex) {
         Time time = event.onset();
         int start = result.size();
@@ -103,6 +118,8 @@ final class Directions {
         if (groups.isEmpty()) return;
         var symbols = new ArrayList<Element>();
         for (Element notation : groups) {
+            for (Element dynamic : children(notation, "dynamics"))
+                dynamics(dynamic, time, result, dynamic.getAttribute("placement"));
             for (Element group : children(notation, "articulations")) {
                 for (Element item : children(group, null)) {
                     if (item.getTagName().equals("other-articulation")) symbols.add(item);

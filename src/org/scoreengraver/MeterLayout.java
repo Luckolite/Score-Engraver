@@ -72,7 +72,17 @@ final class MeterLayout {
     }
 
     private static double bodyWidth(Meter value) {
+        MeterLabel label = value.label();
+        if (label != null && label.freeTime()) {
+            return switch (label.freeTimeGlyph()) {
+                case 0xe09c -> 1.65;
+                case 0xe09d -> 3.4;
+                default -> TextStyle.standard(Mark.WORDS).size() * TextMetrics.ems(label.upper());
+            };
+        }
         if (value.symbol() == MeterSymbol.COMMON || value.symbol() == MeterSymbol.CUT) return advance("4");
+        if (value.symbol() == MeterSymbol.CUT_TWO) return advance('2');
+        if (value.symbol() == MeterSymbol.CUT_THREE) return advance('3');
         String upper = numerator(value);
         if (value.symbol() == MeterSymbol.SINGLE_NUMBER) return advance(upper);
         if (value.symbol() == MeterSymbol.NOTE || value.symbol() == MeterSymbol.DOTTED_NOTE)
@@ -101,8 +111,22 @@ final class MeterLayout {
     }
 
     private static void body(List<Ink> ink, Meter value, double x, double middle) {
+        MeterLabel label = value.label();
+        if (label != null && label.freeTime()) {
+            int code = label.freeTimeGlyph();
+            if (code == 0) ink.add(new Label(Mark.WORDS, label.upper(), x, middle + .7));
+            else ink.add(new Glyph(code, x, middle, 1));
+            return;
+        }
         if (value.symbol() == MeterSymbol.COMMON || value.symbol() == MeterSymbol.CUT) {
             ink.add(new Glyph(value.symbol() == MeterSymbol.COMMON ? 0xe08a : 0xe08b, x, middle, 1));
+            return;
+        }
+        if (value.symbol() == MeterSymbol.CUT_TWO || value.symbol() == MeterSymbol.CUT_THREE) {
+            boolean two = value.symbol() == MeterSymbol.CUT_TWO;
+            double center = x + (two ? .89 : .82);
+            ink.add(new Glyph(two ? 0xe082 : 0xe083, x, middle, 1));
+            ink.add(new Line(center, middle - 1.45, center, middle + 1.45, .14));
             return;
         }
         if (value.symbol() == MeterSymbol.SINGLE_NUMBER) {

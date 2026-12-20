@@ -43,12 +43,15 @@ final class DiagramPainter {
             else if (frame.legend().right()) pen.text(number, right + .4, top + frame.fretCenter(1) + .36, Align.LEFT, type, false);
             else pen.text(number, left - .4, top + frame.fretCenter(1) + .36, Align.RIGHT, type, false);
         }
+        int[] rows = null;
         for (Dot d : frame.dots()) {
             if (d.finger().isBlank()) continue;
+            if (rows == null) rows = new int[frame.markers().size()];
+            double shift = rows[d.string()]++ * FINGER_STEP;
             double room = Math.min(.72, .93 * frame.geometry().stringGap());
             double size = Math.min(.95, room / TextMetrics.ems(d.finger()));
-            double x = frame.horizontal() ? right + .65 : left + d.string() * frame.geometry().stringGap();
-            double y = frame.horizontal() ? bottom - d.string() * frame.geometry().stringGap() + .32 * size : bottom + .94;
+            double x = frame.horizontal() ? right + .65 + shift : left + d.string() * frame.geometry().stringGap();
+            double y = frame.horizontal() ? bottom - d.string() * frame.geometry().stringGap() + .32 * size : bottom + .94 + shift;
             pen.text(d.finger(), x, y, Align.CENTER, new Type(size, false, false), false);
         }
         if (frame.scale() != 1) pen.restore();
