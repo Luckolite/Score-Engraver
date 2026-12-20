@@ -78,7 +78,7 @@ final class Underlay {
             }
             var row = new Row(staff, null, direction.below());
             if (direction.diagram() == null) {
-                add(column, row, FiguredBass.halfWidth(direction.value()) * factor, false);
+                add(column, row, FiguredBass.halfWidth(direction.value(), direction.figureStyle()) * factor, false);
             } else {
                 var extent = direction.diagram().reach(direction.value(), direction.stacks());
                 add(column, row, new Mark(extent.left() * factor, extent.right() * factor, false));

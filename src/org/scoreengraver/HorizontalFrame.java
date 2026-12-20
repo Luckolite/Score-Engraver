@@ -99,7 +99,7 @@ public record HorizontalFrame(double width, double gapBefore, double gapAfter, b
         double units = 25.4 / (72 * paper.spaceMm());
         double height = 0;
         for (Label label : labels) {
-            var rows = label.content.lines().stream().filter(row -> !row.value().isBlank()).toList();
+            var rows = label.content.lines().stream().filter(row -> !row.value().isBlank()).collect(JavaCompat.immutableList());
             double widest = rows.stream().mapToDouble(row -> row.width(label.points)).max().orElse(0);
             double scale = width > 0 && widest > 0 ? Math.min(units, width / widest) : units;
             double block = rows.stream().mapToDouble(row -> row.height(label.points) * 1.15 * scale).sum();
@@ -129,7 +129,7 @@ public record HorizontalFrame(double width, double gapBefore, double gapAfter, b
             var content = label.content;
             var position = label.position;
             double points = label.points;
-            var rows = content.lines().stream().filter(row -> !row.value().isBlank()).toList();
+            var rows = content.lines().stream().filter(row -> !row.value().isBlank()).collect(JavaCompat.immutableList());
             if (rows.isEmpty()) continue;
             double widest = rows.stream().mapToDouble(row -> row.width(points)).max().orElse(0);
             double height = rows.stream().mapToDouble(row -> row.height(points) * 1.15).sum();

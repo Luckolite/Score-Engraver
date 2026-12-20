@@ -13,8 +13,10 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     record Symbol(int code, double width, double ascent, double descent) {
         Symbol scaled(double scale) { return scale == 1 ? this : new Symbol(code, width * scale, ascent * scale, descent * scale); }
         boolean ornament() { return code >= 0xe566 && code <= 0xe5c8; }
-        boolean beside() { return code == 0xe575 || code == 0xe576 || code >= 0xe579 && code <= 0xe580; }
-        boolean incoming() { return (code & 1) != 0; }
+        boolean lift() { return code >= 0xe5ec && code <= 0xe5ee; }
+        boolean arpeggio() { return code == 0xe634 || code == 0xe635 || code == 0xe63c; }
+        boolean beside() { return lift() || arpeggio() || code == 0xe575 || code == 0xe576 || code >= 0xe579 && code <= 0xe580; }
+        boolean incoming() { return arpeggio() || !lift() && (code & 1) != 0; }
 
         // Chord bearings already include displaced heads, accidentals, dots and parentheses.
         double flank(Chord chord) {
@@ -30,7 +32,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
 
     static Symbol beside(String mark) {
         int start = mark.indexOf(':') + 1;
-        if (!mark.startsWith("ornament", start)) return null;
+        if (!mark.startsWith("ornament", start) && !mark.startsWith("brassLiftSmooth", start)
+                && !mark.startsWith("arpeggiato", start)) return null;
         int end = mark.indexOf('|');
         var appearance = MarkAppearance.read(mark.substring(start, end < 0 ? mark.length() : end));
         var symbol = SYMBOLS.get(appearance.name());
@@ -57,6 +60,12 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             entry("soft-tenuto", new Symbol(0xed44, 3.84, .98, 0)),
             entry("soft-tenuto-staccato", new Symbol(0xed46, 3.84, .98, 0)),
             entry("articLaissezVibrer", new Symbol(0xe4ba, 1.47, .58, 0)),
+            entry("brassLiftSmoothShort", new Symbol(0xe5ec, 1.628, 1.624, 0)),
+            entry("brassLiftSmoothMedium", new Symbol(0xe5ed, 3.588, 3.588, 0)),
+            entry("brassLiftSmoothLong", new Symbol(0xe5ee, 5.456, 5.448, 0)),
+            entry("arpeggiatoUp", new Symbol(0xe634, .912, 6.044, -.028)),
+            entry("arpeggiatoDown", new Symbol(0xe635, .912, 6, .016)),
+            entry("arpeggiato", new Symbol(0xe63c, .484, 5.468, -.036)),
             entry("ornamentPortDeVoixV", new Symbol(0xe570, 1.78, 1.91, 0)),
             entry("ornamentRightFacingHalfCircle", new Symbol(0xe571, .64, 1.9, 0)),
             entry("ornamentLeftFacingHalfCircle", new Symbol(0xe572, .64, 1.9, 0)),
@@ -168,6 +177,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
 
     static String nativeMark(String id) {
         if (id.endsWith("Above") || id.endsWith("Below")) id = id.substring(0, id.length() - 5);
+        if (StemAttachment.recognized(id)) return StemAttachment.mark(id);
         return switch (id) {
             case "ornamentTrill" -> null; // Native Ornament is rendered by its extension direction.
             case "articAccent" -> "accent";
@@ -216,10 +226,14 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     private static final Symbol[] ARTICULATIONS = new Symbol[0x20];
     private static final Symbol[] SOFT = new Symbol[8];
     private static final Symbol[] ORNAMENTS = new Symbol[0xe5c9 - 0xe566];
+    private static final Symbol[] LIFTS = new Symbol[3];
+    private static final Symbol[] ARPEGGIATO = new Symbol[0xe63d - 0xe634];
     static {
         ORNAMENTS[0xe59f - 0xe566] = new Symbol(0xe59f, .13, 1.33, .25);
         for (Symbol s : SYMBOLS.values()) {
             if (s.ornament()) ORNAMENTS[s.code - 0xe566] = s;
+            else if (s.lift()) LIFTS[s.code - 0xe5ec] = s;
+            else if (s.arpeggio()) ARPEGGIATO[s.code - 0xe634] = s;
             else {
                 boolean soft = s.code >= 0xed40;
                 Symbol[] pair = soft ? SOFT : ARTICULATIONS;
@@ -233,6 +247,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     static Symbol symbol(int code) {
         if (code >= 0xe4a0 && code <= 0xe4bf) return ARTICULATIONS[code - 0xe4a0];
         if (code >= 0xed40 && code <= 0xed47) return SOFT[code - 0xed40];
+        if (code >= 0xe5ec && code <= 0xe5ee) return LIFTS[code - 0xe5ec];
+        if (code >= 0xe634 && code <= 0xe63c) return ARPEGGIATO[code - 0xe634];
         return code >= 0xe566 && code <= 0xe5c8 ? ORNAMENTS[code - 0xe566] : null;
     }
 
@@ -342,7 +358,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 s = new Symbol(0, signs.width(), 0, 0);
             if (s == null) continue;
             if (cross != 0) s = new Symbol(s.code, s.width, Math.max(1.33, s.ascent), Math.max(.25, s.descent));
-            int side = split < 0 ? (s.ornament() || s.code == 0 ? -1 : automatic) : mark.startsWith("above:") ? -1 : 1;
+            int side = split < 0 ? (s.arpeggio() || s.lift() || s.ornament() || s.code == 0 ? -1 : automatic) : mark.startsWith("above:") ? -1 : 1;
             // A second representation of the same mark on the same side is
             // redundant. Keep explicit pairs printed on opposite sides.
             if (split < 0 && marks.size() > 1 && marks.contains((side < 0 ? "above:" : "below:") + mark)) continue;
@@ -350,7 +366,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 double size = chord.size() * appearance.scale();
                 double near = s.flank(chord) + .87 * chord.size();
                 double left = s.incoming() ? x - near - s.width * size : x + near;
-                double y = side < 0 ? high - .12 * size : low + (.12 + s.ascent) * size;
+                double y = s.arpeggio() ? (high + low + (s.ascent - s.descent) * size) / 2
+                        : side < 0 ? high - .12 * size : low + (.12 + s.ascent) * size;
                 var placed = appearance.position();
                 double width = s.width * size;
                 left = placed.left(left, x, x + chord.left() - Chord.STANDARD_RADIUS * chord.size(), width, Align.LEFT);
@@ -389,7 +406,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 double obstacle;
                 if (op instanceof Line l && l.x() == l.endX()) {
                     // Even a narrow dot must clear its own stem on the stem side.
-                    if (Math.abs(l.x() - center) > Math.max(.65, s.width / 2 + .15)) continue;
+                    double extra = l.stem() ? Math.max(0, (l.thickness() - Chord.STEM_WIDTH) / 2) : 0;
+                    if (Math.abs(l.x() - center) > Math.max(.65, s.width / 2 + .15) + extra) continue;
                     obstacle = Math.max(side * l.y(), side * l.endY());
                 } else if (op instanceof Beam b) {
                     double start = Math.max(left, Math.min(b.x(), b.endX()));
@@ -400,6 +418,14 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                     if (tab.x() - tab.halfWidth() > left + s.width || tab.x() + tab.halfWidth() < left) continue;
                     obstacle = side * tab.centerY() + tab.halfHeight();
                 } else if (op instanceof Glyph g) {
+                    var attached = StemAttachment.glyph(g.code());
+                    if (attached != null) {
+                        if (g.x() + attached.right() * g.scale() < left
+                                || g.x() + attached.left() * g.scale() > left + s.width) continue;
+                        obstacle = side * g.y() + g.reach(side);
+                        edge = Math.max(edge, obstacle + clearance);
+                        continue;
+                    }
                     double radius = Notehead.radius(g.code());
                     boolean rest = g.rest(), duration = tablature && TabDurations.sign(g.code());
                     if (radius == 0 && !rest && !g.flag() && !duration) continue;
@@ -413,7 +439,7 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                     } else {
                         double width = duration ? TabDurations.width(g.code()) : Math.max(1.4, 2 * radius);
                         if (g.x() > left + s.width || g.x() + width * g.scale() < left) continue;
-                        obstacle = side * g.y() + (radius > 0 ? .5 * g.scale() : g.reach(side));
+                        obstacle = side * g.y() + (radius > 0 ? .5 * (g.headLabel() == null ? g.scale() : g.verticalScale()) : g.reach(side));
                     }
                 } else continue;
                 edge = Math.max(edge, obstacle + (obstacle < staffEdge - .2 ? headGap : clearance));

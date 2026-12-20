@@ -37,11 +37,13 @@ public record StaffFit(Paper paper, List<Page> pages) {
         for (int attempt = 0;; attempt++) {
             Paper candidate = paper.withStaffHeightMm(mm);
             try {
-                var layout = Layout.prepare(score, candidate);
+                var layout = Layout.prepare(score, candidate, fill, windows);
                 var pages = layout.pages(fill, windows);
                 if (best == null || pages.size() < best.print.pages.size())
                     best = new Choice(layout, new StaffFit(candidate, pages));
-                long turnsWritten = layout.boxes().stream().skip(1).filter(SystemBox::pageBreak).count();
+                long turnsWritten = layout.boxes().stream().skip(1).filter(SystemBox::pageBreak)
+                        .filter(box -> candidate.localPages().isEmpty() || score.staves().stream()
+                                .anyMatch(staff -> box.first() < staff.size() && staff.get(box.first()).before() == Score.Break.PAGE)).count();
                 if (turnsWritten == 0 || pages.size() == turnsWritten + 1) return best;
             } catch (NoRoom ex) {
                 if (mm == floor && best == null) throw ex;

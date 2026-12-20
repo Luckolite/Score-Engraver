@@ -1,0 +1,144 @@
+package org.scoreengraver;
+
+import java.util.Map;
+import static org.scoreengraver.InstrumentDirection.Symbol;
+
+/** Explicit pedal, chord-symbol and tuplet components used in SMuFL direction and text runs. */
+final class NotationComponents {
+    private NotationComponents() {}
+
+    static void register(Map<String, Symbol> symbols) {
+        symbols.put("arpeggiatoUp", new Symbol(0xe634, .912, 6.016, -.028, .004));
+        symbols.put("arpeggiatoDown", new Symbol(0xe635, .912, 6.016, .016, .004));
+        symbols.put("arpeggiato", new Symbol(0xe63c, .484, 5.432, -.036));
+        symbols.put("harpPedalRaised", new Symbol(0xe680, 1, 1.184, -1.44, .004));
+        symbols.put("harpPedalCentered", new Symbol(0xe681, 1, 1, -1, .004));
+        symbols.put("harpPedalLowered", new Symbol(0xe682, 1, 1.192, -.368));
+        symbols.put("harpPedalDivider", new Symbol(0xe683, 1, 3));
+        symbols.put("harpTuningKeyHandle", new Symbol(0xe691, 3.86, 1.824, -.148));
+        symbols.put("harpTuningKeyShank", new Symbol(0xe692, 2.9, 1.972));
+        symbols.put("pictBeaterCombiningParentheses", new Symbol(0xe7e9, 1.884, 1.448, -1.72));
+        symbols.put("pictBeaterCombiningDashedCircle", new Symbol(0xe7ea, 1.608, 1.596, -1.684));
+        symbols.put("fretboard3String", new Symbol(0xe850, 1.44, 4.096));
+        symbols.put("fretboard3StringNut", new Symbol(0xe851, 1.44, 4.096));
+        symbols.put("fretboard4String", new Symbol(0xe852, 2.104, 4.096));
+        symbols.put("fretboard4StringNut", new Symbol(0xe853, 2.104, 4.096));
+        symbols.put("fretboard5String", new Symbol(0xe854, 2.776, 4.096));
+        symbols.put("fretboard5StringNut", new Symbol(0xe855, 2.776, 4.096, 0, .004));
+        symbols.put("fretboard6String", new Symbol(0xe856, 3.444, 4.096));
+        symbols.put("fretboard6StringNut", new Symbol(0xe857, 3.444, 4.096));
+        symbols.put("fretboardFilledCircle", new Symbol(0xe858, .564, .564, .28, -.28));
+        symbols.put("fretboardX", new Symbol(0xe859, .596, .596, .296, -.296));
+        symbols.put("fretboardO", new Symbol(0xe85a, .564, .564, .284, -.28));
+        symbols.put("accdnCombRH3RanksEmpty", new Symbol(0xe8c6, 3.128, 3.128));
+        symbols.put("accdnCombRH4RanksEmpty", new Symbol(0xe8c7, 3.128, 3.128));
+        symbols.put("accdnCombLH2RanksEmpty", new Symbol(0xe8c8, 3.128, 3.128));
+        symbols.put("accdnCombLH3RanksEmptySquare", new Symbol(0xe8c9, 2.552, 3.136));
+        symbols.put("accdnCombDot", new Symbol(0xe8ca, .496, .496));
+        symbols.put("keyboardPedalPed", new Symbol(0xe650, 4.076, 2.252, .032));
+        symbols.put("keyboardPedalP", new Symbol(0xe651, 2, 2.252, .032));
+        symbols.put("keyboardPedalE", new Symbol(0xe652, 1.02, 1.284, .024));
+        symbols.put("keyboardPedalD", new Symbol(0xe653, 1.616, 2.012, .012, -.632));
+        symbols.put("keyboardPedalDot", new Symbol(0xe654, .344, .344));
+        symbols.put("keyboardPedalUp", new Symbol(0xe655, 1.8, 1.8));
+        symbols.put("keyboardPedalHalf", new Symbol(0xe656, 3, 2.128));
+        symbols.put("keyboardPedalUpNotch", new Symbol(0xe657, 1.16, 2.128));
+        symbols.put("keyboardPedalHyphen", new Symbol(0xe658, 1.184, .468, -.76));
+        symbols.put("keyboardPedalSost", new Symbol(0xe659, 4.428, 2.424, .06));
+        symbols.put("keyboardPedalS", new Symbol(0xe65a, 1.676, 2.424, .06));
+        symbols.put("keyboardPedalHalf2", new Symbol(0xe65b, 1.8, .944));
+        symbols.put("keyboardPedalHalf3", new Symbol(0xe65c, 1.8, .944, -1.024));
+        symbols.put("keyboardPedalUpSpecial", new Symbol(0xe65d, 1.668, 1.72, -.116));
+        symbols.put("keyboardPedalHookStart", new Symbol(0xe672, .816, 2.128));
+        symbols.put("keyboardPedalHookEnd", new Symbol(0xe673, .816, 2.128));
+        symbols.put("keyboardPedalParensLeft", new Symbol(0xe676, .668, 2.308, .136, -.008));
+        symbols.put("keyboardPedalParensRight", new Symbol(0xe677, .668, 2.308, .136));
+        symbols.put("csymDiminished", new Symbol(0xe870, 1.892, 1.892));
+        symbols.put("csymHalfDiminished", new Symbol(0xe871, 2.016, 2.016, .06, -.064));
+        symbols.put("csymAugmented", new Symbol(0xe872, 1.58, 1.58, -.004));
+        symbols.put("csymMajorSeventh", new Symbol(0xe873, 2.232, 1.904, -.004));
+        symbols.put("csymMinor", new Symbol(0xe874, 1.3, .176, -.864));
+        symbols.put("csymParensLeftTall", new Symbol(0xe875, .736, 3.988, 0, .004));
+        symbols.put("csymParensRightTall", new Symbol(0xe876, .736, 3.988, 0, -.08));
+        symbols.put("csymBracketLeftTall", new Symbol(0xe877, .62, 4));
+        symbols.put("csymBracketRightTall", new Symbol(0xe878, .62, 4, 0, .004));
+        symbols.put("csymParensLeftVeryTall", new Symbol(0xe879, .488, 3.972));
+        symbols.put("csymParensRightVeryTall", new Symbol(0xe87a, .488, 3.972, 0, -.06));
+        symbols.put("csymAlteredBassSlash", new Symbol(0xe87b, 1.428, 3.984, .584, -.172));
+        symbols.put("csymDiagonalArrangementSlash", new Symbol(0xe87c, 3.996, 4));
+        symbols.put("tuplet0", new Symbol(0xe880, 1.272, 1.532, .032));
+        symbols.put("tuplet1", new Symbol(0xe881, .984, 1.488, 0, .04));
+        symbols.put("tuplet2", new Symbol(0xe882, 1.276, 1.524, .024, .04));
+        symbols.put("tuplet3", new Symbol(0xe883, 1.184, 1.532, .032, .04));
+        symbols.put("tuplet4", new Symbol(0xe884, 1.212, 1.488, 0, .04));
+        symbols.put("tuplet5", new Symbol(0xe885, 1.268, 1.524, .032, .04));
+        symbols.put("tuplet6", new Symbol(0xe886, 1.216, 1.532, .032, .04));
+        symbols.put("tuplet7", new Symbol(0xe887, 1.212, 1.504, .016, .12));
+        symbols.put("tuplet8", new Symbol(0xe888, 1.252, 1.532, .032, .04));
+        symbols.put("tuplet9", new Symbol(0xe889, 1.216, 1.532, .032, .04));
+        symbols.put("tupletColon", new Symbol(0xe88a, .444, .84, -.232, .04));
+        symbols.put("csymAccidentalFlat", new Symbol(0xed60, 1.132, 3.004, .004, .004));
+        symbols.put("csymAccidentalNatural", new Symbol(0xed61, .736, 3.004));
+        symbols.put("csymAccidentalSharp", new Symbol(0xed62, 1.24, 3.1, .052));
+        symbols.put("csymAccidentalDoubleSharp", new Symbol(0xed63, 1.776, 1.796));
+        symbols.put("csymAccidentalDoubleFlat", new Symbol(0xed64, 2.092, 3.004, .004, .004));
+        symbols.put("csymAccidentalTripleSharp", new Symbol(0xed65, 2.348, 3.1, .052));
+        symbols.put("csymAccidentalTripleFlat", new Symbol(0xed66, 3.052, 3.004, .004, .004));
+    }
+
+    static String caption(int code) {
+        if (code >= 0xe880 && code <= 0xe889) return Integer.toString(code - 0xe880);
+        return switch (code) {
+            case 0xe634 -> "arpeggio up";
+            case 0xe635 -> "arpeggio down";
+            case 0xe63c -> "arpeggio";
+            case 0xe680 -> "raised harp pedal";
+            case 0xe681 -> "centered harp pedal";
+            case 0xe682 -> "lowered harp pedal";
+            case 0xe683 -> "pedal divider";
+            case 0xe691, 0xe692 -> "harp tuning key";
+            case 0xe7e9 -> "(";
+            case 0xe7ea -> "dashed circle";
+            case 0xe850, 0xe851 -> "three-string fretboard";
+            case 0xe852, 0xe853 -> "four-string fretboard";
+            case 0xe854, 0xe855 -> "five-string fretboard";
+            case 0xe856, 0xe857 -> "six-string fretboard";
+            case 0xe858 -> "\u2022";
+            case 0xe859 -> "x";
+            case 0xe85a -> "o";
+            case 0xe8c6, 0xe8c7, 0xe8c8, 0xe8c9 -> "accordion registration";
+            case 0xe8ca -> "\u2022";
+            case 0xe650 -> "Ped.";
+            case 0xe651 -> "P";
+            case 0xe652 -> "e";
+            case 0xe653 -> "d";
+            case 0xe654 -> ".";
+            case 0xe655, 0xe65d -> "*";
+            case 0xe656, 0xe65b, 0xe65c -> "half pedal";
+            case 0xe657 -> "pedal change";
+            case 0xe658 -> "-";
+            case 0xe659 -> "Sost.";
+            case 0xe65a -> "S";
+            case 0xe672, 0xe673 -> "pedal";
+            case 0xe676, 0xe875, 0xe879 -> "(";
+            case 0xe677, 0xe876, 0xe87a -> ")";
+            case 0xe870 -> "\u00b0";
+            case 0xe871 -> "\u00f8";
+            case 0xe872 -> "+";
+            case 0xe873 -> "\u25b3";
+            case 0xe874 -> "-";
+            case 0xe877 -> "[";
+            case 0xe878 -> "]";
+            case 0xe87b, 0xe87c -> "/";
+            case 0xe88a -> ":";
+            case 0xed60 -> "\u266d";
+            case 0xed61 -> "\u266e";
+            case 0xed62 -> "\u266f";
+            case 0xed63 -> "\u266f\u266f";
+            case 0xed64 -> "\u266d\u266d";
+            case 0xed65 -> "\u266f\u266f\u266f";
+            case 0xed66 -> "\u266d\u266d\u266d";
+            default -> null;
+        };
+    }
+}

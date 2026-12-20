@@ -94,6 +94,31 @@ final class GuitarTest {
             throw new AssertionError("A later local size overrides a linked fret style");
     }
 
+    private static void fretFamilies(Path file) throws Exception {
+        String tab = Files.readString(Path.of("examples/lettered-tab.mscx"))
+                .replace("<Score>", "<Score><Style><tabFretNumberFontFace>%s</tabFretNumberFontFace>"
+                        + "<tabFretNumberFontSize>12</tabFretNumberFontSize></Style>");
+        String linked = "<fretTextStyle>tab_fret_number</fretTextStyle>";
+        for (boolean numeric : List.of(false, true)) {
+            String input = numeric ? tab.replace("<useNumbers>0", "<useNumbers>1") : tab;
+            input = input.replace("</StaffType>", linked + "</StaffType>");
+            var serifScene = render(file, input.formatted("Times New Roman"));
+            var monoScene = render(file, input.formatted("Courier New"));
+            var serif = find(serifScene, TabNumber.class).get(0);
+            var mono = find(monoScene, TabNumber.class).get(0);
+            if (!serif.style().font().families().equals(List.of("Times New Roman", "serif"))
+                    || !mono.style().font().families().equals(List.of("Courier New", "monospace"))
+                    || mono.halfWidth() <= serif.halfWidth() || mono.baseline() >= serif.baseline())
+                throw new AssertionError("Linked native fret fonts retain the face and metrics for both label types");
+            String svg = Svg.render(monoScene, new byte[0]);
+            if (!svg.contains("&quot;Courier New&quot;,monospace") || !svg.contains(numeric ? ">0</tspan>" : ">a</tspan>"))
+                throw new AssertionError("A native custom family reaches the rendered fret label");
+        }
+        var unlinked = find(render(file, tab.formatted("Courier New")), TabNumber.class).get(0);
+        if (!unlinked.style().font().families().isEmpty())
+            throw new AssertionError("A native fret type must link its text style to inherit the face");
+    }
+
     private static void fretGaps(Path file) throws Exception {
         String tab = Files.readString(Path.of("examples/lettered-tab.mscx"))
                 .replace("<useNumbers>0", "<useNumbers>1").replace("<onLines>0", "<onLines>1")
@@ -549,6 +574,7 @@ final class GuitarTest {
     static void run(Path file) throws Exception {
         nativeTabStyle(file);
         fretFonts(file);
+        fretFamilies(file);
         fretGaps(file);
         tabFingering(file);
         tabRhythm(file);

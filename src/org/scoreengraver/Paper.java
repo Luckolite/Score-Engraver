@@ -1,11 +1,20 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** Page geometry in staff spaces. The physical scale is millimetres per space. */
 public record Paper(double width, double height, double left, double right,
-                    double top, double bottom, double spaceMm, Margins even, VerticalSpacing spacing) {
+                    double top, double bottom, double spaceMm, Margins even, VerticalSpacing spacing,
+                    Map<Integer, Paper> localPages) {
+    public Paper(double width, double height, double left, double right, double top, double bottom,
+                 double spaceMm, Margins even, VerticalSpacing spacing) {
+        this(width, height, left, right, top, bottom, spaceMm, even, spacing, Map.of());
+    }
     /** Distances between the nearest rules of two staves in a system. */
     public record StaffSpacing(double ordinary, double brace, double minimum, double clearance, double maximum) {
         public StaffSpacing(double ordinary, double brace, double minimum, double clearance) {
@@ -85,8 +94,17 @@ public record Paper(double width, double height, double left, double right,
         double ratio = spaceMm / space;
         Margins reverse = even == null ? null : new Margins(even.left * ratio, even.right * ratio,
                 even.top * ratio, even.bottom * ratio);
+        Map<Integer, Paper> scaledPages = Map.of();
+        if (!localPages.isEmpty()) {
+            scaledPages = new TreeMap<>();
+            for (var entry : localPages.entrySet()) scaledPages.put(entry.getKey(), entry.getValue().withStaffHeightMm(heightMm));
+        }
         return new Paper(width * ratio, height * ratio, left * ratio, right * ratio,
-                top * ratio, bottom * ratio, space, reverse, spacing);
+                top * ratio, bottom * ratio, space, reverse, spacing, scaledPages);
+    }
+
+    Paper withoutLocalPages() {
+        return localPages.isEmpty() ? this : new Paper(width, height, left, right, top, bottom, spaceMm, even, spacing);
     }
 
     Paper side(int parity) {
@@ -111,6 +129,7 @@ public record Paper(double width, double height, double left, double right,
 
     public Paper {
         java.util.Objects.requireNonNull(spacing);
+        localPages = Map.copyOf(localPages);
         if (!Double.isFinite(width + height + spaceMm) || spaceMm <= 0)
             throw new IllegalArgumentException("Invalid paper dimensions");
         Margins odd = new Margins(left, right, top, bottom);
@@ -127,6 +146,30 @@ public record Paper(double width, double height, double left, double right,
     }
 
     static Paper musicXml(Element root) {
+        Paper base = musicXmlDefaults(root);
+        record Local(int measure, Element element) {}
+        var local = new ArrayList<Local>();
+        var starts = new TreeSet<Integer>();
+        starts.add(0);
+        for (Element part : children(root, "part")) {
+            int measure = 0;
+            for (Element bar : children(part, "measure")) {
+                for (Element print : children(bar, "print")) {
+                    if ("yes".equals(print.getAttribute("new-page"))) starts.add(measure);
+                    for (Element layout : children(print, "page-layout")) local.add(new Local(measure, layout));
+                }
+                measure++;
+            }
+        }
+        if (local.isEmpty()) return base;
+        var pages = new TreeMap<Integer, Paper>();
+        for (var markup : local)
+            pages.computeIfAbsent(starts.floor(markup.measure()), key -> localLayout(markup.element(), base));
+        return new Paper(base.width, base.height, base.left, base.right, base.top, base.bottom,
+                base.spaceMm, base.even, base.spacing, pages);
+    }
+
+    private static Paper musicXmlDefaults(Element root) {
         for (Element defaults : children(root, "defaults")) {
             double mm = LETTER.spaceMm;
             for (Element scale : children(defaults, "scaling"))
@@ -135,6 +178,25 @@ public record Paper(double width, double height, double left, double right,
             return new Paper(LETTER_WIDTH_MM / mm, LETTER_HEIGHT_MM / mm, 4, 4, 6, 6, mm);
         }
         return LETTER;
+    }
+
+    private static Paper localLayout(Element page, Paper base) {
+        double width = decimal(page, "page-width", base.width * 10) / 10;
+        double height = decimal(page, "page-height", base.height * 10) / 10;
+        Margins odd = new Margins(base.left, base.right, base.top, base.bottom);
+        Margins even = base.even;
+        for (Element m : children(page, "page-margins")) {
+            var margins = new Margins(decimal(m, "left-margin", odd.left * 10) / 10,
+                    decimal(m, "right-margin", odd.right * 10) / 10,
+                    decimal(m, "top-margin", odd.top * 10) / 10,
+                    decimal(m, "bottom-margin", odd.bottom * 10) / 10);
+            switch (m.getAttribute("type")) {
+                case "even" -> even = margins;
+                case "odd" -> { if (even == null) even = odd; odd = margins; }
+                default -> { odd = margins; even = null; }
+            }
+        }
+        return new Paper(width, height, odd.left, odd.right, odd.top, odd.bottom, base.spaceMm, even, base.spacing);
     }
 
     /** MusicXML and legacy MuseScore layouts use tenths of a staff space. */

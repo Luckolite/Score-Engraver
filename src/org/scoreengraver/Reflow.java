@@ -26,11 +26,12 @@ public enum Reflow {
                 double stretch = resetStretch ? 1 : bar.stretch();
                 copy.add(before == bar.before() && stretch == bar.stretch() ? bar
                         : new Bar(bar.signatures(), before, bar.tabLines(), bar.events(), bar.directions(),
-                                bar.tuplets(), bar.lines(), stretch, bar.courtesy(), bar.repeat(), bar.tabStyle()));
+                                bar.tuplets(), bar.lines(), stretch, bar.courtesy(), bar.repeat(), bar.tabStyle(), bar.pitchedSpacing()));
             }
             staves.add(copy);
         }
-        return new Score(staves, score.groups(), score.joinedBarlines(), score.paper(), score.form(), score.credits(),
+        return new Score(staves, score.groups(), score.joinedBarlines(),
+                this == SOURCE ? score.paper() : score.paper().withoutLocalPages(), score.form(), score.credits(),
                 score.numbering(), score.names(), score.visibility(), score.spacingRatio(), score.lastSystemFillLimit(),
                 score.systemLayout(), score.mensurstriche(), score.horizontalStyle());
     }

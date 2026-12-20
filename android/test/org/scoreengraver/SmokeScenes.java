@@ -22,7 +22,7 @@ final class SmokeScenes {
 
     public static void main(String[] args) throws Exception {
         for (String arg : args) {
-            Path path = Path.of(arg);
+            Path path = java.nio.file.Paths.get(arg);
             var score = ScoreFiles.read(path);
             System.out.println(fingerprint(path.getFileName().toString(), score, Layout.pages(score, score.paper())));
         }

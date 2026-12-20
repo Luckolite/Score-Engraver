@@ -38,7 +38,7 @@ final class TupletLayout {
 
         private static double beamEdge(Chord chord, double x, int side) {
             Event event = chord.event();
-            double offset = chord.direction() * Chord.stemOffset(event) + side * Chord.STEM_WIDTH / 2;
+            double offset = chord.direction() * Chord.stemOffset(event) + side * Chord.stemWidth(event) / 2;
             return x + event.style().placement().stem().x() + offset * chord.size();
         }
 

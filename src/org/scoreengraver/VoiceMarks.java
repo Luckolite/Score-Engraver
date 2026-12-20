@@ -85,8 +85,11 @@ final class VoiceMarks {
         // rightmost head, including any displaced note in another voice.
         double dotColumn = 0;
         for (var n : notes) {
-            double radius = n.note.style().head().printedRadius(n.note.headValue());
-            dotColumn = Math.max(dotColumn, n.x + radius + .36);
+            double radius = n.note.printedHeadRadius();
+            if (n.note.headWidthFactor() > 1) radius *= n.note.headScale();
+            DotStyle style = DotStyle.of(n.note);
+            dotColumn = Math.max(dotColumn, n.x + (style.authored() ? n.note.inkHeadRadius() * n.note.headScale()
+                    + style.gap() * n.chord.size() : radius + .36));
             if (n.head.dotShift() > 0 && n.note.printedDots() > 0)
                 dotColumn = Math.max(dotColumn, n.x - n.head.offset() + n.head.dotX(n.chord, 0));
         }
@@ -101,15 +104,20 @@ final class VoiceMarks {
                 if (!h.shared() && note.printedDots() > 0) {
                     var p = note.style().placement();
                     double x = chord.shift() + p.headX() + h.dotX(chord, 0);
+                    DotStyle style = DotStyle.of(note);
+                    double advance = style.authored() ? style.advance() * chord.size() : Chord.DOT_ADVANCE;
                     if (p.dots().isEmpty()) {
                         dx = Math.max(0, dotColumn - x);
-                        while (occupied(dots, x + dx, y + p.headY(), note.printedDots()))
+                        while (occupied(dots, x + dx, y + p.headY(), note.printedDots(), advance))
                             y += p.dotSide().step(chord.direction());
                     }
                     for (int dot = 0; dot < note.printedDots(); dot++)
-                        dots.add(new Dot(x + dx + Chord.DOT_ADVANCE * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
-                    after = Math.max(after, chord.right() + chord.shift() + p.headX() + h.dotShift() + dx
-                            + Chord.dotReserve(note) + Chord.DOT_ADVANCE * note.printedDots());
+                        dots.add(new Dot(x + dx + advance * dot + p.dot(dot).x(), y + p.headY() + p.dot(dot).y()));
+                    double bearing = style.authored() ? x + dx - Chord.STANDARD_RADIUS * chord.size()
+                            + style.extent(note.printedDots(), chord.size(), note.headScale())
+                            : chord.right() + chord.shift() + p.headX() + h.dotShift() + dx
+                            + Chord.dotReserve(note) + Chord.DOT_ADVANCE * note.printedDots();
+                    after = Math.max(after, bearing);
                 }
                 heads.add(new Chord.Head(h.index(), h.offset(), h.y(), offsets.getOrDefault(h.index(), h.accidental()),
                         h.dotShift() + dx, y, h.shared()));
@@ -118,9 +126,9 @@ final class VoiceMarks {
         }
     }
 
-    private static boolean occupied(List<Dot> dots, double x, double y, int count) {
+    private static boolean occupied(List<Dot> dots, double x, double y, int count, double advance) {
         for (var dot : dots)
-            if (Math.abs(dot.y - y) < .5 && dot.x > x - .5 && dot.x < x + Chord.DOT_ADVANCE * count) return true;
+            if (Math.abs(dot.y - y) < .5 && dot.x > x - .5 && dot.x < x + advance * count) return true;
         return false;
     }
 }

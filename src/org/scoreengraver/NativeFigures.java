@@ -11,34 +11,61 @@ import static org.scoreengraver.Xml.*;
 final class NativeFigures {
     private NativeFigures() {}
 
-    static void read(Element item, Time cursor, int division, List<Direction> result) throws SAXException {
+    record Defaults(double points, double height, double y, boolean lastRow, boolean alternateGlyphs) {
+        static final Defaults STANDARD = new Defaults(8, 1, 6, false, false);
+
+        static Defaults read(Element root) {
+            for (var style : children(root, "Style")) {
+                double lineHeight = decimal(style, "figuredBassLineHeight", 1);
+                double y = decimal(style, "figuredBassYOffset", 6);
+                return new Defaults(TextMetrics.points(text(style, "figuredBassFontSize"), 8),
+                        lineHeight > 0 && Double.isFinite(lineHeight) ? lineHeight : 1,
+                        Double.isFinite(y) ? y : 6, number(style, "figuredBassAlignment", 0) == 1,
+                        number(style, "figuredBassStyle", 0) == 1);
+            }
+            return STANDARD;
+        }
+
+        FigureStyle appearance(Element item, int rows) {
+            return FigureStyle.nativeStyle(points, height, new FigureStyle.NativeAnchor(y,
+                    lastRow ? Math.max(1, rows) : 1, number(item, "autoplace", 1) != 0), alternateGlyphs);
+        }
+    }
+
+    static void read(Element item, Time cursor, int division, List<Direction> result, Defaults defaults) throws SAXException {
         if ("0".equals(text(item, "visible"))) return;
         boolean below = !"above".equals(text(item, "placement"));
         var figures = children(item, "FiguredBassItem");
         var rows = new StringJoiner("\n");
         for (var figure : figures) rows.add(row(figure));
         String value = figures.isEmpty() ? text(item, "text") : rows.toString();
-        if (!value.isBlank()) result.add(new Direction(cursor, Mark.FIGURED_BASS, value, below));
+        var appearance = defaults.appearance(item, figures.isEmpty() ? value.split("\\n", -1).length : figures.size());
+        var style = TextStyle.standard(Mark.FIGURED_BASS).withColor(NoteColors.nativeColor(item, NoteColors.BLACK));
+        var position = LabelPlacement.nativeItem(item);
+        if (!value.isBlank()) result.add(new Direction(cursor, Mark.FIGURED_BASS, value, below, style)
+                .withFigureStyle(appearance).positioned(position));
         for (int i = 0; i < figures.size(); i++) {
             var figure = figures.get(i);
             int line = number(figure, "continuationLine", 0);
             if (line != 1 && line != 2) continue;
             boolean digit = has(figure, "digit") || has(figure, "prefix") || has(figure, "suffix");
             if (digit || line == 2)
-                endpoint(result, cursor, below, i + 1, digit ? Extension.Action.START : Extension.Action.RESUME);
+                endpoint(result, cursor, below, i + 1, digit ? Extension.Action.START : Extension.Action.RESUME, appearance, style, position);
             if (line == 1) {
                 String ticks = text(item, "ticks");
                 Time length = ticks.contains("/") ? MuseScore.fraction(ticks) : new Time(number(item, "ticks", 0), division);
                 Time end = cursor.plus(length);
-                endpoint(result, end, below, i + 1, Extension.Action.END);
+                endpoint(result, end, below, i + 1, Extension.Action.END, appearance, style, position);
             }
         }
     }
 
-    private static void endpoint(List<Direction> result, Time time, boolean below, int row, Extension.Action action) {
-        var line = new Extension(Extension.Kind.FIGURE, action, Integer.toString(row));
+    private static void endpoint(List<Direction> result, Time time, boolean below, int row, Extension.Action action,
+                                 FigureStyle appearance, TextStyle style, LabelPlacement position) {
+        var line = new Extension(Extension.Kind.FIGURE, action, Integer.toString(row), Extension.PedalSign.DEFAULT,
+                DirectionLine.standard(Extension.Kind.FIGURE).withColor(style.argb()));
         result.add(new Direction(time, Mark.EXTENSION, new StyledText(""), below,
-                TextStyle.standard(Mark.EXTENSION), -1, null, line));
+                style, -1, null, line).withFigureStyle(appearance).positioned(position));
     }
 
     private static String row(Element figure) {

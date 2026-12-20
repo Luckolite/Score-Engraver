@@ -74,6 +74,19 @@ final class Xml {
         return value;
     }
 
+    static double appearanceWidth(Element root, String type, double fallback) {
+        for (Element defaults : children(root, "defaults"))
+            for (Element appearance : children(defaults, "appearance"))
+                for (Element item : children(appearance, "line-width")) {
+                    if (!type.equals(item.getAttribute("type"))) continue;
+                    try {
+                        double width = Double.parseDouble(item.getTextContent().strip()) / 10;
+                        if (width > 0 && Double.isFinite(width)) return width;
+                    } catch (NumberFormatException ignored) { }
+                }
+        return fallback;
+    }
+
     static double decimal(Element element, String name, double fallback) {
         String value = text(element, name);
         return value.isBlank() ? fallback : Double.parseDouble(value);

@@ -33,8 +33,8 @@ def main():
     android = sdk / "platforms" / "android-35" / "android.jar"
     adb = (sdk / "platform-tools" / ("adb" + suffix), "-P", str(args.port), "-s", args.serial)
     api = int(run(*adb, "shell", "getprop", "ro.build.version.sdk", capture=True))
-    if api < 35:
-        raise SystemExit("This smoke suite requires Android API 35 or newer")
+    if api < 26:
+        raise SystemExit("This smoke suite requires Android API 26 or newer")
     sources = sorted(p for p in (ROOT / "src").rglob("*.java") if p.name not in DESKTOP_ONLY)
     adapter = sorted((ROOT / "android" / "src").rglob("*.java"))
     tests = sorted((ROOT / "android" / "test").rglob("*.java"))
@@ -52,12 +52,21 @@ def check(args, output, work, tools, android, adb, suffix, script, sources, adap
     shutil.copyfile(args.font, assets / "Bravura.otf")
     for sample in samples:
         shutil.copyfile(sample, assets / "scores" / sample.name)
+    # Exercise both archive readers without adding generated binaries to the source tree.
+    for original, filename, member in (("bends.mscx", "native-archive.mscz", "score.mscx"),
+                                       ("tempo.musicxml", "xml-archive.mxl", "score.musicxml")):
+        with zipfile.ZipFile(assets / "scores" / filename, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("META-INF/container.xml", f'<container><rootfiles><rootfile full-path="{member}"/></rootfiles></container>')
+            archive.write(ROOT / "examples" / original, member)
+            if filename.endswith(".mscz"):
+                archive.writestr("score_style.mss", '<museScore version="4.70"><Style><spatium>1.75</spatium></Style></museScore>')
+    samples = sorted((assets / "scores").iterdir())
     run(jdk_tool("javac"), "--release", "17", "-encoding", "UTF-8", "-Xlint:all", "-Werror",
         "-classpath", android, "-d", classes, *sources, *adapter, *tests)
     expected = run(jdk_tool("java"), "-cp", classes, "org.scoreengraver.SmokeScenes", *samples, capture=True)
     core = work / "core.jar"
     run(jdk_tool("jar"), "--create", "--file", core, "-C", classes, ".")
-    run(tools / ("d8" + script), "--min-api", "35", "--lib", android, "--output", dex, core)
+    run(tools / ("d8" + script), "--min-api", "26", "--lib", android, "--output", dex, core)
     unsigned, apk = work / "unsigned.apk", work / "probe.apk"
     run(tools / ("aapt2" + suffix), "link", "--manifest", ROOT / "android" / "test" / "AndroidManifest.xml",
         "-I", android, "-o", unsigned)
@@ -99,7 +108,7 @@ def check(args, output, work, tools, android, adb, suffix, script, sources, adap
         for extension in (".pdf", ".png"):
             name = sample.name + extension
             (rendered / name).write_bytes(run(*adb, "exec-out", "run-as", PACKAGE, "cat", "files/rendered/" + name, capture=True))
-    print(f"{len(samples)}/{len(samples)} examples: identical Android/JDK scenes, native PDF and Canvas passed")
+    print(f"{len(samples)}/{len(samples)} score fixtures: identical Android/JDK scenes, native PDF and Canvas passed")
 
 
 if __name__ == "__main__":

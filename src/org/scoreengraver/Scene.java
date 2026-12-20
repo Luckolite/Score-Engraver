@@ -88,7 +88,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public Slide(double x, double y, double endX, double endY) {
             this(x, y, endX, endY, Score.SlideStyle.PLAIN);
         }
-        double length() { return Math.hypot(endX - x, endY - y); }
+        double length() { return StrictMath.hypot(endX - x, endY - y); }
         double labelSize() {
             if (style.label().isBlank()) return 0;
             double size = Math.min(1.5, (length() - .6) / TextMetrics.ems(style.label()));
@@ -178,10 +178,10 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public ExtensionLine(Score.Extension.Kind kind, double x, double endX, double y, boolean below,
                              boolean start, boolean end, List<Double> changes, DirectionLine line) {
             this(kind, x, endX, y, below, start, end, line,
-                    changes.stream().map(at -> PedalChange.standard(at, below)).toList());
+                    changes.stream().map(at -> PedalChange.standard(at, below)).collect(JavaCompat.immutableList()));
         }
         public ExtensionLine { notches = List.copyOf(notches); }
-        public List<Double> changes() { return notches.stream().map(PedalChange::offset).toList(); }
+        public List<Double> changes() { return notches.stream().map(PedalChange::offset).collect(JavaCompat.immutableList()); }
     }
     public record Ottava(String label, double x, double endX, double y, boolean below, boolean end, OctaveStyle style) implements Ink {
         public Ottava(String label, double x, double endX, double y, boolean below, boolean end, int argb) {
@@ -194,7 +194,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     }
     /** Soft wrapping keeps the source text intact for selection and accessibility. */
     public record Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
-                        List<StyledText> rows, double leading, List<DegreeStack> stacks) implements Ink {
+                        List<StyledText> rows, double leading, List<DegreeStack> stacks, FigureStyle figureStyle) implements Ink {
+        public Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
+                     List<StyledText> rows, double leading, List<DegreeStack> stacks) {
+            this(mark, content, x, y, style, rows, leading, stacks, FigureStyle.STANDARD);
+        }
         public Label(Score.Mark mark, StyledText content, double x, double y, Score.TextStyle style,
                      List<StyledText> rows, double leading) {
             this(mark, content, x, y, style, rows, leading, List.of());
@@ -202,6 +206,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public Label {
             stacks = DegreeStack.checked(content.value(), stacks);
             rows = List.copyOf(rows);
+            if (figureStyle == null) figureStyle = FigureStyle.STANDARD;
             if (!rows.isEmpty() && !(leading > 0 && Double.isFinite(leading)))
                 throw new IllegalArgumentException("Wrapped text needs positive line spacing");
         }
@@ -217,7 +222,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public record Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
-                          double width, StrokePattern stroke, boolean wavy, int argb) implements Ink {
+                          double width, StrokePattern stroke, boolean wavy, int argb, double endY) implements Ink {
+        public Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
+                       double width, StrokePattern stroke, boolean wavy, int argb) {
+            this(x, endX, y, leftGap, rightGap, niente, width, stroke, wavy, argb, y);
+        }
         public Hairpin(double x, double endX, double y, double leftGap, double rightGap, boolean niente,
                        double width, StrokePattern stroke, boolean wavy) {
             this(x, endX, y, leftGap, rightGap, niente, width, stroke, wavy, NoteColors.BLACK);
@@ -251,12 +260,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
         double size() { return scale * style.font().size(); }
         double centerY() { return y + scale * style.font().offset(); }
-        double baseline() { return centerY() + size() * (dead || style.numbers() ? .358 : .28); }
+        double baseline() { return centerY() + size() * style.font().baseline(dead || style.numbers()); }
         double halfHeight() {
             return (dead || style.numbers() ? .373 : .48) * size() + style.font().padding();
         }
         double halfWidth() {
-            double width = dead ? .334 : style.numbers() ? .279 * Integer.toString(fret).length() : .3;
+            double width = dead ? .334 : style.numbers() ? (style.font().monospaced() ? .325 : .279) * Integer.toString(fret).length()
+                    : style.font().monospaced() ? .325 : .3;
             return (width + (parentheses ? .34 : 0)) * size() + style.font().padding();
         }
         String text() {
@@ -354,6 +364,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xf40d -> 2.008;
                 default -> .8;
             };
+            if (headLabel != null) return Notehead.verticalReach(code, side) * verticalScale;
             if (Notehead.radius(code) > 0 && Notehead.verticalReach(code, side) > .8)
                 return Notehead.verticalReach(code, side) * verticalScale;
             if (TabDurations.sign(code)) return TabDurations.reach(code, side) * verticalScale;
@@ -368,6 +379,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 case 0xe26c, 0xe26d -> .76;
                 default -> 1.4;
             };
+            var attachment = StemAttachment.glyph(code);
+            if (attachment != null) return (side < 0 ? attachment.ascent() : attachment.descent()) * verticalScale;
             var tremolo = Tremolo.Unmeasured.glyph(code);
             if (tremolo != null) return (side < 0 ? tremolo.ascent : tremolo.descent) * scale;
             var ornament = Articulations.symbol(code);
@@ -499,7 +512,12 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
         }
     }
-    public record Anchor(int staff, int bar, int index, double x, double y, double top, double headX, int stem, double staffScale) {
+    public record Anchor(int staff, int bar, int index, double x, double y, double top, double headX, int stem,
+                         double staffScale, double stemX, double stemWidth) {
+        public Anchor(int staff, int bar, int index, double x, double y, double top, double headX, int stem, double staffScale) {
+            this(staff, bar, index, x, y, top, headX, stem, staffScale,
+                    headX + stem * Chord.STEM_OFFSET * staffScale, Chord.STEM_WIDTH * staffScale);
+        }
         public Anchor(int staff, int bar, int index, double x, double y, double top, double headX, int stem) {
             this(staff, bar, index, x, y, top, headX, stem, 1);
         }

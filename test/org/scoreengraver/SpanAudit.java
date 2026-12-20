@@ -136,6 +136,12 @@ public final class SpanAudit {
                             record(open, expected, key, start, previous ? row - 1 : row, i, input);
                             continue;
                         }
+                        if (d.mark() == Mark.WEDGE_CONTINUE) {
+                            var key = new Key(Kind.HAIRPIN, "", d.value(), null);
+                            if ((i != system.first() || !d.time().equals(Time.ZERO)) && open.containsKey(key))
+                                expected.get(row).merge(Kind.HAIRPIN, 1, Integer::sum);
+                            continue;
+                        }
                         Kind kind = switch (d.mark()) {
                             case CRESCENDO, DIMINUENDO, STOP -> Kind.HAIRPIN;
                             case OCTAVE, OCTAVE_END -> Kind.OCTAVE;

@@ -97,11 +97,18 @@ abstract class Drawing {
                 if (h.argb() != NoteColors.BLACK) restore();
             }
             else if (op instanceof TabNumber t) {
-                if (t.argb() != NoteColors.BLACK) color(t.argb());
                 var font = t.style().font();
-                text(t.text(), t.x(), t.baseline(), Align.CENTER,
-                        new Type(Face.SANS, t.size(), font.bold(), font.italic()), !t.style().linesThrough());
-                if (t.argb() != NoteColors.BLACK) restore();
+                if (font.families().isEmpty()) {
+                    if (t.argb() != NoteColors.BLACK) color(t.argb());
+                    text(t.text(), t.x(), t.baseline(), Align.CENTER,
+                            new Type(Face.SANS, t.size(), font.bold(), font.italic()), !t.style().linesThrough());
+                    if (t.argb() != NoteColors.BLACK) restore();
+                } else {
+                    var style = new Score.TextStyle(font.bold(), font.italic(), t.size())
+                            .withFamilies(font.families()).withColor(t.argb());
+                    styled(new StyledText(t.text(), java.util.List.of(new StyledText.Run(t.text(), style))),
+                            t.x(), t.baseline(), Align.CENTER);
+                }
             } else if (op instanceof MultiRest r) multiRest(r);
             else if (op instanceof Arpeggio a) {
                 if (a.argb() != NoteColors.BLACK) color(a.argb());
@@ -138,7 +145,7 @@ abstract class Drawing {
                 if (slur) {
                     // Spread the two outlines normal to the chord, even on steep grace slurs.
                     double span = c.endX() - c.x(), rise = c.endY() - c.y();
-                    double scale = oy / Math.hypot(span, rise);
+                    double scale = oy / StrictMath.hypot(span, rise);
                     ox = Math.copySign(Math.min(Math.min(dx, c.rightArm()) * .75, Math.abs(rise * scale)), rise);
                     oy = span * scale;
                 }
@@ -217,21 +224,24 @@ abstract class Drawing {
             double size = Math.min(4, (end - x) * 4 / .9);
             double advance = .536 * size / 4;
             boolean left = h.leftGap() == 0;
-            music(0xe541, left ? x : end - advance, h.y(), size);
+            music(0xe541, left ? x : end - advance, left ? h.y() : h.endY(), size);
             if (left) x += advance;
             else end -= advance;
         }
         if (h.wavy()) {
             for (int side : new int[]{1, -1})
-                wave("HairpinWave", x, h.y() + side * h.leftGap(), end, h.y() + side * h.rightGap(), 1.15, .56);
+                wave("HairpinWave", x, h.y() + side * h.leftGap(), end, h.endY() + side * h.rightGap(), 1.15, .56);
             return;
         }
         var stroke = h.stroke();
-        if (!stroke.solid()) stroke = stroke.fitted(Math.hypot(end - x, h.leftGap() - h.rightGap()));
-        begin("", h.width(), false, stroke);
+        if (!stroke.solid()) {
+            double rise = Math.abs(h.endY() - h.y()) + Math.abs(h.leftGap() - h.rightGap());
+            stroke = stroke.fitted(StrictMath.hypot(end - x, rise));
+        }
+        begin("Hairpin", h.width(), false, stroke);
         for (int side : new int[]{1, -1}) {
             move(x, h.y() + side * h.leftGap());
-            line(end, h.y() + side * h.rightGap());
+            line(end, h.endY() + side * h.rightGap());
         }
         end();
     }
@@ -387,7 +397,7 @@ abstract class Drawing {
         double size = s.labelSize();
         if (size == 0) return;
         rotate((s.x() + s.endX()) / 2, (s.y() + s.endY()) / 2,
-                Math.atan2(s.endY() - s.y(), s.endX() - s.x()));
+                StrictMath.atan2(s.endY() - s.y(), s.endX() - s.x()));
         text(s.style().label(), 0, -s.clearance() - .4, Align.CENTER, new Type(size, false, true), true);
         restore();
     }
@@ -418,7 +428,7 @@ abstract class Drawing {
 
     // Match complete glyphs to the visible span, including ink outside the advances.
     private void musicWave(double x, double y, double right, double bottom, boolean trill) {
-        double length = Math.hypot(right - x, bottom - y);
+        double length = StrictMath.hypot(right - x, bottom - y);
         if (length <= 0) return;
         double period = trill ? .88 : .96;
         double advance = trill ? .948 : .96;
@@ -427,7 +437,7 @@ abstract class Drawing {
         double scale = length / (1.224 + (count - 1) * advance);
         double height = Math.min(trill ? 1.48 : 1, length);
         var type = new Type(Face.MUSIC, 4 * scale, false, false, 4 * height);
-        rotate(x, y, Math.atan2(bottom - y, right - x));
+        rotate(x, y, StrictMath.atan2(bottom - y, right - x));
         text((trill ? "\ueaa4" : "\ueaaf").repeat(count), left * scale,
                 (trill ? .614 : .222) * height, Align.LEFT, type, false);
         restore();
@@ -435,7 +445,7 @@ abstract class Drawing {
 
     // Fit whole periods along the line, displacing the controls along its normal.
     private void wave(String tag, double x, double y, double right, double bottom, double period, double amplitude) {
-        double dx = right - x, dy = bottom - y, length = Math.hypot(dx, dy);
+        double dx = right - x, dy = bottom - y, length = StrictMath.hypot(dx, dy);
         if (length <= 0) return;
         int waves = Math.max(1, (int) Math.round(length / period));
         double nx = -dy / length * amplitude, ny = dx / length * amplitude;
@@ -451,6 +461,13 @@ abstract class Drawing {
     }
 
     private void label(Label label) {
+        if (label.mark() == Score.Mark.FIGURED_BASS) {
+            int color = label.style().argb();
+            if (color != NoteColors.BLACK) color(color);
+            FiguredBass.draw(this, label.value(), label.x(), label.y(), label.figureStyle());
+            if (color != NoteColors.BLACK) restore();
+            return;
+        }
         if (label.mark() == Score.Mark.DYNAMIC && label.style().enclosure().visible()) {
             var metrics = DynamicGlyph.measure(label.value());
             var box = metrics.frame(label.style().enclosure());
@@ -508,10 +525,6 @@ abstract class Drawing {
         }
         if (!value.isEmpty() && label.style().hasExplicitAppearance()) {
             styled(new StyledText(value, java.util.List.of(new StyledText.Run(value, label.style()))), label.x(), y, Align.LEFT);
-            return;
-        }
-        if (label.mark() == Score.Mark.FIGURED_BASS) {
-            FiguredBass.draw(this, value, label.x(), y);
             return;
         }
         if (label.mark() == Score.Mark.FINGERING && Fingering.draw(this, value, label.x(), y)) return;

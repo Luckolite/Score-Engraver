@@ -155,8 +155,8 @@ final class Tuplets {
         if (orphaned.isEmpty()) return;
         bars.replaceAll(bar -> {
             if (bar.tuplets().stream().noneMatch(t -> orphaned.contains(t.group()))) return bar;
-            var kept = bar.tuplets().stream().filter(t -> !orphaned.contains(t.group())).toList();
-            return new Bar(bar.signatures(), bar.before(), bar.tabLines(), bar.events(), bar.directions(), kept, bar.lines(), bar.stretch(), bar.courtesy(), bar.repeat(), bar.tabStyle());
+            var kept = bar.tuplets().stream().filter(t -> !orphaned.contains(t.group())).collect(JavaCompat.immutableList());
+            return new Bar(bar.signatures(), bar.before(), bar.tabLines(), bar.events(), bar.directions(), kept, bar.lines(), bar.stretch(), bar.courtesy(), bar.repeat(), bar.tabStyle(), bar.pitchedSpacing());
         });
     }
 

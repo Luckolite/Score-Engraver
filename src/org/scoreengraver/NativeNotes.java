@@ -50,7 +50,7 @@ final class NativeNotes {
         return x == 0 && y == 0 ? Offset.ZERO : new Offset(x, y);
     }
 
-    static Placement placement(Element chord) {
+    static Placement placement(Element chord, Placement defaults) {
         Offset group = offset(chord), stem = Offset.ZERO, roll = Offset.ZERO;
         double extension = 0;
         for (var node = chord.getFirstChild(); node != null; node = node.getNextSibling()) {
@@ -64,14 +64,15 @@ final class NativeNotes {
             }
         }
         if (group == Offset.ZERO && stem == Offset.ZERO && roll == Offset.ZERO && extension == 0)
-            return Placement.DEFAULT;
-        return new Placement(group, Offset.ZERO, stem, roll, List.of(), HeadSide.AUTO, DotSide.AUTO, extension);
+            return defaults;
+        return new Placement(group, Offset.ZERO, stem, roll, List.of(), HeadSide.AUTO, DotSide.AUTO, extension)
+                .withStemWidth(defaults.stemWidth()).withDotStyle(defaults.dotStyle());
     }
 
     static Placement notePlacement(Element note, Placement placement, int dotCount) {
         Offset position = offset(note);
         List<Offset> dots = dotCount == 0 ? List.of()
-                : children(note, "NoteDot").stream().limit(dotCount).map(NativeNotes::offset).toList();
+                : children(note, "NoteDot").stream().limit(dotCount).map(NativeNotes::offset).collect(JavaCompat.immutableList());
         HeadSide side = switch (text(note, "mirror")) {
             case "left" -> HeadSide.LEFT;
             case "right" -> HeadSide.RIGHT;

@@ -15,20 +15,20 @@ import static org.scoreengraver.Score.*;
  */
 final class HorizontalLayout {
     private final Score score;
-    private final Paper paper;
+    private final PageAreas pages;
     private final RestGroups rests;
     private final Arpeggios arpeggios;
-    private final double labelShift;
+    private final StaffGroups.Columns brackets;
     private final double spacingExponent;
     private final HorizontalStyle style;
     private final BitSet chordBars = new BitSet();
 
-    HorizontalLayout(Score score, Paper paper, RestGroups rests, Arpeggios arpeggios, double labelShift) {
+    HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets) {
         this.score = score;
-        this.paper = paper;
+        this.pages = pages;
         this.rests = rests;
         this.arpeggios = arpeggios;
-        this.labelShift = labelShift;
+        this.brackets = brackets;
         spacingExponent = Math.log(score.spacingRatio()) / Math.log(2);
         style = score.horizontalStyle();
     }
@@ -36,7 +36,10 @@ final class HorizontalLayout {
     List<Grid> measure() {
         int count = score.staves().get(0).size();
         List<Grid> grids = new ArrayList<>(count);
-        for (int i = 0; i < count; i++) grids.add(grid(i, true));
+        for (int i = 0; i < count; i++) {
+            var grid = grid(i, true);
+            grids.add(pages.generatedTurn(i) ? grid.withBreak(Break.PAGE) : grid);
+        }
         return grids;
     }
 
@@ -73,6 +76,10 @@ final class HorizontalLayout {
                         Map<Time, Space> changes, Map<Column, Double> pauseInsets,
                         Signatures.Boundary prefix, Space width, Time duration, Break before, Underlay words,
                         double minimumScale, double spacingCredit) {
+        Grid withBreak(Break value) {
+            return new Grid(offsets, chords, changes, pauseInsets, prefix, width, duration, value, words, minimumScale, spacingCredit);
+        }
+
         Grid withInlineClefs(Map<Time, ClefSpace> clefs) {
             var fit = Underlay.withClefs(words, offsets, width, clefs);
             return new Grid(offsets, chords, changes, pauseInsets, prefix, width, duration, before, fit,
@@ -95,7 +102,13 @@ final class HorizontalLayout {
             double tail = (width.rhythmic - last.rhythmic) * scale;
             double free = Math.max(0, tail - Math.max(width.reserve - last.reserve, 1.45));
             double elastic = BAR_PADDING - light / 2;
-            return Math.max(-free, Math.min(BAR_PADDING, elastic * (scale - 1) - Chord.STEM_OFFSET));
+            double stemOffset = Chord.STEM_OFFSET;
+            for (var staff : chords) {
+                if (staff.isEmpty()) continue;
+                stemOffset += (Chord.STEM_WIDTH - Chord.stemWidth(staff.get(0).event())) / 2;
+                break;
+            }
+            return Math.max(-free, Math.min(BAR_PADDING, elastic * (scale - 1) - stemOffset));
         }
 
         // A final double rule already provides a visual stop. Keep the last
@@ -158,7 +171,17 @@ final class HorizontalLayout {
         /** Reserve visible marks and report whether a slide starts in this column. */
         boolean reserveMarks(Event note, Chord chord, boolean tab, double size) {
             boolean startsSlide = false;
-            if (!tab) for (String mark : note.marks()) {
+            for (String mark : note.marks()) {
+                var attached = StemAttachment.read(mark);
+                if (attached != null) {
+                    double axis = (tab ? 0 : chord.direction() * Chord.stemOffset(note) * chord.size())
+                            + attached.appearance().position().x();
+                    double scale = chord.size() * attached.appearance().scale();
+                    reserveBefore(Math.max(0, -axis - attached.sign().left() * scale) * size);
+                    reserveAfter(Math.max(0, axis + attached.sign().right() * scale) * size);
+                    continue;
+                }
+                if (tab) continue;
                 var ornament = Articulations.beside(mark);
                 if (ornament != null) {
                     if (ornament.incoming()) reserveBefore(ornament.reserve(chord) * size);
@@ -265,6 +288,7 @@ final class HorizontalLayout {
                 continue;
             }
             var chords = Chord.plan(measure, upFlags);
+            var hookBearings = BeamHookReserve.bearings(measure, chords);
             plans.add(chords);
             for (Chord chord : chords) {
                 Column column = new Column(chord.event());
@@ -301,6 +325,11 @@ final class HorizontalLayout {
                 double extraBearing = (size - 1) * 1.1;
                 metrics.reserveBefore(chord.before() * size + extraBearing);
                 metrics.reserveAfter(chord.after() * size + extraBearing);
+                var hook = hookBearings.get(chord);
+                if (hook != null) {
+                    metrics.reserveBefore(hook.before() * size);
+                    metrics.reserveAfter(hook.after() * size);
+                }
             }
         }
         if (score.systemLayout().sizeChange(bar)) before = before.combine(Break.SYSTEM);
@@ -577,7 +606,7 @@ final class HorizontalLayout {
 
     static Signatures inline(Bar bar, Time time) {
         return new Signatures(bar.signatures().lowerEntry(time).getValue(), bar.at(time),
-                false, bar.height(), bar.tab());
+                false, bar.height(), bar.tab(), bar.ruleSpacing());
     }
 
     record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
@@ -743,6 +772,8 @@ final class HorizontalLayout {
         int writtenEnd = count, writtenColumns = 0;
         double writtenMinimum = 0;
         for (int first = count - 1; first >= 0; first--) {
+            Paper paper = pages.systemArea(first);
+            double availableWidth = pages.local() ? paper.width() : width;
             if (first + 1 < count && grids.get(first + 1).before.forced()) {
                 writtenEnd = first + 1;
                 writtenColumns = 0;
@@ -752,18 +783,23 @@ final class HorizontalLayout {
             var opening = systemOpening(first, grids.get(first));
             double header = opening.width();
             var insets = score.systemLayout().at(first);
-            double printable = width - paper.left() - paper.right() - insets.right();
+            double printable = availableWidth - paper.left() - paper.right() - insets.right();
             // A part name can scale down. Give the first indivisible measure
             // its minimum clearance before allocating the label margin.
             Grid single = grids.get(first);
             double rules = Barlines.opening(score.form(), first) + Barlines.closing(score.form(), first + 1)
                     + trailers[first + 1].before() + trailers[first + 1].after()
                     + openingFrameWidth(first) + frameAfter(first + 1, count);
+            double labelShift = brackets.labelShift(score.names().hasLabel(first));
             double margin = printable - labelShift - header - rules - single.width.fixed - single.width.reserve;
-            double indent = Math.min(score.names().indent(first, printable - labelShift), Math.max(0, margin));
-            if (score.names().above(first, Math.max(insets.left() - labelShift, indent))) indent = 0;
-            double left = paper.left() + Math.max(insets.left(), labelShift + indent);
-            double capacity = width - left - paper.right() - insets.right() - header;
+            double indent = Math.min(score.names().indent(first, printable - labelShift, paper), Math.max(0, margin));
+            if (score.names().above(first, Math.max(insets.left() - labelShift, indent), paper)) {
+                indent = 0;
+                labelShift = brackets.labelShift(false);
+            }
+            double firstIndent = first == 0 ? Math.min(style.firstSystemIndent(), Math.max(0, margin + labelShift)) : 0;
+            double left = paper.left() + Math.max(firstIndent, Math.max(insets.left(), labelShift + indent));
+            double capacity = availableWidth - left - paper.right() - insets.right() - header;
             // A written line can clear every individual head yet be too dense
             // to read. Keep the longest readable prefix on its original system.
             // Leave ordinary automatic wrapping and indivisible bars alone.

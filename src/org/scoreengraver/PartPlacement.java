@@ -10,9 +10,13 @@ final class PartPlacement {
     private final Map<String, Integer> origins = new HashMap<>();
     private final Map<Integer, Double> distances = new HashMap<>();
 
-    void newSystem() { distances.clear(); }
+    private Double legacyDistance;
+
+    void newSystem() { distances.clear(); legacyDistance = null; }
 
     void distance(int staff, double spaces) { distances.put(staff, spaces * 10); }
+
+    void legacyDistance(double spaces) { legacyDistance = spaces * 10; }
 
     int origin(String voice) { return origins.getOrDefault(voice, -1); }
 
@@ -32,7 +36,7 @@ final class PartPlacement {
         if (event.step() != null || !note.hasAttribute("default-y") || staff + 1 >= count) return staff;
         // A displaced whole-bar rest may retain its original staff tag. Require
         // exact alignment with the next staff's second line in tenths.
-        Double gap = distances.get(staff + 1);
+        Double gap = distances.getOrDefault(staff + 1, legacyDistance);
         if (gap != null && gap > 0 && children(note, "rest").stream()
                 .anyMatch(r -> "yes".equals(r.getAttribute("measure")))) {
             double y = Double.parseDouble(note.getAttribute("default-y"));

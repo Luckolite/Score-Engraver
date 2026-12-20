@@ -17,8 +17,13 @@ final class StaffLayoutTest {
         individualRules();
         staffSpacing();
         staffGroups();
+        partNameGeometry();
+        partNameDisplays();
+        groupNameDisplays();
         groupGeometry();
         staffSpacers();
+        outerStaffSpacers();
+        legacyXmlStaffSpacing();
         verticalSpacing();
         authoredStaffVisibility();
         nativeEmptyStaffPolicies();
@@ -26,6 +31,7 @@ final class StaffLayoutTest {
         staffSizes();
         impliedStaffSizes();
         pitchedStaffLines();
+        pitchedRuleDistances();
         nativeStaffProfiles();
         nativeProfileBarlines();
     }
@@ -414,6 +420,103 @@ final class StaffLayoutTest {
         check(music.groups().get(0).width() == .5, "MusicXML bracket width");
     }
 
+    private static void groupNameDisplays() throws Exception {
+        String note = "<note><rest/><duration>4</duration><type>whole</type></note>";
+        String measures = "<measure>" + note + "</measure><measure><print new-system='yes'/>" + note + "</measure>";
+        String xml = "<score-partwise><part-list>"
+                + "<part-group type='start' number='1'><group-name>Unused</group-name><group-name-display><display-text font-weight='bold'>Orchestra</display-text></group-name-display>"
+                + "<group-abbreviation>Orch.</group-abbreviation><group-symbol>bracket</group-symbol></part-group>"
+                + "<part-group type='start' number='2'><group-name>Strings</group-name><group-abbreviation>Unused</group-abbreviation>"
+                + "<group-abbreviation-display><display-text font-style='italic'>Str.</display-text></group-abbreviation-display><group-symbol>bracket</group-symbol></part-group>"
+                + "<score-part id='P1'><part-name>Violin</part-name><part-abbreviation>Vln.</part-abbreviation></score-part>"
+                + "<score-part id='P2'><part-name>Cello</part-name><part-abbreviation>Vc.</part-abbreviation></score-part>"
+                + "<part-group type='stop' number='2'/>"
+                + "<score-part id='P3'><part-name>Flute</part-name><part-abbreviation>Fl.</part-abbreviation></score-part>"
+                + "<part-group type='stop' number='1'/></part-list>"
+                + "<part id='P1'>" + measures + "</part><part id='P2'>" + measures + "</part><part id='P3'>" + measures + "</part></score-partwise>";
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        check(score.names().groupLabels().size() == 2, "read group caption spans from existing staff group parser");
+        var scene = Layout.engrave(score, 140);
+        var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.INSTRUMENT).toList();
+        check(labels.stream().map(Scene.Caption::text).toList().equals(List.of("Violin", "Cello", "Flute", "Strings", "Orchestra",
+                "Vln.", "Vc.", "Fl.", "Str.", "Orch.")), "named group columns and abbreviation overrides");
+        var inner = labels.get(3);
+        var outer = labels.get(4);
+        check(outer.x() < inner.x() && inner.x() < labels.get(0).x() && labels.get(0).x() == labels.get(2).x(),
+                "nested group labels occupy independent outside columns");
+        check(inner.y() > labels.get(0).y() && inner.y() < labels.get(1).y()
+                && outer.y() > inner.y() && outer.y() < labels.get(2).y(), "group names center on their staff spans");
+        check(outer.content().runs().get(0).style().bold() && labels.get(8).content().runs().get(0).style().italic(),
+                "group name/abbreviation display formatting");
+        var hidden = MusicXml.read(new ByteArrayInputStream(xml.replace("<group-name-display>", "<group-name-display print-object='no'>")
+                .getBytes(StandardCharsets.UTF_8)));
+        check(Layout.engrave(hidden, 140).ink().stream().noneMatch(op -> op instanceof Scene.Caption c && c.text().equals("Orchestra")),
+                "group display visibility overrides ordinary name");
+    }
+
+    private static void partNameDisplays() throws Exception {
+        String note = "<note><rest/><duration>4</duration><type>whole</type></note>";
+        String xml = "<score-partwise><part-list><score-part id='P1'><part-name print-object='no'>Clarinet</part-name>"
+                + "<part-name-display><display-text font-size='12'>Clarinet in B</display-text><accidental-text font-size='8'>flat</accidental-text>"
+                + "<display-text font-weight='bold'>&#10;Solo</display-text></part-name-display>"
+                + "<part-abbreviation>Cl.</part-abbreviation><part-abbreviation-display><display-text>Cl.</display-text></part-abbreviation-display>"
+                + "</score-part></part-list><part id='P1'><measure>" + note + "</measure>"
+                + "<measure><print><part-abbreviation-display><display-text font-weight='bold' color='#006699'>A.</display-text></part-abbreviation-display></print>"
+                + note + "</measure><measure><print new-system='yes'/>" + note + "</measure>"
+                + "<measure><print new-system='yes'><part-abbreviation-display print-object='no'/></print>" + note + "</measure>"
+                + "<measure><print new-system='yes'/>" + note + "</measure>"
+                + "<measure><print new-system='yes'><part-abbreviation-display><display-text>B.</display-text></part-abbreviation-display></print>"
+                + note + "</measure></part></score-partwise>";
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        check(score.names().hasLabel(0) && score.names().hasLabel(2) && !score.names().hasLabel(3)
+                && !score.names().hasLabel(4) && score.names().hasLabel(5), "formatted part name visibility timeline");
+        var scene = Layout.engrave(score, 120);
+        var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.INSTRUMENT).toList();
+        check(labels.stream().map(Scene.Caption::text).toList().equals(List.of("Clarinet in B\u266d", "Solo", "A.", "B.")),
+                "formatted part names, multiline display and mid-system abbreviation changes");
+        check(labels.get(0).content().runs().size() == 2 && labels.get(0).content().runs().get(1).style().size() < labels.get(0).size()
+                && labels.get(1).content().runs().get(0).style().bold(), "formatted name runs retain sizes/weight");
+        check(labels.get(2).content().runs().get(0).style().argb() == 0xff006699,
+                "new system abbreviation retains authored color");
+        check(labels.get(0).y() < labels.get(1).y() && labels.get(0).x() == labels.get(1).x(), "multiline instrument label alignment");
+    }
+
+    private static void partNameGeometry() throws Exception {
+        String note = "<voice><Chord><durationType>whole</durationType><Note><pitch>71</pitch><tpc>19</tpc></Note></Chord></voice>";
+        String nativeSource = "<museScore version='4.70'><Score><Style><enableIndentationOnFirstSystem>1</enableIndentationOnFirstSystem>"
+                + "<firstSystemIndentationValue>12</firstSystemIndentationValue><hideInstrumentNameIfOneInstrument>0</hideInstrumentNameIfOneInstrument>"
+                + "<instrumentNameOffset>2</instrumentNameOffset><longInstrumentFontSize>12</longInstrumentFontSize>"
+                + "<longInstrumentFontStyle>1</longInstrumentFontStyle><shortInstrumentFontSize>8</shortInstrumentFontSize></Style>"
+                + "<Part><Staff id='1'/><Instrument><longName>I</longName><shortName>I</shortName></Instrument></Part>"
+                + "<Staff id='1'><Measure>" + note + "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"
+                + "<Measure>" + note + "</Measure></Staff></Score></museScore>";
+        var nativeScore = nativeScore(nativeSource);
+        var page = Layout.pages(nativeScore, nativeScore.paper()).get(0).scene();
+        var lines = Scene.leaves(page.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .filter(line -> line.role() == Scene.LineRole.STAFF).toList();
+        check(Math.abs(lines.get(0).x() - nativeScore.paper().left() - 12) < 1e-6,
+                "first system indentation is a minimum, beyond the part name");
+        var labels = Scene.leaves(page.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.INSTRUMENT).toList();
+        check(labels.size() == 2 && Math.abs(labels.get(0).size() - 2.4) < 1e-6 && Math.abs(labels.get(1).size() - 1.6) < 1e-6
+                && labels.get(0).content().runs().get(0).style().bold(), "native instrument name fonts and scale");
+        check(Math.abs(lines.get(0).x() - labels.get(0).x() - 2) < 1e-6, "native instrument name offset");
+
+        String xmlNote = "<note><rest/><duration>4</duration><type>whole</type></note>";
+        String xml = "<score-partwise><part-list><score-part id='P1'><part-name print-object='no'>Violin</part-name>"
+                + "</score-part></part-list><part id='P1'><measure>" + xmlNote + "</measure>"
+                + "<measure><print new-system='yes'/>" + xmlNote + "</measure></part></score-partwise>";
+        var hidden = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        check(hidden.horizontalStyle().firstSystemIndent() == 5, "hidden XML label retains conventional first-system indent");
+        var explicit = MusicXml.read(new ByteArrayInputStream(xml.replace("<measure>",
+                "<measure><print><system-layout><system-margins><left-margin>30</left-margin></system-margins></system-layout></print>")
+                .getBytes(StandardCharsets.UTF_8)));
+        check(explicit.horizontalStyle().firstSystemIndent() == 0 && explicit.systemLayout().at(0).left() == 3,
+                "explicit XML first system margin takes precedence");
+    }
+
     private static void staffGroups() throws Exception {
         var score = ScoreFiles.read(Path.of("examples/staff-groups.musicxml"));
         check(score.joinedBarlines().equals(java.util.Set.of(0, 2)), "nested barline joins preserve piano");
@@ -448,6 +551,52 @@ final class StaffLayoutTest {
                 """);
         check(nativeGroups.groups().stream().map(Group::join).toList().equals(List.of(Join.SQUARE, Join.LINE)),
                 "native bracket columns and type numbers");
+    }
+
+    private static void legacyXmlStaffSpacing() throws Exception {
+        String note = "<note><rest/><duration>4</duration><type>whole</type><staff>%d</staff></note>";
+        String reset = "<backup><duration>4</duration></backup>";
+        String body = String.format(note, 1) + reset + String.format(note, 2) + reset + String.format(note, 3);
+        String source = "<score-partwise><part><measure number='1'>"
+                + "<print staff-spacing='120'><staff-layout number='2'><staff-distance>100</staff-distance></staff-layout></print>"
+                + "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>3</staves></attributes>"
+                + body + "</measure><measure number='2'><print new-system='yes'/>" + body + "</measure></part>"
+                + "<part><measure number='1'><attributes><divisions>1</divisions></attributes>" + String.format(note, 1)
+                + "</measure><measure number='2'>" + String.format(note, 1) + "</measure></part></score-partwise>";
+        var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+        var layout = score.systemLayout();
+        check(layout.staffGap(0, 1) == 10 && layout.staffGap(0, 2) == 12 && layout.staffGap(0, 3) == null,
+                "legacy XML spacing excludes the following part and yields to explicit staff distance");
+        check(layout.staffGap(1, 1) == null && layout.staffGap(1, 2) == null, "legacy XML spacing is system-local");
+        var tops = Layout.prepare(score, score.paper()).scene().anchors().stream().filter(a -> a.bar() == 0)
+                .map(Scene.Anchor::top).distinct().toList();
+        check(tops.get(1) - tops.get(0) == 14 && tops.get(2) - tops.get(1) == 16, "legacy XML spacing in layout");
+    }
+
+    private static void outerStaffSpacers() throws Exception {
+        String chord = "<voice><Chord><durationType>whole</durationType><Note><pitch>71</pitch><tpc>19</tpc></Note></Chord></voice>";
+        String line = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
+        String base = "<museScore version='4.00'><Score><Style><enableVerticalSpread>0</enableVerticalSpread>"
+                + "<minSystemDistance>8</minSystemDistance><maxSystemDistance>8</maxSystemDistance></Style>"
+                + "<Staff id='1'>" + "<Measure>FIRST" + chord + line + "</Measure>"
+                + "<Measure>SECOND" + chord + line + "</Measure><Measure>" + chord + "</Measure></Staff></Score></museScore>";
+        for (String spacer : new String[]{"vspacerUp", "vspacerDown", "vspacerFixed"}) {
+            for (int index = 0; index < 2; index++) {
+                String control = "<" + spacer + ">30</" + spacer + ">";
+                var score = nativeScore(base.replace("FIRST", index == 0 ? control : "")
+                        .replace("SECOND", index == 1 ? control : ""));
+                check(Regression.verifyPages(score) == 1, "outer spacer page ink clearance");
+                var pages = Layout.pages(score, score.paper());
+                var tops = pages.get(0).scene().anchors().stream().map(Scene.Anchor::top).distinct().toList();
+                check(pages.size() == 1 && tops.size() == 3, "outer spacer stays on source page");
+                double topSpace = spacer.equals("vspacerUp") && index == 0 ? 30 : 7;
+                int expanded = spacer.equals("vspacerUp") ? index - 1 : index;
+                check(Math.abs(tops.get(0) - score.paper().top() - topSpace) < 1e-6, "outer spacer top");
+                for (int i = 0; i < 2; i++)
+                    check(Math.abs(tops.get(i + 1) - tops.get(i) - 4 - (expanded == i ? 30 : 8)) < 1e-6,
+                            "outer spacer rule distance " + spacer);
+            }
+        }
     }
 
     private static void staffSpacers() throws Exception {
@@ -677,6 +826,68 @@ final class StaffLayoutTest {
             long dots = repeat.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe044).count();
             check(dots == (initial == 0 ? 2 : 4), "opening repeat survives while prior profile suppresses its closing partner");
         }
+    }
+
+    private static void pitchedRuleDistances() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Part><Staff id="1">
+                <StaffType group="pitched"><lines>%d</lines><lineDistance>%s</lineDistance></StaffType>
+                </Staff></Part><Staff id="1"><Measure><voice>
+                  <KeySig><concertKey>2</concertKey></KeySig><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+                  <Chord><durationType>quarter</durationType><dots>1</dots><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <Chord><durationType>quarter</durationType><dots>1</dots><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure><Measure>%s<voice><Rest><durationType>measure</durationType><duration>4/4</duration></Rest></voice></Measure>
+                </Staff></Score></museScore>
+                """;
+        for (int lines : List.of(3, 4, 5)) for (double distance : List.of(.75, 1.2, 1.5, 2.0)) {
+            Score score = nativeScore(source.formatted(lines, distance, ""));
+            var bars = score.staves().get(0);
+            check(bars.get(0).pitchedSpacing() == distance && bars.get(0).height() == (lines - 1) * distance,
+                    "Native pitched rule distance is retained independently of glyph magnification");
+            check(Reflow.ALL.apply(score, true).staves().get(0).get(0).pitchedSpacing() == distance,
+                    "Reflow preserves authored pitched rule distance");
+            var scene = Layout.engrave(score, 100);
+            var notes = scene.anchors().stream().filter(a -> a.bar() == 0).toList();
+            for (int i = 0; i < notes.size(); i++)
+                check(Math.abs(notes.get(i).y() - notes.get(i).top() - (5 - i) * distance) < .001,
+                        "Native pitch slots scale from the virtual five-line staff");
+            double top = notes.get(0).top();
+            var rules = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.role() == Scene.LineRole.STAFF).toList();
+            check(rules.size() == lines, "Native authored number of staff rules");
+            for (int i = 0; i < lines; i++)
+                check(Math.abs(rules.get(i).y() - top - i * distance) < .001, "Native staff rules use the authored spacing");
+            var glyphs = Scene.leaves(scene.ink()).filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast).toList();
+            var clef = glyphs.stream().filter(g -> g.code() == 0xe050).findFirst().orElseThrow();
+            var keys = glyphs.stream().filter(g -> g.code() == 0xe262).toList();
+            var dots = glyphs.stream().filter(g -> g.code() == 0xe1e7).toList();
+            check(Math.abs(clef.y() - top - 3 * distance) < .001 && clef.scale() == 1,
+                    "Clef anchor scales while its glyph stays the normal physical size");
+            check(keys.size() == 2 && Math.abs(keys.get(1).y() - top - 1.5 * distance) < .001,
+                    "Key signature anchors follow the pitched staff grid");
+            check(dots.size() == 2 && Math.abs(dots.get(0).y() - top - 4.5 * distance) < .001
+                    && Math.abs(dots.get(1).y() - top - 3.5 * distance) < .001,
+                    "Dotted heads on rules move their dots to the scaled space above");
+            var rest = scene.anchors().stream().filter(a -> a.bar() == 1).findFirst().orElseThrow();
+            double restRow = (Math.ceil((lines - 1) / 2.0) - 1) * distance;
+            check(Math.abs(rest.y() - rest.top() - Math.max(0, restRow)) < .001,
+                    "Whole rest hangs from the correct authored rule");
+            var ledgers = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.role() == Scene.LineRole.LEDGER).toList();
+            check(ledgers.stream().anyMatch(l -> Math.abs(l.y() - top - 5 * distance) < .001)
+                    && ledgers.stream().allMatch(l -> Math.abs((l.y() - top) / distance - Math.rint((l.y() - top) / distance)) < .001),
+                    "Ledger rules remain on the same scaled pitch grid");
+        }
+        String change = "<StaffTypeChange><StaffType group='pitched'><lines>5</lines><lineDistance>1.5</lineDistance>"
+                + "</StaffType></StaffTypeChange>";
+        var changed = nativeScore(source.formatted(5, .75, change));
+        var bars = changed.staves().get(0);
+        check(bars.get(0).pitchedSpacing() == .75 && bars.get(1).pitchedSpacing() == 1.5,
+                "Pitched spacing follows measure-local native staff type changes");
+        var changedScene = Layout.engrave(changed, 100);
+        var rest = changedScene.anchors().stream().filter(a -> a.bar() == 1).findFirst().orElseThrow();
+        check(Math.abs(rest.y() - rest.top() - 1.5) < .001, "Local staff profile controls following rest geometry");
     }
 
     private static void pitchedStaffLines() throws Exception {

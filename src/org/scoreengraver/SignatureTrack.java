@@ -30,6 +30,7 @@ final class SignatureTrack {
     private Signature current = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
 
     TabStyle tabStyle = TabStyle.STANDARD;
+    double pitchedSpacing = 1;
     boolean firstTabOnly;
     double clefScale = Clef.DEFAULT_CHANGE_SCALE;
     Courtesy defaults = Courtesy.ALL;
@@ -149,6 +150,6 @@ final class SignatureTrack {
         int count = lines == 0 ? (tab ? 6 : 5) : lines;
         return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch,
                 new Courtesy(defaults.clef() && opening.clef(), defaults.key() && opening.key(),
-                        defaults.meter() && opening.meter(), opening.clefAfterBarline()), null, tab ? tabStyle : TabStyle.STANDARD);
+                        defaults.meter() && opening.meter(), opening.clefAfterBarline()), null, tab ? tabStyle : TabStyle.STANDARD, tab ? 1 : pitchedSpacing);
     }
 }

@@ -46,7 +46,8 @@ record TieFit(double top, double spacing, int lines) {
         if (note.printedDots() > 0) {
             for (Ink item : line.obstacles()) {
                 if (item instanceof Glyph dot && dot.code() == 0xe1e7 && dot.x() > last
-                        && dot.x() < last + 1.5 + .55 * note.printedDots() && dot.y() >= high - 1 && dot.y() <= low + 1) {
+                        && dot.x() < last + 1.5 + DotStyle.of(note).advance() * note.printedDots()
+                                + Math.max(0, DotStyle.of(note).gap() - .36) && dot.y() >= high - 1 && dot.y() <= low + 1) {
                     double after = dot.x() + .6 * dot.scale();
                     release = Math.max(release, after);
                     if (!outer || Math.abs(dot.y() - y) < .9) x = Math.max(x, after);
@@ -170,8 +171,8 @@ record TieFit(double top, double spacing, int lines) {
         for (double move = .25; move <= limit; move += .25) {
             double delta = -direction * move;
             // A tip below a beam belongs by the stem foot, not a head-width away.
-            double a = move >= 2 && from != null && from.stem() == direction ? Notation.Stem.axis(from.headX(), direction, 1) + .18 : x;
-            double b = move >= 2 && to != null && to.stem() == direction ? Notation.Stem.axis(to.headX(), direction, 1) - .18 : right;
+            double a = move >= 2 && from != null && from.stem() == direction ? from.stemX() + .12 * from.staffScale() + from.stemWidth() / 2 : x;
+            double b = move >= 2 && to != null && to.stem() == direction ? to.stemX() - .12 * to.staffScale() - to.stemWidth() / 2 : right;
             Curve left = rules.arch(a, right, start + delta, end, direction);
             if (!blocked(line, left)) return left;
             Curve last = rules.arch(x, b, start, end + delta, direction);
@@ -252,11 +253,15 @@ record TieFit(double top, double spacing, int lines) {
 
     private static boolean blocked(SystemLine line, Curve tie) {
         for (Ink op : line.obstacles()) {
-            if (op instanceof Line stem && stem.x() == stem.endX() && stem.thickness() <= .12) {
-                if (stem.x() <= tie.x() || stem.x() >= tie.endX()) continue;
-                double y = tie.yAtX(stem.x());
-                if (y > Math.min(stem.y(), stem.endY()) - .12 && y < Math.max(stem.y(), stem.endY()) + .12)
-                    return true;
+            if (op instanceof Line stem && stem.x() == stem.endX() && (stem.stem() || stem.thickness() <= .12)) {
+                double half = stem.stem() && stem.thickness() > Chord.STEM_WIDTH ? stem.thickness() / 2 : 0;
+                double left = Math.max(tie.x(), stem.x() - half), right = Math.min(tie.endX(), stem.x() + half);
+                if (left > right || right <= tie.x() || left >= tie.endX()) continue;
+                for (int i = 0; i <= (half == 0 ? 0 : 2); i++) {
+                    double x = half == 0 ? stem.x() : left + (right - left) * i / 2;
+                    double y = tie.yAtX(x);
+                    if (y > Math.min(stem.y(), stem.endY()) - .12 && y < Math.max(stem.y(), stem.endY()) + .12) return true;
+                }
             } else if (op instanceof Beam beam) {
                 double first = Math.max(tie.x(), Math.min(beam.x(), beam.endX()));
                 double last = Math.min(tie.endX(), Math.max(beam.x(), beam.endX()));
@@ -276,7 +281,7 @@ record TieFit(double top, double spacing, int lines) {
                     double x = first + (last - first) * i / 8;
                     if (Math.abs(tie.yAtX(x) - tab.centerY()) < tab.halfHeight() + .08) return true;
                 }
-            } else if (op instanceof Glyph g && g.x() < tie.endX() && g.x() + 2 > tie.x()) {
+            } else if (op instanceof Glyph g && g.x() < tie.endX() && (g.x() + 2 > tie.x() || g.headLabel() != null)) {
                 boolean dot = g.code() == 0xe1e7;
                 double radius = (dot ? .2 : Notehead.radius(g.code())) * g.scale();
                 if (radius == 0 || g.x() + 2 * radius < tie.x()) continue;
@@ -285,7 +290,8 @@ record TieFit(double top, double spacing, int lines) {
                 double u = (x - center) / radius;
                 double delta = tie.yAtX(x) - g.y();
                 double reach = Notehead.verticalReach(g.code(), delta < 0 ? -1 : 1);
-                double extent = dot ? .2 * g.scale() : reach == .5 ? .5 * g.scale() : reach * g.verticalScale();
+                double headSize = g.headLabel() == null ? g.scale() : g.verticalScale();
+                double extent = dot ? .2 * g.scale() : reach == .5 ? .5 * headSize : reach * g.verticalScale();
                 double depth = extent * Math.sqrt(Math.max(0, 1 - u * u));
                 if (Math.abs(delta) < depth + .12) return true;
             }

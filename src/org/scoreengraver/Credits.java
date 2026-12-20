@@ -93,7 +93,7 @@ public final class Credits {
     }
 
     private List<Entry> lines() {
-        return entries.values().stream().flatMap(List::stream).toList();
+        return entries.values().stream().flatMap(List::stream).collect(JavaCompat.immutableList());
     }
 
     private List<Entry> finish(Credits fallback) {
@@ -123,6 +123,7 @@ public final class Credits {
     }
 
     static List<Entry> musicXml(Element root, Paper paper, boolean initialBlank) {
+        if (!initialBlank) paper = paper.localPages().getOrDefault(0, paper);
         var printed = new Credits();
         for (Element credit : children(root, "credit")) {
             String page = credit.getAttribute("page");
@@ -181,9 +182,17 @@ public final class Credits {
             nextY = Math.max(nextY, y + image.height());
         }
         var horizontal = children(item, "HBox").stream().filter(child -> number(child, "visible", 1) != 0)
-                .map(child -> HorizontalFrame.read(child, styles, resolver, paper)).toList();
+                .map(child -> HorizontalFrame.read(child, styles, resolver, paper)).collect(JavaCompat.immutableList());
         double height = Math.max(0, decimal(item, "height", 0));
-        boolean autoSize = (!printed.entries.isEmpty() || !horizontal.isEmpty()) && number(item, "boxAutoSize", 1) != 0;
+        String version = item.getOwnerDocument().getDocumentElement().getAttribute("version");
+        var gapMode = version.startsWith("1.") || version.startsWith("2.") ? SystemLayout.FrameGapMode.LEGACY
+                : version.startsWith("3.") ? SystemLayout.FrameGapMode.VERSION_THREE
+                : version.startsWith("4.") ? SystemLayout.FrameGapMode.VERSION_FOUR : SystemLayout.FrameGapMode.GENERIC;
+        boolean hasContent = !printed.entries.isEmpty() || !horizontal.isEmpty() || !images.isEmpty();
+        boolean autoSize = hasContent && number(item, "boxAutoSize", 1) != 0;
+        if (!hasContent && number(item, "boxAutoSize", 1) != 0
+                && (gapMode == SystemLayout.FrameGapMode.VERSION_THREE || gapMode == SystemLayout.FrameGapMode.VERSION_FOUR))
+            height = 10;
         var margins = new Paper.Margins(decimal(item, "leftMargin", 0), decimal(item, "rightMargin", 0),
                 decimal(item, "topMargin", 0), decimal(item, "bottomMargin", 0));
         boolean pageAfter = children(item, "LayoutBreak").stream()
@@ -191,10 +200,12 @@ public final class Credits {
         double interFrameGap = 7;
         for (Element style : children(styles, "Style"))
             interFrameGap = Math.max(0, decimal(style, "frameSystemDistance", interFrameGap));
-        if (has(item, "bottomGap")) interFrameGap = Math.max(0, decimal(item, "bottomGap", interFrameGap));
-        return new SystemLayout.Frame(height, Math.max(0, decimal(item, "topGap", 0)),
-                Math.max(0, decimal(item, "bottomGap", 2)), autoSize, margins, printed.lines(), pageBefore, pageAfter, images, horizontal)
-                .withInterFrameGap(interFrameGap);
+        boolean authoredGaps = gapMode != SystemLayout.FrameGapMode.GENERIC;
+        double topGap = Math.max(0, decimal(item, "topGap", authoredGaps ? interFrameGap : 0));
+        double bottomGap = Math.max(0, decimal(item, "bottomGap", authoredGaps ? interFrameGap : 2));
+        if (!authoredGaps && has(item, "bottomGap")) interFrameGap = bottomGap;
+        return new SystemLayout.Frame(height, topGap, bottomGap, autoSize, margins, printed.lines(), pageBefore, pageAfter, images, horizontal)
+                .withInterFrameGap(interFrameGap, gapMode);
     }
 
     static List<Entry> nativeScore(Element score, List<SystemLayout.Frame> opening) {

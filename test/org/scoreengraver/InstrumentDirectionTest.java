@@ -26,6 +26,8 @@ final class InstrumentDirectionTest {
 
     static void run() throws Exception {
         denseSymbols();
+        analyticalAndConductorSymbols();
+        componentSymbols();
         var scene = Layout.engrave(ScoreFiles.read(Path.of("examples/instrument-directions.musicxml")), 145);
         harp(scene);
         tunings(scene);
@@ -82,6 +84,97 @@ final class InstrumentDirectionTest {
                     || !Metronome.unicode(sign).startsWith("accordion "))
                 throw new AssertionError("Accordion rank " + Integer.toHexString(code));
         }
+    }
+
+    private static void analyticalAndConductorSymbols() throws Exception {
+        String[] names = {
+                "analyticsTheme", "analyticsThemeRetrograde", "analyticsThemeRetrogradeInversion", "analyticsThemeInversion",
+                "analyticsTheme1", "analyticsInversion1", "analyticsChoralmelodie", "analyticsHauptrhythmus",
+                "conductorStrongBeat", "conductorLeftBeat", "conductorRightBeat", "conductorWeakBeat",
+                "conductorBeat2Simple", "conductorBeat3Simple", "conductorBeat4Simple", "conductorBeat2Compound",
+                "conductorBeat3Compound", "conductorBeat4Compound", "conductorUnconducted", "pictEmptyTrap",
+                "pictBeaterBox"};
+        int[] codes = {
+                0xe864, 0xe865, 0xe866, 0xe867, 0xe868, 0xe869, 0xe86a, 0xe86b,
+                0xe890, 0xe891, 0xe892, 0xe893, 0xe894, 0xe895, 0xe896, 0xe897,
+                0xe898, 0xe899, 0xe89a, 0xe6a9, 0xe7eb};
+        var score = new StringBuilder();
+        var expected = new java.util.HashSet<Integer>();
+        for (int i = 0; i < names.length; i++) {
+            var symbol = InstrumentDirection.find(names[i]);
+            if (symbol == null || symbol.code() != codes[i] || symbol.width() <= 0 || symbol.height() <= 0
+                    || !Metronome.contains(Character.toString(codes[i])))
+                throw new AssertionError("SMuFL direction " + names[i]);
+            expected.add(codes[i]);
+            score.append("<measure><direction><direction-type><other-direction smufl='")
+                    .append(names[i]).append("'/></direction-type></direction><note><pitch><step>G</step><octave>4</octave>")
+                    .append("</pitch><duration>1</duration><type>quarter</type></note></measure>");
+        }
+        var scene = Layout.engrave(TestScores.parse(score.toString()), 120);
+        var found = glyphs(scene).stream().map(Glyph::code).collect(java.util.stream.Collectors.toSet());
+        if (!found.containsAll(expected)) throw new AssertionError("Missing explicit SMuFL direction cues");
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                <Symbol><name>analyticsThemeRetrograde</name></Symbol>
+                <StaffText><text><sym>conductorUnconducted</sym></text></StaffText>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeCodes = glyphs(Layout.engrave(nativeScore, 100)).stream().map(Glyph::code).toList();
+        if (!nativeCodes.containsAll(List.of(0xe865, 0xe89a)))
+            throw new AssertionError("Imported native cue symbols " + nativeCodes);
+    }
+
+    private static void componentSymbols() throws Exception {
+        String[] glyphs = {
+                "arpeggiatoUp", "arpeggiatoDown", "arpeggiato", "harpPedalRaised",
+                "harpPedalCentered", "harpPedalLowered", "harpPedalDivider", "harpTuningKeyHandle",
+                "harpTuningKeyShank", "pictBeaterCombiningParentheses", "pictBeaterCombiningDashedCircle", "fretboard3String",
+                "fretboard3StringNut", "fretboard4String", "fretboard4StringNut", "fretboard5String",
+                "fretboard5StringNut", "fretboard6String", "fretboard6StringNut", "fretboardFilledCircle",
+                "fretboardX", "fretboardO", "accdnCombRH3RanksEmpty", "accdnCombRH4RanksEmpty",
+                "accdnCombLH2RanksEmpty", "accdnCombLH3RanksEmptySquare", "accdnCombDot",
+                "keyboardPedalPed", "keyboardPedalP", "keyboardPedalE", "keyboardPedalD",
+                "keyboardPedalDot", "keyboardPedalUp", "keyboardPedalHalf", "keyboardPedalUpNotch",
+                "keyboardPedalHyphen", "keyboardPedalSost", "keyboardPedalS", "keyboardPedalHalf2",
+                "keyboardPedalHalf3", "keyboardPedalUpSpecial", "keyboardPedalHookStart", "keyboardPedalHookEnd",
+                "keyboardPedalParensLeft", "keyboardPedalParensRight", "csymDiminished", "csymHalfDiminished",
+                "csymAugmented", "csymMajorSeventh", "csymMinor", "csymParensLeftTall",
+                "csymParensRightTall", "csymBracketLeftTall", "csymBracketRightTall", "csymParensLeftVeryTall",
+                "csymParensRightVeryTall", "csymAlteredBassSlash", "csymDiagonalArrangementSlash", "tuplet0",
+                "tuplet1", "tuplet2", "tuplet3", "tuplet4",
+                "tuplet5", "tuplet6", "tuplet7", "tuplet8",
+                "tuplet9", "tupletColon", "csymAccidentalFlat", "csymAccidentalNatural",
+                "csymAccidentalSharp", "csymAccidentalDoubleSharp", "csymAccidentalDoubleFlat", "csymAccidentalTripleSharp",
+                "csymAccidentalTripleFlat"};
+        for (String name : glyphs) {
+            var symbol = InstrumentDirection.find(name);
+            if (symbol == null || symbol.width() <= 0 || symbol.height() <= 0
+                    || NotationComponents.caption(symbol.code()) == null)
+                throw new AssertionError("Missing SMuFL notation component " + name);
+        }
+        String xml = """
+                <measure><direction placement="below"><direction-type><other-direction smufl="keyboardPedalPed"/></direction-type></direction>
+                <direction><direction-type><other-direction smufl="csymMajorSeventh"/></direction-type></direction>
+                <direction><direction-type><other-direction smufl="tuplet5"/></direction-type></direction>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note></measure>
+                """;
+        var scene = Layout.engrave(TestScores.parse(xml), 90);
+        if (!glyphs(scene).stream().map(Glyph::code).toList().containsAll(List.of(0xe650, 0xe873, 0xe885)))
+            throw new AssertionError("Explicit pedal, chord and tuplet music glyphs");
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                <StaffText><text>Hold <sym>keyboardPedalPed</sym> until <sym>keyboardPedalUp</sym></text></StaffText>
+                <StaffText><text>C<sym>csymHalfDiminished</sym>7</text></StaffText>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var cues = Scene.leaves(Layout.engrave(nativeScore, 100).ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                .map(Label::value).toList();
+        if (!cues.containsAll(List.of("Hold \ue650 until \ue655", "C\ue8717"))
+                || !Metronome.unicode("\ue650").equals("Ped.") || !Metronome.unicode("\ue871").equals("\u00f8")
+                || !Metronome.unicode("\ue885").equals("5"))
+            throw new AssertionError("Inline notation component import or PDF text");
     }
 
     private static void tunings(Scene scene) throws Exception {

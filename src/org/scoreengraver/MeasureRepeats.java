@@ -35,7 +35,7 @@ final class MeasureRepeats {
     }
 
     static void nativeStaff(Element staff, List<Bar> bars) {
-        var measures = children(staff, "Measure").stream().filter(m -> !has(m, "multiMeasureRest")).toList();
+        var measures = children(staff, "Measure").stream().filter(m -> !has(m, "multiMeasureRest")).collect(JavaCompat.immutableList());
         for (int i = 0; i < measures.size(); i++) {
             Element measure = measures.get(i);
             var mark = (Element) measure.getElementsByTagName("MeasureRepeat").item(0);
@@ -57,13 +57,13 @@ final class MeasureRepeats {
         for (int offset = 0; offset < length; offset++) {
             Bar b = bars.get(first + offset);
             bars.set(first + offset, new Bar(b.signatures(), b.before(), b.tabLines(), b.events(), b.directions(),
-                    b.tuplets(), b.lines(), b.stretch(), b.courtesy(), new MeasureRepeat(length, offset), b.tabStyle()));
+                    b.tuplets(), b.lines(), b.stretch(), b.courtesy(), new MeasureRepeat(length, offset), b.tabStyle(), b.pitchedSpacing()));
         }
     }
 
     static void draw(List<Ink> ink, List<Anchor> anchors, Bar bar, int staff, int index,
                      double top, double left, double width, double boundary) {
-        double middle = top + (bar.lines() - 1) * .5;
+        double middle = top + (bar.lines() - 1) * .5 * (bar.tab() ? 1 : bar.pitchedSpacing());
         double duration = bar.opening().meter().duration().quarters();
         for (int j = 0; j < bar.events().size(); j++) {
             Event event = bar.events().get(j);

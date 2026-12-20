@@ -19,7 +19,7 @@ final class LyricFonts {
         private final Map<Verse, TextStyle> cache = new HashMap<>();
 
         MusicXml(Element root) {
-            rules = children(root, "defaults").stream().flatMap(e -> children(e, "lyric-font").stream()).toList();
+            rules = children(root, "defaults").stream().flatMap(e -> children(e, "lyric-font").stream()).collect(JavaCompat.immutableList());
         }
 
         TextStyle base(Element lyric) {

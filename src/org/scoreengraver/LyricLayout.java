@@ -68,7 +68,7 @@ final class LyricLayout {
         double nextAbove = staffTop - Expressions.HEADER_PADDING;
         double nextBelow = staffBottom + Expressions.HEADER_PADDING;
         for (Lane lane : lanes.keySet().stream().sorted(Comparator.comparingInt(Lane::number)
-                .thenComparing(Lane::verse).thenComparing(Lane::voice)).toList()) {
+                .thenComparing(Lane::verse).thenComparing(Lane::voice)).collect(JavaCompat.immutableList())) {
             double size = lanes.get(lane);
             int first = ink.size();
             drawLane(ink, lane, 0, left, right);

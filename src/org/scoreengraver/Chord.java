@@ -11,9 +11,9 @@ import static org.scoreengraver.Score.*;
 
 /** One written attack. Coordinates are relative to the rhythmic column and staff top. */
 record Chord(Event event, List<Head> heads, int group, int direction, double size, double high, double low,
-             double left, double right, double before, double after, double shift) {
+             double left, double right, double before, double after, double shift, double dotOrigin) {
     static final double STANDARD_RADIUS = Notehead.radius(Notehead.NORMAL.glyph(4));
-    static final double STEM_WIDTH = .12;
+    static final double STEM_WIDTH = StemWidths.STANDARD;
     static final double STEM_OFFSET = Notehead.NORMAL.printedRadius(4) - STEM_WIDTH / 2;
     // Stem left edge to outer flag contour, in staff spaces.
     static final double FLAG_WIDTH = 1.116;
@@ -21,11 +21,17 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     static final double FLAG_GAP = 2.4;
     static final double SECOND_GAP = 2 * STEM_OFFSET;
 
-    static double stemOffset(Event note) {
-        return note.style().head().printedRadius(note.headValue()) - STEM_WIDTH / 2;
+    static double stemWidth(Event note) { return note.style().placement().stemWidth(); }
+
+    static double stemOffset(Event note) { return stemOffset(note, stemWidth(note)); }
+
+    private static double stemOffset(Event note, double width) {
+        return note.printedHeadRadius() - width / 2;
     }
 
     // Extra half-width beyond the standard rest column, in staff spaces.
+    static double restOrigin(Event e) { return e.headValue() == 0 ? .25 : .55 + restBearing(e); }
+
     static double restBearing(Event e) {
         if (e.style().headType() == HeadType.MAXIMA) return .212;
         return switch (e.value()) {
@@ -40,44 +46,46 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     }
 
     static double extraRadius(Event e) {
-        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.headValue()) - STANDARD_RADIUS);
+        return e.step() == null ? restBearing(e) : Math.max(0, e.inkHeadRadius() - STANDARD_RADIUS);
     }
 
     // A standard dotted attack already reserves the dot column. Only wider
     // heads (for example whole notes) need extra rhythmic space.
     static double dotReserve(Event e) {
-        return e.step() == null ? restBearing(e) : Math.max(0, e.style().head().inkRadius(e.headValue())
+        return e.step() == null ? restBearing(e) : Math.max(0, e.inkHeadRadius()
                 - Notehead.NORMAL.printedRadius(4));
     }
 
     static double signClearance(Event e, double y, Bar bar) {
-        boolean ledger = y <= bar.ruleInset() - 1 || y >= bar.firstLowerLedger();
+        boolean ledger = y <= bar.ruleInset() - bar.ruleSpacing() || y >= bar.firstLowerLedger();
         return extraRadius(e) + (ledger && e.printedLedger() ? .2 : 0);
     }
     private record Attack(String voice, Time onset, int grace) {}
     record Head(int index, double offset, double y, double accidental, double dotShift, double dotY, boolean shared) {
         double dotX(Chord chord, int number) {
-            return chord.right + dotShift + (.95 + extraRadius(chord.event) + number * DOT_ADVANCE) * chord.size;
+            DotStyle style = DotStyle.of(chord.event);
+            return style.authored() ? chord.dotOrigin + dotShift + number * style.advance() * chord.size
+                    : chord.right + dotShift + (.95 + extraRadius(chord.event) + number * DOT_ADVANCE) * chord.size;
         }
     }
 
     double origin(double column) { return column + shift + event.style().placement().chord().x(); }
 
-    Chord moveRest(double y) {
-        double dotY = event.style().placement().dotSide().row(y);
-        var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, 0, dotY, false)).toList();
-        return new Chord(event, moved, group, direction, size, y, y, left, right, before, after, shift);
+    Chord moveRest(double y, double spacing) {
+        double dotY = event.style().placement().dotSide().row(y, spacing);
+        var moved = heads.stream().map(h -> new Head(h.index, 0, y, 0, 0, dotY, false)).collect(JavaCompat.immutableList());
+        return new Chord(event, moved, group, direction, size, y, y, left, right, before, after, shift, dotOrigin);
     }
 
     Chord displace(double dx, List<Integer> shared) {
         var moved = heads.stream().map(h -> new Head(h.index, h.offset, h.y, h.accidental,
-                h.dotShift, h.dotY, dx == 0 && shared.contains(h.index))).toList();
-        return new Chord(event, moved, group, direction, size, high, low, left, right, before, after + dx, dx);
+                h.dotShift, h.dotY, dx == 0 && shared.contains(h.index))).collect(JavaCompat.immutableList());
+        return new Chord(event, moved, group, direction, size, high, low, left, right, before, after + dx, dx, dotOrigin);
     }
 
     Chord withMarks(List<Head> updated, double leading, double trailing) {
         return new Chord(event, updated, group, direction, size, high, low, left, right,
-                Math.max(before, leading), Math.max(after, trailing), shift);
+                Math.max(before, leading), Math.max(after, trailing), shift, dotOrigin);
     }
 
     static List<Chord> plan(Bar bar) { return plan(bar, null); }
@@ -105,30 +113,51 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         for (int i = 0; i < chords.size(); i++) {
             Chord chord = chords.get(i);
             Event e = chord.event;
-            if (e.style().placement().stemless() || chord.direction < 0 || e.value() < 8 || e.step() == null || e.style().bridge() != null
+            if (e.style().placement().stemless() || e.value() < 8 || e.step() == null || e.style().bridge() != null
                     || !e.visible()) continue;
+            boolean secondaryUp = chord.direction < 0 && chord.doubleStem(bar);
+            if (chord.direction < 0 && !secondaryUp) continue;
             // The next attack can complete a beam even when this note has no beam tags.
             if (members == null) {
                 members = new int[chords.size()];
                 for (Chord other : chords) members[other.group]++;
             }
-            if (members[chord.group] != 1) continue;
+            if (members[chord.group] != 1 && !secondaryUp) continue;
             if (upFlags != null && !e.grace()) upFlags.add(e.onset());
             if (chord.after > chord.right) chords.set(i, chord.clearFlag(bar));
         }
     }
 
-    Event stemNote(Bar bar) {
+    boolean doubleStem(Bar bar) {
+        if (event.style().placement().doubleStem()) return true;
+        if (heads.size() < 2) return false;
         for (Head head : heads) {
             Event note = bar.events().get(head.index);
-            if (note.visible()) return note;
+            if (note.visible() && note.style().placement().doubleStem()) return true;
         }
-        return event;
+        return false;
+    }
+
+    Head stemHead(Bar bar, int stemDirection) {
+        int start = stemDirection == direction ? 0 : heads.size() - 1;
+        int step = stemDirection == direction ? 1 : -1;
+        for (int i = start; i >= 0 && i < heads.size(); i += step) {
+            Head head = heads.get(i);
+            if (bar.events().get(head.index).visible()) return head;
+        }
+        return null;
+    }
+
+    Event stemNote(Bar bar) {
+        Head head = stemHead(bar, direction);
+        return head == null ? event : bar.events().get(head.index);
     }
 
     private Chord clearFlag(Bar bar) {
+        Event base = bar.events().get(stemHead(bar, 1).index);
         double edge = event.style().placement().stem().x()
-                + (stemOffset(stemNote(bar)) - STEM_WIDTH / 2 + FLAG_WIDTH + .22) * size;
+                + (stemOffset(base) - stemWidth(base) / 2 + FLAG_WIDTH + .22) * size;
+        if (direction < 0 && doubleStem(bar)) edge += stemHead(bar, 1).offset;
         double shiftDots = 0;
         for (Head h : heads) {
             Event note = bar.events().get(h.index);
@@ -155,20 +184,24 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             return bar.tabStyle().position(fret.string(), bar.tabLines());
         }
         Integer fixed = note.style().placement().fixedLine();
-        if (fixed != null) return bar.ruleInset() + fixed * .5;
+        if (fixed != null) return bar.ruleInset() + fixed * .5 * bar.pitchedSpacing();
         Integer step = note.step() == null ? note.style().placement().restStep() : note.step();
         if (step == null) {
-            double middle = Math.ceil(bar.height() / 2);
-            return note.headValue() == 1 ? Math.max(0, middle - 1) : middle;
+            double middle = Math.ceil(bar.pitchedHeight() / 2.0) * bar.pitchedSpacing();
+            return note.headValue() == 1 ? Math.max(0, middle - bar.pitchedSpacing()) : middle;
         }
-        return 4 - .5 * (step - bar.at(note.onset()).clef().bottomStep());
+        return (4 - .5 * (step - bar.at(note.onset()).clef().bottomStep())) * bar.pitchedSpacing();
     }
 
     static boolean splitUnison(Event a, Event b) {
-        return b.visible() && a.step() != null && a.step().equals(b.step())
-                && !a.style().unpitched() && !b.style().unpitched()
-                && (a.alteration() != b.alteration()
-                || !java.util.Objects.equals(a.style().headLabel(), b.style().headLabel()));
+        if (!b.visible() || a.step() == null || !a.step().equals(b.step())
+                || a.style().unpitched() || b.style().unpitched()) return false;
+        if (a.alteration() != b.alteration()) return true;
+        if (a.style().head() == Notehead.NONE || b.style().head() == Notehead.NONE) return false;
+        return a.style().head() != b.style().head() || a.headValue() != b.headValue()
+                || a.style().colors().head() != b.style().colors().head()
+                || !a.style().parentheses().equals(b.style().parentheses())
+                || !java.util.Objects.equals(a.style().headLabel(), b.style().headLabel());
     }
 
     private static Chord place(Bar bar, List<Integer> indices, BeamPlan plan, VoicePlan voices,
@@ -193,9 +226,10 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             low = Math.max(y, low);
         }
         // At the middle line an isolated note with an unbeamed, unflagged stem points down.
-        boolean middleNote = high == 2 && low == 2
+        double middle = 2 * bar.pitchedSpacing();
+        boolean middleNote = high == middle && low == middle
                 && (first.value() == 2 || first.value() == 4 || first.style().headType().longStem()) && !bar.tab();
-        boolean up = first.grace() || !middleNote && high + low >= 4;
+        boolean up = first.grace() || !middleNote && high + low >= 2 * middle;
         int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
         int direction = sides == null ? member.direction() : sides.getOrDefault(member.group(), member.direction());
@@ -207,6 +241,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         var lanes = new Accidentals.Columns();
         var dots = new HashSet<Double>();
         double previous = Double.NaN, left = 0, right = 0, after = 0;
+        DotStyle dotStyle = DotStyle.of(first);
+        double dotEdge = 0;
+        double labelBefore = 0, labelAfter = 0;
         double opening = 0, closing = 0, accidentalOffsetReserve = 0;
         boolean shifted = false;
         Event prior = null, base = null;
@@ -216,10 +253,10 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             double y = height(bar, note);
             Placement placement = note.style().placement();
             if (!note.visible()) {
-                double dotY = placement.dotSide().row(y);
+                double dotY = placement.dotSide().row(y, bar.pitchedSpacing());
                 if (note.printedDots() > 0) {
-                    while (!dots.add(dotY)) dotY += placement.dotSide().step(direction);
-                    after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * note.printedDots()));
+                    while (!dots.add(dotY)) dotY += placement.dotSide().step(direction) * bar.pitchedSpacing();
+                    if (!dotStyle.authored()) after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * note.printedDots()));
                 }
                 heads.add(new Head(i, 0, y, 0, 0, dotY, false));
                 continue;
@@ -232,7 +269,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             // right head first so its sign occupies the nearest accidental lane.
             if (prior != null && splitUnison(prior, note)) shifted = direction < 0;
             else if (j + 1 < indices.size() && splitUnison(note, notes.get(indices.get(j + 1)))) shifted = direction > 0;
-            else shifted = !shifted && Math.abs(y - previous) == .5;
+            else shifted = !shifted && Math.abs(Math.abs(y - previous) - .5 * bar.pitchedSpacing()) < 1e-8;
             if (base == null) base = note;
             prior = note;
             boolean opposite = switch (placement.headSide()) {
@@ -255,14 +292,24 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             }
             left = Math.min(left, offset);
             right = Math.max(right, offset);
+            if (dotStyle.authored()) {
+                double radius = note.step() == null ? DotStyle.restRight(note) : note.inkHeadRadius();
+                dotEdge = Math.max(dotEdge, offset + radius * note.headScale());
+            }
+            if (note.headWidthFactor() > 1) {
+                double extra = (note.inkHeadRadius() - note.style().head().inkRadius(note.headValue())) * note.headScale();
+                double center = offset + note.style().placement().headX();
+                labelBefore = Math.max(labelBefore, extra - center);
+                labelAfter = Math.max(labelAfter, extra + center);
+            }
             double sign = bar.tab() || note.style().placement().fixedLine() != null || note.accidental().isEmpty()
                     ? 0 : lanes.place(y + note.sign().offset().y(), note.sign(), signClearance(note, y, bar)) * size;
             if (sign != 0) accidentalOffsetReserve = Math.max(accidentalOffsetReserve, -note.sign().offset().x());
-            double dotY = placement.dotSide().row(y);
+            double dotY = placement.dotSide().row(y, bar.pitchedSpacing());
             if (note.printedDots() > 0) {
                 int step = placement.dotSide().step(direction);
-                while (!dots.add(dotY)) dotY += step;
-                for (int dot = 0; dot < note.printedDots(); dot++)
+                while (!dots.add(dotY)) dotY += step * bar.pitchedSpacing();
+                if (!dotStyle.authored()) for (int dot = 0; dot < note.printedDots(); dot++)
                     after = Math.max(after, size * (dotReserve(note) + DOT_ADVANCE * (dot + 1)) + placement.dot(dot).x());
             }
             heads.add(new Head(i, offset, y, sign, 0, dotY, false));
@@ -277,21 +324,32 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (opening > 0) opening += .5 * size;
             if (closing > 0) closing += .5 * size;
         }
-        double before = -left + lanes.width() * size + opening + accidentalOffsetReserve;
+        double before = Math.max(-left + lanes.width() * size + opening + accidentalOffsetReserve, labelBefore + opening);
+        double dotOrigin = 0;
+        if (dotStyle.authored()) {
+            dotOrigin = (dotEdge == 0 ? STANDARD_RADIUS * size : dotEdge) + dotStyle.gap() * size;
+            for (var head : heads) {
+                Event note = notes.get(head.index);
+                for (int i = 0; i < note.printedDots(); i++)
+                    after = Math.max(after, dotOrigin - right - STANDARD_RADIUS * size
+                            + dotStyle.extent(i + 1, size, note.headScale()) + note.style().placement().dot(i).x());
+            }
+        }
         after += closing;
-        return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after, 0);
+        return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before,
+                Math.max(right + after, labelAfter + closing), 0, dotOrigin);
     }
     private static double headOffset(Event note, Event base, boolean opposite, int direction, double size) {
         // Whole notes have no shared stem and need the full head width.
         // Align mixed head widths to the same shaft, even on the normal side.
         double offset = !note.stemmedValue()
                 ? (opposite ? 1.24 + 2 * extraRadius(note) : 0)
-                : stemOffset(base) + (opposite ? 1 : -1) * stemOffset(note);
+                : stemOffset(base) + (opposite ? 1 : -1) * stemOffset(note, stemWidth(base));
         offset *= direction * size;
         if (note.stemmedValue() && note.headScale() != size) {
             // Keep the outer edge of an individually reduced head on the common stem.
             offset += direction * (opposite ? -1 : 1) * (size - note.headScale())
-                    * note.style().head().printedRadius(note.headValue());
+                    * note.printedHeadRadius();
         }
         return offset;
     }
@@ -306,8 +364,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (!other.visible()) continue;
             int otherCode = other.style().head().glyph(other.headValue(), direction);
             double otherScale = other.headScale() * Notehead.opticalScaleForGlyph(otherCode);
-            cost += HeadContour.chordOverlap(code, scale, offset + note.style().placement().headX(),
-                    y + note.style().placement().headY(), otherCode, otherScale,
+            cost += HeadContour.chordOverlap(code, scale * note.headWidthFactor(), scale, offset + note.style().placement().headX(),
+                    y + note.style().placement().headY(), otherCode, otherScale * other.headWidthFactor(), otherScale,
                     head.offset + other.style().placement().headX(), head.y + other.style().placement().headY(), shaft);
         }
         return cost;

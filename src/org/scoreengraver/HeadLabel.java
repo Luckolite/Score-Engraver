@@ -4,7 +4,14 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
 /** A custom MusicXML note name which has no precomposed notehead in the music font. */
-public record HeadLabel(StyledText content, boolean filled) {
+public record HeadLabel(StyledText content, boolean filled, double widthFactor) {
+    public HeadLabel {
+        java.util.Objects.requireNonNull(content);
+        if (!(widthFactor >= 1 && Double.isFinite(widthFactor))) throw new IllegalArgumentException("Invalid notehead label width");
+    }
+
+    public HeadLabel(StyledText content, boolean filled) { this(content, filled, 1); }
+
     static HeadLabel musicXml(Element note, Notehead shape, int value, int headColor) {
         if (shape != Notehead.NORMAL) return null;
         var label = children(note, "notehead-text").stream().findFirst().orElse(null);
@@ -22,7 +29,11 @@ public record HeadLabel(StyledText content, boolean filled) {
             builder.append(words, style);
         }
         StyledText content = builder.buildLine().strip();
-        return content.value().isBlank() ? null : new HeadLabel(content, filled);
+        if (content.value().isBlank()) return null;
+        double height = filled ? .7 : .52;
+        double available = (filled ? 1.55 : 1.16) * Notehead.NORMAL.printedRadius(value);
+        double factor = Math.max(1, Math.min(4, height * content.width(1) / (content.height(1) * available)));
+        return new HeadLabel(content, filled, factor);
     }
 
     private static String accidental(String words) {

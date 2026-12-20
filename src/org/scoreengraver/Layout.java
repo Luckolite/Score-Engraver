@@ -11,14 +11,14 @@ import static org.scoreengraver.Scene.*;
 public final class Layout {
     /** Default width for continuous scrolling in staff spaces. */
     public static final double DEFAULT_WIDTH = 114;
-    private final Paper paper;
+    private final Paper basePaper;
+    private final PageAreas pageAreas;
     private final double staffDistance;
     private final List<Ink> ink = new ArrayList<>();
     private final List<Anchor> anchors = new ArrayList<>();
     private final Score score;
     private final RestGroups rests;
     private final StaffGroups.Columns groups;
-    private final double labelShift;
     private final CrossBeams cross = new CrossBeams();
     private final Arpeggios arpeggios = new Arpeggios();
     private final List<Pagination.SystemBox> boxes = new ArrayList<>();
@@ -36,8 +36,8 @@ public final class Layout {
     }
 
     public static List<Pagination.Page> pages(Score score, Paper paper, Pagination.Fill fill, Pagination.Turns turns) {
-        var prepared = prepare(score, paper);
-        return prepared.pages(fill, turns == Pagination.Turns.RESTS ? TurnWindows.measure(score) : TurnWindows.NONE);
+        var windows = turns == Pagination.Turns.RESTS ? TurnWindows.measure(score) : TurnWindows.NONE;
+        return prepare(score, paper, fill, windows).pages(fill, windows);
     }
 
     record Prepared(Scene scene, List<Pagination.SystemBox> boxes, Paper paper, Numbering numbering, SystemLayout hints) {
@@ -51,37 +51,53 @@ public final class Layout {
     }
 
     static Prepared prepare(Score score, Paper paper) {
-        Prepared full = prepare(score, paper, null);
-        if (score.visibility() != StaffVisibility.FIT || score.staves().size() == 1) return full;
-        BitSet compact = Pagination.overfull(full.boxes(), paper, score.numbering().pageNumbers());
-        return compact.isEmpty() ? full : prepare(score, paper, compact);
+        return prepare(score, paper, Pagination.Fill.SOURCE, TurnWindows.NONE);
     }
 
-    private static Prepared prepare(Score score, Paper paper, BitSet compact) {
-        Layout layout = new Layout(score, 10, paper.systemArea());
+    static Prepared prepare(Score score, Paper paper, Pagination.Fill fill, TurnWindows windows) {
+        PageAreas areas = PageAreas.resolve(score, paper);
+        Prepared full = prepare(score, paper, areas);
+        while (areas.local()) {
+            PageAreas resolved = areas.finish(full.pages(fill, windows));
+            if (resolved == areas) break;
+            areas = resolved;
+            full = prepare(score, paper, areas);
+        }
+        return full;
+    }
+
+    private static Prepared prepare(Score score, Paper paper, PageAreas areas) {
+        Prepared full = prepare(score, paper, areas, null);
+        if (score.visibility() != StaffVisibility.FIT || score.staves().size() == 1) return full;
+        BitSet compact = Pagination.overfull(full.boxes(), paper, score.numbering().pageNumbers());
+        return compact.isEmpty() ? full : prepare(score, paper, areas, compact);
+    }
+
+    private static Prepared prepare(Score score, Paper paper, PageAreas areas, BitSet compact) {
+        Layout layout = new Layout(score, 10, paper.systemArea(), areas);
         Scene scene = layout.systems(paper.width(), true, null, null, compact);
         var adjustments = Pagination.staffAdjustments(layout.boxes, paper, score.systemLayout(), layout.staffDistance - 4, score.numbering().pageNumbers());
         double[] compression = null;
         for (int pass = 0; pass < 2; pass++) {
             compression = Pagination.compression(layout.boxes, paper, score.systemLayout(), compression, score.numbering().pageNumbers());
             if (compression == null && (pass > 0 || adjustments == null)) break;
-            layout = new Layout(score, 10, paper.systemArea());
+            layout = new Layout(score, 10, paper.systemArea(), areas);
             scene = layout.systems(paper.width(), true, compression, adjustments, compact);
         }
         return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering(), score.systemLayout());
     }
 
-    private Layout(Score score, double staffDistance, Paper paper) {
-        this.paper = paper;
+    private Layout(Score score, double staffDistance, Paper paper, PageAreas pages) {
+        this.basePaper = paper;
+        this.pageAreas = pages;
         this.score = score;
         rests = new RestGroups(score);
         groups = new StaffGroups.Columns(score.groups(), score.staves().size());
-        labelShift = groups.labelShift();
         this.staffDistance = staffDistance;
     }
 
     public static Scene engrave(Score score, double width) {
-        return new Layout(score, 16, Paper.LETTER).systems(width, false, null, null, null);
+        return new Layout(score, 16, Paper.LETTER, PageAreas.resolve(score, Paper.LETTER)).systems(width, false, null, null, null);
     }
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span, double measureStart,
@@ -199,22 +215,23 @@ public final class Layout {
         return lyrics.draw(ink, extent, left, right, top, top + height);
     }
 
-    private double frameBox(int measure, SystemLayout.FrameGroup group, double top, double width) {
+    private double frameBox(int measure, SystemLayout.FrameGroup group, double top, double width, Paper paper) {
         int firstInk = ink.size(), firstAnchor = anchors.size();
         double bottom = Heading.standalone(ink, group.frames(), top, paper, width);
         boxes.add(new Pagination.SystemBox(measure, measure, group.pageBefore(), top, bottom, 2,
-                firstInk, ink.size(), firstAnchor, firstAnchor, 0, 0, 0));
+                firstInk, ink.size(), firstAnchor, firstAnchor, 0, 0, 0, 0, false, 0, null, StaffSpacers.Edge.NONE,
+                pageAreas.local() ? pageAreas.at(measure) : null));
         return bottom;
     }
 
     private double horizontalBox(int measure, SystemLayout.HorizontalGroup group, double top,
-                                 double left, double width) {
+                                 double left, double width, Paper paper) {
         int firstInk = ink.size(), firstAnchor = anchors.size();
         double rowTop = top;
         if (!group.leadingFrames().isEmpty()) {
             rowTop = Heading.standalone(ink, group.leadingFrames(), top, paper, width);
             var last = group.leadingFrames().get(group.leadingFrames().size() - 1);
-            rowTop += Math.max(0, last.interFrameGap() - last.bottomGap());
+            if (!last.nativeGaps()) rowTop += Math.max(0, last.interFrameGap() - last.bottomGap());
         }
         int bar = Math.min(measure, score.staves().get(0).size() - 1);
         int count = score.staves().size();
@@ -238,49 +255,58 @@ public final class Layout {
             previous = staff;
         }
         for (var frame : group.frames()) bottom = Math.max(bottom, rowTop + frame.naturalHeight(paper));
-        double labelEdge = left - labelShift;
-        score.names().draw(ink, measure, labelEdge, labelEdge - paper.left(), tops, bottoms, shown);
+        double labelEdge = left - groups.labelShift(score.names().hasLabel(measure));
+        score.names().draw(ink, measure, labelEdge, labelEdge - paper.left(), tops, bottoms, shown, paper);
         new HorizontalFrame.Placement(group.frames(), left).draw(ink, rowTop, bottom, paper, paper.left(), width - paper.right());
         // A horizontal-only row has normal system spacing and no playback anchors.
         boxes.add(new Pagination.SystemBox(measure, measure, group.pageBefore(), top, bottom, 2,
                 firstInk, ink.size(), firstAnchor, firstAnchor, 1, rowTop - top, 0, 0, false, 0,
-                group.leadingFrames()));
+                group.leadingFrames(), StaffSpacers.Edge.NONE, pageAreas.local() ? pageAreas.at(measure) : null));
         return bottom;
     }
 
-    private Scene systems(double width, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments,
+    private Scene systems(double sourceWidth, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments,
                           BitSet compact) {
-        if (!Double.isFinite(width) || width < 30) throw new StaffFit.NoRoom("Page too narrow");
-        var horizontal = new HorizontalLayout(score, paper, rests, arpeggios, labelShift);
+        if (!Double.isFinite(sourceWidth) || sourceWidth < 30) throw new StaffFit.NoRoom("Page too narrow");
+        var horizontal = new HorizontalLayout(score, pageAreas, rests, arpeggios, groups);
         var grids = horizontal.measure();
         // With written turns, give spare height to the space between systems.
         // Automatic pagination uses the roomier clearance when costing page breaks.
-        boolean sourcePaper = paper.equals(score.paper().systemArea());
-        boolean fixedPages = paged && paper.spacing().staves() == null
+        boolean sourcePaper = basePaper.equals(score.paper().systemArea());
+        boolean fixedPages = paged && basePaper.spacing().staves() == null
                 && grids.stream().skip(1).anyMatch(grid -> grid.before() == Break.PAGE);
         var bridges = new CrossSlurs(score);
         var curves = bridges.local;
         var groupIndex = new BarlineGroups.Index(grids, score);
-        SystemPlan[] plans = horizontal.planSystems(grids, width, bridges.crossings(grids.size()), groupIndex);
+        SystemPlan[] plans = horizontal.planSystems(grids, sourceWidth, bridges.crossings(grids.size()), groupIndex);
         double[] shared = new double[grids.size()];
         double[] origins = score.systemLayout().staffSizes().isEmpty() ? null : new double[grids.size()];
-        var heading = new Heading(score.credits(), paper, width);
-        var lyrics = score.staves().stream().map(LyricLayout::new).toList();
+        var lyrics = score.staves().stream().map(LyricLayout::new).collect(JavaCompat.immutableList());
         double y = 10, previousBottom = 0, previousRule = 0;
         Skyline previous = null;
         int count = score.staves().size();
         List<Expressions> expressions = new ArrayList<>();
         for (int i = 0; i < count; i++) expressions.add(new Expressions());
+        Paper priorArea = null;
+        Heading heading = null;
         for (int first = 0; first < grids.size();) {
+            Paper sheet = pageAreas.at(first);
+            Paper paper = pageAreas.local() ? pageAreas.systemArea(first) : basePaper;
+            double width = pageAreas.local() ? paper.width() : sourceWidth;
+            if (!paper.equals(priorArea)) {
+                if (priorArea != null) previous = null;
+                heading = new Heading(score.credits(), paper, width);
+                priorArea = paper;
+            }
             var frameGroups = score.systemLayout().frameGroups(first, false);
             boolean horizontalRows = !score.systemLayout().horizontalIndependent(first, grids.size()).isEmpty();
             var attachedFrames = paged || horizontalRows ? frameGroups.attached() : score.systemLayout().framesAt(first);
             for (var row : score.systemLayout().independentFrames(first, false)) {
                 if (row instanceof SystemLayout.FrameGroup group) {
                     if (!paged && !horizontalRows) continue;
-                    previousBottom = frameBox(first, group, Math.max(y, previousBottom + 2), width);
+                    previousBottom = frameBox(first, group, Math.max(y, previousBottom + 2), width, paper);
                 } else if (row instanceof SystemLayout.HorizontalGroup group) {
-                    previousBottom = horizontalBox(first, group, Math.max(y, previousBottom + 2), plans[first].left(), width);
+                    previousBottom = horizontalBox(first, group, Math.max(y, previousBottom + 2), plans[first].left(), width, paper);
                 }
                 if (horizontalRows) {
                     previousRule = previousBottom;
@@ -289,6 +315,7 @@ public final class Layout {
                 y = previousBottom + 4;
             }
             int firstInk = ink.size(), firstAnchor = anchors.size();
+            Pagination.FrameInk frameInk = null;
             double inkTop = y, minimumGap = 0;
             int flexibleGaps = 0;
             var adjustment = adjustments == null ? null : adjustments[boxes.size()];
@@ -326,6 +353,7 @@ public final class Layout {
             }
             if (occupied.isEmpty()) occupied.set(0);
             int leading = occupied.nextSetBit(0);
+            var systemSpacers = score.systemLayout().spacers().edge(leading, occupied.length() - 1, first, end);
             double[] tops = new double[count], bottoms = new double[count];
             var signs = new Signatures.Header(score, first, opening);
             double startRule = left + header - signs.lateColumn();
@@ -530,8 +558,9 @@ public final class Layout {
                             column = origins[a.bar()] + grids.get(a.bar()).offsets().get(new Column(event)).at(scale);
                         }
                         double head = a.headX() == a.x() ? column : a.headX() * factor;
+                        double shaft = a.stemX() * factor + (head - a.headX() * factor);
                         return new Anchor(a.staff(), a.bar(), a.index(), column, a.y() * factor,
-                                a.top() * factor, head, a.stem(), factor);
+                                a.top() * factor, head, a.stem(), factor, shaft, a.stemWidth() * factor);
                     });
                     extent.skyline().scale(factor);
                     extent = new Expressions.Extent(extent.top() * factor, extent.bottom() * factor, extent.skyline());
@@ -550,14 +579,16 @@ public final class Layout {
                 }
                 if (staff == leading) {
                     edge = barlines.endings(ink, skyline, edge);
-                    if (score.names().above(first, left - labelShift - paper.left())) {
-                        edge = score.names().drawAbove(ink, first, left, width - paper.right(), edge);
+                    if (score.names().above(first, left - groups.labelShift(score.names().hasLabel(first)) - paper.left(), paper)) {
+                        edge = score.names().drawAbove(ink, first, left, width - paper.right(), edge, paper);
                         skyline.include(0, width, edge, top);
                     }
                     if (!attachedFrames.isEmpty()) {
                         var openingCredits = first == 0 && (!paged || frameGroups.independent().isEmpty())
                                 ? score.credits() : List.<Credits.Entry>of();
+                        int frameStart = ink.size();
                         edge = Heading.frames(ink, attachedFrames, edge, paper, width, openingCredits, top - edge);
+                        if (attachedFrames.get(0).separateGaps()) frameInk = new Pagination.FrameInk(frameStart, ink.size());
                         skyline.include(0, width, edge, top);
                     } else if (first == 0 && (!paged || frameGroups.independent().isEmpty()))
                         edge = heading.above(ink, edge);
@@ -565,7 +596,9 @@ public final class Layout {
                         double extra = previous.separation(skyline) - (edge - previousBottom);
                         // Adjacent envelopes can interlock wherever their ink clears.
                         double padding = previousBottom - previousRule + top - edge;
-                        minimumGap = Math.max(7 - tighten - padding, Math.max(.65, 1.5 - tighten) - extra);
+                        Double fixed = boxes.isEmpty() ? null : boxes.get(boxes.size() - 1).edge().fixed();
+                        double ruleFloor = fixed == null ? 7 - tighten : Math.min(7 - tighten, fixed);
+                        minimumGap = Math.max(ruleFloor - padding, Math.max(.65, 1.5 - tighten) - extra);
                     }
                 }
                 double needed;
@@ -624,8 +657,8 @@ public final class Layout {
             if (!closingFrames.isEmpty()) horizontalPlacements.add(new HorizontalFrame.Placement(closingFrames, staffEnd));
             for (var placement : horizontalPlacements)
                 placement.draw(ink, tops[leading], bottoms[occupied.length() - 1], paper, paper.left(), width - paper.right());
-            double labelEdge = left - labelShift;
-            score.names().draw(ink, first, labelEdge, labelEdge - paper.left(), tops, bottoms, opening);
+            double labelEdge = left - groups.labelShift(score.names().hasLabel(first));
+            score.names().draw(ink, first, labelEdge, labelEdge - paper.left(), tops, bottoms, opening, paper);
             groups.draw(ink, left, tops, bottoms, opening);
             // A cutaway gap interrupts the opening rule. Collapsed staves
             // occupy no slot, so the rule continues across their neighbors.
@@ -659,7 +692,7 @@ public final class Layout {
                     inkTop, previousBottom, minimumGap, firstInk, ink.size(), firstAnchor, anchors.size(), occupied.cardinality(),
                     tops[leading] - inkTop, previousBottom - bottoms[occupied.length() - 1], flexibleGaps,
                     first > 0 && grids.get(first).before() == Break.AUTO,
-                    ordinaryStaves(first, end, occupied, sourcePaper)));
+                    ordinaryStaves(first, end, occupied, sourcePaper), null, systemSpacers, pageAreas.local() ? sheet : null, frameInk));
             previousRule = bottomLine;
             y = bottomLine + 16;
             if (end == grids.size()) {
@@ -667,16 +700,16 @@ public final class Layout {
                 for (var row : score.systemLayout().independentFrames(end, true)) {
                     if (row instanceof SystemLayout.FrameGroup group) {
                         if (!paged && !horizontalTail) continue;
-                        previousBottom = frameBox(end, group, Math.max(y, previousBottom + 2), width);
+                        previousBottom = frameBox(end, group, Math.max(y, previousBottom + 2), width, paper);
                     } else if (row instanceof SystemLayout.HorizontalGroup group) {
-                        previousBottom = horizontalBox(end, group, Math.max(y, previousBottom + 2), plan.left(), width);
+                        previousBottom = horizontalBox(end, group, Math.max(y, previousBottom + 2), plan.left(), width, paper);
                     }
                     y = previousBottom + 6;
                 }
             }
             first = end;
         }
-        return new Scene(width, Math.max(y - 6, previousBottom + 4), ink, anchors);
+        return new Scene(pageAreas.local() ? pageAreas.maxWidth() : sourceWidth, Math.max(y - 6, previousBottom + 4), ink, anchors);
     }
 
 }

@@ -6,9 +6,12 @@ import static org.scoreengraver.Scene.*;
 
 /** A staff header or a compact change before the corresponding note column. */
 record Signatures(Signature previous, Signature current, boolean system, double height, boolean tab,
-                  boolean repeatClef, boolean repeatKey, Clef lateClef) {
+                  boolean repeatClef, boolean repeatKey, Clef lateClef, double ruleSpacing) {
+    Signatures(Signature previous, Signature current, boolean system, double height, boolean tab, double ruleSpacing) {
+        this(previous, current, system, height, tab, true, true, null, ruleSpacing);
+    }
     Signatures(Signature previous, Signature current, boolean system, double height, boolean tab) {
-        this(previous, current, system, height, tab, true, true, null);
+        this(previous, current, system, height, tab, 1);
     }
 
     static final double GAP = .5;
@@ -42,12 +45,12 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             start = new Signature(prior.clef(), start.key(), start.meter(), start.additional());
         }
         return new Signatures(prior, start, system, b.height(), b.tab(),
-                rules.repeatClef(), rules.repeatKey() || changedKey, late);
+                rules.repeatClef(), rules.repeatKey() || changedKey, late, b.ruleSpacing());
     }
 
     static Signatures entry(List<Bar> bars, int index) {
         Bar bar = bars.get(index);
-        return new Signatures(null, bar.opening(), true, bar.height(), bar.tab());
+        return new Signatures(null, bar.opening(), true, bar.height(), bar.tab(), bar.ruleSpacing());
     }
 
     static Signatures start(Score score, int staff, int index) {
@@ -62,7 +65,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         Courtesy show = next.courtesy();
         Signature visible = new Signature(show.clef() && !show.clefAfterBarline() ? now.clef() : old.clef(),
                 show.key() ? now.key() : old.key(), show.meter() ? now.meter() : old.meter());
-        return new Signatures(old, visible, false, next.height(), next.tab());
+        return new Signatures(old, visible, false, next.height(), next.tab(), next.ruleSpacing());
     }
 
     /** Shared columns on either side of a barline, including end-of-system warnings. */
@@ -289,7 +292,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         int count = Math.abs(current.fifths());
         var spacing = current.key().spacing();
         double shift = spacing.legacy() ? spacing.advance(current.fifths() > 0) - KEY_SLOT : spacing.adjustment();
-        double signs = height == 4 && current.key().steps().isEmpty() && current.key().octaves().isEmpty()
+        double signs = ruleSpacing == 1 && height == 4 && current.key().steps().isEmpty() && current.key().octaves().isEmpty()
                 ? KEY_SLOT * count + Math.max(0, count - 1) * shift
                 : drawFifths(null, 0, 0);
         return naturalWidth() + signs;
@@ -305,7 +308,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private void drawLateClef(List<Ink> ink, double left, double top, boolean boundary) {
         if (lateClef != null) {
-            double y = tab ? top + height / 2 : top + 5 - lateClef.line();
+            double y = tab ? top + height / 2 : ruleSpacing == 1 ? top + 5 - lateClef.line() : top + (5 - lateClef.line()) * ruleSpacing;
             ink.add(new Glyph(lateClef.glyph(), left + .25, y, lateClef.changeScale()));
             left += smallWidth(lateClef);
         }
@@ -363,7 +366,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private void placeClef(List<Ink> ink, double x, double top) {
         Clef c = current.clef();
-        double y = tab ? top + height / 2 : top + 5 - c.line();
+        double y = tab ? top + height / 2 : ruleSpacing == 1 ? top + 5 - c.line() : top + (5 - c.line()) * ruleSpacing;
         ink.add(new Glyph(c.glyph(), x, y, system ? 1 : c.changeScale()));
     }
 
@@ -398,7 +401,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             double left = traditionalHeight(current.fifths(), last, current.key().octave(last + 1, false));
             double right = traditionalHeight(old, first, current.key().octave(1, true));
             double adjustment = (current.fifths() > 0 ? .48 : .30) + 2 * spacing.adjustment();
-            if (left - right >= 1.5 && left < height + 1 && right > -1)
+            if (left - right >= 1.5 && left < height + ruleSpacing && right > -ruleSpacing)
                 adjustment -= Math.min(.55, 2 * spacing.accidental());
             else adjustment = Math.max(-.1, adjustment);
             x += adjustment;
@@ -411,7 +414,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             if (i > first) {
                 // A rising fifth leaves room for the stems to interlock.
                 // Limit the overlap for tightly spaced natural signs.
-                double kern = priorY - y >= 2 && y > -1 && priorY < height + 1 ? .55 : 0;
+                double kern = priorY - y >= 2 && y > -ruleSpacing && priorY < height + ruleSpacing ? .55 : 0;
                 x += Math.max(.33, Accidental.advance(0xe261) + spacing.natural() - kern);
             }
             x += drawSign(ink, 0xe261, x, top, y);
@@ -419,7 +422,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         }
         if (current.fifths() != 0 && !beforeBarline() && !current.key().trailing(previous.fifths())) {
             double next = traditionalHeight(current.fifths(), 0, current.key().octave(1, false));
-            boolean nestSharp = current.fifths() > 0 && priorY - next >= 2 && priorY < height + 1 && next > -1;
+            boolean nestSharp = current.fifths() > 0 && priorY - next >= 2 && priorY < height + ruleSpacing && next > -ruleSpacing;
             return x + Accidental.advance(0xe261) + Math.max(0, 2 * spacing.accidental() - (nestSharp ? .18 : 0));
         }
         return x + KEY_SLOT;
@@ -445,19 +448,19 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private double traditionalHeight(int fifths, int index, Integer octave) {
         int degree = Math.floorMod(fifths > 0 ? 3 + 4 * index : 6 - 4 * index, 7);
         if (octave == null) return keyHeight(degree, fifths > 0);
-        return 4 - (octave * 7 + degree - current.clef().bottomStep()) * .5;
+        return (4 - (octave * 7 + degree - current.clef().bottomStep()) * .5) * ruleSpacing;
     }
 
     // Measurement and painting use the same bearings for out-of-staff signs.
     private double drawSign(List<Ink> ink, int glyph, double x, double top, double y) {
         var lines = current.key().spacing().lines();
-        double pad = y <= -1 || y >= height + 1 ? lines.extension() : 0;
+        double pad = y <= -ruleSpacing || y >= height + ruleSpacing ? lines.extension() : 0;
         if (ink != null) {
             double end = x + Accidental.advance(glyph) + 2 * pad;
-            for (int line = -1; line >= y; line--)
-                ink.add(Line.ledger(x, end, top + line, lines.ledger()));
-            for (double line = height + 1; line <= y; line++)
-                ink.add(Line.ledger(x, end, top + line, lines.ledger()));
+            for (int n = 1; -n * ruleSpacing >= y - 1e-8; n++)
+                ink.add(Line.ledger(x, end, top - n * ruleSpacing, lines.ledger()));
+            for (int n = 1; height + n * ruleSpacing <= y + 1e-8; n++)
+                ink.add(Line.ledger(x, end, top + (height + n * ruleSpacing), lines.ledger()));
             ink.add(new Glyph(glyph, x + pad + Microtone.origin(glyph), top + y, 1));
         }
         return 2 * pad;
@@ -465,8 +468,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     private double keyHeight(KeyStep mark) {
         if (mark.octave() != null)
-            return 4 - (mark.octave() * 7 + mark.degree() - current.clef().bottomStep()) * .5;
-        return keyHeight(mark.degree(), mark.alteration() >= 0) + 3.5 * mark.octaveShift();
+            return (4 - (mark.octave() * 7 + mark.degree() - current.clef().bottomStep()) * .5) * ruleSpacing;
+        return keyHeight(mark.degree(), mark.alteration() >= 0) + 3.5 * mark.octaveShift() * ruleSpacing;
     }
 
     private double meterInset() {
@@ -481,6 +484,6 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         int bottom = Math.floorMod(current.clef().bottomStep(), 7);
         int low = (sharp ? SHARP_LOW : FLAT_LOW)[bottom];
         int step = low + Math.floorMod(degree - bottom - low, 7);
-        return 4 - step * .5;
+        return (4 - step * .5) * ruleSpacing;
     }
 }

@@ -20,10 +20,15 @@ public final class RasterAsset {
         this.height = height;
     }
 
+    private static boolean startsWith(byte[] bytes, byte[] signature) {
+        for (int i = 0; i < signature.length; i++) if (bytes[i] != signature[i]) return false;
+        return true;
+    }
+
     public static RasterAsset read(byte[] bytes) {
         if (bytes.length > MAX_BYTES) throw new IllegalArgumentException("Image exceeds size limit");
         byte[] png = {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
-        if (bytes.length >= 33 && Arrays.equals(bytes, 0, 8, png, 0, 8)
+        if (bytes.length >= 33 && startsWith(bytes, png)
                 && int32(bytes, 8) == 13 && int32(bytes, 12) == 0x49484452 && completePng(bytes))
             return new RasterAsset(bytes, "image/png", int32(bytes, 16), int32(bytes, 20));
         if (bytes.length >= 4 && u8(bytes, 0) == 255 && u8(bytes, 1) == 216) {

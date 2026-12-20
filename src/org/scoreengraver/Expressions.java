@@ -48,7 +48,13 @@ final class Expressions {
             return new Dynamic(item.x, x, x + width, y, item.incomingLimit);
         }
     }
-    private record Pin(boolean below, boolean growing, double x, boolean continuation, Dynamic start, WedgeStyle style) {}
+    private record Pin(boolean below, boolean growing, double x, boolean continuation, Dynamic start, WedgeStyle style,
+                       LabelPlacement position, double measureStart, Double incomingGap, boolean joined) {
+        Pin next(double left) {
+            var vertical = new LabelPlacement(null, position.staffY(), 0, position.y(), null, position.vertical(), position.staffBottom());
+            return new Pin(below, growing, left, true, null, style, vertical, Double.NaN, null, false);
+        }
+    }
     record Located(Direction direction, double x, double minimumX, double incomingLimit, double measureStart) {}
     record Range(double left, double right, double top, double bottom) {
         boolean intersects(double start, double end) { return start < right && end > left; }
@@ -135,6 +141,12 @@ final class Expressions {
                 ranges.add(new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
+                var attachment = StemAttachment.glyph(g.code());
+                if (attachment != null) {
+                    ranges.add(new Range(g.x() + attachment.left() * g.scale(), g.x() + attachment.right() * g.scale(),
+                            g.y() - g.reach(-1), g.y() + g.reach(1)));
+                    continue;
+                }
                 var tremolo = Tremolo.Unmeasured.glyph(g.code());
                 if (tremolo != null) {
                     ranges.add(new Range(g.x() + tremolo.left * g.scale(), g.x() + tremolo.right * g.scale(),
@@ -146,7 +158,7 @@ final class Expressions {
                 if (Notehead.opticalScaleForGlyph(g.code()) != 1) {
                     // Reserve the actual head and a fixed vertical clearance.
                     // Scaling a generic symbol box also scales its empty margins.
-                    double half = .5 * g.scale() + .2;
+                    double half = .5 * (g.headLabel() == null ? g.scale() : g.verticalScale()) + .2;
                     ranges.add(new Range(g.x(), g.x() + 2 * radius * g.scale(), g.y() - half, g.y() + half));
                     continue;
                 }
@@ -241,12 +253,12 @@ final class Expressions {
         double harmonyTop = edge(ranges, left, right, false, top, height);
         double harmonyBottom = edge(ranges, left, right, true, top, height);
         if (figures != null) {
-            figures.draw(items, ink, ranges, left, right, harmonyTop, harmonyBottom);
+            figures.draw(items, ink, ranges, left, right, harmonyTop, harmonyBottom, top, top + height);
             if (!figures.continues()) figures = null;
         }
         Dynamic above = null, below = null;
         BitSet cueRows = null, dynamicRows = null;
-        open.replaceAll((key, pin) -> new Pin(pin.below, pin.growing, left, true, null, pin.style));
+        open.replaceAll((key, pin) -> pin.next(left));
         for (int index = 0; index < items.size(); index++) {
             Located item = items.get(index);
             Direction d = item.direction;
@@ -263,14 +275,37 @@ final class Expressions {
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
                 case INSTRUMENT_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
-                    open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge()));
+                    open.put(d.value(), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge(),
+                            d.placement(), item.measureStart, null, false));
+                }
+                case WEDGE_CONTINUE -> {
+                    Pin pin = open.get(d.value());
+                    if (pin == null) continue;
+                    var change = d.wedge().update();
+                    Double gap = change == null || change.spread() == null ? null : change.spread() / 2;
+                    boolean opening = pin.continuation && !pin.joined && (item.x <= left + 2
+                            || d.time().equals(Time.ZERO) && item.measureStart <= left + .01);
+                    if (!opening) {
+                        if (gap == null) gap = pin.growing ? pin.style.height() / 2
+                                : Math.min(pin.style.height(), pin.style.continuation()) / 2;
+                        wedge(ink, ranges, pin, item.x, null, null, d.placement(), item.measureStart, right, top, height, gap, true);
+                    }
+                    var position = d.placement().equals(LabelPlacement.AUTO) ? pin.position : d.placement();
+                    double startX = item.x;
+                    if (!opening) {
+                        startX = d.placement().left(item.x, item.x, item.measureStart, 0, Align.LEFT);
+                        position = new LabelPlacement(null, position.staffY(), 0, position.y(), null,
+                                position.vertical(), position.staffBottom());
+                    }
+                    open.put(d.value(), new Pin(pin.below, pin.growing, startX, true, null, pin.style.continued(change),
+                            position, item.measureStart, gap, !opening));
                 }
                 case STOP -> {
                     Pin pin = open.remove(d.value());
                     if (pin != null) {
                         Dynamic target = pin.below ? below : above;
                         if (target != null && target.at != item.x) target = null;
-                        wedge(ink, ranges, pin, item.x, target, d.wedge(), top, height);
+                        wedge(ink, ranges, pin, item.x, target, d.wedge(), d.placement(), item.measureStart, right, top, height);
                     }
                 }
                 default -> {
@@ -419,7 +454,8 @@ final class Expressions {
                 }
             }
         }
-        for (Pin pin : open.values()) wedge(ink, ranges, pin, right, null, null, top, height);
+        for (Pin pin : open.values()) wedge(ink, ranges, pin, right, null, null, LabelPlacement.AUTO,
+                Double.NaN, right, top, height);
         if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
         measureNumbers.clear();
@@ -609,9 +645,21 @@ final class Expressions {
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,
-                              Dynamic target, WedgeStyle finish, double top, double height) {
-        double start = pin.start == null ? pin.x : pin.start.right + pin.style.dynamicGap();
-        double stop = target == null ? end : target.left - pin.style.dynamicGap();
+                              Dynamic target, WedgeStyle finish, LabelPlacement finishPosition, double endMeasureStart,
+                              double systemRight, double top, double height) {
+        wedge(ink, ranges, pin, end, target, finish, finishPosition, endMeasureStart, systemRight, top, height, null, false);
+    }
+
+    private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end, Dynamic target,
+                              WedgeStyle finish, LabelPlacement finishPosition, double endMeasureStart,
+                              double systemRight, double top, double height, Double outgoingGap, boolean joined) {
+        double startInset = pin.style.noteEdgeAnchors() && !pin.joined ? (pin.continuation ? .8 : .5) : 0;
+        double stopInset = pin.style.noteEdgeAnchors() && !joined ? (finish == null ? .65
+                : end >= systemRight - .7 ? Math.max(0, .65 - (systemRight - end)) : 1.4) : 0;
+        double start = pin.start == null ? pin.x - startInset : pin.start.right + pin.style.dynamicGap();
+        double stop = target == null ? end - stopInset : target.left - pin.style.dynamicGap();
+        start = pin.position.left(start, pin.x, pin.measureStart, 0, Align.LEFT);
+        stop = finishPosition.left(stop, end, endMeasureStart, 0, Align.LEFT);
         // Keep very short wedges on a separate row if the two signs leave no room.
         if (stop - start < .75) {
             start = pin.x;
@@ -626,7 +674,11 @@ final class Expressions {
         double narrow = Math.min(wide, pin.style.continuation() / 2);
         boolean circle = pin.growing ? !pin.continuation && pin.style.niente()
                 : !continues && (pin.style.niente() || finish.niente());
-        double extent = Math.max(wide, circle ? .27 : 0) + Math.max(0, pin.style.width() - .13) / 2;
+        double left = pin.growing ? (pin.continuation ? narrow : 0) : wide;
+        double right = pin.growing ? wide : (continues ? narrow : 0);
+        if (pin.incomingGap != null) left = pin.incomingGap;
+        if (outgoingGap != null) right = outgoingGap;
+        double extent = Math.max(Math.max(left, right), circle ? .27 : 0) + Math.max(0, pin.style.width() - .13) / 2;
         if (pin.style.wavy()) extent += .18;
         Dynamic adjacent = target == null ? pin.start : target;
         double y = limit + (pin.below ? 1 : -1) * (1.1 + extent);
@@ -637,9 +689,13 @@ final class Expressions {
         }
         // Keep the wide end open on every system. Only a continued
         // narrow end has a small gap instead of a closed point.
-        double left = pin.growing ? (pin.continuation ? narrow : 0) : wide;
-        double right = pin.growing ? wide : (continues ? narrow : 0);
-        ink.add(new Hairpin(start, stop, y, left, right, circle, pin.style.width(), pin.style.stroke(), pin.style.wavy(), pin.style.argb()));
-        ranges.add(new Range(start, stop, y - extent, y + extent));
+        boolean openingY = pin.position.staffY() != null || pin.position.y() != 0;
+        boolean closingY = finishPosition.staffY() != null || finishPosition.y() != 0;
+        double aY = pin.position.baseline(y, top, height, pin.below, extent, extent);
+        double bY = finishPosition.baseline(y, top, height, pin.below, extent, extent);
+        if (!openingY) aY = bY;
+        if (!closingY) bY = aY;
+        ink.add(new Hairpin(start, stop, aY, left, right, circle, pin.style.width(), pin.style.stroke(), pin.style.wavy(), pin.style.argb(), bY));
+        ranges.add(new Range(start, stop, Math.min(aY, bY) - extent, Math.max(aY, bY) + extent));
     }
 }

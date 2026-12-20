@@ -15,6 +15,11 @@ public record StaffSpacers(Map<Integer, Double> offsets, Map<Position, Spacer> m
                 throw new IllegalArgumentException("Invalid staff spacer");
         }
     }
+    /** Distances from the first and last visible staff to neighbouring systems or the page top. */
+    record Edge(double up, double down, Double fixed) {
+        static final Edge NONE = new Edge(0, 0, null);
+    }
+
     static final StaffSpacers EMPTY = new StaffSpacers(Map.of(), Map.of());
 
     public StaffSpacers {
@@ -46,6 +51,22 @@ public record StaffSpacers(Map<Integer, Double> offsets, Map<Position, Spacer> m
         if (fixed != null) return fixed;
         if (minimum == 0 && offset == null) return null;
         return Math.max(minimum, base + (offset == null ? 0 : offset));
+    }
+
+    Edge edge(int leading, int trailing, int first, int end) {
+        if (measures.isEmpty()) return Edge.NONE;
+        double up = 0, down = 0;
+        Double fixed = null;
+        for (int bar = first; bar < end; bar++) {
+            Spacer top = measures.get(new Position(bar, leading));
+            Spacer bottom = measures.get(new Position(bar, trailing));
+            if (top != null) up = Math.max(up, top.up());
+            if (bottom != null) {
+                down = Math.max(down, bottom.down());
+                if (bottom.fixed() != null && (fixed == null || bottom.fixed() > fixed)) fixed = bottom.fixed();
+            }
+        }
+        return up == 0 && down == 0 && fixed == null ? Edge.NONE : new Edge(up, down, fixed);
     }
 
     static final class Reader {

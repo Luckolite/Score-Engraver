@@ -56,6 +56,8 @@ public final class FiguredBassTest {
             throw new AssertionError("Attach to the following regular note, retaining hidden durations");
         extensions();
         nativeFigures();
+        authoredAppearance();
+        alteredGlyphs();
         System.out.println("Figured bass checks passed");
     }
 
@@ -132,4 +134,117 @@ public final class FiguredBassTest {
         if (count != 1 || Svg.render(scene, new byte[0]).contains("FigureParenthesis"))
             throw new AssertionError("Native row parentheses or continuation");
     }
+    private static void authoredAppearance() throws Exception {
+        String nativeSource = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff><Measure><voice>
+                <FiguredBass><ticks>1/4</ticks>%s
+                  <FiguredBassItem><digit>6</digit><continuationLine>1</continuationLine></FiguredBassItem>
+                  <FiguredBassItem><digit>6</digit></FiguredBassItem>
+                </FiguredBass><Chord><durationType>half</durationType><Note><pitch>67</pitch></Note></Chord>
+                <Chord><durationType>half</durationType><Note><pitch>69</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var normal = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted("", "")
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        var first = figure(normal);
+        double top = normal.anchors().get(0).top();
+        if (Math.abs(first.y() - top - 7.51) > .001 || Math.abs(first.figureStyle().leading() - 1.61) > .001)
+            throw new AssertionError("Native figured bass defaults anchor the first row in staff spaces " + (first.y()-top) + " " + first.figureStyle());
+        String style = "<figuredBassFontSize>16</figuredBassFontSize><figuredBassLineHeight>1.25</figuredBassLineHeight>"
+                + "<figuredBassAlignment>1</figuredBassAlignment><figuredBassYOffset>8</figuredBassYOffset>";
+        String offset = "<offset x='1' y='2'/><color r='230' g='25' b='40' a='255'/>";
+        var styled = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted(style, offset)
+                .getBytes(StandardCharsets.UTF_8))), null), 100);
+        var label = figure(styled);
+        var appearance = label.figureStyle();
+        if (Math.abs(label.x() - styled.anchors().get(0).x() - 1) > .001
+                || Math.abs(label.y() - styled.anchors().get(0).top() - 8.995) > .001
+                || Math.abs(appearance.scale() - 2) > .001 || Math.abs(appearance.leading() - 4.025) > .001
+                || label.style().argb() != 0xffe61928)
+            throw new AssertionError("Native authored size, alignment, line height, color and offset");
+        var line = styled.ink().stream().filter(Scene.ExtensionLine.class::isInstance).map(Scene.ExtensionLine.class::cast)
+                .filter(l -> l.kind() == Score.Extension.Kind.FIGURE).findFirst().orElseThrow();
+        if (Math.abs(line.y() - label.y() + .2) > .001 || line.line().argb() != label.style().argb())
+            throw new AssertionError("Held line inherits its starting figure's color and baseline");
+        String xml = """
+                <score-partwise><part><measure><attributes><divisions>1</divisions></attributes>
+                <figured-bass font-size="12" color="#123456" relative-x="20" default-y="-80" relative-y="-10">
+                  <figure><figure-number>6</figure-number><extend type="start" color="#654321"/></figure>
+                  <figure><figure-number>4</figure-number></figure><duration>2</duration></figured-bass>
+                <note><pitch><step>G</step><octave>4</octave></pitch><type>half</type><duration>2</duration></note>
+                <figured-bass><figure><extend type="stop"/></figure><duration>1</duration></figured-bass>
+                <note><pitch><step>G</step><octave>4</octave></pitch><type>half</type><duration>2</duration></note>
+                </measure></part></score-partwise>
+                """;
+        var xmlScene = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), 100);
+        var xmlLabel = figure(xmlScene);
+        if (Math.abs(xmlLabel.y() - xmlScene.anchors().get(0).top() - 9) > .001
+                || Math.abs(xmlLabel.x() - xmlScene.anchors().get(0).x() - 2) > .001
+                || Math.abs(xmlLabel.figureStyle().scale() - 4.0 / 3) > .001)
+            throw new AssertionError("MusicXML figured bass print-style position and font size");
+        String svg = Svg.render(xmlScene, new byte[0]);
+        var document = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var textRuns = document.getElementsByTagName("text");
+        boolean glyph = false;
+        for (int i = 0; i < textRuns.getLength(); i++)
+            glyph |= textRuns.item(i).getTextContent().equals(Character.toString(0xea5b));
+        if (!svg.contains("#123456") || !svg.contains("#654321") || !glyph)
+            throw new AssertionError("Styled figures and continuation lines retain music glyphs and independent colors");
+    }
+
+    private static void alteredGlyphs() throws Exception {
+        String nativeSource = """
+                <museScore version="4.70"><Score><Style><figuredBassStyle>%d</figuredBassStyle></Style>
+                <Staff><Measure><voice><FiguredBass>
+                  <FiguredBassItem><digit>5</digit><suffix>6</suffix></FiguredBassItem>
+                  <FiguredBassItem><digit>6</digit><suffix>7</suffix></FiguredBassItem>
+                  <FiguredBassItem><digit>4</digit><suffix>7</suffix></FiguredBassItem>
+                  <FiguredBassItem><digit>5</digit><suffix>8</suffix></FiguredBassItem>
+                </FiguredBass><Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (int variant : List.of(0, 1)) {
+            var scene = Layout.engrave(MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeSource.formatted(variant)
+                    .getBytes(StandardCharsets.UTF_8))), null), 100);
+            var label = figure(scene);
+            if (!label.value().equals("5+\n6\\\n4\\\n5/") || label.figureStyle().alternateGlyphs() != (variant == 1))
+                throw new AssertionError("Native figured bass suffix semantics and style survive import");
+            var glyphs = figureGlyphs(Svg.render(scene, new byte[0]));
+            var expected = variant == 0 ? List.of(0xea57, 0xea5b, 0xea56, 0xea5a)
+                    : List.of(0xea59, 0xea6f, 0xea56, 0xea5a);
+            if (!glyphs.equals(expected)) throw new AssertionError("Native figured bass variant glyphs " + glyphs);
+        }
+        String xml = """
+                <score-partwise><part><measure><figured-bass>
+                  <figure><figure-number>5</figure-number><suffix>backslash</suffix></figure>
+                  <figure><figure-number>7</figure-number><suffix>slash</suffix></figure>
+                  <figure><figure-number>5</figure-number><suffix>plus</suffix></figure>
+                  <figure><figure-number>10</figure-number><suffix>slash</suffix></figure>
+                </figured-bass><note><pitch><step>G</step><octave>4</octave></pitch><type>whole</type><duration>4</duration></note>
+                </measure></part></score-partwise>
+                """;
+        var scene = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), 100);
+        var glyphs = figureGlyphs(Svg.render(scene, new byte[0]));
+        if (!glyphs.equals(List.of(0xea59, 0xecc0, 0xea57, 0xea6c, 0xea51, 0xea50)))
+            throw new AssertionError("Explicit slash direction, separate plus and multi-digit interval " + glyphs);
+    }
+
+    private static List<Integer> figureGlyphs(String svg) throws Exception {
+        var document = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+        var glyphs = new java.util.ArrayList<Integer>();
+        var runs = document.getElementsByTagName("text");
+        for (int i = 0; i < runs.getLength(); i++) {
+            String value = runs.item(i).getTextContent();
+            if (value.isEmpty()) continue;
+            int code = value.codePointAt(0);
+            if (code >= 0xea50 && code <= 0xea6f || code == 0xecc0) glyphs.add(code);
+        }
+        return glyphs;
+    }
+
+    private static Scene.Label figure(Scene scene) {
+        return scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == FIGURED_BASS).findFirst().orElseThrow();
+    }
+
 }

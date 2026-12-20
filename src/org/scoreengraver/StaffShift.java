@@ -14,7 +14,7 @@ final class StaffShift {
     static void move(List<Ink> ink, List<Anchor> anchors, double dx, double dy) {
         ink.replaceAll(op -> shift(op, dx, dy));
         anchors.replaceAll(a -> new Anchor(a.staff(), a.bar(), a.index(), a.x() + dx, a.y() + dy,
-                a.top() + dy, a.headX() + dx, a.stem(), a.staffScale()));
+                a.top() + dy, a.headX() + dx, a.stem(), a.staffScale(), a.stemX() + dx, a.stemWidth()));
     }
 
     static Ink shift(Ink op, double dx, double dy) {
@@ -39,7 +39,7 @@ final class StaffShift {
         if (op instanceof Beam b)
             return new Beam(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.thickness(), b.stroke(), b.argb());
         if (op instanceof TabNumber t) return t.at(t.x() + dx, t.y() + dy);
-        if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading(), l.stacks());
+        if (op instanceof Label l) return new Label(l.mark(), l.content(), l.x() + dx, l.y() + dy, l.style(), l.rows(), l.leading(), l.stacks(), l.figureStyle());
         if (op instanceof Curve c)
             return new Curve(c.kind(), c.x() + dx, c.y() + dy, c.endX() + dx, c.endY() + dy,
                     c.leftLift(), c.rightLift(), c.thickness(), c.stroke(), c.explicitArm(), c.explicitRightArm(), c.strokeWidth(), c.argb());
@@ -52,7 +52,7 @@ final class StaffShift {
         if (op instanceof Ottava o)
             return new Ottava(o.label(), o.x() + dx, o.endX() + dx, o.y() + dy, o.below(), o.end(), o.style());
         if (op instanceof Hairpin h) return new Hairpin(h.x() + dx, h.endX() + dx, h.y() + dy, h.leftGap(), h.rightGap(),
-                h.niente(), h.width(), h.stroke(), h.wavy(), h.argb());
+                h.niente(), h.width(), h.stroke(), h.wavy(), h.argb(), h.endY() + dy);
         throw new IllegalStateException("Unexpected staff primitive " + op.getClass());
     }
 }

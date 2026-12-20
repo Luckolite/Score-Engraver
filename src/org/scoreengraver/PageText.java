@@ -156,11 +156,14 @@ public final class PageText {
     boolean suppliesRights(int parity) {
         if (footer == null || metadata.getOrDefault("copyright", "").isBlank()) return false;
         // Only replace first-page rights when that page actually prints the credit.
-        return footer.at(1, parity).stream().flatMap(f -> TOKEN.matcher(f.content.value()).results())
-                .anyMatch(m -> switch (m.group()) {
-                    case "$C", "$c", "$:copyright:" -> true;
-                    default -> false;
-                });
+        for (var field : footer.at(1, parity)) {
+            var tokens = TOKEN.matcher(field.content.value());
+            while (tokens.find()) {
+                String token = tokens.group();
+                if (token.equals("$C") || token.equals("$c") || token.equals("$:copyright:")) return true;
+            }
+        }
+        return false;
     }
 
     private String replacement(java.util.regex.MatchResult match, int page, int total, String current, long displayTotal) {
@@ -184,7 +187,7 @@ public final class PageText {
         if (content.value().indexOf('$') < 0) return content;
         var matcher = TOKEN.matcher(content.value());
         if (content.runs().isEmpty())
-            return new StyledText(matcher.replaceAll(m -> java.util.regex.Matcher.quoteReplacement(replacement(m, page, total, label, displayTotal))));
+            return new StyledText(JavaCompat.replaceAll(matcher, m -> java.util.regex.Matcher.quoteReplacement(replacement(m, page, total, label, displayTotal))));
         // Match against the entire field. A placeholder split across font changes
         // inherits the style of its dollar sign, even when the replacement is empty.
         var result = new StyledText.Builder();

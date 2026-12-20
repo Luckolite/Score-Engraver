@@ -177,7 +177,11 @@ public enum Notehead {
         for (int i : column) {
             Glyph other = (Glyph) ink.get(i);
             if (Math.abs(Math.abs(head.y() - other.y()) - 1) > 1e-6) continue;
-            if (Math.abs(other.x() + radius(other.code()) * other.scale() - center) > .3) continue;
+            double otherRadius = radius(other.code()) * other.scale();
+            double otherCenter = other.x() + otherRadius;
+            if (head.headLabel() != null || other.headLabel() != null) {
+                if (Math.abs(otherCenter - center) >= otherRadius + radius(head.code()) * head.scale()) continue;
+            } else if (Math.abs(otherCenter - center) > .3) continue;
             ink.set(i, stacked(other));
             head = stacked(head);
         }

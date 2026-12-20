@@ -70,6 +70,55 @@ final class FrameTest {
         if (!plain.systemLayout().frames().isEmpty() || Layout.prepare(plain, paper).boxes().size() != 1)
             throw new AssertionError("Hidden frame created a break");
         independentPages(file, paper);
+        legacySpacing(file, paper);
+        modernSpacing(file, paper);
+    }
+
+    private static void legacySpacing(Path file, Paper paper) throws Exception {
+        String title = "<VBox><height>10</height><Text><style>Title</style><text>Legacy title</text></Text></VBox>";
+        String measure = "<Measure><Chord><durationType>whole</durationType><Note><pitch>60</pitch></Note></Chord></Measure>";
+        String template = "<museScore version='2.06'><Score><Style><frameSystemDistance>%s</frameSystemDistance></Style>"
+                + "<Staff id='1'>%s" + measure + "</Staff></Score></museScore>";
+        for (int gap : new int[]{3, 7, 12}) {
+            Files.writeString(file, template.formatted(gap, title));
+            var page = Layout.pages(ScoreFiles.read(file), paper).get(0).scene();
+            double expected = paper.top() + 10 + 2 * gap;
+            if (Math.abs(page.anchors().get(0).top() - expected) > 1e-6)
+                throw new AssertionError("Legacy frame requires independent top and bottom gaps");
+            double baseline = caption(page, "Legacy title").y();
+            if (baseline < paper.top() || baseline > paper.top() + 5)
+                throw new AssertionError("Legacy title should keep its page-top position as the staff moves down");
+        }
+        String two = "<VBox><height>5</height></VBox>" + title;
+        Files.writeString(file, template.formatted(7, two));
+        var page = Layout.pages(ScoreFiles.read(file), paper).get(0).scene();
+        if (Math.abs(page.anchors().get(0).top() - paper.top() - 43) > 1e-6)
+            throw new AssertionError("Adjacent legacy frames retain both authored gaps");
+    }
+
+    private static void modernSpacing(Path file, Paper paper) throws Exception {
+        String template = "<museScore version='%s'><Score><Style><frameSystemDistance>%s</frameSystemDistance></Style>"
+                + "<Staff id='1'>%s" + BAR.formatted("") + "</Staff></Score></museScore>";
+        String auto = "<VBox><height>5</height><topGap>4</topGap></VBox>";
+        String fixed = "<VBox><height>5</height><boxAutoSize>0</boxAutoSize></VBox>";
+        String pair = fixed + fixed.replace(">5<", ">10<");
+        for (String version : new String[]{"3.02", "4.70"}) {
+            for (int gap : new int[]{3, 7, 12}) {
+                Files.writeString(file, template.formatted(version, gap, auto));
+                double top = Layout.pages(ScoreFiles.read(file), paper).get(0).scene().anchors().get(0).top();
+                if (Math.abs(top - paper.top() - 10 - gap) > 1e-6)
+                    throw new AssertionError("Modern empty auto-sized frame and authored system gap");
+                Files.writeString(file, template.formatted(version, gap, fixed));
+                top = Layout.pages(ScoreFiles.read(file), paper).get(0).scene().anchors().get(0).top();
+                if (Math.abs(top - paper.top() - 5 - gap) > 1e-6)
+                    throw new AssertionError("Modern fixed frame keeps its actual height");
+            }
+            Files.writeString(file, template.formatted(version, 7, pair));
+            double top = Layout.pages(ScoreFiles.read(file), paper).get(0).scene().anchors().get(0).top();
+            double expected = paper.top() + 15 + (version.startsWith("3.") ? 21 : 14);
+            if (Math.abs(top - expected) > 1e-6)
+                throw new AssertionError("Native frame adjacency follows its version-specific gap model");
+        }
     }
 
     private static void independentPages(Path file, Paper paper) throws Exception {

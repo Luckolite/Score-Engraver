@@ -15,7 +15,9 @@ final class CrossBeams {
 
     private static double limit(Stem stem, double beamSize, BeamShape shape) {
         int side = stem.direction();
-        return stem.edge(side) - side * (2.35 * stem.size() + shape.clearance(Notation.levels(stem), beamSize));
+        double reach = Math.max(1.85 * stem.size() + shape.depth(Notation.levels(stem), beamSize),
+                StemAttachment.minimum(stem, true));
+        return stem.edge(side) - side * reach;
     }
 
     private final Map<Key, List<Placed>> groups = new LinkedHashMap<>();
@@ -26,7 +28,7 @@ final class CrossBeams {
             stem = new Stem(stem.x() * factor, stem.high() * factor, stem.low() * factor,
                     stem.direction(), stem.size() * factor, stem.note(), stem.division(), stem.baseNote(),
                     stem.baseSize() * factor, stem.displacedRight(),
-                    stem.authoredTip() == null ? null : stem.authoredTip() * factor);
+                    stem.authoredTip() == null ? null : stem.authoredTip() * factor, stem.attachments());
         }
         var key = new Key(bar, stem.note().style().bridge());
         groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Placed(staff, top, stem));
@@ -52,7 +54,7 @@ final class CrossBeams {
                 authored = true;
             }
             stems.add(new Stem(s.x(), s.high() + dy, s.low() + dy, s.direction(), s.size(), s.note(), s.division(), s.baseNote(),
-                    s.baseSize(), s.displacedRight(), tip));
+                    s.baseSize(), s.displacedRight(), tip, s.attachments()));
         }
         stems.sort(Comparator.comparingDouble(Stem::x));
         double start = stems.get(0).axis();
@@ -80,8 +82,8 @@ final class CrossBeams {
                                  double beamSize, BeamShape shape) {
         double above = Double.NEGATIVE_INFINITY, below = Double.POSITIVE_INFINITY;
         for (Stem s : stems) {
-            double edge = alternating ? s.edge(s.direction()) - s.direction() * (1.85 * s.size() + half)
-                    : limit(s, beamSize, shape);
+            double edge = alternating ? s.edge(s.direction()) - s.direction()
+                    * Math.max(1.85 * s.size() + half, StemAttachment.minimum(s, true)) : limit(s, beamSize, shape);
             double intercept = edge - slope * (s.axis() - start);
             if (s.direction() < 0) above = Math.max(above, intercept);
             else below = Math.min(below, intercept);
@@ -91,7 +93,7 @@ final class CrossBeams {
 
     private static List<Placed> visibleGroup(List<Placed> source, StaffSections sections, int bar) {
         if (source.stream().allMatch(p -> sections.prints(p.staff, bar))) return source;
-        return source.stream().filter(p -> sections.prints(p.staff, bar)).toList();
+        return source.stream().filter(p -> sections.prints(p.staff, bar)).collect(JavaCompat.immutableList());
     }
 
     double clearance(int staff, double[] tops, StaffSections sections) {
@@ -125,7 +127,8 @@ final class CrossBeams {
             }
             int first = ink.size();
             double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
-            Notation.drawBeams(ink, stems, 1, start, slope, center - .25 * beamSize, beamSize);
+            BeamShape shape = stems.get(0).note().style().beamShape();
+            Notation.drawBeams(ink, stems, 1, start, slope, center - shape.width(beamSize) / 2, beamSize);
             int end = ink.size();
             for (Stem s : stems) {
                 double x = s.axis(), tip = center + slope * (x - start);
@@ -137,7 +140,9 @@ final class CrossBeams {
                     double mid = beam.yAt(x) + beam.thickness() / 2;
                     tip = s.direction() > 0 ? Math.min(tip, mid) : Math.max(tip, mid);
                 }
-                ink.add(Line.stem(x, s.base(), tip, s.width(), s.note()));
+                double shaftTip = shape.french() ? FrenchBeams.tip(ink, first, end, s, tip) : tip;
+                ink.add(Line.stem(x, s.base(), shaftTip, s.width(), s.note()));
+                StemAttachment.draw(ink, s, tip, true);
             }
         }
         groups.clear();

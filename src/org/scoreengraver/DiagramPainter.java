@@ -58,15 +58,33 @@ final class DiagramPainter {
         for (Dot d : frame.dots()) {
             if (d.finger().isBlank()) continue;
             if (rows == null) rows = new int[frame.markers().size()];
-            double shift = rows[d.string()]++ * FINGER_STEP;
+            double shift = frame.stringFingerOffset(d.string()) + rows[d.string()]++ * FINGER_STEP;
             double room = Math.min(.72, .93 * frame.geometry().stringGap());
             double size = Math.min(.95, room / TextMetrics.ems(d.finger()));
             double x = frame.horizontal() ? right + .65 + shift : left + d.string() * frame.geometry().stringGap();
             double y = frame.horizontal() ? bottom - d.string() * frame.geometry().stringGap() + .32 * size : bottom + .94 + shift;
             pen.text(d.finger(), x, y, Align.CENTER, new Type(size, false, false), false);
         }
+        stringFingers(pen, frame, left, right, bottom);
         if (frame.scale() != 1) pen.restore();
         if (colored) pen.restore();
+    }
+
+    private static void stringFingers(Drawing pen, FretDiagram frame, double left, double right, double bottom) {
+        var fingers = frame.fingerings();
+        if (!fingers.visible()) return;
+        var style = fingers.style().withColor(frame.argb());
+        for (int i = 0; i < fingers.labels().size(); i++) {
+            String label = fingers.labels().get(i);
+            if (label.isBlank()) continue;
+            double offset = i * frame.geometry().stringGap();
+            double x = frame.horizontal() ? right + FretDiagram.Fingerings.GAP : left + offset;
+            double y = frame.horizontal() ? bottom - offset + .36 * style.size() : bottom + fingers.height();
+            Align align = frame.horizontal() ? Align.LEFT : Align.CENTER;
+            if (style.families().isEmpty() && !style.decoration().visible())
+                pen.text(label, x, y, align, new Type(style.size(), style.bold(), style.italic()), false);
+            else pen.styled(new StyledText(label, java.util.List.of(new StyledText.Run(label, style))), x, y, align);
+        }
     }
 
     private static void number(Drawing pen, FretDiagram frame, double x, double y, Align align) {
@@ -150,26 +168,33 @@ final class DiagramPainter {
 
     private static void barres(Drawing pen, FretDiagram frame, double left, double top) {
         Geometry g = frame.geometry();
-        int[] stopped = g.barreSlur() ? new int[frame.markers().size()] : null;
+        Barre[] stopped = g.barreSlur() ? new Barre[frame.markers().size()] : null;
         for (Barre b : frame.barres()) {
             double x = left + b.left() * g.stringGap(), end = left + b.right() * g.stringGap();
             double y = top + frame.fretCenter(b.fret());
-            if (stopped == null) {
-                capsule(pen, x, end, y, g.dotDiameter() * g.barreLineWidth() / 2, true);
-                continue;
+            boolean colored = b.argb() != null && b.argb() != frame.argb();
+            if (colored) pen.color(b.argb());
+            if (stopped == null) capsule(pen, x, end, y, g.dotDiameter() * g.barreLineWidth() / 2, true);
+            else {
+                for (int i = b.left(); i <= b.right(); i++)
+                    if (stopped[i] == null || b.fret() > stopped[i].fret()) stopped[i] = b;
+                double edge = b.fret() == 1 ? top - frame.topRule() / 2 : y - g.fretGap() / 2 - .04;
+                arch(pen, x, end, edge - .12);
             }
-            for (int i = b.left(); i <= b.right(); i++) stopped[i] = Math.max(stopped[i], b.fret());
-            double edge = b.fret() == 1 ? top - frame.topRule() / 2 : y - g.fretGap() / 2 - .04;
-            arch(pen, x, end, edge - .12);
+            if (colored) pen.restore();
         }
         if (stopped == null) return;
         // The arch replaces the band. Give each covered string its own stop
         // unless the player is already fretting that string separately.
-        for (Dot dot : frame.dots()) stopped[dot.string()] = 0;
+        for (Dot dot : frame.dots()) stopped[dot.string()] = null;
         for (int i = 0; i < stopped.length; i++) {
-            if (stopped[i] == 0) continue;
+            Barre b = stopped[i];
+            if (b == null) continue;
+            boolean colored = b.argb() != null && b.argb() != frame.argb();
+            if (colored) pen.color(b.argb());
             double x = left + i * g.stringGap();
-            capsule(pen, x, x, top + frame.fretCenter(stopped[i]), g.dotDiameter() / 2, true);
+            capsule(pen, x, x, top + frame.fretCenter(b.fret()), g.dotDiameter() / 2, true);
+            if (colored) pen.restore();
         }
     }
 

@@ -51,6 +51,30 @@ final class TextMetrics {
         return text.codePoints().mapToDouble(TextMetrics::advance).sum();
     }
 
+    // Instrument names use ordinary proportional serif lettering, with narrower
+    // side bearings than isolated notation labels.
+    static double instrumentEms(String text) {
+        return text.codePoints().mapToDouble(c -> switch (c) {
+            case '.', ',', ':', ';', ' ', '!', '|', '\'' -> .28;
+            case 'i', 'j', 'l' -> .32;
+            case 'f', 't' -> .39;
+            case 'r' -> .44;
+            case 'c', 'e', 'o', 's' -> .50;
+            case 'a' -> .55;
+            case 'b', 'd', 'g', 'h', 'n', 'p', 'q', 'u' -> .60;
+            case 'k', 'v', 'x', 'y', 'z' -> .54;
+            case 'm' -> .94;
+            case 'w' -> .85;
+            case 'M', 'W' -> .95;
+            case 'I' -> .37;
+            case 'J' -> .50;
+            case 'F', 'L', 'P', 'S', 'T' -> .66;
+            case 'A', 'V', 'X', 'Y' -> .72;
+            case 'B', 'C', 'D', 'E', 'G', 'H', 'K', 'N', 'O', 'Q', 'R', 'U', 'Z' -> .75;
+            default -> advance(c);
+        }).sum();
+    }
+
     private static double advance(int c) {
         if ("ilj.,:;!'| ".indexOf(c) >= 0) return .34;
         if ("MWmw@%".indexOf(c) >= 0 || c >= 0x2e80) return 1;

@@ -3,10 +3,11 @@ import argparse
 from bisect import bisect_right
 from dataclasses import dataclass
 from math import atan2, degrees
-from statistics import median
+from statistics import mean, median
 from xml.etree import ElementTree as ET
 
-from geometry import manifest_entries, numbers, render_batch
+from geometry import (extract, manifest_entries, merge_collinear_rules, numbers,
+                      render_batch, staff_coordinates)
 
 
 @dataclass(frozen=True)
@@ -19,7 +20,7 @@ class Shape:
     reversal: bool
 
 
-def outline(path, space):
+def control_points(path, space):
     """Read a stroked centerline or a closed pair of cubic curves."""
     commands = path.get("d", "")
     letters = "".join(c for c in commands if c.isalpha() and c not in "Ee").rstrip("zZ")
@@ -38,6 +39,14 @@ def outline(path, space):
         if abs(a - end) > .01 or abs(points[-4] - d) > .01:
             return None
 
+    return a, b, c, d, e, f
+
+
+def outline(path, space):
+    points = control_points(path, space)
+    if points is None:
+        return None
+    a, b, c, d, e, f = points
     # Express both shoulders in coordinates parallel and normal to the end-to-end chord.
     span = abs(d - a)
     axis = (d - a) / span
@@ -79,6 +88,138 @@ def shapes(page, ties=False):
             yield outline(path, space)
 
 
+@dataclass(frozen=True)
+class Positioned:
+    staff: int
+    left: float
+    right: float
+    start: float
+    end: float
+    span: float
+    arch: float
+    thickness: float
+
+
+def positioned(page, reference, ties=False):
+    """Normalize a curve by its nearest staff's rules and physical spacing."""
+    if hasattr(page, "seek"):
+        page.seek(0)
+    rows, _ = extract(page, reference, allow_empty=True)
+    if hasattr(page, "seek"):
+        page.seek(0)
+    root = ET.parse(page).getroot()
+    wanted = ("TieSegment" if ties else "SlurSegment") if reference else ("TIE" if ties else "SLUR")
+    elements = ((item, 0., 0., 1.) for item in root.iter()) if reference else staff_coordinates(root)
+    rules, curves = [], []
+    for item, offset_x, offset_y, scale in elements:
+        kind = item.get("class")
+        if reference and kind == "StaffLines":
+            rules.append(numbers(item.get("points", "")))
+        elif not reference and kind == "StaffRule":
+            rules.append([value * scale + (offset_y if i % 2 else offset_x)
+                          for i, value in enumerate(numbers(item.get("d", "")))])
+        elif kind == wanted:
+            controls = control_points(item, 1)
+            if controls is None:
+                continue
+            transform = numbers(item.get("transform", "matrix(1,0,0,1,0,0)")) if reference else (1, 0, 0, 1, 0, 0)
+            if len(transform) != 6:
+                continue
+            a, b, c, d, x, y = transform
+            curves.append(tuple(complex(offset_x + scale * (a * pt.real + c * pt.imag + x),
+                                        offset_y + scale * (b * pt.real + d * pt.imag + y)) for pt in controls))
+    rules = merge_collinear_rules(rules)
+    if len(rules) != len(rows) * 5:
+        raise ValueError("Matched curve comparison requires five-line staves")
+    staves = [(rules[i][0], rules[i][1], rules[i][2], (rules[i + 4][1] - rules[i][1]) / 4)
+              for i in range(0, len(rules), 5)]
+    result = []
+    for a, b, c, d, e, f in curves:
+        center = (a, (b + f) / 2, (c + e) / 2, d)
+        if a.real > d.real:
+            center = center[::-1]
+        start, left_control, right_control, end = center
+        span = end.real - start.real
+        if span <= 1e-6 or not staves:
+            continue
+        midpoint = (start.imag + end.imag) / 2
+        staff = min(range(len(staves)), key=lambda i: abs((midpoint - staves[i][1]) / staves[i][3] - 2))
+        left, top, right, space = staves[staff]
+        width = right - left
+        if width <= 0:
+            continue
+        slope = (end.imag - start.imag) / span
+        lift = sum(pt.imag - start.imag - (pt.real - start.real) * slope for pt in center[1:3]) * .375 / space
+        thickness = (abs(b - f) + abs(c - e)) / (2 * space)
+        result.append(Positioned(staff, (start.real - left) / width, (end.real - left) / width,
+                                 (start.imag - top) / space, (end.imag - top) / space,
+                                 span / space, lift, thickness))
+    return [len(row) for row in rows], result
+
+
+def match_curves(output, reference):
+    """Pair same-side curves in one staff row by the closest normalized tips."""
+    candidates = []
+    for i, a in enumerate(output):
+        for j, b in enumerate(reference):
+            if a.staff != b.staff or a.arch * b.arch < 0:
+                continue
+            x = abs(a.left - b.left), abs(a.right - b.right)
+            y = abs(a.start - b.start), abs(a.end - b.end)
+            if max(x) <= .04 and max(y) <= 4:
+                candidates.append((sum(x) + .008 * sum(y), i, j))
+    used_output, used_reference, matches = set(), set(), []
+    for _, i, j in sorted(candidates):
+        if i in used_output or j in used_reference:
+            continue
+        used_output.add(i)
+        used_reference.add(j)
+        matches.append((output[i], reference[j]))
+    return matches, len(output) - len(used_output), len(reference) - len(used_reference)
+
+
+def paired_report(manifest, classpath, ties=False):
+    """Compare approximate corresponding curves on pages with matching staff note counts."""
+    pairs = []
+    unpaired_output = unpaired_reference = comparable_pages = skipped_pages = 0
+    for _, pages, refs, _ in render_batch(manifest, manifest_entries(manifest), classpath):
+        skipped_pages += abs(len(pages) - len(refs))
+        for page, reference in zip(pages, refs):
+            try:
+                notes, output = positioned(page, False, ties)
+                other_notes, other = positioned(reference, True, ties)
+            except (ValueError, ET.ParseError):
+                skipped_pages += 1
+                continue
+            if notes != other_notes:
+                skipped_pages += 1
+                continue
+            comparable_pages += 1
+            matched, missing, extra = match_curves(output, other)
+            pairs.extend(matched)
+            unpaired_output += missing
+            unpaired_reference += extra
+    print(f"{comparable_pages} comparable pages, {skipped_pages} skipped; {len(pairs)} paired curves, "
+          f"{unpaired_output} output and {unpaired_reference} reference curves unpaired")
+    if not pairs:
+        return True
+    print("Quantity                Output median Reference median Mean absolute error Median absolute error")
+    for name, value in (("Arch height", lambda c: abs(c.arch)), ("Thickness", lambda c: c.thickness),
+                        ("Horizontal span", lambda c: c.span), ("Start height", lambda c: c.start),
+                        ("End height", lambda c: c.end)):
+        errors = [abs(value(a) - value(b)) for a, b in pairs]
+        print(f"{name:23} {median(value(a) for a, _ in pairs):13.3f} {median(value(b) for _, b in pairs):16.3f} "
+              f"{mean(errors):19.3f} {median(errors):21.3f}")
+    print("Reference span     Count  Output median arch  Reference median arch  Mean absolute arch error")
+    for low, high in zip((0, 5, 10, 20, 40), (5, 10, 20, 40, float("inf"))):
+        group = [(a, b) for a, b in pairs if low <= b.span < high]
+        if group:
+            error = mean(abs(abs(a.arch) - abs(b.arch)) for a, b in group)
+            print(f"{low:2} to {high!s:4} {len(group):8} {median(abs(a.arch) for a, _ in group):19.3f} "
+                  f"{median(abs(b.arch) for _, b in group):22.3f} {error:24.3f}")
+    return False
+
+
 def report(name, items):
     limits = (2, 3, 4, 6, 8, 12, 18, 26, 40)
     groups = [[] for _ in range(len(limits) + 1)]
@@ -104,7 +245,10 @@ def main():
     parser.add_argument("manifest", help="Reference TSV used by geometry.py")
     parser.add_argument("--classpath", default="build")
     parser.add_argument("--ties", action="store_true", help="Compare tie outlines, excluding let-ring marks")
+    parser.add_argument("--matched", action="store_true", help="Pair curves on comparable pages using staff-relative tips")
     args = parser.parse_args()
+    if args.matched:
+        return int(paired_report(args.manifest, args.classpath, args.ties))
     generated, reference = [], []
     entries = manifest_entries(args.manifest)
     for _, pages, refs, _ in render_batch(args.manifest, entries, args.classpath):

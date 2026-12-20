@@ -68,6 +68,11 @@ final class HeadContour {
 
     /** Required centre separation when a head with exceptional ink is moved to the right of another voice. */
     static double separation(int movingCode, double movingScale, int fixedCode, double fixedScale, double deltaY) {
+        return separation(movingCode, movingScale, movingScale, fixedCode, fixedScale, fixedScale, deltaY);
+    }
+
+    static double separation(int movingCode, double movingScale, double movingVertical, int fixedCode,
+                             double fixedScale, double fixedVertical, double deltaY) {
         Profile moving = glyph(movingCode), fixed = glyph(fixedCode);
         if (moving == null && fixed == null) return 0;
         double movingRadius = Notehead.protrusionRadius(movingCode) * movingScale;
@@ -76,11 +81,11 @@ final class HeadContour {
         double movingStep = 2 * movingRadius / movingBands, fixedStep = 2 * fixedRadius / fixedBands;
         double separation = 0;
         for (int i = 0; i < movingBands; i++) {
-            double upper = deltaY - depth(moving, movingCode, -1, i) * movingScale;
-            double lower = deltaY + depth(moving, movingCode, 1, i) * movingScale;
+            double upper = deltaY - depth(moving, movingCode, -1, i) * movingVertical;
+            double lower = deltaY + depth(moving, movingCode, 1, i) * movingVertical;
             for (int j = 0; j < fixedBands; j++) {
-                double fixedTop = -depth(fixed, fixedCode, -1, j) * fixedScale;
-                double fixedBottom = depth(fixed, fixedCode, 1, j) * fixedScale;
+                double fixedTop = -depth(fixed, fixedCode, -1, j) * fixedVertical;
+                double fixedBottom = depth(fixed, fixedCode, 1, j) * fixedVertical;
                 if (upper >= fixedBottom + .05 || lower <= fixedTop - .05) continue;
                 double movingLeft = -movingRadius + i * movingStep;
                 double fixedRight = -fixedRadius + (j + 1) * fixedStep;
@@ -102,8 +107,8 @@ final class HeadContour {
             new double[]{.44, .50, .50, .50, .49, .44, .36, .23});
 
     /** Approximate the overlap of two heads outside their common shaft. */
-    static double chordOverlap(int firstCode, double firstScale, double firstX, double firstY,
-                               int secondCode, double secondScale, double secondX, double secondY,
+    static double chordOverlap(int firstCode, double firstScale, double firstVertical, double firstX, double firstY,
+                               int secondCode, double secondScale, double secondVertical, double secondX, double secondY,
                                double shaft) {
         Profile first = glyph(firstCode), second = glyph(secondCode);
         if (first == null && second == null) return 0;
@@ -116,15 +121,15 @@ final class HeadContour {
         double area = 0;
         for (int i = 0; i < firstBands; i++) {
             double a = firstX - firstRadius + i * firstStep;
-            double top = firstY - ink(first, firstCode, -1, i) * firstScale;
-            double bottom = firstY + ink(first, firstCode, 1, i) * firstScale;
+            double top = firstY - ink(first, firstCode, -1, i) * firstVertical;
+            double bottom = firstY + ink(first, firstCode, 1, i) * firstVertical;
             for (int j = 0; j < secondBands; j++) {
                 double b = secondX - secondRadius + j * secondStep;
                 double overlapLeft = Math.max(a, b);
                 double overlapRight = Math.min(a + firstStep, b + secondStep);
                 if (overlapRight <= overlapLeft) continue;
-                double secondTop = secondY - ink(second, secondCode, -1, j) * secondScale;
-                double secondBottom = secondY + ink(second, secondCode, 1, j) * secondScale;
+                double secondTop = secondY - ink(second, secondCode, -1, j) * secondVertical;
+                double secondBottom = secondY + ink(second, secondCode, 1, j) * secondVertical;
                 double height = Math.min(bottom, secondBottom) - Math.max(top, secondTop);
                 if (height <= 0) continue;
                 double shared = Math.max(0, Math.min(overlapRight, shaft + .09) - Math.max(overlapLeft, shaft - .09));

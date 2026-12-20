@@ -47,11 +47,11 @@ final class VoicePlan {
             Event event = chord.event();
             if (!event.visible() || event.grace()) continue;
             if (event.step() == null) {
-                chords.set(i, rest(chord, chords));
+                chords.set(i, rest(chord, chords, bar.pitchedSpacing()));
                 rests.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
             } else simultaneous.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
         }
-        for (var column : rests.values()) if (column.size() > 1) separateRests(chords, column);
+        for (var column : rests.values()) if (column.size() > 1) separateRests(chords, column, bar.pitchedSpacing());
         for (var column : simultaneous.values()) {
             if (column.size() < 2) continue;
             // Respect the engraved left/right order before separating adjacent voices.
@@ -61,7 +61,7 @@ final class VoicePlan {
             // the upper note stems up and the lower note stems down.
             if (column.size() == 2) {
                 Chord down = chords.get(column.get(0)), up = chords.get(column.get(1));
-                if (down.direction() < 0 && up.direction() > 0 && down.high() - up.low() == .5
+                if (down.direction() < 0 && up.direction() > 0 && Math.abs(down.high() - up.low() - .5 * bar.pitchedSpacing()) < 1e-8
                         && down.event().style().placement().headX() == up.event().style().placement().headX())
                     java.util.Collections.swap(column, 0, 1);
             }
@@ -81,9 +81,10 @@ final class VoicePlan {
                         double distance = Math.abs(deltaY);
                         int movingCode = note.style().head().glyph(note.headValue(), chord.direction());
                         int fixedCode = other.style().head().glyph(other.headValue(), prior.direction());
-                        double contourSpacing = HeadContour.separation(movingCode,
-                                note.headScale() * Notehead.opticalScaleForGlyph(movingCode), fixedCode,
-                                other.headScale() * Notehead.opticalScaleForGlyph(fixedCode), deltaY);
+                        double movingScale = note.headScale() * Notehead.opticalScaleForGlyph(movingCode);
+                        double fixedScale = other.headScale() * Notehead.opticalScaleForGlyph(fixedCode);
+                        double contourSpacing = HeadContour.separation(movingCode, movingScale * note.headWidthFactor(),
+                                movingScale, fixedCode, fixedScale * other.headWidthFactor(), fixedScale, deltaY);
                         if (distance > .5 && contourSpacing == 0) continue;
                         if (distance == 0 && a.accidental() != 0 && Chord.splitUnison(note, other))
                             separate.set(index);
@@ -92,6 +93,7 @@ final class VoicePlan {
                                 && note.style().parentheses().equals(other.style().parentheses())
                                 && note.style().colors().equals(other.style().colors())
                                 && java.util.Objects.equals(note.style().headLabel(), other.style().headLabel())
+                                && note.style().placement().doubleStem() == other.style().placement().doubleStem()
                                 && note.style().head() == other.style().head() && note.headScale() == other.headScale()
                                 && note.alteration() == other.alteration() && note.value() == other.value()
                                 && note.headValue() == other.headValue()
@@ -101,9 +103,13 @@ final class VoicePlan {
                             continue;
                         }
                         boolean whole = !note.stemmedValue() || !other.stemmedValue();
-                        boolean second = distance == .5 && here.headX() != there.headX();
+                        boolean second = Math.abs(distance - .5 * bar.pitchedSpacing()) < 1e-8 && here.headX() != there.headX();
+                        double secondGap = Chord.SECOND_GAP + (Chord.STEM_WIDTH
+                                - (Chord.stemWidth(note) + Chord.stemWidth(other)) / 2);
                         double width = distance > .5 ? contourSpacing
-                                : Math.max(contourSpacing, whole ? 1.85 : second ? Chord.SECOND_GAP : 1.32);
+                                : Math.max(contourSpacing, whole ? 1.85 : second ? secondGap : 1.32);
+                        if (distance <= .5 && (note.headWidthFactor() > 1 || other.headWidthFactor() > 1))
+                            width = Math.max(width, note.inkHeadRadius() * note.headScale() + other.inkHeadRadius() * other.headScale() + .1);
                         if (note.style().parentheses().left()) width += HeadParentheses.PAD * note.headScale();
                         if (other.style().parentheses().right()) width += HeadParentheses.PAD * other.headScale();
                         dx = Math.max(dx, width - separation);
@@ -129,7 +135,7 @@ final class VoicePlan {
         return new Scene.Glyph(chord.event().restGlyph(), 0, 0, chord.size()).reach(side);
     }
 
-    private static void separateRests(List<Chord> chords, List<Integer> column) {
+    private static void separateRests(List<Chord> chords, List<Integer> column, double spacing) {
         // Place fixed positions first, retaining voice order for the automatic rows.
         column.sort(Comparator.comparing(i -> !positioned(chords.get(i).event())));
         for (int i = 1; i < column.size(); i++) {
@@ -145,14 +151,14 @@ final class VoicePlan {
                 double above = row - reach(other, -1) - reach(chord, 1) - .2;
                 double below = row + reach(other, 1) + reach(chord, -1) + .2;
                 if (y <= above || y >= below) continue;
-                y = side > 0 ? Math.floor(above) : Math.ceil(below);
+                y = side > 0 ? Math.floor(above / spacing) * spacing : Math.ceil(below / spacing) * spacing;
                 j = -1;
             }
-            if (y != chord.high()) chords.set(index, chord.moveRest(y));
+            if (y != chord.high()) chords.set(index, chord.moveRest(y, spacing));
         }
     }
 
-    private static Chord rest(Chord rest, List<Chord> chords) {
+    private static Chord rest(Chord rest, List<Chord> chords, double spacing) {
         Event event = rest.event();
         if (event.style().placement().restStep() != null) return rest;
         int side = rest.direction();
@@ -160,15 +166,15 @@ final class VoicePlan {
             case 1 -> side > 0 ? 0 : 4;
             case 4 -> 2 - 2 * side;
             default -> 2 - side;
-        };
+        } * spacing;
         double clearance = event.value() == 4 ? 2.25 : 1.5;
         if (event.value() >= 16) clearance = Math.max(clearance, reach(rest, side) + .75);
         for (Chord other : chords) {
             if (other.event().step() == null || !other.event().visible() || other.event().grace()) continue;
             if (!event.onset().equals(other.event().onset()) && event.value() != 1) continue;
-            if (side > 0) y = Math.min(y, Math.floor(other.high() - clearance));
-            else y = Math.max(y, Math.ceil(other.low() + clearance));
+            if (side > 0) y = Math.min(y, Math.floor((other.high() - clearance) / spacing) * spacing);
+            else y = Math.max(y, Math.ceil((other.low() + clearance) / spacing) * spacing);
         }
-        return rest.moveRest(y);
+        return rest.moveRest(y, spacing);
     }
 }

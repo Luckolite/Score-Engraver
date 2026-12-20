@@ -2,7 +2,9 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.ArrayDeque;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,23 +40,68 @@ final class DiagramReader {
         }
         var reader = new DiagramReader(strings, number(frame, "frame-frets", 4), first,
                 unplayed.isEmpty() ? Marker.NONE : Marker.MUTED);
-        Map<Integer, Integer> ends = new HashMap<>();
+        Map<Integer, List<BarEndpoint>> ends = new LinkedHashMap<>();
+        var openFingers = new ArrayList<>(Collections.nCopies(strings, ""));
         for (Element note : children(frame, "frame-note")) {
             int index = strings - number(note, "string", 0);
             int fret = number(note, "fret", 0);
             reader.marker(index, fret == 0 ? Marker.OPEN : Marker.NONE);
-            if (fret == 0) continue;
+            String finger = text(note, "fingering");
+            if (fret == 0) {
+                if (!finger.isBlank()) openFingers.set(index, finger);
+                continue;
+            }
             int row = fret - reader.first + 1;
-            reader.dots.add(new Dot(index, row, text(note, "fingering")));
-            if (has(note, "barre")) {
-                Integer other = ends.remove(row);
-                if (other == null) ends.put(row, index);
-                else reader.barres.add(new Barre(Math.min(other, index), Math.max(other, index), row));
+            reader.dots.add(new Dot(index, row, finger));
+            for (var barre : children(note, "barre")) {
+                Integer color = barre.hasAttribute("color") ? NoteColors.color(barre, NoteColors.BLACK) : null;
+                ends.computeIfAbsent(row, ignored -> new ArrayList<>())
+                        .add(new BarEndpoint(index, barre.getAttribute("type"), color));
             }
         }
-        return reader.finish(false, new Legend(label, right, unplayed), 1, true, reader.dimensions(frame), Spacing.DEFAULT)
+        reader.musicXmlBarres(ends);
+        Geometry geometry = reader.dimensions(frame);
+        double widestFinger = openFingers.stream().mapToDouble(TextMetrics::ems).max().orElse(0);
+        Fingerings fingers = widestFinger == 0 ? Fingerings.NONE : new Fingerings(openFingers,
+                new Score.TextStyle(false, false, Math.min(.95, .93 * geometry.stringGap() / widestFinger)));
+        return reader.finish(false, new Legend(label, right, unplayed), 1, true, geometry, Spacing.DEFAULT)
                 .withPosition(new Position(LabelPlacement.musicXml(frame), false, true))
-                .withBoardColor(NoteColors.color(frame, NoteColors.BLACK));
+                .withBoardColor(NoteColors.color(frame, NoteColors.BLACK)).withFingerings(fingers);
+    }
+
+    private record BarEndpoint(int string, String type, Integer argb) {
+        boolean start() { return "start".equals(type); }
+        boolean typed() { return start() || "stop".equals(type); }
+    }
+
+    private void musicXmlBarres(Map<Integer, List<BarEndpoint>> groups) {
+        for (var row : groups.entrySet()) {
+            List<BarEndpoint> ends = row.getValue();
+            if (ends.stream().anyMatch(e -> !e.typed())) {
+                // Retain the historical pairing for documents that omit a required endpoint type.
+                for (int i = 1; i < ends.size(); i += 2) barre(ends.get(i - 1), ends.get(i), row.getKey());
+                continue;
+            }
+            // MusicXML defines a start at the lower-pitched string, independent of file order.
+            ends.sort(Comparator.comparingInt(BarEndpoint::string).thenComparing(BarEndpoint::start));
+            var starts = new ArrayDeque<BarEndpoint>();
+            var orphanStops = new ArrayList<BarEndpoint>();
+            for (var endpoint : ends) {
+                if (endpoint.start()) starts.addLast(endpoint);
+                else if (!starts.isEmpty()) barre(starts.removeLast(), endpoint, row.getKey());
+                else orphanStops.add(endpoint);
+            }
+            // A single reversed pair is unambiguous in some older malformed exports.
+            if (starts.size() == 1 && orphanStops.size() == 1) barre(starts.removeLast(), orphanStops.get(0), row.getKey());
+        }
+    }
+
+    private void barre(BarEndpoint first, BarEndpoint second, int row) {
+        if (first.string == second.string) return;
+        BarEndpoint authoredStart = second.start() && !first.start() ? second : first;
+        BarEndpoint other = authoredStart == first ? second : first;
+        Integer color = authoredStart.argb != null ? authoredStart.argb : other.argb;
+        barres.add(new Barre(Math.min(first.string, second.string), Math.max(first.string, second.string), row, color));
     }
 
     // Frame dimensions describe the grid. Markers, position labels and
@@ -83,9 +130,9 @@ final class DiagramReader {
     }
 
     record Defaults(int strings, int rows, boolean horizontal, boolean right, String suffix, double scale,
-                    boolean nut, boolean below, Geometry geometry, Scene.Align chordAlign, Spacing spacing, Score.TextStyle numberStyle) {
+                    boolean nut, boolean below, Geometry geometry, Scene.Align chordAlign, Spacing spacing, Score.TextStyle numberStyle, Score.TextStyle fingerStyle) {
         Defaults(int strings, int rows, boolean horizontal) {
-            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT, Scene.Align.CENTER, Spacing.NATIVE, NUMBER_STYLE);
+            this(strings, rows, horizontal, false, "", 1, true, false, Geometry.DEFAULT, Scene.Align.CENTER, Spacing.NATIVE, NUMBER_STYLE, NUMBER_STYLE);
         }
 
         static Defaults read(Element root) {
@@ -115,15 +162,16 @@ final class DiagramReader {
                             default -> Scene.Align.CENTER;
                         },
                         new Spacing(decimal(style, "harmonyFretDist", Spacing.NATIVE.chord()), decimal(style, "fretY", Spacing.NATIVE.staff()),
-                                decimal(style, "fretMinDistance", Spacing.NATIVE.clearance())), DiagramReader.numberStyle(style));
-            return new Defaults(6, 4, false, false, "", 1, true, false, base, Scene.Align.CENTER, Spacing.NATIVE, NUMBER_STYLE);
+                                decimal(style, "fretMinDistance", Spacing.NATIVE.clearance())), DiagramReader.labelStyle(style, "FretNumber"), DiagramReader.labelStyle(style, "Fingering"));
+            return new Defaults(6, 4, false, false, "", 1, true, false, base, Scene.Align.CENTER, Spacing.NATIVE, NUMBER_STYLE, NUMBER_STYLE);
         }
     }
 
-    private static Score.TextStyle numberStyle(Element style) {
-        double points = TextMetrics.points(text(style, "fretDiagramFretNumberFontSize"), 6);
-        int flags = number(style, "fretDiagramFretNumberFontStyle", 0);
-        var family = TextFonts.parse(text(style, "fretDiagramFretNumberFontFace"));
+    private static Score.TextStyle labelStyle(Element style, String category) {
+        String prefix = "fretDiagram" + category;
+        double points = TextMetrics.points(text(style, prefix + "FontSize"), 6);
+        int flags = number(style, prefix + "FontStyle", 0);
+        var family = TextFonts.parse(text(style, prefix + "FontFace"));
         if (points == 6 && flags == 0 && family.isEmpty()) return NUMBER_STYLE;
         return new Score.TextStyle((flags & 1) != 0, (flags & 2) != 0, NUMBER_STYLE.size() * points / 6,
                 Enclosure.NONE, family, TextDecoration.nativeFlags(flags));
@@ -185,7 +233,24 @@ final class DiagramReader {
                 decimal(item, "mag", defaults.scale),
                 number(item, "showNut", defaults.nut ? 1 : 0) != 0, defaults.geometry, defaults.spacing)
                 .withPosition(nativePosition(item, defaults.spacing))
-                .withBoardColor(NoteColors.nativeColor(item, NoteColors.BLACK));
+                .withBoardColor(NoteColors.nativeColor(item, NoteColors.BLACK))
+                .withFingerings(nativeFingers(item, strings, defaults.fingerStyle));
+    }
+
+    private static Fingerings nativeFingers(Element item, int strings, Score.TextStyle style) {
+        if (number(item, "fretShowFingering", 0) == 0) return Fingerings.NONE;
+        String[] values = text(item, "fretFingering").split(",");
+        if (values.length != strings) return Fingerings.NONE;
+        var labels = new ArrayList<String>();
+        for (int i = strings - 1; i >= 0; i--) {
+            try {
+                int finger = Integer.parseInt(values[i].strip());
+                labels.add(finger > 0 ? Integer.toString(finger) : "");
+            } catch (NumberFormatException invalid) {
+                return Fingerings.NONE;
+            }
+        }
+        return new Fingerings(labels, style);
     }
 
     private static Position nativePosition(Element item, Spacing spacing) {

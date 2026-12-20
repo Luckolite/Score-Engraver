@@ -77,7 +77,7 @@ final class Accidentals {
         double[] defaults = new double[7];
         var timeline = signatures.entrySet().iterator();
         var next = timeline.next();
-        Event[] ordered = events.toArray(Event[]::new);
+        Event[] ordered = events.toArray(new Event[0]);
         Integer[] indices = new Integer[ordered.length];
         int count = 0;
         for (int i = 0; i < ordered.length; i++) {

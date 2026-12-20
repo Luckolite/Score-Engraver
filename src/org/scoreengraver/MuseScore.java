@@ -37,6 +37,7 @@ final class MuseScore {
         var harmonyDefaults = Harmony.Defaults.read(styles, root.getAttribute("version"));
         var directionStyle = Directions.NativeStyle.read(styles, root);
         var lyricFonts = LyricFonts.Native.read(styles);
+        var figureDefaults = NativeFigures.Defaults.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         int keyNaturals = children(styles, "Style").stream().mapToInt(s -> number(s, "keySigNaturals", 0))
                 .findFirst().orElse(0);
@@ -49,7 +50,7 @@ final class MuseScore {
         for (Element s : children(styles, "Style"))
             courtesy = new Courtesy(number(s, "genCourtesyClef", 1) != 0, number(s, "genCourtesyKeysig", 1) != 0,
                     number(s, "genCourtesyTimesig", 1) != 0);
-        var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).toList();
+        var definitions = children(score, "Part").stream().flatMap(p -> children(p, "Staff").stream()).collect(JavaCompat.immutableList());
         var sources = children(score, "Staff");
         var spacers = new StaffSpacers.Reader();
         var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
@@ -57,6 +58,9 @@ final class MuseScore {
         var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
         var rules = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, StaffRules>>();
         double cueScale = spacing(styles, "smallNoteMag", .1, 2, NoteSize.DEFAULT_CUE);
+        Placement defaults = Placement.DEFAULT.withStemWidth(StemWidths.nativeScore(styles, root.getAttribute("version")))
+                .withDotStyle(DotStyle.nativeScore(styles, root.getAttribute("version")));
+        BeamShape beamDefaults = BeamShape.nativeDefaults(styles, root.getAttribute("version"));
         double clefScale = spacing(styles, "smallClefMag", .1, 2, Clef.DEFAULT_CHANGE_SCALE);
         var meterStyle = MeterStyle.nativeScore(styles);
         double smallStaff = .7;
@@ -70,7 +74,7 @@ final class MuseScore {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
-            var scan = new Staff(moves, i, harmonyDefaults, directionStyle, spanners, lyricFonts);
+            var scan = new Staff(moves, i, harmonyDefaults, directionStyle, spanners, lyricFonts, figureDefaults);
             scan.division = division;
             scan.recording = true;
             scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
@@ -78,11 +82,13 @@ final class MuseScore {
                 if (!has(measure, "multiMeasureRest")) scan.bar(measure);
         }
         for (Element staff : sources) {
-            var state = new Staff(moves, staves.size(), harmonyDefaults, directionStyle, spanners, lyricFonts);
+            var state = new Staff(moves, staves.size(), harmonyDefaults, directionStyle, spanners, lyricFonts, figureDefaults);
             state.division = division;
             state.images = images;
             state.paper = paper;
             state.cueScale = cueScale;
+            state.placementDefaults = defaults;
+            state.beamDefaults = beamDefaults;
             if (legacy)
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
             state.track.defaults = courtesy;
@@ -230,9 +236,11 @@ final class MuseScore {
         private final Harmony.Defaults harmonyDefaults;
         private final Directions.NativeStyle directionStyle;
         private final LyricFonts.Native lyricFonts;
+        private final NativeFigures.Defaults figureDefaults;
 
         Staff(StaffMoves moves, int staff, Harmony.Defaults harmonyDefaults, Directions.NativeStyle directionStyle,
-              NativeSpanners spanners, LyricFonts.Native lyricFonts) {
+              NativeSpanners spanners, LyricFonts.Native lyricFonts, NativeFigures.Defaults figureDefaults) {
+            this.figureDefaults = figureDefaults;
             this.lyricFonts = lyricFonts;
             this.spanners = spanners;
             this.directionStyle = directionStyle;
@@ -254,6 +262,8 @@ final class MuseScore {
         int staffLines, division;
         String headScheme = "";
         double cueScale;
+        Placement placementDefaults = Placement.DEFAULT;
+        BeamShape beamDefaults = BeamShape.AUTO;
         Fingering.Visibility fingers = Fingering.Visibility.ALL;
         Time measureStart = Time.ZERO;
         final Tuplets tuplets = new Tuplets();
@@ -263,6 +273,8 @@ final class MuseScore {
         Break before = Break.AUTO;
 
         void staffType(Element type, Element styles) {
+            double distance = decimal(type, "lineDistance", 1);
+            track.pitchedSpacing = distance > 0 && Double.isFinite(distance) ? distance : 1;
             headScheme = text(type, "noteheadScheme");
             track.staffSigns(number(type, "clef", 1) != 0,
                     number(type, "keysig", 1) != 0, number(type, "timesig", 1) != 0);
@@ -386,17 +398,17 @@ final class MuseScore {
                         String voice = has(item, "track")
                                 ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         int direction = direction(text(item, "StemDirection"));
-                        BeamShape shape = BeamShape.AUTO;
+                        BeamShape shape = beamDefaults;
                         if (pendingBeam != null) {
                             if (!pendingBeam.hasAttribute("id") || pendingBeam.getAttribute("id").equals(text(item, "Beam"))) {
-                                shape = BeamShape.nativeBeam(pendingBeam);
+                                shape = BeamShape.nativeBeam(pendingBeam, beamDefaults);
                                 int groupDirection = direction(text(pendingBeam, "StemDirection"));
                                 if (groupDirection != 0) direction = groupDirection;
                             }
                             pendingBeam = null;
                         }
                         if (!item.getTagName().equals("Chord")) {
-                            Placement placed = notePlacement(item, Placement.DEFAULT, dots);
+                            Placement placed = notePlacement(item, placementDefaults, dots);
                             NoteSize size = NoteSize.nativeSize(item, null, cueScale);
                             BeamMode mode = beamMode(item);
                             NoteColors colors = NoteColors.nativeScore(item, item);
@@ -413,7 +425,7 @@ final class MuseScore {
                             boolean first = true;
                             var marks = marks(item, track.tablatureAt(cursor));
                             var tremolo = Tremolo.nativeChord(item);
-                            Placement placement = placement(item);
+                            Placement placement = placement(item, placementDefaults);
                             var active = instrument(sourceOnset);
                             var drums = active.drums();
                             var parens = HeadParentheses.groups(item);
@@ -453,7 +465,7 @@ final class MuseScore {
             if (item.getTagName().equals("Spanner") && spanners.directionLine(item,
                     staff * 4 + Integer.parseInt(voice) - 1, barIndex, cursor, directions, directionStyle)) return;
             switch (item.getTagName()) {
-                case "FiguredBass" -> NativeFigures.read(item, cursor, division, directions);
+                case "FiguredBass" -> NativeFigures.read(item, cursor, division, directions, figureDefaults);
                 case "Image" -> {
                     var image = RasterMark.nativeItem(item, images, paper);
                     if (image != null) directions.add(Direction.raster(cursor, text(item, "placement").equals("below"),

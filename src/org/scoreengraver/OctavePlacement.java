@@ -78,7 +78,7 @@ final class OctavePlacement {
             var active = new HashMap<OctaveSpan.Key, OctaveSpan>();
             for (int i = 0; i <= stop.bar; i++) {
                 var directions = bars.get(i).directions().stream().filter(d -> d.octaveSpan() != null)
-                        .sorted(Comparator.comparing(Direction::time)).toList();
+                        .sorted(Comparator.comparing(Direction::time)).collect(JavaCompat.immutableList());
                 for (Direction d : directions) {
                     OctaveSpan span = d.octaveSpan();
                     if (d.mark() == Mark.OCTAVE_CONTINUE) continue;

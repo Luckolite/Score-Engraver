@@ -220,7 +220,7 @@ final class ExtensionLines {
         if (lineEnd > start) {
             if (kind.family() == PEDAL) y = d.below() ? bottom : bottom - depth;
             var notches = span.changes.stream().filter(c -> c.offset() > start && c.offset() < lineEnd)
-                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach())).toList();
+                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach())).collect(JavaCompat.immutableList());
             ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, closed && !lift, line, notches));
         }
     }
@@ -276,7 +276,7 @@ final class ExtensionLines {
                 double scale = (right - left) / widest;
                 words = words.scaled(scale);
                 style = style.withSize(style.size() * scale);
-                lines = lines.stream().map(row -> row.scaled(scale)).toList();
+                lines = lines.stream().map(row -> row.scaled(scale)).collect(JavaCompat.immutableList());
                 widest = right - left;
             }
             if (lines.size() > 1) rows = lines;

@@ -47,8 +47,71 @@ final class StemTest {
         near(BeamClearance.fit(ink, signs, 0, -1), .25);
     }
 
+    private static void authoredWidths(Path file) throws Exception {
+        String nativeScore = "<museScore version='%s'><Score>%s<Staff><Measure><voice>"
+                + "<Chord><StemDirection>up</StemDirection><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>"
+                + "<Chord><StemDirection>up</StemDirection><BeamMode>no</BeamMode><durationType>eighth</durationType><Note><pitch>67</pitch></Note></Chord>"
+                + "<Chord><StemDirection>up</StemDirection><BeamMode>begin</BeamMode><durationType>eighth</durationType><Note><pitch>67</pitch></Note></Chord>"
+                + "<Chord><StemDirection>up</StemDirection><BeamMode>mid</BeamMode><durationType>eighth</durationType><Note><pitch>67</pitch></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        checkWidth(render(file, nativeScore.formatted("4.00", "")), .10);
+        checkWidth(render(file, nativeScore.formatted("2.06", "")), .13);
+        checkWidth(render(file, nativeScore.formatted("4.00", "<Style><stemWidth>.22</stemWidth></Style>")), .22);
+        String xmlNote = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>%s</type><stem>up</stem>%s</note>";
+        String xml = "<score-partwise>%s<part><measure>" + xmlNote.formatted("quarter", "")
+                + xmlNote.formatted("eighth", "") + xmlNote.formatted("eighth", "<beam>begin</beam>")
+                + xmlNote.formatted("eighth", "<beam>end</beam>") + "</measure></part></score-partwise>";
+        checkWidth(render(file, xml.formatted("")), .12);
+        checkWidth(render(file, xml.formatted("<defaults><appearance><line-width type='stem'>2.2</line-width></appearance></defaults>")), .22);
+
+        String cross = """
+                <score-partwise><defaults><appearance><line-width type="stem">2.2</line-width></appearance></defaults><part>
+                <measure><attributes><divisions>2</divisions><staves>2</staves>
+                  <clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>
+                  <staff-details number="2"><staff-size>65</staff-size></staff-details></attributes>
+                  <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><voice>1</voice>
+                    <type>eighth</type><stem>up</stem><staff>2</staff><beam>begin</beam></note>
+                  <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice>
+                    <type>eighth</type><stem>down</stem><staff>1</staff><beam>end</beam></note>
+                </measure></part></score-partwise>
+                """;
+        var scene = render(file, cross);
+        var stems = Scene.leaves(scene.ink()).filter(Line.class::isInstance).map(Line.class::cast).filter(Line::stem).toList();
+        var beam = Scene.leaves(scene.ink()).filter(Beam.class::isInstance).map(Beam.class::cast).findFirst().orElseThrow();
+        near(stems.get(0).thickness(), .22 * .65);
+        near(stems.get(1).thickness(), .22);
+        near(beam.x(), stems.get(0).x() - stems.get(0).thickness() / 2);
+        near(beam.endX(), stems.get(1).x() + stems.get(1).thickness() / 2);
+        for (Anchor anchor : scene.anchors()) {
+            Line stem = stems.get(anchor.staff() == 1 ? 0 : 1);
+            near(anchor.stemX(), stem.x());
+            near(anchor.stemWidth(), stem.thickness());
+        }
+    }
+
+    private static void checkWidth(Scene scene, double width) {
+        var stems = Scene.leaves(scene.ink()).filter(Line.class::isInstance).map(Line.class::cast).filter(Line::stem).toList();
+        if (stems.size() != 4 || scene.anchors().size() != 4) throw new AssertionError("Stem-width study");
+        for (int i = 0; i < stems.size(); i++) {
+            Line stem = stems.get(i);
+            Anchor anchor = scene.anchors().get(i);
+            near(stem.thickness(), width);
+            near(stem.x() - anchor.headX(), Notehead.NORMAL.printedRadius(4) - width / 2);
+            near(anchor.stemX(), stem.x());
+            near(anchor.stemWidth(), width);
+        }
+        var flag = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(Glyph::flag).findFirst().orElseThrow();
+        near(flag.x(), stems.get(1).x() - width / 2);
+        var beam = Scene.leaves(scene.ink()).filter(Beam.class::isInstance).map(Beam.class::cast).findFirst().orElseThrow();
+        near(beam.x(), stems.get(2).x() - width / 2);
+        near(beam.endX(), stems.get(3).x() + width / 2);
+    }
+
     static void run(Path file) throws Exception {
         beamClearance();
+        authoredWidths(file);
         Glyph highClef = new Glyph(0xe053, 0, 0, .75);
         near(highClef.clefWidth(), 2.1);
         near(highClef.reach(-1), 5.28 * .75);

@@ -72,10 +72,11 @@ final class Directions {
                             case "crescendo" -> CRESCENDO;
                             case "diminuendo" -> DIMINUENDO;
                             case "stop" -> STOP;
+                            case "continue" -> WEDGE_CONTINUE;
                             default -> null;
                         };
                         if (mark != null) wedge(result, time, mark, item.getAttribute("number"), placement,
-                                WedgeStyle.musicXml(item, mark));
+                                WedgeStyle.musicXml(item, mark), LabelPlacement.musicXml(item));
                     }
                 }
                 if (result.size() > start) placeLabels(result, start, LabelPlacement.musicXml(item));
@@ -199,6 +200,8 @@ final class Directions {
                                     mark.getAttribute("placement"), time, result);
                         }
                         case "other-technical" -> {
+                            if (StemAttachment.recognized(mark.getAttribute("smufl"))
+                                    || Articulations.beside(mark.getAttribute("smufl")) != null) continue;
                             if (InstrumentDirection.find(mark.getAttribute("smufl")) != null) symbols.add(mark);
                             else StringTechnique.musicXml(mark, time, result, start);
                         }
@@ -208,9 +211,11 @@ final class Directions {
                 }
             }
         }
-        for (Element symbol : symbols)
-            if (!"no".equals(symbol.getAttribute("print-object")))
-                StringTechnique.noteSymbol(symbol.getAttribute("smufl"), symbol.getAttribute("placement"), time, result, start, symbol, false);
+        for (Element symbol : symbols) {
+            String name = symbol.getAttribute("smufl");
+            if (!"no".equals(symbol.getAttribute("print-object")) && Articulations.beside(name) == null)
+                StringTechnique.noteSymbol(name, symbol.getAttribute("placement"), time, result, start, symbol, false);
+        }
         attach(result, start, eventIndex);
     }
 
@@ -225,7 +230,8 @@ final class Directions {
             else if (item.getTagName().equals("Symbol") && !"0".equals(text(item, "visible"))) {
                 String placement = text(item, "placement");
                 if (placement.isBlank()) placement = text(item, "direction");
-                StringTechnique.noteSymbol(text(item, "name"), placement, time, result, first, item, true);
+                String name = text(item, "name");
+                if (Articulations.beside(name) == null) StringTechnique.noteSymbol(name, placement, time, result, first, item, true);
             }
         }
         attach(result, start, eventIndex);
@@ -369,7 +375,8 @@ final class Directions {
                 case "1" -> DIMINUENDO;
                 default -> null;
             };
-            if (mark != null) wedge(out, time, mark, Integer.toString(id), side, WedgeStyle.nativeItem(pin, defaults));
+            if (mark != null) wedge(out, time, mark, Integer.toString(id), side, WedgeStyle.nativeItem(pin, defaults),
+                    LabelPlacement.nativeItem(pin));
             return false;
         }
         boolean lower = below(CRESCENDO, side);
@@ -416,9 +423,9 @@ final class Directions {
     }
 
     private static void wedge(List<Direction> result, Time time, Mark mark, String number, String placement,
-                              WedgeStyle style) {
+                              WedgeStyle style, LabelPlacement position) {
         result.add(new Direction(time, mark, new StyledText(number.isBlank() ? "1" : number.strip()),
-                below(mark, placement), TextStyle.standard(mark), -1, null, null, null, List.of(), style));
+                below(mark, placement), TextStyle.standard(mark), -1, null, null, null, List.of(), style).positioned(position));
     }
 
     private static void add(List<Direction> result, Time time, Mark mark, String text, String placement) {

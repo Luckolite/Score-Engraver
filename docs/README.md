@@ -133,7 +133,9 @@ at a measure boundary starts a new system.
 Native measure-level StaffTypeChange records retain their string and line
 geometry, notehead scheme, signature visibility and closing barline
 visibility. A change in line count or spacing can remain inside one system.
-The next segment begins at the measure boundary.
+The next segment begins at the measure boundary. Native pitched and
+percussion rule distances scale note, ledger, clef, key and dot anchors
+while retaining the physical size of their glyphs.
 
 SVG uses a uniform transformed staff group, and PDF applies the same scale
 to its local vector drawing. The score's anchor coordinates are in page
@@ -486,7 +488,9 @@ and `Svg.render(scene, font)`.
   shape only. Vibrato and exact point timing remain outside this reader.
 * TabStyle keeps MuseScore string order, line distance, fret alphabet,
   line masking and rest visibility with each bar through reflow. The printed
-  label leaves the numeric fret and playback pitch intact. Rhythm stems can sit above or below the staff,
+  label leaves the numeric fret and playback pitch intact. Linked fret styles
+  preserve the authored font family, size and flags with portable fallbacks.
+  Rhythm stems can sit above or below the staff,
   start at the frets or stay hidden. Modern, French and Italian duration symbols
   retain repeated-value rules, dots, long values and their separate staffless rhythm rows.
   Native four- and six-string serif TAB clefs retain their distinct glyph shapes.
@@ -638,7 +642,11 @@ and `Svg.render(scene, font)`.
   a common string order and fret range. The layout shares lyric spacing
   constraints with diagrams and reserves vertical space for each chord box.
   DiagramPainter draws string markers, fingering dots, barres and first fret
-  numbers in SVG and PDF. MuseScore diagrams inherit the score's
+  numbers in SVG, PDF and Android. Native per-string fingering labels retain
+  their visibility, string order and font size; MusicXML open-string fingers
+  also print independently of the fret dots. MusicXML barres match typed
+  endpoints by string rather than file order and retain authored colors.
+  MuseScore diagrams inherit the score's
   `fretOrientation` unless a diagram specifies its own `orientation`.
   Horizontal grids place the nut on the left and keep labels upright.
   The layout reserves each side of the board separately so a position
@@ -667,7 +675,11 @@ and `Svg.render(scene, font)`.
   note on its staff. Stacks can change during a sustained bass. Figures
   accept accidentals, slashes and parentheses. MusicXML and MuseScore
   continuation lines stay on their own figure rows across system breaks.
-  A native figure uses its voice position and tick duration.
+  Native figures preserve the voice position, tick duration, staff offset,
+  size, row height, vertical alignment and color. Native figured-bass styles
+  select raised numeral forms, while explicit MusicXML slash directions use
+  the corresponding SMuFL combinations or a fitted stroke. MusicXML figure
+  offsets, font size and color also affect the printed glyphs and held lines.
 * Harmony displays MusicXML chord kinds, symbols, degree modifications and
   inversions. An explicit bass takes precedence over an inferred bass.
   [Chord symbols](../examples/chord-symbols.musicxml) share spacing between
@@ -802,7 +814,11 @@ and `Svg.render(scene, font)`.
   Horizontal frames nested inside a vertical frame share its bounds and preserve the frame-to-system clearance; leading, trailing,
   break-ending and mixed frame sequences retain source order and page breaks.
   Fixed vertical frames reserve at least their requested height. Auto-sized frames
-  fit the text and use the saved height as a spacing preference. Inline
+  fit the text and use the saved height as a spacing preference. Native 2.x frames
+  keep separate leading and trailing gaps. Native 3.x adjacent frame gaps add,
+  while native 4.x adjacent gaps use the larger authored value. Modern empty
+  auto-sized frames use the format's ten-space default, and explicit fixed heights
+  remain intact. Inline
   raster images in native frames and timed image directions accept PNG or JPEG
   assets beside the score, inside a compressed score or as inline image data.
   Images retain authored sizes and offsets, with SVG embedding and PDF image masks.
@@ -968,7 +984,10 @@ and `Svg.render(scene, font)`.
   Native octave lines retain explicit start and continuation labels, stroke widths, dash styles, hooks, music symbol size, line visibility and the final horizontal anchor offset.
   Expressions reserves space for the entire block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
-  and leaves the narrow end open at a break. Octave shifts use SMuFL signs
+  and leaves the narrow end open at a break. MusicXML wedge endpoints
+  honor explicit measure/staff coordinates and relative offsets, including
+  diagonal wedges. Continuation directions retain their spread, color and
+  line appearance across system or intermediate segment boundaries. Octave shifts use SMuFL signs
   for 8, 15 and 22 above or below the staff. Numbered MusicXML octave ranges track each
   voice independently, including written-time offsets and nested scopes. A hidden scope still
   determines written pitch without printing its bracket. MusicXML dash lengths, gap lengths,
@@ -1101,7 +1120,7 @@ fragments independently for each system. It counts jazz inflections once per cho
 and follows each row of figured bass. The check pairs imported endpoints
 and includes continuations across line breaks. Hairpins and octave lines
 ending at the next downbeat close on the preceding system. The library
-check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
+check covered 4,390 slur, 4,508 tie, 66 slide, 148 hairpin and 199 octave
 fragments, plus one let-ring arc. No final-bar ties remained open.
 The audit also checks pedal, trill and text line fragments.
 The private library had none of these three types. Eight additional test
@@ -1121,6 +1140,10 @@ of tip-to-tip distances in staff spaces. Lift is the distance from the chord
 to the cubic midpoint. Angle averages the two endpoint tangent angles relative
 to that chord, in degrees. Tip and middle include the outline stroke.
 The tool checks both edges for reversals and reports unsupported paths separately.
+Use `--matched` to pair curves on pages with equal staff note counts. The
+comparison uses staff-relative endpoints, curve side and endpoint tolerances.
+It reports paired and unpaired curves, median arch and span measurements, and
+absolute errors in staff spaces. Dense nested curves can produce ambiguous pairs.
 A missing, unreadable or reversed output slur outline fails the shape check
 when encountered. Use SpanAudit to detect omitted segments.
 
@@ -1249,6 +1272,5 @@ without authored breaks spans six pages in both engines, with 29 systems
 here and 27 in MuseScore.
 
 Remaining work includes complex voice crossings, additional
-spanners, specialty percussion heads, advanced tablature and compatibility
-with older Android API levels. Parity requires both structural checks and visual comparison with
+spanners, specialty percussion heads and advanced tablature. Parity requires both structural checks and visual comparison with
 MuseScore on representative scores.

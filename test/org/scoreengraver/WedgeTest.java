@@ -23,6 +23,8 @@ final class WedgeTest {
 
     static void run() throws Exception {
         coloredWedge();
+        authoredPositions();
+        continuations();
         nativeLines();
         wavy();
         inheritedStyle();
@@ -74,6 +76,56 @@ final class WedgeTest {
         var sign = Scene.leaves(Layout.engrave(plain, 90).ink()).filter(Hairpin.class::isInstance)
                 .map(Hairpin.class::cast).findFirst().orElseThrow();
         require(!sign.niente() && sign.leftGap() == .6 && sign.rightGap() == 0 && sign.stroke().solid());
+    }
+
+    private static void authoredPositions() throws Exception {
+        var score = TestScores.parse("""
+                <measure><direction placement="below"><direction-type>
+                  <wedge type="crescendo" default-x="20" relative-x="10" default-y="-90" relative-y="-10"/>
+                </direction-type></direction><note><rest/><duration>1</duration><type>quarter</type></note>
+                <direction placement="below"><direction-type>
+                  <wedge type="stop" default-x="80" relative-x="-10" default-y="-110"/>
+                </direction-type></direction></measure>""");
+        var directions = score.staves().get(0).get(0).directions();
+        var marks = new Expressions();
+        marks.addAtMeasure(directions.get(0), 20, 10);
+        marks.addAtMeasure(directions.get(1), 40, 10);
+        var ink = new ArrayList<Ink>();
+        marks.finish(ink, 0, 8, 50, 20, 4, 60);
+        var wedge = ink.stream().filter(Hairpin.class::isInstance).map(Hairpin.class::cast).findFirst().orElseThrow();
+        require(wedge.x() == 13 && wedge.endX() == 17 && wedge.y() == 30 && wedge.endY() == 31);
+        var moved = (Hairpin) StaffShift.shift(wedge, 2, 3);
+        require(moved.x() == 15 && moved.endX() == 19 && moved.y() == 33 && moved.endY() == 34);
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                  <Spanner type="HairPin"><HairPin><subtype>0</subtype><offset x="1.5" y="2"/></HairPin></Spanner>
+                  <Rest><durationType>quarter</durationType></Rest><Spanner type="HairPin"><prev/></Spanner>
+                </voice></Measure></Staff></Score></museScore>""");
+        var nativeMarks = nativeScore.staves().get(0).get(0).directions();
+        require(nativeMarks.get(0).placement().x() == 1.5 && nativeMarks.get(0).placement().y() == 2);
+    }
+
+    private static void continuations() throws Exception {
+        String start = "<direction placement='below'><direction-type><wedge type='crescendo' color='#AA3300' "
+                + "line-type='dashed' dash-length='8'/></direction-type></direction>";
+        String continued = "<direction placement='below'><direction-type><wedge type='continue' spread='8' "
+                + "color='#0033CC' relative-x='5' default-y='-100'/></direction-type></direction>";
+        String stop = "<direction><direction-type><wedge type='stop' spread='20'/></direction-type></direction>";
+        String note = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        var split = TestScores.parse("<measure>" + start + note + "</measure><measure><print new-system='yes'/>"
+                + continued + note + stop + "</measure>");
+        var fragments = Scene.leaves(Layout.engrave(split, 90).ink()).filter(Hairpin.class::isInstance)
+                .map(Hairpin.class::cast).toList();
+        require(fragments.size() == 2 && fragments.get(0).argb() == 0xffaa3300 && fragments.get(1).argb() == 0xff0033cc);
+        require(fragments.get(1).leftGap() == .4 && fragments.get(1).rightGap() == 1
+                && fragments.get(1).stroke().ink() == .8 && fragments.get(1).stroke().gap() == StrokePattern.DASHED.gap());
+        var segmented = TestScores.parse("<measure>" + start + note + continued + note + stop + "</measure>");
+        fragments = Scene.leaves(Layout.engrave(segmented, 90).ink()).filter(Hairpin.class::isInstance)
+                .map(Hairpin.class::cast).toList();
+        require(fragments.size() == 2 && fragments.get(0).rightGap() == .4 && fragments.get(1).leftGap() == .4);
+        require(Math.abs(fragments.get(0).endX() - fragments.get(1).x()) < 1e-8
+                && Math.abs(fragments.get(0).endY() - fragments.get(1).y()) < 1e-8);
+        require(fragments.get(0).argb() == 0xffaa3300 && fragments.get(1).argb() == 0xff0033cc);
     }
 
     private static void dynamicSpacing() throws Exception {

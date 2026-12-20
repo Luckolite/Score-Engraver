@@ -29,10 +29,11 @@ styled text and images. Its PDF pages use the physical paper size rounded to
 points, as required by Android's PDF API. The layout and event coordinates
 are shared with SVG and the desktop PDF backend.
 
-The current Android test target is API 35. Older Android API compatibility
-still requires verification and Java library API adaptation. Run the smoke
-suite against an isolated API 35+ emulator with the Android SDK 35 platform,
-recent build tools, a JDK 17+, and a SMuFL font:
+The Android backend supports API 26 and later, with Java 17 language
+features transformed by D8 and a small compatibility layer for Java library
+operations. The 66 bundled examples and two generated compressed-score fixtures pass on
+Android 8 (API 26) and Android 15 (API 35). Run the smoke suite against an isolated API 26+ emulator with the
+Android SDK 35 platform, recent build tools, a JDK 17+, and a SMuFL font:
 
 ```sh
 python tools/check_android.py --sdk /path/to/Android/Sdk --font Bravura.otf --port 5064 --serial emulator-5564
@@ -40,7 +41,8 @@ python tools/check_android.py --sdk /path/to/Android/Sdk --font Bravura.otf --po
 
 The test app compares native and JDK SVG scene fingerprints, verifies the
 page count and dimensions through Android's PDF reader, and renders every
-bundled score to a Canvas bitmap. It also checks that the Android XML parser
+bundled score to a Canvas bitmap. The two generated archive fixtures exercise
+the MSCZ and MXL readers. It also checks that the Android XML parser
 does not expand internal or external entities. The test app has no external
 service or network permission. Artifacts and fingerprints go to
 `build/android-check` by default.

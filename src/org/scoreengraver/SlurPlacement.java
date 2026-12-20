@@ -48,8 +48,9 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
 
         double size() { return anchor.staffScale(); }
         double left() {
-            double radius = bar.tab() ? .8 : event.style().head().printedRadius(event.headValue());
-            return anchor.headX() - radius * (event.grace() ? .68 : 1) * size();
+            double radius = bar.tab() ? .8 : event.printedHeadRadius();
+            double headSize = event.headWidthFactor() > 1 && !bar.tab() ? event.headScale() : event.grace() ? .68 : 1;
+            return anchor.headX() - radius * headSize * size();
         }
         double top() { return anchor.top() + bar.ruleInset() * size(); }
     }

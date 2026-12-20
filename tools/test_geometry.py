@@ -212,6 +212,20 @@ class SlurTest(unittest.TestCase):
         self.assertAlmostEqual(shape.middle, .2)
         self.assertFalse(shape.reversal)
 
+    def test_staff_relative_curve_pair(self):
+        output_rules = "".join(f'<path class="StaffRule" d="M0 {y} L100 {y}"/>' for y in range(5))
+        reference_rules = "".join(f'<polyline class="StaffLines" points="0,{2*y} 200,{2*y}"/>' for y in range(5))
+        output = io.StringIO(f'<svg>{output_rules}<path class="SLUR" d="M10 0 C15 -1.2 25 -1.2 30 0 C25 -.8 15 -.8 10 0Z"/></svg>')
+        reference = io.StringIO(f'<svg>{reference_rules}<path class="SlurSegment" d="M20 0 C30 -2.8 50 -2.8 60 0 C50 -2 30 -2 20 0"/></svg>')
+        notes, curves = slurs.positioned(output, False)
+        other_notes, other = slurs.positioned(reference, True)
+        self.assertEqual(notes, other_notes)
+        pairs, missing, extra = slurs.match_curves(curves, other)
+        self.assertEqual((len(pairs), missing, extra), (1, 0, 0))
+        self.assertAlmostEqual(pairs[0][0].arch, -.75)
+        self.assertAlmostEqual(pairs[0][1].arch, -.9)
+        self.assertAlmostEqual(pairs[0][0].span, pairs[0][1].span)
+
     def test_bad_outline_and_empty_path(self):
         svg = b"""<svg>
           <path class="SLUR" d="M0 0C1 -2 3 1 4 0C3 .8 1 -1.8 0 0Z"/>

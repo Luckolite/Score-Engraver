@@ -11,7 +11,7 @@ import static org.scoreengraver.Xml.*;
 final class NoteOffsets {
     private NoteOffsets() {}
 
-    static Placement musicXml(Element note, DotSide side) {
+    static Placement musicXml(Element note, DotSide side, Placement defaults) {
         Offset noteShift = relative(note), stem = Offset.ZERO;
         boolean individual = false;
         double extension = 0;
@@ -47,8 +47,9 @@ final class NoteOffsets {
         Offset head = individual ? noteShift : Offset.ZERO;
         List<Offset> dots = positions == null ? List.of() : positions;
         if (chord == Offset.ZERO && stem == Offset.ZERO && extension == 0)
-            return Placement.DEFAULT.note(head, dots, HeadSide.AUTO, side).withStemTip(stemTip);
-        return new Placement(chord, head, stem, Offset.ZERO, dots, HeadSide.AUTO, side, extension).withStemTip(stemTip);
+            return defaults.note(head, dots, HeadSide.AUTO, side).withStemTip(stemTip);
+        return new Placement(chord, head, stem, Offset.ZERO, dots, HeadSide.AUTO, side, extension)
+                .withStemWidth(defaults.stemWidth()).withDotStyle(defaults.dotStyle()).withStemTip(stemTip);
     }
 
     static Offset relative(Element item) {

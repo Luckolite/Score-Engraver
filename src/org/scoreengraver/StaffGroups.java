@@ -14,7 +14,8 @@ import static org.scoreengraver.Xml.*;
 /** Staff indices are zero-based, with both endpoints included. */
 final class StaffGroups {
     record Part(int first, int last) {}
-    private record Open(int first, Join join, int order, String barline) {}
+    record Named(int first, int last, Element definition) {}
+    private record Open(int first, Join join, int order, String barline, Element definition) {}
     private record Range(Open start, int end) {}
     private record Ordered(int order, Group group) {}
 
@@ -30,6 +31,7 @@ final class StaffGroups {
 
     private final List<Group> groups = new ArrayList<>();
     private final Map<String, Part> parts = new HashMap<>();
+    private final List<Named> namedGroups = new ArrayList<>();
 
     static List<Group> nativeGroups(List<Element> definitions, int count, Element styles, boolean legacy) {
         double braceGap = legacy ? .313 : Join.BRACE.gap;
@@ -64,7 +66,7 @@ final class StaffGroups {
             }
         }
         return columns.stream().sorted(Comparator.comparingInt(Ordered::order)
-                .thenComparingInt(item -> item.group.last() - item.group.first())).map(Ordered::group).toList();
+                .thenComparingInt(item -> item.group.last() - item.group.first())).map(Ordered::group).collect(JavaCompat.immutableList());
     }
 
     void part(Element part, int offset, int count) {
@@ -86,7 +88,7 @@ final class StaffGroups {
         groups.add(new Group(offset, offset + count - 1, Join.BRACE));
     }
 
-    PartNames names(Element root) { return PartNames.musicXml(root, parts); }
+    PartNames names(Element root) { return PartNames.musicXml(root, parts, namedGroups); }
 
     Grouping finish(Element root) {
         Set<Integer> mensurstriche = new HashSet<>();
@@ -102,7 +104,7 @@ final class StaffGroups {
                     String id = entry.hasAttribute("number") ? entry.getAttribute("number") : "1";
                     if (entry.getAttribute("type").equals("start")) {
                         pending.put(id, new Open(index, join(text(entry, "group-symbol")), order++,
-                                text(entry, "group-barline")));
+                                text(entry, "group-barline"), entry));
                     } else {
                         Open start = pending.remove(id);
                         if (start != null && start.first < index) closed.add(new Range(start, index));
@@ -115,6 +117,10 @@ final class StaffGroups {
         for (Range range : closed) {
             Open start = range.start;
             if (start.join != null) groups.add(new Group(start.first, range.end - 1, start.join));
+            Element definition = start.definition;
+            if (has(definition, "group-name") || has(definition, "group-abbreviation")
+                    || has(definition, "group-name-display") || has(definition, "group-abbreviation-display"))
+                namedGroups.add(new Named(start.first, range.end - 1, definition));
             // Inner groups may override a common barline. Only touch boundaries
             // between parts, preserving joins inside a multi-staff instrument.
             if (start.barline.isEmpty()) continue;
@@ -135,7 +141,7 @@ final class StaffGroups {
                             groups.replaceAll(g -> g.join() == Join.BRACKET
                                     ? new Group(g.first(), g.last(), g.join(), width, g.gap()) : g);
                     }
-        var symbols = groups.stream().distinct().sorted(Comparator.comparingInt(g -> g.last() - g.first())).toList();
+        var symbols = groups.stream().distinct().sorted(Comparator.comparingInt(g -> g.last() - g.first())).collect(JavaCompat.immutableList());
         return new Grouping(symbols, joinedBarlines, mensurstriche);
     }
 
@@ -176,8 +182,8 @@ final class StaffGroups {
             }
         }
 
-        // The normal instrument label inset already allows 2.15 staff spaces.
-        double labelShift() { return Math.max(0, width - 2.15); }
+        // Labels sit outside every bracket; unlabeled systems can use the margin.
+        double labelShift(boolean named) { return named ? width : Math.max(0, width - 2.15); }
 
         void draw(List<Scene.Ink> ink, double x, double[] tops, double[] bottoms, java.util.BitSet visible) {
             for (Placement p : placements) {

@@ -61,7 +61,7 @@ public final class ScoreFiles {
 
     private static Element parse(InputStream input, int limit)
             throws IOException, SAXException, ParserConfigurationException {
-        byte[] data = input.readNBytes(limit + 1);
+        byte[] data = JavaCompat.readAtMost(input, limit + 1);
         if (data.length > limit) throw new IOException("Score XML exceeds size limit");
         return Xml.parse(new ByteArrayInputStream(data));
     }

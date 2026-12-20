@@ -91,7 +91,7 @@ final class TextLayoutTest {
                 .map(Scene.Hairpin.class::cast).toList();
         check(wedges.size() == 2, "hairpin split");
         var a = scene.anchors();
-        check(Math.abs(wedges.get(0).x() - (a.get(0).x() + a.get(1).x()) / 2) < 1e-6, "direction offset");
+        check(Math.abs(wedges.get(0).x() - (a.get(0).x() + a.get(1).x()) / 2 + .5) < 1e-6, "direction offset");
         check(wedges.get(0).leftGap() == 0 && wedges.get(0).rightGap() == wedges.get(1).rightGap()
                 && wedges.get(1).leftGap() > 0 && wedges.get(1).rightGap() > wedges.get(1).leftGap(),
                 "hairpin opening");

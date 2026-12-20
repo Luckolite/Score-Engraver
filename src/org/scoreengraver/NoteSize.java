@@ -24,7 +24,8 @@ public record NoteSize(double chord, double head) {
         return new NoteSize(scale, inner ? scale * cue : scale);
     }
 
-    record Appearance(NoteSize cue, NoteSize large, double graceCue) {
+    record Appearance(NoteSize cue, NoteSize large, double graceCue, Score.Placement placement,
+                      BeamShape beam) {
         static Appearance read(Element root) {
             NoteSize cue = new NoteSize(DEFAULT_CUE, DEFAULT_CUE), large = NORMAL;
             double graceCue = 0;
@@ -44,7 +45,8 @@ public record NoteSize(double chord, double head) {
                             case "grace-cue" -> graceCue = scale;
                         }
                     }
-            return new Appearance(cue, large, graceCue > 0 ? graceCue : cue.chord() * DEFAULT_CUE);
+            return new Appearance(cue, large, graceCue > 0 ? graceCue : cue.chord() * DEFAULT_CUE,
+                    Score.Placement.DEFAULT.withStemWidth(StemWidths.musicXml(root)), BeamShape.musicXmlDefaults(root));
         }
 
         double accidentalMagnification(String size) {

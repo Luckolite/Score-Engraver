@@ -61,7 +61,7 @@ final class FormReader {
         }
         authored.entrySet().removeIf(e -> e.getValue().values().stream().allMatch(r -> r == rules.get(e.getKey()))
                 || rules.get(e.getKey()) == Rule.BACKWARD || forwards.contains(e.getKey()) || e.getKey() == 0);
-        return new Form(rules, forwards, endings.values().stream().toList(), rests,
+        return new Form(rules, forwards, endings.values().stream().collect(JavaCompat.immutableList()), rests,
                 keyWarnings, meterWarnings, hiddenBarlines, strokes, authored, restStyle.withSymbols(symbolBars), inlineRules);
     }
 

@@ -433,7 +433,8 @@ final class Formats {
                 </voice></Measure></Staff></Score></museScore>
                 """;
         String xmlKit = """
-                <score-partwise><part><measure><attributes><key><fifths>2</fifths></key>
+                <score-partwise><defaults><appearance><line-width type="stem">1.0</line-width></appearance></defaults>
+                <part><measure><attributes><key><fifths>2</fifths></key>
                 <clef><sign>percussion</sign><line>2</line></clef><staff-details><staff-lines>5</staff-lines></staff-details>
                 </attributes><note><unpitched><display-step>G</display-step><display-octave>5</display-octave></unpitched>
                 <duration>1</duration><type>quarter</type><stem>up</stem><notehead>x</notehead></note>

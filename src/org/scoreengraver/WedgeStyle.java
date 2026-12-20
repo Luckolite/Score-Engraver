@@ -4,14 +4,23 @@ import org.w3c.dom.Element;
 
 /** Open and continued heights are full distances between the two arms, in staff spaces. */
 public record WedgeStyle(double height, double continuation, boolean niente, double width,
-                         StrokePattern stroke, boolean wavy, double dynamicGap, int argb) {
+                         StrokePattern stroke, boolean wavy, double dynamicGap, int argb, boolean noteEdgeAnchors, Update update) {
+    public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
+                      boolean wavy, double dynamicGap, int argb, boolean noteEdgeAnchors) {
+        this(height, continuation, niente, width, stroke, wavy, dynamicGap, argb, noteEdgeAnchors, null);
+    }
+    public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
+                      boolean wavy, double dynamicGap, int argb) {
+        this(height, continuation, niente, width, stroke, wavy, dynamicGap, argb, false);
+    }
+
     public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
                       boolean wavy, double dynamicGap) {
         this(height, continuation, niente, width, stroke, wavy, dynamicGap, NoteColors.BLACK);
     }
 
     WedgeStyle withColor(int color) {
-        return color == argb ? this : new WedgeStyle(height, continuation, niente, width, stroke, wavy, dynamicGap, color);
+        return color == argb ? this : new WedgeStyle(height, continuation, niente, width, stroke, wavy, dynamicGap, color, noteEdgeAnchors, update);
     }
     public WedgeStyle(double height, double continuation, boolean niente, double width, StrokePattern stroke,
                       boolean wavy) {
@@ -63,15 +72,59 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
     }
 
     static WedgeStyle musicXml(Element item, Score.Mark mark) {
+        if (mark == Score.Mark.WEDGE_CONTINUE) {
+            var update = Update.read(item);
+            return new WedgeStyle(PLAIN.height, PLAIN.continuation, false, PLAIN.width, PLAIN.stroke,
+                    false, PLAIN.dynamicGap, NoteColors.BLACK, false, update);
+        }
         // Spread belongs to the open end. Niente belongs to the closed tip.
         double height = mark == Score.Mark.CRESCENDO ? 0 : StrokePattern.length(item, "spread", 0);
         boolean circle = mark != Score.Mark.DIMINUENDO && "yes".equals(item.getAttribute("niente"));
         var stroke = StrokePattern.musicXml(item);
         boolean wavy = "wavy".equals(item.getAttribute("line-type"));
         int color = NoteColors.color(item, NoteColors.BLACK);
-        if (height == 0 && !circle && stroke.solid() && !wavy) return PLAIN.withColor(color);
+        boolean noteEdges = mark != Score.Mark.STOP;
         return new WedgeStyle(height > 0 ? height : PLAIN.height, PLAIN.continuation, circle,
-                wavy ? .18 : PLAIN.width, stroke, wavy).withColor(color);
+                wavy ? .18 : PLAIN.width, stroke, wavy, PLAIN.dynamicGap, color, noteEdges);
+    }
+
+    /** Partial formatting at an intermediate MusicXML wedge endpoint. */
+    public record Update(Double spread, String lineType, Double dash, Double space, Integer color) {
+        static Update read(Element item) {
+            return new Update(length(item, "spread", 0), item.getAttribute("line-type"),
+                    length(item, "dash-length", .01), length(item, "space-length", .01),
+                    item.hasAttribute("color") ? NoteColors.color(item, NoteColors.BLACK) : null);
+        }
+
+        private static Double length(Element item, String name, double minimum) {
+            try {
+                Double value = Xml.tenths(item, name);
+                return value != null && value >= minimum ? value : null;
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
+        }
+    }
+
+    WedgeStyle continued(Update change) {
+        if (change == null) return this;
+        boolean wave = switch (change.lineType()) {
+            case "wavy" -> true;
+            case "solid", "dotted", "dashed" -> false;
+            default -> wavy;
+        };
+        var pattern = switch (change.lineType()) {
+            case "solid", "wavy" -> StrokePattern.SOLID;
+            case "dotted" -> StrokePattern.DOTTED;
+            case "dashed" -> stroke.cap() == StrokePattern.Cap.SQUARE ? stroke : StrokePattern.DASHED;
+            default -> stroke;
+        };
+        if (pattern.cap() == StrokePattern.Cap.SQUARE && !pattern.solid())
+            pattern = new StrokePattern(change.dash() == null ? pattern.ink() : change.dash(),
+                    change.space() == null ? pattern.gap() : change.space(), pattern.cap());
+        double thickness = wave == wavy ? width : wave ? .18 : PLAIN.width;
+        return new WedgeStyle(height, continuation, niente, thickness, pattern, wave, dynamicGap,
+                change.color() == null ? argb : change.color(), noteEdgeAnchors);
     }
 
     static WedgeStyle nativeItem(Element pin, Defaults defaults) {

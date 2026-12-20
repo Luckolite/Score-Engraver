@@ -57,8 +57,8 @@ public final class MusicXml {
                         case "print" -> {
                             layout.read(e, group.get(0).bars.size(), result.size(), placement);
                             if ("yes".equals(e.getAttribute("new-page"))) before = Break.PAGE;
-                            else if (before == Break.AUTO && "yes".equals(e.getAttribute("new-system")))
-                                before = Break.SYSTEM;
+                            else if ("yes".equals(e.getAttribute("new-system"))) before = before.combine(Break.SYSTEM);
+                            else if ("no".equals(e.getAttribute("new-system"))) before = before.combine(Break.KEEP);
                         }
                         case "attributes" -> {
                             divisions = divisions.update(e);
@@ -148,7 +148,8 @@ public final class MusicXml {
                     staff.finish(before);
                 }
             }
-            if (group.size() > 1) octaves.apply(group.stream().map(s -> s.bars).toList());
+            if (group.size() > 1) octaves.apply(group.stream().map(s -> s.bars).collect(JavaCompat.immutableList()));
+            layout.finishPart(result.size(), group.size());
             form.musicXml(part, result.size(), group.size());
             groups.part(part, result.size(), group.size());
             partCounts.add(group.size());
@@ -363,7 +364,7 @@ public final class MusicXml {
             case "below" -> DotSide.BELOW;
             default -> DotSide.AUTO;
         };
-        Placement placement = NoteOffsets.musicXml(e, dotSide);
+        Placement placement = NoteOffsets.musicXml(e, dotSide, appearance.placement());
         if (step == null) {
             Integer position = displayStep(children(e, "rest").get(0));
             if (position != null) placement = placement.withRestStep(position);
@@ -386,6 +387,7 @@ public final class MusicXml {
         }
         String stemType = text(e, "stem");
         if ("none".equals(stemType)) placement = placement.withRhythm(true, null);
+        if ("double".equals(stemType)) placement = placement.withDoubleStem(true);
         placement = placement.withPrint(NotePrint.of(e.getAttribute("print-dot")), NotePrint.of(e.getAttribute("print-leger")));
         int stem = switch (stemType) { case "up" -> 1; case "down" -> -1; default -> 0; };
         Roll roll = null;
@@ -417,7 +419,14 @@ public final class MusicXml {
                     if (has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
                     if (has(group, "bend")) bend = Bend.musicXml(group);
-                    for (var technique : children(group, null)) endpoint(technique, endpoints, part, voice, slurs, divisions, false);
+                    for (var technique : children(group, null)) {
+                        endpoint(technique, endpoints, part, voice, slurs, divisions, false);
+                        String symbol = technique.getAttribute("smufl");
+                        if ("no".equals(technique.getAttribute("print-object"))) continue;
+                        if (StemAttachment.recognized(symbol)) marks.add(MarkAppearance.musicXml(StemAttachment.mark(symbol), technique));
+                        else if (Articulations.beside(symbol) != null)
+                            marks.add(MarkAppearance.musicXml(Articulations.placed(symbol, technique.getAttribute("placement")), technique));
+                    }
                     continue;
                 }
                 if (group.getTagName().equals("other-notation")) {
@@ -457,7 +466,7 @@ public final class MusicXml {
                 }
             }
         var beamTags = children(e, "beam");
-        List<String> beams = beamTags.stream().map(Node::getTextContent).toList();
+        List<String> beams = beamTags.stream().map(Node::getTextContent).collect(JavaCompat.immutableList());
         BeamMode mode = explicitBeams && beams.isEmpty() ? BeamMode.SINGLE : BeamMode.AUTO;
         Notehead head = Notehead.fromNote(e);
         HeadType headType = HeadType.musicXml(e, value, writtenType);
@@ -468,6 +477,6 @@ public final class MusicXml {
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
                         head, unpitched, placement, tremolo, bend, appearance.size(e), HeadParentheses.musicXml(e),
-                        BeamShape.musicXml(beamTags), colors, headType, writtenType, headLabel, GraceOrder.musicXmlAfter(e)));
+                        BeamShape.musicXml(beamTags, appearance.beam()), colors, headType, writtenType, headLabel, GraceOrder.musicXmlAfter(e)));
     }
 }

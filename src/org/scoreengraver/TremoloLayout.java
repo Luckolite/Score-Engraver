@@ -34,13 +34,15 @@ final class TremoloLayout {
             double x = stem.axis();
             double tip = center + slope * (x - first.axis()) - stem.direction() * half;
             ink.add(Line.stem(x, stem.base(), tip, stem.width(), stem.note()));
+            StemAttachment.draw(ink, stem, tip, true);
         }
     }
 
     private static double inset(Stem stem, boolean beamed) {
         int levels = Notation.levels(stem);
         if (levels <= 0) return .12;
-        return beamed ? .78 * levels : 2.55 + .78 * (levels - 1);
+        var shape = stem.note().style().beamShape();
+        return beamed ? shape.depth(levels, 1) + .28 : 2.55 + .78 * (levels - 1);
     }
 
     static double minimum(Stem stem, boolean beamed, boolean pair) {
@@ -76,7 +78,8 @@ final class TremoloLayout {
 
     private static double tabFlagClearance(Score.Event note, boolean beamed) {
         int levels = Math.max(0, Integer.numberOfTrailingZeros(note.value()) - 2);
-        return levels == 0 ? 0 : beamed ? .75 * levels : 1 + .5 * (levels - 1);
+        return levels == 0 ? 0 : beamed ? note.style().beamShape().depth(levels, 1) + .25
+                : 1 + .5 * (levels - 1);
     }
 
     static double tabMinimum(Score.Event note, boolean beamed) {

@@ -269,7 +269,7 @@ final class Harmony {
         boolean round = "yes".equals(kind.getAttribute("parentheses-degrees"));
         boolean square = "yes".equals(kind.getAttribute("bracket-degrees"));
         var rows = degrees.stream().filter(e -> !"no".equals(e.getAttribute("print-object")))
-                .map(Harmony::degreeLabel).filter(s -> !s.isEmpty()).toList();
+                .map(Harmony::degreeLabel).filter(s -> !s.isEmpty()).collect(JavaCompat.immutableList());
         String marks = String.join(round || square ? "," : "", rows);
         if (!marks.isEmpty()) {
             int start = label.length();

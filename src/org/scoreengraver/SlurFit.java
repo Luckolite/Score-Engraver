@@ -18,7 +18,10 @@ final class SlurFit {
             if (other.cost < fit.cost) fit = other;
         }
         if (fit.x >= fit.endX) return null;
-        if (!grace) fit.relaxShoulders(line, from, to);
+        if (!grace) {
+            fit.relaxShoulders(line, from, to);
+            fit.balancePhraseHeight(line);
+        }
         return new Curve(CurveKind.SLUR, fit.x, fit.sign * fit.start, fit.endX, fit.sign * fit.end,
                 fit.sign * fit.left, fit.sign * fit.right, fit.thickness());
     }
@@ -56,6 +59,21 @@ final class SlurFit {
         }
         clearStaffRule(line, false);
         cost += 2 * (start + end - original) + left + right - 2 * natural;
+    }
+
+    // Fit obstacles and the slur side first. A broad phrase can then gain
+    // height without steepening an already raised shoulder or moving its tips.
+    private void balancePhraseHeight(SystemLine line) {
+        double span = endX - x;
+        double extra = .012 * Math.min(Math.max(0, span - 7), Math.max(0, 40 - span));
+        double target = natural + extra;
+        double weight = Math.max(0, Math.min(1, (span - 25) / 15));
+        target += weight * Math.max(0, Math.min(5.1, 1.65 + .035 * span) - target);
+        double rise = Math.min(limit - Math.max(left, right), target - (left + right) / 2);
+        if (rise <= 0) return;
+        left += rise;
+        right += rise;
+        clearStaffRule(line, true);
     }
 
     private double thickness() {
@@ -127,9 +145,10 @@ final class SlurFit {
     // beside its own stem instead of taking the entire rise in the handle.
     private double stemTip(SystemLine line, Anchor tip, double current) {
         if (tip == null || tip.stem() != -sign) return current;
-        double axis = Notation.Stem.axis(tip.headX(), tip.stem(), tip.staffScale());
+        double axis = tip.stemX();
         for (Ink op : line.obstacles()) {
-            if (op instanceof Line stem && stem.x() == stem.endX() && Math.abs(stem.thickness() - .12 * tip.staffScale()) < .001
+            if (op instanceof Line stem && stem.x() == stem.endX()
+                    && (stem.stem() || Math.abs(stem.thickness() - tip.stemWidth()) < .001)
                     && Math.abs(stem.x() - axis) < .01 && sign * (stem.endY() - stem.y()) > 2
                     && Math.abs(stem.y() - tip.y()) < .01) {
                 double edge = sign * stem.endY();
@@ -143,7 +162,12 @@ final class SlurFit {
         left = right = natural;
         for (Ink op : line.obstacles()) {
             if (op instanceof Line l && l.x() == l.endX() && (l.stem() || l.thickness() <= .12)) {
-                clear(l.x(), Math.max(sign * l.y(), sign * l.endY()) + .38);
+                double edge = Math.max(sign * l.y(), sign * l.endY()) + .38;
+                clear(l.x(), edge);
+                if (l.stem() && l.thickness() > Chord.STEM_WIDTH) {
+                    clear(l.x() - l.thickness() / 2, edge);
+                    clear(l.x() + l.thickness() / 2, edge);
+                }
             } else if (op instanceof Beam b) {
                 double a = Math.max(x, Math.min(b.x(), b.endX()));
                 double z = Math.min(endX, Math.max(b.x(), b.endX()));
@@ -221,7 +245,7 @@ final class SlurFit {
 
     private static double tipX(Anchor anchor, int direction, int inward) {
         boolean insideStem = anchor.stem() == direction && direction == inward;
-        return insideStem ? Notation.Stem.axis(anchor.headX(), direction, anchor.staffScale()) + inward * .34 * anchor.staffScale()
+        return insideStem ? anchor.stemX() + inward * (.28 * anchor.staffScale() + anchor.stemWidth() / 2)
                 : anchor.headX() + inward * .12 * anchor.staffScale();
     }
 
@@ -267,21 +291,29 @@ final class SlurFit {
             }
             return;
         }
+        var attachment = StemAttachment.glyph(code);
+        if (attachment != null) {
+            double left = g.x() + attachment.left() * g.scale(), right = g.x() + attachment.right() * g.scale();
+            for (int i = 0; i <= 4; i++) clear(left + (right - left) * i / 4, y + g.reach(sign) + .2);
+            return;
+        }
         var tremolo = Tremolo.Unmeasured.glyph(code);
         if (tremolo != null) {
             double left = g.x() + tremolo.left * g.scale(), right = g.x() + tremolo.right * g.scale();
             for (int i = 0; i <= 4; i++) clear(left + (right - left) * i / 4, y + g.reach(sign) + .2);
             return;
         }
-        if (g.x() > endX || g.x() + 4 < x) return;
+        double horizontalReach = g.headLabel() == null ? 4 : Math.max(4, 2 * Notehead.radius(code) * g.scale());
+        if (g.x() > endX || g.x() + horizontalReach < x) return;
         if (Notehead.radius(code) > 0) {
             double radius = Notehead.radius(code) * g.scale();
             // Keep the clearance proportional to the written note size.
             // Only the ink itself grows with the optical enlargement.
-            double gap = .3 * g.scale() / Notehead.opticalScaleForGlyph(code);
+            double headSize = g.headLabel() == null ? g.scale() : g.verticalScale();
+            double gap = .3 * headSize / Notehead.opticalScaleForGlyph(code);
             double depth = Notehead.verticalReach(code, sign);
             for (int i = -1; i <= 1; i++) {
-                double contour = depth == .5 ? (i == 0 ? .5 : .34) * g.scale()
+                double contour = depth == .5 ? (i == 0 ? .5 : .34) * headSize
                         : depth * (i == 0 ? 1 : .68) * g.verticalScale();
                 clear(g.x() + radius * (1 + .7 * i), y + gap + contour);
             }

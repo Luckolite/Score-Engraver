@@ -10,6 +10,7 @@ final class SystemSpacingTest {
     static void run() throws Exception {
         phraseBreaks();
         keepMeasures();
+        xmlSystemKeeps();
         automaticSystems();
         finalSystemSpacing();
         writtenSpacing();
@@ -94,6 +95,22 @@ final class SystemSpacingTest {
         check(rows.size() == 2 && rows.get(0).end() == 3, "prefer an intact slur between similar options");
         var forced = parse(passage.replace("<measure>" + stop, "<measure><print new-system='yes'/>" + stop));
         check(Layout.prepare(forced, paper).boxes().get(0).end() == 2, "written break wins over slur");
+    }
+
+    private static void xmlSystemKeeps() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>";
+        String bar = "<measure>" + note.repeat(4) + "</measure>";
+        var paper = new Paper(80, 160, 4, 4, 6, 6, 1.75);
+        var plain = parse(bar.repeat(6));
+        int turn = Layout.prepare(plain, paper).boxes().get(0).end();
+        check(turn > 0 && turn < 6, "XML keep control system turn");
+        String kept = "<measure><print new-system='no'/>" + note.repeat(4) + "</measure>";
+        var score = parse(bar.repeat(turn) + kept + bar.repeat(5 - turn));
+        check(score.staves().get(0).get(turn).before() == Break.KEEP, "read XML same-system request");
+        check(Layout.prepare(score, paper).boxes().stream().noneMatch(box -> box.first() == turn),
+                "honor XML same-system request when another break fits");
+        var forced = parse(bar + "<measure><print new-page='yes' new-system='no'/>" + note.repeat(4) + "</measure>");
+        check(forced.staves().get(0).get(1).before() == Break.PAGE, "explicit page break takes precedence over conflicting keep");
     }
 
     private static void keepMeasures() throws Exception {

@@ -119,8 +119,13 @@ final class Heading {
             double minimum = frame.autoSize() ? 0 : Math.max(0, frame.height() - top - bottom);
             for (HorizontalFrame child : frame.horizontalChildren()) minimum = Math.max(minimum, child.naturalHeight(paper));
             double textEdge = edge - bottom;
-            double gap = i + 1 < frames.size() ? frame.gapToNext(frames.get(i + 1))
-                    : frame.horizontalChildren().isEmpty() ? frame.bottomGap()
+            double gap;
+            if (i + 1 < frames.size()) gap = frame.gapToNext(frames.get(i + 1));
+            else if (frame.separateGaps() && Double.isFinite(staffClearance))
+                gap = Math.min(frame.bottomGap(), 2);
+            else if (frame.modernGaps() && Double.isFinite(staffClearance))
+                gap = Math.max(0, frame.bottomGap() - staffClearance);
+            else gap = frame.horizontalChildren().isEmpty() ? frame.bottomGap()
                     : Math.max(frame.bottomGap(), frame.interFrameGap() - staffClearance);
             double contentBottom = textEdge - gap;
             if (!frame.images().isEmpty()) {
@@ -133,7 +138,10 @@ final class Heading {
             if (!frame.horizontalChildren().isEmpty())
                 new HorizontalFrame.Placement(frame.horizontalChildren(), block.left).draw(ink, contentTop, contentBottom,
                         paper, block.left, block.right);
-            edge = contentTop - top - frame.topGap();
+            // Keep the leading legacy gap as a page or system spacing preference.
+            double before = i == 0 && (frame.modernGaps()
+                    || frame.separateGaps() && Double.isFinite(staffClearance)) ? 0 : frame.topGap();
+            edge = contentTop - top - before;
         }
         return edge;
     }

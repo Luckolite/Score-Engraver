@@ -36,8 +36,11 @@ final class RhythmLayoutTest {
             var scene = Layout.engrave(MuseScore.read(root, null), 96);
             check(scene.anchors().stream().filter(a -> a.staff() == 1).count() == 2, "native staff moves");
             var beams = scene.ink().stream().filter(Scene.Beam.class::isInstance).map(Scene.Beam.class::cast).toList();
-            check(beams.size() == 2 && beams.stream().allMatch(b -> Math.abs(b.yAt(b.endX() - .06) - b.yAt(b.x() + .06) + .5) < 1e-8),
-                    "both beams follow hand contours");
+            double shaft = scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.stem())
+                    .map(Scene.Line.class::cast).findFirst().orElseThrow().thickness();
+            check(shaft == StemWidths.NATIVE_MODERN && beams.size() == 2
+                    && beams.stream().allMatch(b -> Math.abs(b.yAt(b.endX() - shaft / 2) - b.yAt(b.x() + shaft / 2) + .5) < 1e-8),
+                    "both beams follow hand contours at the native stem edges");
             for (var beam : beams) {
                 long stems = scene.ink().stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()
                         && l.x() >= beam.x() && l.x() <= beam.endX()

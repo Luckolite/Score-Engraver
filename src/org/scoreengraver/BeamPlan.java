@@ -64,7 +64,7 @@ final class BeamPlan {
                 if (next.onset().compareTo(event.onset()) <= 0 || !next.voice().equals(event.voice())
                         || !next.visible() || next.grace() || next.step() == null) continue;
                 if (next.stem() != 0) direction = next.stem();
-                else if (!bar.tab()) direction = Chord.height(bar, next) >= 2 ? 1 : -1;
+                else if (!bar.tab()) direction = Chord.height(bar, next) >= 2 * bar.pitchedSpacing() ? 1 : -1;
                 break;
             }
         }
@@ -156,9 +156,8 @@ final class BeamPlan {
         try {
             return Math.multiplyExact(time.numerator(), unit) / Math.multiplyExact(time.denominator(), 4L * pulse);
         } catch (ArithmeticException overflow) {
-            return BigInteger.valueOf(time.numerator()).multiply(BigInteger.valueOf(unit))
-                    .divide(BigInteger.valueOf(time.denominator()).multiply(BigInteger.valueOf(4L * pulse)))
-                    .longValueExact();
+            return JavaCompat.longExact(BigInteger.valueOf(time.numerator()).multiply(BigInteger.valueOf(unit))
+                    .divide(BigInteger.valueOf(time.denominator()).multiply(BigInteger.valueOf(4L * pulse))));
         }
     }
 }

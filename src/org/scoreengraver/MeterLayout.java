@@ -157,7 +157,7 @@ final class MeterLayout {
 
     private static String noteNumerator(Meter value) {
         if (value.symbol() != MeterSymbol.DOTTED_NOTE) return numerator(value.beats(), value.groups());
-        return numerator(value.beats() / 3, value.groups().stream().map(n -> n / 3).toList());
+        return numerator(value.beats() / 3, value.groups().stream().map(n -> n / 3).collect(JavaCompat.immutableList()));
     }
 
     private static void drawNoteMeter(List<Ink> ink, double x, double middle, Meter value) {

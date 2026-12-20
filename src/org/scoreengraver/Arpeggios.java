@@ -124,7 +124,7 @@ final class Arpeggios {
             span.dy = placement.roll().y();
             span.extendTop = roll.extendTop();
             span.extendBottom = roll.extendBottom();
-            span.include(a, roll.position(), event.style().head().printedRadius(event.headValue())
+            span.include(a, roll.position(), event.printedHeadRadius()
                     * event.headScale() * a.staffScale());
         }
         for (int bar = first; bar < end; bar++) {

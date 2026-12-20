@@ -15,6 +15,9 @@ final class TechniqueSignsTest {
     static void run() throws Exception {
         extendedSigns();
         attachedSymbols();
+        stemSymbols();
+        smoothLifts();
+        arpeggiatoSymbols();
         Scene scene = Layout.engrave(ScoreFiles.read(Path.of("examples/techniques.musicxml")), 370);
         var expected = List.of(0xe5f0, 0xe5f2, 0xe5f1, 0xe5f3, 0xe661, 0xe665, 0xe661, 0xe665,
                 0xe5e3, 0xe5e1, 0xe5e2, 0xe5e6, 0xe636, 0xe842, 0xe840, 0xe841,
@@ -41,6 +44,98 @@ final class TechniqueSignsTest {
             throw new AssertionError("Heel and toe substitutions");
         var labels = controls.ink().stream().filter(Label.class::isInstance).map(Label.class::cast).map(Label::value).toList();
         if (!labels.containsAll(List.of("+", "flutter"))) throw new AssertionError("Technical text " + labels);
+    }
+
+    private static void arpeggiatoSymbols() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>"
+                + "<notations><%s><%s smufl='%s' color='#406080'/></%s></notations></note>";
+        var score = TestScores.parse("<measure>" + note.formatted("technical", "other-technical", "arpeggiato", "technical")
+                + note.formatted("articulations", "other-articulation", "arpeggiatoUp", "articulations")
+                + note.formatted("articulations", "other-articulation", "arpeggiatoDown", "articulations") + "</measure>");
+        var scene = Layout.engrave(score, 90);
+        var marks = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> g.code() == 0xe634 || g.code() == 0xe635 || g.code() == 0xe63c).toList();
+        if (!marks.stream().map(Glyph::code).toList().equals(List.of(0xe63c, 0xe634, 0xe635)))
+            throw new AssertionError("Explicit arpeggiato SMuFL glyphs");
+        for (int i = 0; i < marks.size(); i++) {
+            Glyph sign = marks.get(i);
+            var anchor = scene.anchors().get(i);
+            double center = sign.y() + (sign.reach(1) - sign.reach(-1)) / 2;
+            if (sign.x() >= anchor.headX() || Math.abs(center - anchor.y()) > 1e-6 || sign.argb() != 0xff406080)
+                throw new AssertionError("Arpeggiato must center alongside its written note");
+        }
+    }
+
+    private static void smoothLifts() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>"
+                + "<notations><%s><%s smufl='brassLiftSmooth%s' color='#204060'/></%s></notations></note>";
+        var score = TestScores.parse("<measure>" + note.formatted("technical", "other-technical", "Short", "technical")
+                + note.formatted("articulations", "other-articulation", "Medium", "articulations")
+                + note.formatted("articulations", "other-articulation", "Long", "articulations") + "</measure>");
+        var scene = Layout.engrave(score, 90);
+        var marks = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> g.code() >= 0xe5ec && g.code() <= 0xe5ee).toList();
+        if (!marks.stream().map(Glyph::code).toList().equals(List.of(0xe5ec, 0xe5ed, 0xe5ee)))
+            throw new AssertionError("Smooth lift glyphs");
+        for (int i = 0; i < marks.size(); i++) {
+            var anchor = scene.anchors().get(i);
+            if (marks.get(i).x() <= anchor.headX() || marks.get(i).y() >= anchor.y() || marks.get(i).argb() != 0xff204060)
+                throw new AssertionError("Smooth lift must originate at its note's right flank");
+        }
+    }
+
+    private static void stemSymbols() throws Exception {
+        String[] names = {"harpStringNoiseStem", "pictRimShotOnStem", "pictSwishStem", "pictTurnRightStem",
+                "pictTurnLeftStem", "pictTurnRightLeftStem", "pictCrushStem", "pictDeadNoteStem", "pluckedDampOnStem",
+                "vocalSprechgesang", "vocalHalbGesungen", "windMultiphonicsBlackStem", "windMultiphonicsWhiteStem",
+                "windMultiphonicsBlackWhiteStem"};
+        int[] codes = {0xe694, 0xe7fd, 0xe808, 0xe809, 0xe80a, 0xe80b, 0xe80c, 0xe80d, 0xe63b, 0xe645,
+                0xe64b, 0xe607, 0xe608, 0xe609};
+        var measures = new StringBuilder();
+        for (int i = 0; i < names.length; i++) measures.append("<measure><note><pitch><step>G</step><octave>4</octave></pitch>")
+                .append("<duration>1</duration><type>quarter</type><stem>").append(i % 2 == 0 ? "up" : "down")
+                .append("</stem><notations><technical><other-technical smufl='").append(names[i])
+                .append("' color='#405080'/></technical></notations></note></measure>");
+        var scene = Layout.engrave(TestScores.parse(measures.toString()), 130);
+        var marks = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> StemAttachment.glyph(g.code()) != null).toList();
+        var stems = Scene.leaves(scene.ink()).filter(op -> op instanceof Line l && l.stem()).map(Line.class::cast).toList();
+        if (marks.size() != codes.length || stems.size() != codes.length)
+            throw new AssertionError("Missing shaft marks");
+        for (int i = 0; i < codes.length; i++) {
+            Glyph mark = marks.get(i);
+            Line stem = stems.get(i);
+            if (mark.code() != codes[i] || mark.argb() != 0xff405080 || Math.abs(mark.x() - stem.x()) > 1e-6
+                    || mark.y() - mark.reach(-1) < Math.min(stem.y(), stem.endY()) - 1e-6
+                    || mark.y() + mark.reach(1) > Math.max(stem.y(), stem.endY()) + 1e-6)
+                throw new AssertionError("Stem attachment outside shaft " + mark + " vs " + stem);
+        }
+        var nativeScore = TestScores.nativeScore("""
+                <museScore><Score><Staff><Measure><voice>
+                <Chord><durationType>quarter</durationType><Articulation><subtype>pictCrushStem</subtype></Articulation>
+                  <Note><pitch>67</pitch><Symbol><name>vocalSprechgesang</name><color r="40" g="80" b="120"/></Symbol></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var nativeInk = Layout.engrave(nativeScore, 90).ink();
+        if (nativeInk.stream().noneMatch(e -> e instanceof Glyph g && g.code() == 0xe80c)
+                || nativeInk.stream().noneMatch(e -> e instanceof Glyph g && g.code() == 0xe645 && g.argb() == 0xff285078))
+            throw new AssertionError("Native combining stem attachments");
+
+        var tabScore = TestScores.nativeScore("""
+                <museScore><Score><Part><Staff id="1"><StaffType group="tablature"><lines>6</lines><useNumbers>1</useNumbers>
+                <stemsThrough>1</stemsThrough><stemless>0</stemless><minimStyle>1</minimStyle></StaffType>
+                <defaultClef>TAB</defaultClef></Staff></Part><Staff id="1"><Measure><voice>
+                <Chord><durationType>quarter</durationType><Articulation><subtype>pictDeadNoteStem</subtype></Articulation>
+                  <Note><pitch>64</pitch><string>0</string><fret>0</fret></Note></Chord>
+                <Chord><durationType>half</durationType><Articulation><subtype>pluckedDampOnStem</subtype></Articulation>
+                  <Note><pitch>64</pitch><string>0</string><fret>0</fret></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var tab = Layout.engrave(tabScore, 90);
+        var tabMarks = Scene.leaves(tab.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> StemAttachment.glyph(g.code()) != null).toList();
+        if (tabMarks.size() != 2 || !tabMarks.stream().map(Glyph::code).toList().containsAll(List.of(0xe63b, 0xe80d)))
+            throw new AssertionError("TAB separate and beamed rhythm shaft attachments");
     }
 
     private static void extendedSigns() throws Exception {

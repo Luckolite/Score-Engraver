@@ -10,6 +10,7 @@ import static org.scoreengraver.TestScores.*;
 
 public final class Regression {
     public static void main(String[] files) throws Exception {
+        JavaCompatTest.run();
         PageLayoutTest.run();
         HorizontalFrameTest.run();
         StaffLayoutTest.run();
@@ -159,13 +160,14 @@ public final class Regression {
                 .mapToInt(b -> b.events().size()).sum();
         check(expected == continuous.anchors().size(), "missing events before pagination");
         int bar = 0, anchor = 0, ink = 0;
-        int parity = 0;
+        int physical = 0;
         for (var page : pages) {
-            Paper sheet = score.paper().side(parity);
-            parity ^= 1;
+            boolean explicitBlank = page.first() == page.end() && score.numbering().pageNumbers().blankBefore(page.first()) > 0;
+            Paper area = explicitBlank ? score.paper() : score.paper().localPages().getOrDefault(page.first(), score.paper());
+            Paper sheet = area.side(score.numbering().pageNumbers().side(physical++));
             boolean framePage = page.end() == bar && prepared.boxes().stream()
                     .anyMatch(box -> box.first() == page.first() && box.frameOnly());
-            check(page.first() == bar && (page.end() > bar || framePage), "non-contiguous pages");
+            check(page.first() == bar && (page.end() > bar || framePage || explicitBlank), "non-contiguous pages");
             for (var staff : score.staves())
                 for (int i = bar + 1; i < page.end(); i++)
                     check(staff.get(i).before() != Break.PAGE, "missed page break");
@@ -174,7 +176,7 @@ public final class Regression {
                 var source = continuous.anchors().get(anchor++);
                 check(a.bar() >= bar && a.bar() < page.end() && a.bar() == source.bar()
                         && a.staff() == source.staff() && a.index() == source.index(), "wrong page anchor");
-                check(a.y() > 0 && a.y() < scene.height() && Math.abs(a.x() - source.x() - sheet.left() + score.paper().left()) < 1e-7
+                check(a.y() > 0 && a.y() < scene.height() && Math.abs(a.x() - source.x() - sheet.left() + area.left()) < 1e-7
                         && a.x() > 0 && a.x() < scene.width()
                         && Math.abs((a.y() - a.top()) - (source.y() - source.top())) < 1e-7,
                         "page anchor position");
@@ -237,7 +239,7 @@ public final class Regression {
                 check(l.x() >= 0 && l.x() < scene.width() && l.y() >= 2 && l.y() + .6 <= scene.height(),
                         "label outside");
             if (op instanceof Scene.Hairpin h)
-                check(h.x() < h.endX() && h.y() > .6 && h.y() + .6 < scene.height(), "hairpin outside");
+                check(h.x() < h.endX() && Math.min(h.y(), h.endY()) > .6 && Math.max(h.y(), h.endY()) + .6 < scene.height(), "hairpin outside");
         }
         var ids = new HashSet<String>();
         var columns = new java.util.HashMap<String, Double>();

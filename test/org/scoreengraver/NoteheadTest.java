@@ -18,6 +18,7 @@ final class NoteheadTest {
 
     static void run() throws Exception {
         namedHeads();
+        wideLabels();
         shapeSchemes();
         smuflHeads();
         contourClearance();
@@ -30,6 +31,7 @@ final class NoteheadTest {
         longValues();
         relativePositions();
         absoluteStemTips();
+        doubleStems();
         NoteColorTest.run();
         String[] names = {"do", "re", "mi", "fa", "fa up", "so", "la", "ti", "circle dot", "circled",
                 "arrow up", "arrow down", "left triangle"};
@@ -67,6 +69,68 @@ final class NoteheadTest {
         var codes = Layout.engrave(score, 90).ink().stream().filter(Glyph.class::isInstance)
                 .map(Glyph.class::cast).map(Glyph::code).filter(c -> Notehead.radius(c) > 0).toList();
         if (!codes.equals(List.of(0xe1b7, 0xe1b5))) throw new AssertionError("Stem-dependent fa: " + codes);
+    }
+
+    private static void wideLabels() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>16th</type><stem>up</stem><notehead-text><display-text>unknown</display-text></notehead-text>"
+                + "%s</note>";
+        var score = TestScores.parse("<measure>" + note.formatted("").repeat(4) + "</measure>");
+        var events = score.staves().get(0).get(0).events();
+        if (events.stream().anyMatch(e -> e.headWidthFactor() < 2))
+            throw new AssertionError("Long custom text should widen the notehead");
+        var scene = Layout.engrave(score, 40);
+        var heads = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && g.headLabel() != null)
+                .map(Glyph.class::cast).toList();
+        var stems = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).toList();
+        for (int i = 0; i < heads.size(); i++) {
+            Glyph head = heads.get(i);
+            double width = 2 * Notehead.radius(head.code()) * head.scale();
+            if (head.scale() < 2 * head.verticalScale() || Math.abs(head.verticalScale() - 1.08) > 1e-6)
+                throw new AssertionError("Label widened or distorted the wrong dimension");
+            if (Math.abs(stems.get(i).x() - head.x() - width + Chord.STEM_WIDTH / 2) > 1e-6)
+                throw new AssertionError("A widened head must touch its shaft");
+            if (i + 1 < heads.size() && head.x() + width >= heads.get(i + 1).x())
+                throw new AssertionError("Adjacent custom heads must clear each other");
+        }
+        String tied = note.formatted("<notations><tied type='start'/></notations>").replace("<type>16th</type>", "<type>quarter</type>")
+                + note.formatted("<notations><tied type='stop'/></notations>").replace("<type>16th</type>", "<type>quarter</type>");
+        var tieScene = Layout.engrave(TestScores.parse("<measure>" + tied + "</measure>"), 70);
+        var tieHeads = Scene.leaves(tieScene.ink()).filter(op -> op instanceof Glyph g && g.headLabel() != null)
+                .map(Glyph.class::cast).toList();
+        var tie = Scene.leaves(tieScene.ink()).filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                .findFirst().orElseThrow();
+        double firstRight = tieHeads.get(0).x() + 2 * Notehead.radius(tieHeads.get(0).code()) * tieHeads.get(0).scale();
+        if (tie.x() < firstRight - .01 || tie.endX() > tieHeads.get(1).x() + .01)
+            throw new AssertionError("Tie must clear the widened label");
+        String parens = note.formatted("").replace("<type>16th</type>", "<type>quarter</type><dot/>")
+                .replace("<notehead-text>", "<notehead parentheses='yes'>normal</notehead><notehead-text>");
+        var enclosed = Layout.engrave(TestScores.parse("<measure>" + parens + "</measure>"), 60);
+        var head = Scene.leaves(enclosed.ink()).filter(op -> op instanceof Glyph g && g.headLabel() != null)
+                .map(Glyph.class::cast).findFirst().orElseThrow();
+        var glyphs = Scene.leaves(enclosed.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        double right = head.x() + 2 * Notehead.radius(head.code()) * head.scale();
+        if (glyphs.stream().noneMatch(g -> g.code() == HeadParentheses.OPEN && g.x() < head.x())
+                || glyphs.stream().noneMatch(g -> g.code() == HeadParentheses.CLOSE && g.x() > right)
+                || glyphs.stream().noneMatch(g -> g.code() == 0xe1e7 && g.x() > right))
+            throw new AssertionError("Parentheses and dots clear a wide custom notehead");
+        String longVoice = note.formatted("").replace("<type>16th</type>", "<voice>1</voice><type>quarter</type>");
+        String shortVoice = note.formatted("").replace("unknown", "other").replace("<type>16th</type>",
+                "<voice>2</voice><type>quarter</type>").replace("<stem>up", "<stem>down");
+        var simultaneous = Layout.engrave(TestScores.parse("<measure>" + longVoice + "<backup><duration>1</duration></backup>"
+                + shortVoice + "</measure>"), 70);
+        var pair = Scene.leaves(simultaneous.ink()).filter(op -> op instanceof Glyph g && g.headLabel() != null)
+                .map(Glyph.class::cast).sorted(java.util.Comparator.comparingDouble(Glyph::x)).toList();
+        if (pair.get(0).x() + 2 * Notehead.radius(pair.get(0).code()) * pair.get(0).scale() >= pair.get(1).x())
+            throw new AssertionError("Simultaneous wide labels must clear each other");
+        String third = note.formatted("").replace("<note>", "<note><chord/>").replace("<step>G</step>", "<step>E</step>")
+                .replace("unknown", "longer name");
+        var stacked = Layout.engrave(TestScores.parse("<measure>" + note.formatted("") + third + "</measure>"), 70);
+        if (Scene.leaves(stacked.ink()).filter(op -> op instanceof Glyph g && g.headLabel() != null
+                && g.verticalScale() < 1).count() != 2)
+            throw new AssertionError("Aligned thirds with wide labels need the normal optical clearance");
+
     }
 
     private static void namedHeads() throws Exception {
@@ -124,6 +188,16 @@ final class NoteheadTest {
                 + "</measure>"), 90);
         if (Math.abs(polyphonic.anchors().get(0).headX() - polyphonic.anchors().get(1).headX()) < 1)
             throw new AssertionError("Distinct custom labels across voices overlap");
+        String unison = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type>";
+        var distinctHeads = Layout.engrave(TestScores.parse("<measure>" + unison + "</note>"
+                + unison.replace("<note>", "<note><chord/>") + "<notehead>x</notehead></note></measure>"), 90);
+        if (Math.abs(distinctHeads.anchors().get(0).headX() - distinctHeads.anchors().get(1).headX()) < 1)
+            throw new AssertionError("Different shapes at the same chromatic pitch must print separately");
+        var distinctColors = Layout.engrave(TestScores.parse("<measure>" + unison + "</note>"
+                + unison.replace("<note>", "<note color='#FF0000'><chord/>") + "</note></measure>"), 90);
+        if (Math.abs(distinctColors.anchors().get(0).headX() - distinctColors.anchors().get(1).headX()) < 1)
+            throw new AssertionError("Different authored notehead colors must print separately");
+
 
 
         String lower = note.formatted("", "B", "");
@@ -430,6 +504,42 @@ final class NoteheadTest {
                     throw new AssertionError(names[i] + " degree " + (j + 1));
             }
         }
+    }
+
+    private static void doubleStems() throws Exception {
+        String note = "<note><pitch><step>%s</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>%s</type><stem color='#204080'>double</stem>%s</note>";
+        var scene = Layout.engrave(TestScores.parse("<measure>" + note.formatted("G", "quarter", "") + "</measure>"
+                + "<measure>" + note.formatted("G", "eighth", "") + "</measure>"), 90);
+        var stems = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.stem())
+                .map(Scene.Line.class::cast).toList();
+        long up = stems.stream().filter(l -> l.endY() < l.y()).count();
+        long down = stems.stream().filter(l -> l.endY() > l.y()).count();
+        if (stems.size() != 4 || up != 2 || down != 2 || scene.anchors().size() != 2
+                || stems.stream().anyMatch(l -> l.argb() != 0xff204080))
+            throw new AssertionError("Both colored shafts must share one written attack");
+        var flags = Scene.leaves(scene.ink()).filter(op -> op instanceof Glyph g && g.flag())
+                .map(Glyph.class::cast).map(Glyph::code).toList();
+        if (!flags.containsAll(List.of(0xe240, 0xe241)) || flags.size() != 2)
+            throw new AssertionError("Both eighth-note stems require a flag");
+        String one = note.formatted("G", "eighth", "<beam>begin</beam>");
+        String two = note.formatted("A", "eighth", "<beam>end</beam>");
+        var beamed = Layout.engrave(TestScores.parse("<measure>" + one + two + "</measure>"), 90);
+        if (beamed.anchors().size() != 2
+                || beamed.ink().stream().filter(op -> op instanceof Scene.Line l && l.stem()).count() != 4
+                || beamed.ink().stream().filter(Scene.Beam.class::isInstance).count() != 1
+                || beamed.ink().stream().filter(op -> op instanceof Glyph g && g.flag()).count() != 2)
+            throw new AssertionError("Double-stem attack retains its written primary beam");
+        var chord = Layout.engrave(TestScores.parse("<measure>" + note.formatted("G", "quarter", "").replace(">double<", ">up<")
+                + note.formatted("E", "quarter", "").replace("<note>", "<note><chord/>")
+                + note.formatted("C", "quarter", "").replace("<note>", "<note><chord/>").replace(">double<", ">up<")
+                + "</measure>"), 90);
+        stems = chord.ink().stream().filter(op -> op instanceof Scene.Line l && l.stem()).map(Scene.Line.class::cast).toList();
+        double high = chord.anchors().stream().mapToDouble(Scene.Anchor::y).min().orElseThrow();
+        double low = chord.anchors().stream().mapToDouble(Scene.Anchor::y).max().orElseThrow();
+        if (stems.size() != 2 || stems.stream().noneMatch(l -> l.endY() < l.y() && Math.abs(l.y() - low) < .3)
+                || stems.stream().noneMatch(l -> l.endY() > l.y() && Math.abs(l.y() - high) < .3))
+            throw new AssertionError("Double stems attach at opposite extremes of a chord");
     }
 
     private static void absoluteStemTips() throws Exception {

@@ -28,6 +28,8 @@ final class FretDiagramTest {
         nativeGridDefaults();
         diagramColorsAndNumbers();
         nativeHorizontalControls();
+        nativeFingerings();
+        musicXmlBarreEndpoints();
     }
 
     private static void authoredDiagramPositions() throws Exception {
@@ -309,6 +311,83 @@ final class FretDiagramTest {
             if (second - first < 1 || second >= edge)
                 throw new AssertionError("Stacked fingering placement");
         }
+    }
+
+    private static void nativeFingerings() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff><Measure><voice>
+                <FretDiagram>%s<fretFingering>1,0,2,0,3,0</fretFingering><Harmony><root>14</root></Harmony>
+                  <fretDiagram><string no="0"><dot fret="1">normal</dot></string></fretDiagram>
+                </FretDiagram><Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String visible = "<fretShowFingering>1</fretShowFingering>";
+        for (boolean horizontal : List.of(false, true)) {
+            String orientation = horizontal ? "<orientation>horizontal</orientation>" : "";
+            var base = Layout.engrave(MuseScore.read(parse(source.formatted("", orientation)), null), 100);
+            var plain = firstDiagram(base);
+            var scene = Layout.engrave(MuseScore.read(parse(source.formatted("", orientation + visible)), null), 100);
+            var board = firstDiagram(scene);
+            var frame = board.frame();
+            if (plain.frame().fingerings().visible() || !frame.fingerings().labels().equals(List.of("", "3", "", "2", "", "1"))
+                    || frame.dots().size() != 1 || !frame.dots().get(0).finger().isBlank())
+                throw new AssertionError("Native fingering visibility, string ordering and independence from dots");
+            if (horizontal && frame.reach(board.name(), board.stacks()).right() <= plain.frame().reach(plain.name(), plain.stacks()).right())
+                throw new AssertionError("Horizontal fingerings extend the diagram's right edge");
+            if (!horizontal && Math.abs((gridBottom(plain) - base.anchors().get(0).top())
+                    - (gridBottom(board) - scene.anchors().get(0).top()) - frame.fingerings().height()) > .001)
+                throw new AssertionError("Vertical fingerings participate in the native board anchor");
+            var labels = Xml.children(parse(Svg.render(scene, new byte[0])), "text").stream()
+                    .filter(e -> List.of("1", "2", "3").contains(e.getTextContent())).toList();
+            if (labels.size() != 3 || !labels.get(0).getTextContent().equals("3") || !labels.get(2).getTextContent().equals("1"))
+                throw new AssertionError("Native per-string finger labels are rendered");
+            String axis = horizontal ? "y" : "x";
+            double first = Double.parseDouble(labels.get(0).getAttribute(axis));
+            double last = Double.parseDouble(labels.get(2).getAttribute(axis));
+            if (Math.abs(last - first - (horizontal ? -2.8 : 2.8)) > .001)
+                throw new AssertionError("Printed finger labels track the string centers");
+        }
+        String style = "<fretDiagramFingeringFontSize>12</fretDiagramFingeringFontSize>";
+        var enlarged = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted(style, visible)), null), 100));
+        if (Math.abs(enlarged.frame().fingerings().style().size() - 2.34) > .001
+                || enlarged.frame().fingerings().height() < 2)
+            throw new AssertionError("Native fingering text size participates in diagram extents");
+    }
+
+    private static void musicXmlBarreEndpoints() throws Exception {
+        String source = """
+                <frame color="#204060"><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                  <frame-note><string>1</string><fret>2</fret><barre type="stop" color="#654321"/></frame-note>
+                  <frame-note><string>5</string><fret>2</fret><barre type="stop"/></frame-note>
+                  <frame-note><string>3</string><fret>2</fret><barre type="start"/></frame-note>
+                  <frame-note><string>6</string><fret>2</fret><barre type="start" color="#123456"/></frame-note>
+                  <frame-note><string>4</string><fret>0</fret><fingering>0</fingering></frame-note>
+                </frame>
+                """;
+        FretDiagram frame = DiagramReader.musicXml(parse(source));
+        if (!frame.barres().equals(List.of(new FretDiagram.Barre(0, 1, 2, 0xff123456), new FretDiagram.Barre(3, 5, 2, 0xff654321)))
+                || !frame.dots().isEmpty() || frame.markers().get(4) == FretDiagram.Marker.MUTED)
+            throw new AssertionError("Shuffled MusicXML barre endpoints pair by string and retain authored colors");
+        if (frame.markers().get(2) != FretDiagram.Marker.OPEN || !frame.fingerings().labels().equals(List.of("", "", "0", "", "", "")))
+            throw new AssertionError("Explicit fingering on an open string remains visible");
+        String svg = Svg.render(new Scene(24, 24, List.of(new Scene.Diagram(12, 1, "", frame)), List.of()), new byte[0]);
+        if (!svg.contains("#204060") || !svg.contains("#123456") || !svg.contains("#654321") || !svg.contains(">0</text>"))
+            throw new AssertionError("Independent board and barre colors and open fingering reach the renderer");
+        String reversed = """
+                <frame><frame-strings>6</frame-strings><frame-frets>4</frame-frets>
+                  <frame-note><string>1</string><fret>1</fret><barre type="start"/></frame-note>
+                  <frame-note><string>6</string><fret>1</fret><barre type="stop"/></frame-note>
+                </frame>
+                """;
+        var old = DiagramReader.musicXml(parse(reversed));
+        if (!old.barres().equals(List.of(new FretDiagram.Barre(0, 5, 1))))
+            throw new AssertionError("A single reversed legacy pair remains recoverable");
+        var untyped = DiagramReader.musicXml(parse(reversed.replace(" type=\"start\"", "").replace(" type=\"stop\"", "")));
+        if (!untyped.barres().equals(old.barres())) throw new AssertionError("Legacy untyped pairing remains available");
+        String alternative = source.replace("</frame>", "<frame-note><string>4</string><fret>1</fret><fingering>3</fingering></frame-note></frame>");
+        var stacked = DiagramReader.musicXml(parse(alternative));
+        if (stacked.height("") <= frame.height("") + 1 || stacked.dots().size() != 1)
+            throw new AssertionError("An open and stopped alternative on the same string reserve separate finger rows");
     }
 
     private static void frameDimensions() throws Exception {

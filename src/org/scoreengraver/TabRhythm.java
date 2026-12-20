@@ -10,7 +10,7 @@ import static org.scoreengraver.TabStyle.Minim;
 final class TabRhythm {
     private TabRhythm() {}
 
-    record Attack(Score.Event note, double x, double high, double low) {}
+    record Attack(Score.Event note, double x, double high, double low, List<StemAttachment> attachments) {}
 
     // BeamPlan already validates the two written attacks, including native
     // implicit and MusicXML explicit stops. A TAB pair may have no stems.
@@ -40,24 +40,26 @@ final class TabRhythm {
         double yA = sign > 0 ? Math.min(tipA, tipB - delta) : Math.max(tipA, tipB - delta);
         double yB = yA + delta;
         TremoloLayout.tabPair(ink, a.note.style().tremolo(), a.x, yA, b.x, yB, sign);
-        pairedStem(ink, tab, a, sign, top, baseA, yA);
-        pairedStem(ink, tab, b, sign, top, baseB, yB);
+        pairedStem(ink, tab, a, sign, top, bottom, baseA, yA);
+        pairedStem(ink, tab, b, sign, top, bottom, baseB, yB);
     }
 
     private static void pairedStem(List<Ink> ink, TabStyle tab, Attack attack, int sign,
-                                   double top, double base, double tip) {
+                                   double top, double bottom, double base, double tip) {
         Score.Event note = attack.note;
         boolean half = note.value() == 2;
         boolean stemmed = !tab.stemless() && !note.style().placement().stemless() && note.value() > 1;
         if (half && !tab.stemsThrough() && tab.minim() == Minim.SHORT) base -= sign * 1.5;
         drawDots(ink, tab, note, sign, attack.x, base, attack.high, stemmed);
         if (!stemmed || half && tab.minim() == Minim.NONE) return;
-        ink.add(Line.stem(attack.x, base, tip, Chord.STEM_WIDTH, note));
+        ink.add(Line.stem(attack.x, base, tip, Chord.stemWidth(note), note));
+        attach(ink, note, sign, attack.x, base, tip, attack.attachments, true, top, bottom, tab.distance());
         if (half && tab.minim() == Minim.SLASHED) slashes(ink, tab, attack.x, tip, sign, top);
     }
 
     static boolean draw(List<Ink> ink, TabStyle tab, Score.Event note, int sign, double x,
-                        double top, double bottom, double base, double high, double low, boolean stemmed) {
+                        double top, double bottom, double base, double high, double low, boolean stemmed,
+                        List<StemAttachment> attachments) {
         boolean half = note.value() == 2;
         if (half && !tab.stemsThrough() && tab.minim() == Minim.SHORT) base -= sign * 1.5;
         drawDots(ink, tab, note, sign, x, base, high, stemmed);
@@ -73,10 +75,19 @@ final class TabRhythm {
         else if (tab.minim() == Minim.SHORT && !tab.stemsThrough()) length = 1.5;
         else length = tab.reach(base, sign, sign > 0 ? top : bottom);
         double end = base - sign * length;
-        ink.add(Line.stem(x, base, end, Chord.STEM_WIDTH, note));
+        ink.add(Line.stem(x, base, end, Chord.stemWidth(note), note));
+        attach(ink, note, sign, x, base, end, attachments, false, top, bottom, tab.distance());
         TremoloLayout.tabSingle(ink, note, x, low, end, sign, true, false, 1);
         if (tab.minim() == Minim.SLASHED) slashes(ink, tab, x, end, sign, top);
         return true;
+    }
+
+    private static void attach(List<Ink> ink, Score.Event note, int sign, double x, double base, double tip,
+                               List<StemAttachment> attachments, boolean beamed, double top, double bottom, double spacing) {
+        if (attachments.isEmpty()) return;
+        var stem = new Notation.Stem(x - sign * Chord.stemOffset(note), base, base, sign, 1, note,
+                false, note, 0, false, null, attachments);
+        StemAttachment.draw(ink, stem, tip, beamed, top, bottom - top, spacing);
     }
 
     private static void drawDots(List<Ink> ink, TabStyle tab, Score.Event note, int sign, double x,

@@ -28,7 +28,28 @@ final class InstrumentDirection {
             entry("analyticsHauptstimme", new Symbol(0xe860, 2.83, 3)),
             entry("analyticsNebenstimme", new Symbol(0xe861, 2.83, 3.01)),
             entry("analyticsStartStimme", new Symbol(0xe862, 1.2, 3)),
-            entry("analyticsEndStimme", new Symbol(0xe863, 1.2, 3))));
+            entry("analyticsEndStimme", new Symbol(0xe863, 1.2, 3)),
+            entry("analyticsTheme", new Symbol(0xe864, 2.972, 2.048)),
+            entry("analyticsThemeRetrograde", new Symbol(0xe865, 2.972, 2.048)),
+            entry("analyticsThemeRetrogradeInversion", new Symbol(0xe866, 2.972, 2.048)),
+            entry("analyticsThemeInversion", new Symbol(0xe867, 2.972, 2.048)),
+            entry("analyticsTheme1", new Symbol(0xe868, 1.7, 2.008)),
+            entry("analyticsInversion1", new Symbol(0xe869, 1.7, 2.008)),
+            entry("analyticsChoralmelodie", new Symbol(0xe86a, 5.008, 3)),
+            entry("analyticsHauptrhythmus", new Symbol(0xe86b, 5.056, 3)),
+            entry("conductorStrongBeat", new Symbol(0xe890, 1.596, 4.096)),
+            entry("conductorLeftBeat", new Symbol(0xe891, .796, 4.096)),
+            entry("conductorRightBeat", new Symbol(0xe892, .796, 4.096)),
+            entry("conductorWeakBeat", new Symbol(0xe893, 1.6, 4.1)),
+            entry("conductorBeat2Simple", new Symbol(0xe894, 2.872, 2.012, 0, -.004)),
+            entry("conductorBeat3Simple", new Symbol(0xe895, 2.44, 2.008)),
+            entry("conductorBeat4Simple", new Symbol(0xe896, 2.024, 2.02)),
+            entry("conductorBeat2Compound", new Symbol(0xe897, 2.876, 2.012)),
+            entry("conductorBeat3Compound", new Symbol(0xe898, 2.44, 2.008)),
+            entry("conductorBeat4Compound", new Symbol(0xe899, 2.02, 2.02)),
+            entry("conductorUnconducted", new Symbol(0xe89a, 1.6, 4.08)),
+            entry("pictEmptyTrap", new Symbol(0xe6a9, 4.784, 3.12)),
+            entry("pictBeaterBox", new Symbol(0xe7eb, 1.568, 3.62, .32))));
     private static final Map<Integer, Symbol> GLYPHS = new HashMap<>();
     private static final Map<Integer, String> NAMES = new HashMap<>();
 
@@ -36,6 +57,7 @@ final class InstrumentDirection {
         Percussion.register(SYMBOLS);
         Fingering.register(SYMBOLS);
         DynamicGlyph.register(SYMBOLS);
+        NotationComponents.register(SYMBOLS);
         StringTechnique.SIGNS.forEach((name, s) -> SYMBOLS.put(name,
                 new Symbol(s.code(), s.width(), s.ascent() + s.descent(), s.descent(), s.left())));
         ranks("RH3", 0xe8a0, "Piccolo Clarinet UpperTremolo8 LowerTremolo8 Bassoon Oboe Violin ImitationMusette "
@@ -79,6 +101,8 @@ final class InstrumentDirection {
         if (dynamic != null) return dynamic.text;
         String finger = Fingering.caption(code);
         if (finger != null) return finger;
+        String component = NotationComponents.caption(code);
+        if (component != null) return component;
         return switch (NAMES.get(code)) {
             case "dynamicCrescendoHairpin" -> "<";
             case "dynamicDiminuendoHairpin" -> ">";

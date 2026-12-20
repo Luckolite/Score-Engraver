@@ -150,7 +150,7 @@ public final class Svg extends Drawing {
     @Override void rotate(double x, double y, double angle) {
         colorStates.push(colored);
         out.append("<g transform='translate(").append(x).append(' ').append(y)
-                .append(") rotate(").append(Math.toDegrees(angle)).append(")'>");
+                .append(") rotate(").append(angle * (180 / Math.PI)).append(")'>");
     }
 
     @Override void scale(double x, double y, double factor) {

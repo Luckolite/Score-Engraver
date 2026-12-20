@@ -57,7 +57,7 @@ public record StyledText(String value, List<Run> runs) {
         return new StyledText(value, runs.stream().map(run -> {
             var s = run.style();
             return new Run(run.text(), s.withSize(s.size() * factor));
-        }).toList());
+        }).collect(JavaCompat.immutableList()));
     }
 
     StyledText strip() {

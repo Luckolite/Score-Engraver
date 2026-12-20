@@ -35,7 +35,7 @@ final class StaffMoves {
             }
             Map<Integer, List<Event>> events = new HashMap<>();
             Map<Integer, List<Direction>> marks = new HashMap<>();
-            var ordered = targets.keySet().stream().sorted().toList();
+            var ordered = targets.keySet().stream().sorted().collect(JavaCompat.immutableList());
             for (int staff : ordered) {
                 events.put(staff, new ArrayList<>());
                 marks.put(staff, new ArrayList<>());
@@ -66,7 +66,7 @@ final class StaffMoves {
                 var bars = staves.get(staff);
                 Bar old = bars.get(bar);
                 bars.set(bar, new Bar(old.signatures(), old.before(), old.tabLines(),
-                        events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy(), old.repeat(), old.tabStyle()));
+                        events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy(), old.repeat(), old.tabStyle(), old.pitchedSpacing()));
             }
         }
         octaves.apply(staves);

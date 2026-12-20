@@ -13,13 +13,18 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 double factor, BarlineGroups joins, SystemLayout.StaffLines lines, boolean printLedgers,
                 TabDurations tabDurations) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
-                Event baseNote, double baseSize, boolean displacedRight, Double authoredTip) {
+                Event baseNote, double baseSize, boolean displacedRight, Double authoredTip, List<StemAttachment> attachments)
+            implements BeamPath.Attack {
+        Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
+             Event baseNote, double baseSize, boolean displacedRight, Double authoredTip) {
+            this(x, high, low, direction, size, note, division, baseNote, baseSize, displacedRight, authoredTip, List.of());
+        }
         Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
              Event baseNote, double baseSize, boolean displacedRight) {
             this(x, high, low, direction, size, note, division, baseNote, baseSize, displacedRight,
                     note.style().placement().stemTip());
         }
-        double width() { return Chord.STEM_WIDTH * size; }
+        double width() { return Chord.stemWidth(baseNote) * size; }
         double edge(int sign) { return sign > 0 ? high : low; }
         double base() {
             return edge(-direction) + baseNote.style().head().stemBase(direction) * baseSize;
@@ -34,6 +39,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         int first = ink.size();
         List<Articulations> pending = new ArrayList<>();
         Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
+        List<Stem> secondaryStems = null;
         // MusicXML can interleave voices or store them in separate blocks.
         Map<Time, List<Integer>> simultaneous = null;
         for (int i = 1; i < chords.size(); i++) {
@@ -58,6 +64,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double baseY = top + placement.chord().y();
             double high = baseY + chord.high(), low = baseY + chord.low();
             double size = chord.size();
+            Event shaftNote = chord.stemNote(measure);
+            double shaftWidth = Chord.stemWidth(shaftNote) * (measure.tab() ? 1 : size);
+            double shaft = measure.tab() ? x : x + placement.stem().x()
+                    + chord.direction() * Chord.stemOffset(shaftNote) * size;
+            boolean hasShaft = e.stemmedValue() && !placement.stemless();
             Double authoredTip = placement.stemTip();
             LinkedHashSet<String> marks = null;
             HeadParentheses.Layout parentheses = null;
@@ -70,17 +81,25 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 boolean fullRest = note.step() == null && note.headValue() == 1 && note.onset().equals(Time.ZERO)
                         && note.duration().equals(measure.opening().meter().duration());
                 double origin = (fullRest ? center : x) + head.x();
-                anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
+                double headX = origin + h.offset();
+                anchors.add(hasShaft ? new Anchor(staff, bar, h.index(), column, y, top, headX, chord.direction(),
+                        1, shaft, shaftWidth) : new Anchor(staff, bar, h.index(), column, y, top, headX, chord.direction()));
                 // Only heads beyond a given ledger contribute to its span.
                 // A displaced second on the staff must not extend the outer ledgers.
                 if (printLedgers && !measure.tab() && note.printedLedger()
-                        && (h.y() <= measure.ruleInset() - 1 || h.y() >= measure.firstLowerLedger())) {
+                        && (h.y() <= measure.ruleInset() - measure.ruleSpacing() + 1e-8 || h.y() >= measure.firstLowerLedger() - 1e-8)) {
                     double reach = (Chord.STANDARD_RADIUS + lines.extension() + Chord.extraRadius(note)) * note.headScale();
                     double axis = origin + h.offset();
-                    for (double line = measure.ruleInset() - 1; line >= h.y(); line--)
+                    for (int n = 1; ; n++) {
+                        double line = measure.ruleInset() - n * measure.ruleSpacing();
+                        if (line < h.y() - 1e-8) break;
                         ledgers.add(column, axis - reach, axis + reach, line + baseY, note.headScale());
-                    for (double line = measure.firstLowerLedger(); line <= h.y(); line++)
+                    }
+                    for (int n = measure.lines(); ; n++) {
+                        double line = measure.ruleInset() + n * measure.ruleSpacing();
+                        if (line > h.y() + 1e-8) break;
                         ledgers.add(column, axis - reach, axis + reach, line + baseY, note.headScale());
+                    }
                 }
                 if (durationRest) continue;
                 if (!note.visible()) {
@@ -98,7 +117,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (measure.tab() && note.step() != null)
                     curves.tabNumber(ink, bar, h.index(), origin, y, note);
                 else {
-                    head(note, chord, h, origin, y, stack);
+                    head(note, chord, h, origin, y, stack, measure);
                     if (!h.shared() && note.step() != null && note.style().parentheses().present()) {
                         if (parentheses == null) parentheses = new HeadParentheses.Layout();
                         parentheses.add(note, chord, h, origin, y);
@@ -119,8 +138,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low, measure.tab(), measure.ruleSpacing()));
             if (measure.tab()) {
                 TabStyle tab = measure.tabStyle();
+                var attachments = StemAttachment.from(marks);
                 if (tabPairs.contains(chord.group())) {
-                    var attack = new TabRhythm.Attack(e, x, high, low);
+                    var attack = new TabRhythm.Attack(e, x, high, low, attachments);
                     var start = pairStarts.putIfAbsent(chord.group(), attack);
                     if (start != null) TabRhythm.pair(ink, tab, start, attack, top, top + measure.height());
                     continue;
@@ -130,9 +150,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     int sign = tab.direction(e.stem());
                     double bottom = top + measure.height();
                     double base = tab.stemStart(top, bottom, high, low, sign);
-                    if (TabRhythm.draw(ink, tab, e, sign, x, top, bottom, base, high, low, stemmed)) continue;
+                    if (TabRhythm.draw(ink, tab, e, sign, x, top, bottom, base, high, low, stemmed, attachments)) continue;
                     Stem rhythm = new Stem(x - sign * Chord.stemOffset(e), base, base, sign, 1, e,
-                            Tuplets.division(measure, e), e, 0, false);
+                            Tuplets.division(measure, e), e, 0, false, authoredTip, attachments);
                     group.add(rhythm);
                 }
                 continue;
@@ -142,39 +162,55 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (!e.stemmedValue() && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()
                     && (joins == null || !joins.includes(bar, chord.group()))) continue;
             Offset stemOffset = placement.stem();
-            Event base = chord.stemNote(measure);
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
-                    direction, size, e, Tuplets.division(measure, e), base, base.headScale(), chord.right() > 0,
-                    authoredTip == null ? null : authoredTip + measure.ruleInset());
+                    direction, size, e, Tuplets.division(measure, e), shaftNote, shaftNote.headScale(), chord.right() > 0,
+                    authoredTip == null ? null : authoredTip + measure.ruleInset(), StemAttachment.from(marks));
             if (e.style().bridge() == null) group.add(stem);
             else cross.add(bar, staff, top, stem, factor);
+            if (e.stemmedValue() && chord.doubleStem(measure)) {
+                int opposite = -direction;
+                Chord.Head head = chord.stemHead(measure, opposite);
+                Event other = measure.events().get(head.index());
+                Offset shift = other.style().placement().head();
+                double headX = x + head.offset() + shift.x();
+                double headY = baseY + head.y() + shift.y();
+                Stem twin = new Stem(headX, opposite < 0 ? headY : high, opposite > 0 ? headY : low,
+                        opposite, size, e, false, other, other.headScale(), chord.right() > head.offset(), null);
+                if (secondaryStems == null) secondaryStems = new ArrayList<>();
+                secondaryStems.add(twin);
+            }
         }
         var signs = BeamClearance.collect(ink, first);
         for (var entry : groups.entrySet()) {
             if (joins == null || !joins.collect(bar, entry.getKey(), entry.getValue(), signs, ink, top, measure))
                 flush(ink, entry.getValue(), top, signs, measure);
         }
+        if (secondaryStems != null) for (Stem stem : secondaryStems) {
+            double tip = stem.edge(stem.direction()) - stem.direction() * stemLength(stem, false, top, measure);
+            ink.add(Line.stem(stem.axis(), stem.base(), tip, stem.width(), stem.note()));
+            if (stem.note().value() >= 8) flag(ink, stem, stem.axis(), tip);
+        }
         ledgers.draw(ink, first, lines);
         for (var marks : pending) marks.draw(ink, first, chords, top, measure.height(), position, measureEnd);
         tuplets.collect(measure, chords, position);
     }
 
-    private void head(Event note, Chord chord, Chord.Head h, double origin, double y, List<Integer> stack) {
+    private void head(Event note, Chord chord, Chord.Head h, double origin, double y, List<Integer> stack, Bar measure) {
         double x = origin + h.offset(), size = note.headScale();
         int value = note.headValue();
         if (note.step() == null) {
-            if (printLedgers && value <= 2 && (y < top || y > top + 4)) {
+            if (printLedgers && value <= 2 && (y < top || y > top + (measure.pitchedSpacing() == 1 ? 4 : measure.height()))) {
                 double reach = (Chord.STANDARD_RADIUS + lines.extension()) * size;
                 ink.add(Line.ledger(x - reach, x + reach, y, lines.ledger() * size));
             }
-            double radius = value == 0 ? .25 : .55 + Chord.restBearing(note);
+            double radius = Chord.restOrigin(note);
             ink.add(new Glyph(note.restGlyph(), x - radius * size, y, size, note.style().colors().head()));
         } else {
             Notehead shape = note.style().head();
             if (!h.shared() && shape != Notehead.NONE) {
                 double scale = shape.opticalScale(value) * size;
-                Glyph glyph = new Glyph(shape.glyph(value, chord.direction()), x - shape.printedRadius(value) * size,
-                        y, scale, false, scale, note.style().colors().head(), note.style().headLabel());
+                Glyph glyph = new Glyph(shape.glyph(value, chord.direction()), x - note.printedHeadRadius() * size,
+                        y, scale * note.headWidthFactor(), false, scale, note.style().colors().head(), note.style().headLabel());
                 ink.add(stack == null ? glyph : Notehead.stack(ink, stack, glyph));
             }
             if (h.accidental() != 0)
@@ -184,7 +220,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     private void dots(Event note, Chord chord, Chord.Head h, double origin, double y) {
-        double size = note.headScale();
+        double size = DotStyle.of(note).glyphScale(note);
         for (int i = 0; i < note.printedDots(); i++) {
             Offset offset = note.style().placement().dot(i);
             ink.add(new Glyph(0xe1e7, origin + h.dotX(chord, i) + offset.x(),
@@ -192,56 +228,21 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         }
     }
 
-    static int levels(Stem stem) {
-        return Math.max(Integer.numberOfTrailingZeros(stem.note.value()) - 2, stem.note.beams().size());
-    }
-
-    private static boolean linked(Stem next, int level) {
-        return levels(next) > level && switch (next.note.style().mode()) {
-            case BREAK_SECONDARY -> level < 1;
-            case BREAK_TERTIARY -> level < 2;
-            default -> true;
-        };
-    }
-
-    // At a subdivision boundary a shorter terminal note starts its own beamlets.
-    // Keep the primary beam continuous across the subdivision.
-    private static boolean terminalBreak(List<Stem> group, int index, int level) {
-        if (level < 1 || index < 2 || index + 1 != group.size()) return false;
-        Stem last = group.get(index), previous = group.get(index - 1);
-        if (levels(last) <= level + 1 || levels(previous) != level + 1
-                || levels(group.get(index - 2)) <= level) return false;
-        Time onset = last.note.onset();
-        return onset.numerator() != 0 && (1L << level) % onset.denominator() == 0;
-    }
-
-    private static String segment(List<Stem> group, int index, int level) {
-        Stem current = group.get(index);
-        if (level > 0 && index + 1 < group.size() && group.get(index + 1).division
-                && index > 0 && levels(group.get(index - 1)) > level) return "end";
-        if (terminalBreak(group, index, level)) return "backward hook";
-        if (terminalBreak(group, index + 1, level)) return "end";
-        if (current.note.beams().size() > level) return current.note.beams().get(level);
-        if (index + 1 < group.size() && linked(group.get(index + 1), level)) return "continue";
-        if (index > 0 && linked(current, level) && levels(group.get(index - 1)) > level) return "end";
-        if (index == 0) return "forward hook";
-        // At an exact subdivision start, point an isolated inner hook into its beat.
-        if (index + 1 < group.size() && (1L << level) % current.note.onset().denominator() == 0)
-            return "forward hook";
-        return "backward hook";
-    }
+    static int levels(Stem stem) { return BeamPath.levels(stem); }
 
     /** Outward stems shorten towards the staff edge. Keep room for flags and inner beams. */
-    private static double stemLength(Stem stem, boolean beamed, double top) {
+    private static double stemLength(Stem stem, boolean beamed, double top, Bar measure) {
         int sign = stem.direction;
-        double outward = sign * (top + 2 - stem.edge(sign));
+        double spacing = measure == null ? 1 : measure.pitchedSpacing();
+        double outward = sign * (top + 2 * spacing - stem.edge(sign)) / spacing;
+        double factor = Math.min(1, spacing);
         int flags = levels(stem);
         double length;
         // Free flags already extend outwards from the glyph origin. Only stacked beams
         // need additional stem length for every level on the notehead side.
         if (beamed || stem.note.grace() || stem.note.style().fret() != null) {
             length = 3.4 - Math.min(1.05, Math.max(0, outward) * .55);
-            if (beamed) return Math.max(length, 2.35 + .75 * (flags - 1)) * stem.size;
+            if (beamed) return Math.max(length, 2.35 + .75 * (flags - 1)) * stem.size * factor;
             if (flags > 0) length = Math.max(length, 3.4);
         } else {
             // Free stems shorten by a quarter space per step around the middle line.
@@ -254,7 +255,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         if (flags > 0 && stem.note.style().parentheses().right())
             length = Math.max(length, Glyph.FLAG_REACH + 1);
         // Keep the base attached to the note. The flag follows the adjusted tip.
-        double scaled = length * stem.size;
+        double scaled = length * stem.size * factor;
+        if (spacing != 1 && measure.lines() != 5)
+            scaled = Math.max(scaled, sign * (stem.edge(sign) - top - measure.height() / 2));
         if (stem.size < 1 && !stem.note.grace()) scaled = Math.max(scaled, -outward);
         return Math.max(.5 * stem.size, scaled + stem.note.style().placement().stemExtension());
     }
@@ -290,27 +293,31 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double length;
             if (s.rest()) {
                 var rest = new Glyph(s.note.restGlyph(), 0, 0, s.size);
-                length = rest.reach(-sign) + .35 * s.size + .5 * beamSize + shape.clearance(depth, beamSize);
+                length = rest.reach(-sign) + .35 * s.size + shape.depth(depth, beamSize);
             } else if (measure != null && measure.tab()) {
                 double edge = sign > 0 ? top : top + measure.height();
                 double reach = measure.tabStyle().reach(s.edge(sign), sign, edge);
-                length = Math.max(Math.max(reach, 2.35 + .75 * (levels(s) - 1)),
+                double beamReach = shape.wide() || shape.expanded() ? 1.85 + shape.depth(levels(s), beamSize)
+                        : 2.35 + .75 * (levels(s) - 1);
+                length = Math.max(Math.max(reach, beamReach),
                         TremoloLayout.tabMinimum(s.note, group.size() > 1));
             } else {
-                length = Math.max(stemLength(s, group.size() > 1, top),
+                length = Math.max(stemLength(s, group.size() > 1, top, measure),
                         TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
-                if (!pair && group.size() > 1 && shape.expanded())
-                    length = Math.max(length, 2.35 * s.size + shape.clearance(levels(s), beamSize));
+                if (!pair && group.size() > 1 && (shape.expanded() || shape.wide()))
+                    length = Math.max(length, 1.85 * s.size + shape.depth(levels(s), beamSize));
             }
+            length = Math.max(length, StemAttachment.minimum(s, group.size() > 1));
             double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
             baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
-        double inset = group.size() > 1 && !pair ? sign * .25 * beamSize : 0;
+        double inset = group.size() > 1 && !pair ? sign * shape.width(beamSize) / 2 : 0;
         var stemTips = shape.heights() == null ? StemTips.authored(group, top, start, slope, inset, sign) : null;
         if (stemTips != null) {
             slope = stemTips.slope();
             baseline = stemTips.baseline();
         }
+        int firstStrip = ink.size();
         if (pair) {
             int strips = ink.size();
             TremoloLayout.pair(ink, first, last, baseline, slope);
@@ -320,34 +327,31 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double left = start - first.width() / 2, right = last.axis() + last.width() / 2;
             if (heights != null && right > left) {
                 slope = (heights.end() - heights.start()) / (right - left);
-                baseline = top + heights.start() + slope * (start - left) - sign * .25 * beamSize;
+                baseline = top + heights.start() + slope * (start - left) - sign * shape.width(beamSize) / 2;
             }
             int strips = ink.size();
             drawBeams(ink, group, sign, start, slope, baseline, beamSize);
             if (heights == null && stemTips == null && !signs.isEmpty()) baseline += BeamClearance.fit(ink, signs, strips, sign);
         }
+        int endStrip = ink.size();
         // Bury the stem tips in the primary strip so sloping beams have clean corners.
         for (int i = 0; i < group.size(); i++) {
             Stem s = group.get(i);
             if (s.rest()) continue;
             double x = s.axis(), y = baseline + slope * (x - start);
-            if (s.note.stemmedValue()) ink.add(Line.stem(x, s.base(), y + inset, s.width(), s.note));
+            if (s.note.stemmedValue()) {
+                double tip = shape.french() && !pair ? FrenchBeams.tip(ink, firstStrip, endStrip, s, y + inset) : y + inset;
+                ink.add(Line.stem(x, s.base(), tip, s.width(), s.note));
+                if (measure == null) StemAttachment.draw(ink, s, y + inset, group.size() > 1);
+                else StemAttachment.draw(ink, s, y + inset, group.size() > 1, top + measure.ruleInset(),
+                        measure.height() - 2 * measure.ruleInset(), measure.ruleSpacing());
+            }
             if (!pair) {
                 if (measure != null && measure.tab())
                     TremoloLayout.tabSingle(ink, s.note, x, s.low(), y, sign, true, group.size() > 1, s.size);
                 else TremoloLayout.single(ink, s, y, group.size() > 1);
             }
-            if (group.size() == 1 && s.note.value() >= 8) {
-                int code = 0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3) + (sign < 0 ? 1 : 0);
-                // A flag curls towards the heads on the right of the shaft,
-                // including displaced seconds on an up-stem chord.
-                double height = s.size;
-                if (sign < 0 || s.displacedRight) {
-                    double room = sign * (s.edge(sign) - y) - .68 * s.size;
-                    height = Math.max(.78 * s.size, Math.min(s.size, room / Glyph.FLAG_REACH));
-                }
-                ink.add(new Glyph(code, x - s.width() / 2, y, s.size, false, height, s.note.style().colors().flag()));
-            }
+            if (group.size() == 1 && s.note.value() >= 8) flag(ink, s, x, y);
             if (i == 0 && s.note.style().slash()) {
                 double center = y + sign * 1.1;
                 ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13,
@@ -355,6 +359,19 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
         }
         group.clear();
+    }
+
+    private static void flag(List<Ink> ink, Stem stem, double x, double y) {
+        int sign = stem.direction();
+        int code = 0xe240 + 2 * (Integer.numberOfTrailingZeros(stem.note.value()) - 3) + (sign < 0 ? 1 : 0);
+        // A flag curls towards the heads on the right of the shaft,
+        // including displaced seconds on an up-stem chord.
+        double height = stem.size;
+        if (sign < 0 || stem.displacedRight) {
+            double room = sign * (stem.edge(sign) - y) - .68 * stem.size;
+            height = Math.max(.78 * stem.size, Math.min(stem.size, room / Glyph.FLAG_REACH));
+        }
+        ink.add(new Glyph(code, x - stem.width() / 2, y, stem.size, false, height, stem.note.style().colors().flag()));
     }
 
     static void drawBeams(List<Ink> ink, List<Stem> group, int sign, double start, double slope, double baseline, double beamSize) {
@@ -376,23 +393,24 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         Stem first = group.get(0), lastStem = group.get(group.size() - 1);
         BeamShape shape = first.note.style().beamShape();
         double left = first.axis() - first.width() / 2, right = lastStem.axis() + lastStem.width() / 2;
+        double beamWidth = shape.width(beamSize);
         FeatheredBeam fan = FeatheredBeam.between(group, left, right);
         for (int level = 0; level < depth; level++) {
             for (int i = 0; i < group.size(); i++) {
                 Stem s = group.get(i);
                 if (level >= levels(s)) continue;
                 double x = s.axis();
-                String type = segment(group, i, level);
+                String type = BeamPath.segment(group, i, level);
                 if (s.rest() && type.endsWith("hook")) continue;
                 int firstIndex = i, lastIndex = i;
                 double end;
-                if (type.equals("forward hook")) end = x + 1.2;
-                else if (type.equals("backward hook")) end = x - 1.2;
+                if (type.equals("forward hook")) end = x - s.width() / 2 + shape.hookLength(s.size);
+                else if (type.equals("backward hook")) end = x + s.width() / 2 - shape.hookLength(s.size);
                 else if (type.equals("end") || i + 1 == group.size()) continue;
                 else {
                     int j = i + 1;
                     while (j + 1 < group.size() && levels(group.get(j)) > level
-                            && segment(group, j, level).equals("continue")) j++;
+                            && BeamPath.segment(group, j, level).equals("continue")) j++;
                     Stem last = group.get(j);
                     end = last.axis() + last.width() / 2;
                     lastIndex = j;
@@ -402,15 +420,15 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 x += (type.equals("backward hook") ? .5 : -.5) * s.width();
                 double y = baseline + slope * (x - start);
                 int side = level == 0 ? sign : s.direction;
-                double gap = side * level * BeamShape.GAP * beamSize;
-                double base = y + (side == sign ? 0 : sign * .5 * beamSize);
+                double gap = side * level * shape.dimensions().gap() * beamSize;
+                double base = y + (side == sign ? 0 : sign * beamWidth);
                 FeatheredBeam profile = level == 0 ? null : fan;
                 double edge = base + gap * (profile == null ? shape.growthAt(x, left, right) : profile.growthAt(x));
                 double tip = base + gap * (profile == null ? shape.growthAt(end, left, right) : profile.growthAt(end))
                         + slope * (end - x);
                 if (colored || profile != null) paintedBeam(ink, group, firstIndex, lastIndex, level, x, edge, end, tip,
-                        side * .5 * beamSize, shape.uniformColor(), profile, base, slope, gap);
-                else ink.add(new Beam(x, edge, end, tip, side * .5 * beamSize));
+                        side * beamWidth, shape.uniformColor(), profile, base, slope, gap);
+                else ink.add(new Beam(x, edge, end, tip, side * beamWidth));
             }
         }
     }

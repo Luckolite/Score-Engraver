@@ -1,5 +1,8 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
@@ -48,7 +51,10 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
                 minim, font, Durations.NONE);
     }
 
-    public record FretFont(double size, double offset, boolean bold, boolean italic, double padding) {
+    public record FretFont(double size, double offset, boolean bold, boolean italic, double padding, List<String> families) {
+        public FretFont(double size, double offset, boolean bold, boolean italic, double padding) {
+            this(size, offset, bold, italic, padding, List.of());
+        }
         public FretFont(double size, double offset, boolean bold, boolean italic) {
             this(size, offset, bold, italic, .1);
         }
@@ -56,6 +62,7 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
         static final FretFont STANDARD = new FretFont(1.48, 0, false, false);
 
         public FretFont {
+            families = List.copyOf(families);
             if (!Double.isFinite(size) || size <= 0 || !Double.isFinite(offset) || !Double.isFinite(padding) || padding < 0)
                 throw new IllegalArgumentException("Invalid fret font");
         }
@@ -63,15 +70,18 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
         static FretFont nativeScore(Element type, Element styles) {
             double points = 9;
             int flags = 0;
+            List<String> families = List.of();
             // A text style resets earlier local values. Later staff overrides still apply.
             for (Element tag : children(type, null)) {
                 switch (tag.getTagName()) {
                     case "fretTextStyle" -> {
                         points = 9;
                         flags = 0;
+                        families = List.of();
                         for (Element style : children(styles, "Style")) {
                             points = decimal(style, "tabFretNumberFontSize", points);
                             flags = number(style, "tabFretNumberFontStyle", flags);
+                            families = families(text(style, "tabFretNumberFontFace"));
                         }
                     }
                     case "fretFontSize" -> points = Double.parseDouble(tag.getTextContent().strip());
@@ -80,7 +90,34 @@ public record TabStyle(double distance, boolean reversed, boolean onLines, boole
             double padding = .1;
             for (Element style : children(styles, "Style")) padding = decimal(style, "tabFretPadding", padding);
             // Nine native points give 1.8 spaces per em at standard staff size.
-            return new FretFont(points / 5, decimal(type, "fretFontY", 0), (flags & 1) != 0, (flags & 2) != 0, padding);
+            return new FretFont(points / 5, decimal(type, "fretFontY", 0), (flags & 1) != 0, (flags & 2) != 0, padding, families);
+        }
+
+        private static List<String> families(String value) {
+            var names = TextFonts.parse(value);
+            if (names.isEmpty() || names.stream().anyMatch(TextFonts::generic)) return names;
+            var ordered = new ArrayList<>(names);
+            ordered.add(fallback(names.get(0)));
+            return List.copyOf(ordered);
+        }
+
+        private static String fallback(String name) {
+            String lower = name.toLowerCase(Locale.ROOT);
+            if (lower.contains("mono") || lower.contains("courier")) return "monospace";
+            if (lower.contains("serif") && !lower.contains("sans") || lower.contains("times")
+                    || lower.equals("georgia") || lower.equals("cambria") || lower.equals("edwin")) return "serif";
+            return "sans-serif";
+        }
+
+        private String metricFamily() { return families.isEmpty() ? "sans-serif" : fallback(families.get(0)); }
+        boolean monospaced() { return metricFamily().equals("monospace"); }
+        double baseline(boolean digits) {
+            if (families.isEmpty()) return digits ? .358 : .28;
+            return switch (metricFamily()) {
+                case "monospace" -> digits ? .308 : .22;
+                case "serif" -> digits ? .333 : .233;
+                default -> digits ? .352 : .268;
+            };
         }
     }
 

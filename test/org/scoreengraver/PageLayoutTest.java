@@ -9,6 +9,10 @@ import static org.scoreengraver.TestScores.*;
 final class PageLayoutTest {
     static void run() throws Exception {
         defaultPaper();
+        localXmlPageGeometry();
+        localXmlOverflow();
+        localXmlBlankAndDuplex();
+        xmlPageKeeps();
         duplex();
         turnWindows();
         pageSpacing();
@@ -17,6 +21,108 @@ final class PageLayoutTest {
         continuationPageOverflow();
         sourceFirstPageOverflow();
         ensembleOverflow();
+    }
+
+    private static final String XML_PAPER = "<defaults><page-layout><page-height>1600</page-height><page-width>1200</page-width>"
+            + "<page-margins><left-margin>50</left-margin><right-margin>60</right-margin><top-margin>70</top-margin>"
+            + "<bottom-margin>80</bottom-margin></page-margins></page-layout></defaults>";
+    private static final String XML_NOTE = "<note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+    private static final String XML_TIME = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>";
+
+    private static Score xmlPages(String measures) throws Exception {
+        String xml = "<score-partwise>" + XML_PAPER + "<part>" + measures + "</part></score-partwise>";
+        return MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static String xmlMeasure(String print, String attributes) {
+        return "<measure>" + print + attributes + XML_NOTE + "</measure>";
+    }
+
+    private static double staffLeft(Pagination.Page page) {
+        return Scene.leaves(page.scene().ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .filter(line -> line.y() == line.endY() && line.endX() - line.x() > 15)
+                .mapToDouble(Scene.Line::x).min().orElseThrow();
+    }
+
+    private static void localXmlPageGeometry() throws Exception {
+        String local = "<print><page-layout><page-height>1000</page-height><page-width>900</page-width>"
+                + "<page-margins><left-margin>80</left-margin><right-margin>90</right-margin><top-margin>100</top-margin>"
+                + "<bottom-margin>110</bottom-margin></page-margins></page-layout></print>";
+        String page = "<print new-page='yes'/>";
+        String margin = "<print new-page='yes'><page-layout><page-margins><left-margin>100</left-margin><right-margin>110</right-margin>"
+                + "<top-margin>120</top-margin><bottom-margin>130</bottom-margin></page-margins></page-layout></print>";
+        var score = xmlPages(xmlMeasure(local, XML_TIME) + xmlMeasure(page, "") + xmlMeasure(margin, "") + xmlMeasure(page, ""));
+        check(Regression.verifyPages(score) == 4, "local page geometry general regression");
+        var pages = Layout.pages(score, score.paper());
+        check(pages.size() == 4 && pages.get(0).scene().width() == 90 && pages.get(0).scene().height() == 100,
+                "local XML first page dimensions");
+        for (int i = 1; i < pages.size(); i++) check(pages.get(i).scene().width() == 120 && pages.get(i).scene().height() == 160,
+                "local dimensions return to defaults on the following sheet");
+        check(staffLeft(pages.get(0)) == 8 && staffLeft(pages.get(1)) == 5 && staffLeft(pages.get(2)) == 10
+                && staffLeft(pages.get(3)) == 5, "local XML margins and default recovery");
+        var reflow = Reflow.PAGES.apply(score, false);
+        check(reflow.paper().localPages().isEmpty() && Layout.pages(reflow, reflow.paper()).stream()
+                .allMatch(p -> p.scene().width() == 120 && p.scene().height() == 160), "reflow uses default page geometry");
+        var reduced = score.paper().withStaffHeightMm(3.5);
+        var larger = Layout.pages(score, reduced);
+        check(Math.abs(larger.get(0).scene().width() * reduced.spaceMm() - 90 * score.paper().spaceMm()) < 1e-6,
+                "local paper retains physical width after staff scaling");
+    }
+
+    private static void localXmlBlankAndDuplex() throws Exception {
+        String local = "<print new-page='yes' blank-page='1'><page-layout><page-height>1000</page-height><page-width>900</page-width>"
+                + "<page-margins type='even'><left-margin>120</left-margin><right-margin>130</right-margin><top-margin>140</top-margin>"
+                + "<bottom-margin>150</bottom-margin></page-margins></page-layout></print>";
+        var score = xmlPages(xmlMeasure(local, XML_TIME) + xmlMeasure("<print new-page='yes'/>", ""));
+        var pages = Layout.pages(score, score.paper());
+        check(pages.size() == 3 && pages.get(0).scene().width() == 120 && pages.get(0).scene().height() == 160
+                && pages.get(0).scene().anchors().isEmpty(), "blank page uses default paper");
+        check(pages.get(1).scene().width() == 90 && pages.get(1).scene().height() == 100
+                && staffLeft(pages.get(1)) == 12 && staffLeft(pages.get(2)) == 5, "local duplex margin follows physical parity");
+        check(Regression.verifyPages(score) == 3, "local blank page and duplex general regression");
+    }
+
+    private static void localXmlOverflow() throws Exception {
+        String local = "<print><page-layout><page-height>560</page-height><page-width>900</page-width></page-layout></print>";
+        String system = "<print new-system='yes'/>";
+        var score = xmlPages(xmlMeasure(local, XML_TIME) + xmlMeasure(system, "").repeat(11));
+        var prepared = Layout.prepare(score, score.paper());
+        var pages = prepared.pages();
+        check(Regression.verifyPages(score) == pages.size(), "local page overflow general regression");
+        check(pages.size() > 1 && pages.get(0).scene().width() == 90 && pages.get(0).scene().height() == 56,
+                "small authored XML page overflows safely");
+        int firstDefault = pages.get(0).end();
+        check(firstDefault > 0 && firstDefault < 12 && pages.get(1).first() == firstDefault,
+                "generated turn after local page");
+        for (int i = 1; i < pages.size(); i++) check(pages.get(i).scene().width() == 120 && pages.get(i).scene().height() == 160,
+                "generated overflow returns to default dimensions");
+        check(prepared.boxes().stream().anyMatch(box -> box.first() == firstDefault && box.pageBreak()),
+                "local overflow boundary is pinned before horizontal reflow");
+        for (var fill : Pagination.Fill.values()) {
+            var filled = Layout.pages(score, score.paper(), fill);
+            check(filled.get(0).scene().width() == 90 && filled.stream().skip(1).allMatch(p -> p.scene().width() == 120),
+                    "local page geometry with " + fill);
+        }
+    }
+
+    private static void xmlPageKeeps() throws Exception {
+        var paper = new Paper(100, 60, 4, 4, 6, 6, 1.75);
+        String system = "<print new-system='yes'/>";
+        String note = xmlMeasure(system, "");
+        String opening = xmlMeasure("", XML_TIME);
+        var control = parse(opening + note.repeat(5));
+        var original = Layout.pages(control, paper);
+        int boundary = original.get(0).end();
+        check(original.size() > 1 && boundary > 0 && boundary < 6, "page keep control turn");
+        String kept = xmlMeasure("<print new-system='yes' new-page='no'/>", "");
+        var score = parse(opening + note.repeat(boundary - 1) + kept + note.repeat(5 - boundary));
+        check(score.numbering().pageNumbers().keepBefore(boundary), "read explicit same-page request");
+        var pages = Layout.pages(score, paper);
+        check(pages.stream().noneMatch(page -> page.first() == boundary), "keep requested adjacent systems on same page");
+        var impossible = parse(opening + kept.repeat(5));
+        check(Layout.pages(impossible, paper).size() > 1, "page keeps yield to physical page height");
+        check(Reflow.PAGES.apply(score, false).numbering().pageNumbers().keepBefore(boundary),
+                "page reflow preserves authored keep-together requests");
     }
 
     private static void generatedPageOverflow() {
@@ -61,6 +167,12 @@ final class PageLayoutTest {
         var pages = Pagination.fit(scene, rows, paper, Numbering.defaults(List.of()));
         check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(3, 4, 5)),
                 "source first page respects ordinary staff rule spacing");
+        var directives = new PageNumbers(0, java.util.Map.of(3, new PageNumbers.Directive(0, "", true)));
+        var numbering = new Numbering(List.of(), true, false, true, false, true, PageText.EMPTY,
+                MeasureNumbers.DEFAULT, directives);
+        var kept = Pagination.fit(scene, rows, paper, numbering);
+        check(kept.stream().map(Pagination.Page::end).toList().equals(List.of(2, 4, 5)),
+                "source overflow can turn earlier to keep adjacent systems together");
     }
 
     private static void ensembleOverflow() {

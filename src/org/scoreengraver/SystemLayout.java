@@ -204,11 +204,20 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                         Map<Integer, List<Frame>> frames) {
         this(systems, gaps, frames, Map.of());
     }
+    public enum FrameGapMode { GENERIC, LEGACY, VERSION_THREE, VERSION_FOUR }
+
     /** Height and gaps follow staff size. Frame margins stay in millimetres. */
     public record Frame(double height, double topGap, double bottomGap, boolean autoSize,
                         Paper.Margins marginsMm, List<Credits.Entry> entries,
                         boolean pageBefore, boolean pageAfter, List<FrameImage> images, List<HorizontalFrame> horizontalChildren,
-                        int sourceOrder, double interFrameGap) {
+                        int sourceOrder, double interFrameGap, FrameGapMode gapMode) {
+        public Frame(double height, double topGap, double bottomGap, boolean autoSize,
+                     Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter,
+                     List<FrameImage> images, List<HorizontalFrame> horizontalChildren, int sourceOrder, double interFrameGap) {
+            this(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter, images,
+                    horizontalChildren, sourceOrder, interFrameGap, FrameGapMode.GENERIC);
+        }
+
         public Frame(double height, double topGap, double bottomGap, boolean autoSize,
                      Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter,
                      List<FrameImage> images, List<HorizontalFrame> horizontalChildren, int sourceOrder) {
@@ -223,16 +232,24 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
         Frame withSourceOrder(int order) {
             return new Frame(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter,
-                    images, horizontalChildren, order, interFrameGap);
+                    images, horizontalChildren, order, interFrameGap, gapMode);
         }
 
-        Frame withInterFrameGap(double gap) {
+        Frame withInterFrameGap(double gap, FrameGapMode mode) {
             return new Frame(height, topGap, bottomGap, autoSize, marginsMm, entries, pageBefore, pageAfter,
-                    images, horizontalChildren, sourceOrder, gap);
+                    images, horizontalChildren, sourceOrder, gap, mode);
         }
+
+        boolean separateGaps() { return gapMode == FrameGapMode.LEGACY; }
+        boolean modernGaps() { return gapMode == FrameGapMode.VERSION_THREE || gapMode == FrameGapMode.VERSION_FOUR; }
+        boolean nativeGaps() { return gapMode != FrameGapMode.GENERIC; }
 
         double gapToNext(Frame next) {
-            return Math.max(bottomGap, interFrameGap - next.topGap);
+            return switch (gapMode) {
+                case LEGACY, VERSION_THREE -> bottomGap;
+                case VERSION_FOUR -> Math.max(0, bottomGap - next.topGap);
+                case GENERIC -> Math.max(bottomGap, interFrameGap - next.topGap);
+            };
         }
         public Frame(double height, double topGap, double bottomGap, boolean autoSize,
                      Paper.Margins marginsMm, List<Credits.Entry> entries, boolean pageBefore, boolean pageAfter,
@@ -252,6 +269,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             checkDistance(topGap);
             checkDistance(bottomGap);
             checkDistance(interFrameGap);
+            java.util.Objects.requireNonNull(gapMode);
             checkDistance(marginsMm.left());
             checkDistance(marginsMm.right());
             checkDistance(marginsMm.top());
@@ -289,7 +307,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     public List<HorizontalFrame> openingFrames(int measure) {
         var frames = horizontalBefore(measure);
         return frames.stream().anyMatch(HorizontalFrame::interiorOnly)
-                ? frames.stream().filter(frame -> !frame.interiorOnly()).toList() : frames;
+                ? frames.stream().filter(frame -> !frame.interiorOnly()).collect(JavaCompat.immutableList()) : frames;
     }
 
     public List<HorizontalFrame> horizontalAfter(int boundary, int measures) {
@@ -502,6 +520,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
     static final class Reader {
         private final Map<Integer, Insets> systems = new HashMap<>();
         private final Map<Position, Double> gaps = new HashMap<>();
+        private final Map<Integer, Double> legacyGaps = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> displays = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, Double>> sizes = new HashMap<>();
 
@@ -585,6 +604,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
             boolean newSystem = "yes".equals(source.getAttribute("new-system"))
                     || "yes".equals(source.getAttribute("new-page"));
             if (placement != null && newSystem) placement.newSystem();
+            String legacy = source.getAttribute("staff-spacing");
+            if (placement != null && !legacy.isBlank()) {
+                double gap = Double.parseDouble(legacy) / 10;
+                if (Double.isFinite(gap) && gap >= 0) {
+                    legacyGaps.put(measure, gap);
+                    placement.legacyDistance(gap);
+                }
+            }
             if (measure > 0 && !newSystem) {
                 for (Element layout : children(source, "measure-layout")) {
                     Double gap = distance(layout, "measure-distance", null);
@@ -616,6 +643,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                 gaps.put(new Position(measure, staff), gap);
                 if (placement != null) placement.distance(staff - firstStaff, gap);
             }
+        }
+
+        // A print can precede the attributes declaring the number of staves. Resolve after the part.
+        void finishPart(int firstStaff, int count) {
+            for (var gap : legacyGaps.entrySet())
+                for (int staff = 1; staff < count; staff++)
+                    gaps.putIfAbsent(new Position(gap.getKey(), firstStaff + staff), gap.getValue());
+            legacyGaps.clear();
         }
 
         private static int attributeNumber(Element layout) {

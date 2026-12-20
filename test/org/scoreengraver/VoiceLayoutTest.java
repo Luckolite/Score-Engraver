@@ -11,6 +11,7 @@ final class VoiceLayoutTest {
     static void run() throws Exception {
         voices();
         restPlacement();
+        dotAppearance();
         verticalSpace();
         inferredNotation();
         multipleRests();
@@ -118,7 +119,41 @@ final class VoiceLayoutTest {
         var b = shifted.anchors().get(1);
         check(a.y() == a.top() && b.y() == b.top() + 4 && a.headX() == a.x() + 1, "native rest offsets");
         check(shifted.ink().stream().anyMatch(op -> op instanceof Scene.Glyph g && g.code() == 0xe1e7
-                && Math.abs(g.x() - a.headX() - 1.25) < .001 && g.y() == a.y() - .25), "native rest dot");
+                && Math.abs(g.x() - a.headX() - DotStyle.restRight(nativeScore.staves().get(0).get(0).events().get(0))
+                - .5 - .3) < .001 && g.y() == a.y() - .25), "native rest dot");
+    }
+
+    private static void dotAppearance() throws Exception {
+        String style = "<dotNoteDistance>1</dotNoteDistance><dotDotDistance>1.2</dotDotDistance><dotMag>1.5</dotMag>";
+        String xml = """
+                <museScore version="4.7"><Score><Style>%s</Style><Staff id="1"><Measure><voice>
+                  <Chord><durationType>quarter</durationType><dots>2</dots><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                  <Rest><durationType>quarter</durationType><dots>2</dots></Rest>
+                  <Chord><small>1</small><durationType>quarter</durationType><dots>2</dots>
+                    <Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (boolean custom : new boolean[]{false, true}) {
+            var root = Xml.parse(new ByteArrayInputStream(xml.formatted(custom ? style : "").getBytes(StandardCharsets.UTF_8)));
+            var score = MuseScore.read(root, null);
+            var scene = Layout.engrave(score, 120);
+            var dots = scene.ink().stream().filter(op -> op instanceof Scene.Glyph glyph && glyph.code() == 0xe1e7)
+                    .map(Scene.Glyph.class::cast).sorted(java.util.Comparator.comparingDouble(Scene.Glyph::x)).toList();
+            check(dots.size() == 6, "two dots per native attack");
+            var events = score.staves().get(0).get(0).events();
+            for (int i = 0; i < events.size(); i++) {
+                var event = events.get(i);
+                var anchor = scene.anchors().get(i);
+                var a = dots.get(2 * i);
+                var b = dots.get(2 * i + 1);
+                double scale = event.headScale();
+                double radius = event.step() == null ? DotStyle.restRight(event) : event.inkHeadRadius();
+                check(Math.abs(a.x() - anchor.headX() - (radius + (custom ? 1 : .5)) * scale) < .001,
+                        "native authored dot distance from glyph edge");
+                check(Math.abs(b.x() - a.x() - (custom ? 1.2 : .65) * scale) < .001, "dot-to-dot distance follows cue scale");
+                check(Math.abs(a.scale() - (custom ? 1.5 : 1) * scale) < .001, "authored dot magnification");
+            }
+        }
     }
 
     private static void verticalSpace() throws Exception {

@@ -72,7 +72,7 @@ final class CrossSlurs {
                 }
             }
         }
-        local = staves.stream().map(bars -> new Curves(bars, staves, routed, score.systemLayout())).toList();
+        local = staves.stream().map(bars -> new Curves(bars, staves, routed, score.systemLayout())).collect(JavaCompat.immutableList());
     }
 
     private void pair(List<Tip> starts, Tip to) {

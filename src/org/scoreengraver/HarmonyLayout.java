@@ -37,7 +37,7 @@ final class HarmonyLayout {
     static String nativeQuality(String root, String name) {
         if (name.indexOf('b') < 0 && name.indexOf('#') < 0) return name;
         if (root.isEmpty() || !CHORD.matcher(root + name).matches()) return name;
-        return DEGREE_SIGN.matcher(name).replaceAll(m -> m.group().replace('b', '♭').replace('#', '♯'));
+        return JavaCompat.replaceAll(DEGREE_SIGN.matcher(name), m -> m.group().replace('b', '♭').replace('#', '♯'));
     }
 
     static final double ROOT_SIZE = 2.15;

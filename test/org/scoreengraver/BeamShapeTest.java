@@ -17,9 +17,14 @@ final class BeamShapeTest {
     }
 
     private static Scene nativeGroup(String shape) throws Exception {
+        return nativeGroup("", "", shape);
+    }
+
+    private static Scene nativeGroup(String version, String style, String shape) throws Exception {
         String chord = "<Chord><BeamMode>mid</BeamMode><durationType>32nd</durationType>"
                 + "<Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
-        String xml = "<museScore><Score><Staff id='1'><Measure><voice><Beam>" + shape + "</Beam>"
+        String xml = "<museScore version='" + version + "'><Score><Style>" + style + "</Style>"
+                + "<Staff id='1'><Measure><voice><Beam>" + shape + "</Beam>"
                 + chord.replace(">mid<", ">begin<").replace(">64<", ">72<").replace(">18<", ">14<")
                 + chord.repeat(7) + "</voice></Measure></Staff></Score></museScore>";
         var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
@@ -69,7 +74,128 @@ final class BeamShapeTest {
         close(right.endY() - primary.yAt(right.endX()), start, "Final fan gap");
     }
 
+    private static void authoredDimensions() throws Exception {
+        var normal = strips(nativeGroup("4.7", "", "<StemDirection>up</StemDirection>"));
+        close(normal.get(0).thickness(), .5, "native normal width");
+        close(normal.get(1).y() - normal.get(0).y(), .75, "native normal beam spacing");
+        var custom = nativeGroup("4.7", "<beamWidth>.8</beamWidth><useWideBeams>1</useWideBeams><beamNoSlope>1</beamNoSlope>",
+                "<StemDirection>up</StemDirection>");
+        var beams = strips(custom);
+        close(beams.size(), 3, "native authored depth");
+        var primary = beams.get(0);
+        for (int i = 0; i < beams.size(); i++) {
+            close(beams.get(i).thickness(), .8, "native authored width");
+            close(beams.get(i).y(), beams.get(i).endY(), "flat authored beams");
+            close(beams.get(i).y() - primary.y(), i, "native wide spacing");
+        }
+        for (var op : custom.ink()) if (op instanceof Line stem && stem.stem())
+            close(stem.endY(), primary.yAt(stem.x()) + .4, "native stem ends at primary centre");
+
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>16th</type><beam number='1'>%s</beam><beam number='2'>%s</beam></note>";
+        String xml = "<score-partwise><defaults><appearance><line-width type='beam'>8</line-width>"
+                + "</appearance></defaults><part-list><score-part id='P1'><part-name>Piano</part-name></score-part>"
+                + "</part-list><part id='P1'><measure><attributes><divisions>4</divisions></attributes>"
+                + note.formatted("begin", "begin") + note.formatted("end", "end")
+                + "</measure></part></score-partwise>";
+        var root = Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var xmlScene = Layout.engrave(MusicXml.read(root), 125);
+        var xmlBeams = strips(xmlScene);
+        close(xmlBeams.size(), 2, "MusicXML beam levels");
+        for (var beam : xmlBeams) close(Math.abs(beam.thickness()), .8, "MusicXML line-width in tenths");
+        for (var op : xmlScene.ink()) if (op instanceof Line stem && stem.stem()) {
+            var first = xmlBeams.get(0);
+            close(stem.endY(), first.yAt(stem.x()) + first.thickness() / 2, "MusicXML authored beam stem centre");
+        }
+    }
+
+    private static Scene nativeRhythm(String style, boolean cue, String... durations) throws Exception {
+        StringBuilder xml = new StringBuilder("<museScore version='4.7'><Score><Style>" + style
+                + "</Style><Staff id='1'><Measure><voice>");
+        for (int i = 0; i < durations.length; i++) {
+            xml.append("<Chord><durationType>").append(durations[i]).append("</durationType>");
+            xml.append(i == 0 ? "<BeamMode>begin</BeamMode>" : "<BeamMode>mid</BeamMode>");
+            if (cue) xml.append("<small>1</small>");
+            xml.append("<StemDirection>up</StemDirection><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>");
+        }
+        xml.append("</voice></Measure></Staff></Score></museScore>");
+        var root = Xml.parse(new ByteArrayInputStream(xml.toString().getBytes(StandardCharsets.UTF_8)));
+        return Layout.engrave(MuseScore.read(root, null), 125);
+    }
+
+    private static List<Line> stems(Scene scene) {
+        return scene.ink().stream().filter(op -> op instanceof Line s && s.stem()).map(Line.class::cast)
+                .sorted(java.util.Comparator.comparingDouble(Line::x)).toList();
+    }
+
+    private static void authoredHooks() throws Exception {
+        for (double length : new double[]{.7, 1.1, 2.2}) {
+            for (boolean cue : new boolean[]{false, true}) {
+                var scene = nativeRhythm("<beamMinLen>" + length + "</beamMinLen>", cue, "16th", "eighth", "16th");
+                var beams = strips(scene);
+                close(beams.size(), 3, "primary and two beamlets");
+                var stems = stems(scene);
+                close(Math.abs(beams.get(1).endX() - beams.get(1).x()), length * (cue ? .7 : 1), "forward beamlet length");
+                close(Math.abs(beams.get(2).endX() - beams.get(2).x()), length * (cue ? .7 : 1), "backward beamlet length");
+                if (beams.get(1).endX() >= stems.get(1).x() - stems.get(1).thickness() / 2
+                        || beams.get(2).endX() <= stems.get(1).x() + stems.get(1).thickness() / 2)
+                    throw new AssertionError("The authored beamlet reaches the next stem");
+            }
+        }
+        var normal = strips(nativeRhythm("", false, "16th", "eighth", "16th"));
+        close(Math.abs(normal.get(1).endX() - normal.get(1).x()), 1.1, "default native beamlet length");
+        var ordinary = nativeRhythm("", false, "16th", "16th", "16th");
+        var authored = nativeRhythm("<beamMinLen>2.2</beamMinLen>", false, "16th", "16th", "16th");
+        if (!stems(ordinary).equals(stems(authored)))
+            throw new AssertionError("A long-hook setting must not change spacing when the beam has no hook");
+    }
+
+    private static void frenchStyle() throws Exception {
+        String french = "<frenchStyleBeams>1</frenchStyleBeams>";
+        var uniform = nativeRhythm(french, false, "32nd", "32nd", "32nd", "32nd");
+        var beams = strips(uniform);
+        var stems = stems(uniform);
+        close(beams.size(), 3, "three French beam levels");
+        for (int i = 0; i < stems.size(); i++) {
+            var stem = stems.get(i);
+            var beam = beams.get(i > 0 && i + 1 < stems.size() ? 2 : 0);
+            close(stem.endY(), beam.yAt(stem.x()) + beam.thickness() / 2,
+                    "French inner stem vs outside stems");
+        }
+        var isolated = nativeRhythm(french, false, "16th", "16th", "eighth", "16th", "16th", "eighth");
+        var primary = strips(isolated).get(0);
+        for (Line stem : stems(isolated))
+            close(stem.endY(), primary.yAt(stem.x()) + primary.thickness() / 2,
+                    "Boundary of a secondary beam retains primary connection");
+        String cross = "<museScore version='4.0'><Score><Style>" + french + "</Style><Staff id='1'><Measure><voice>";
+        int[] pitches = {48, 52, 60, 64};
+        for (int i = 0; i < pitches.length; i++) cross += "<Chord>" + (i < 2 ? "<staffMove>1</staffMove>" : "")
+                + "<BeamMode>" + (i == 0 ? "begin" : "mid") + "</BeamMode><durationType>16th</durationType>"
+                + "<Note><pitch>" + pitches[i] + "</pitch><tpc>" + (i % 2 == 0 ? 14 : 18) + "</tpc></Note></Chord>";
+        cross += "</voice></Measure></Staff><Staff id='2'><Measure><voice><Clef><concertClefType>F</concertClefType>"
+                + "</Clef></voice></Measure></Staff></Score></museScore>";
+        var root = Xml.parse(new ByteArrayInputStream(cross.getBytes(StandardCharsets.UTF_8)));
+        var crossScene = Layout.engrave(MuseScore.read(root, null), 96);
+        var crossBeams = strips(crossScene);
+        var crossStems = stems(crossScene);
+        close(crossBeams.size(), 2, "French cross-staff beams");
+        close(crossStems.size(), 4, "French cross-staff stems");
+        for (int i = 0; i < crossStems.size(); i++) {
+            var stem = crossStems.get(i);
+            var a = crossBeams.get(0);
+            var b = crossBeams.get(1);
+            double first = a.yAt(stem.x()) + a.thickness() / 2;
+            double second = b.yAt(stem.x()) + b.thickness() / 2;
+            double near = Math.abs(stem.y() - first) < Math.abs(stem.y() - second) ? first : second;
+            double far = near == first ? second : first;
+            close(stem.endY(), i == 0 || i == 3 ? far : near, "French cross-staff interior and exterior tips");
+        }
+    }
+
     static void run() throws Exception {
+        authoredHooks();
+        frenchStyle();
+        authoredDimensions();
         authoredColors();
         changingFan("accel", "rit", 0, .78);
         changingFan("rit", "accel", .78, 0);

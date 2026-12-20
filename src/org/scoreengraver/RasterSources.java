@@ -72,14 +72,14 @@ final class RasterSources {
                 return null;
             String name = uri.getPath();
             if (name == null || name.startsWith("/") || name.indexOf('\\') >= 0) return null;
-            Path path = Path.of(name).normalize();
+            Path path = java.nio.file.Paths.get(name).normalize();
             if (path.isAbsolute() || path.startsWith("..")) return null;
             return path.toString().replace('\\', '/');
         } catch (IllegalArgumentException invalid) { return null; }
     }
 
     private static RasterAsset asset(InputStream input) throws IOException {
-        byte[] bytes = input.readNBytes(RasterAsset.MAX_BYTES + 1);
+        byte[] bytes = JavaCompat.readAtMost(input, RasterAsset.MAX_BYTES + 1);
         if (bytes.length > RasterAsset.MAX_BYTES) return null;
         return RasterAsset.read(bytes);
     }

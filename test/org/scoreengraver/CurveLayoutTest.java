@@ -14,6 +14,7 @@ final class CurveLayoutTest {
         manualPlacement();
         tieClearance();
         slurClearance();
+        phraseHeight();
         tallHeadClearance();
     }
 
@@ -303,6 +304,20 @@ final class CurveLayoutTest {
         var shortLine = new Curves.SystemLine(0, 11.5, 0, List.of(from), List.of());
         var tip = TieFit.fit(shortLine, bar, from, null, 4.5, 1, false);
         check(tip.yAt(.5) < tip.y() && Math.abs(tip.yAt(.5) - 4) >= .15, "short tie clear of staff line");
+    }
+
+    private static void phraseHeight() {
+        for (int side : new int[]{1, -1}) {
+            var shortSystem = new Curves.SystemLine(0, 8, 0, List.of(), List.of());
+            var longSystem = new Curves.SystemLine(0, 100, 0, List.of(), List.of());
+            var shortArc = SlurFit.fit(shortSystem, null, null, side, false, false);
+            var longArc = SlurFit.fit(longSystem, null, null, side, false, false);
+            double shortRise = Math.abs(shortArc.yAt(.5) - shortArc.y());
+            double longRise = Math.abs(longArc.yAt(.5) - longArc.y());
+            check(shortRise < 1.1 && longRise > 3.7 && longRise < 3.95,
+                    "full-system phrase gains a broader arch while a short slur stays compact");
+            check(longArc.y() == longArc.endY(), "phrase height preserves level continuation tips");
+        }
     }
 
     private static void slurClearance() throws Exception {
