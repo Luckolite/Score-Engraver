@@ -1318,6 +1318,7 @@ public final class Regression {
         xmlCurveCoordinates();
         staffSizes();
         turnWindows();
+        MeasureRepeatTest.run();
         phraseBreaks();
         keepMeasures();
         letRing();
@@ -1763,16 +1764,18 @@ public final class Regression {
                 .map(Scene.Glyph.class::cast).map(Scene.Glyph::code).filter(c -> c >= 0xe080 && c <= 0xe08f).toList();
         check(glyphs.equals(java.util.List.of(0xe08a, 0xe08b, 0xe083, 0xe08d, 0xe082, 0xe088,
                 0xe082, 0xe08d, 0xe083, 0xe088)), "symbolic and additive meter glyphs");
-        String nativeTime = "<TimeSig><subtype>%d</subtype><sigN>%d</sigN><sigD>%d</sigD><textN>%s</textN></TimeSig>";
-        String[] cases = {nativeTime.formatted(1, 4, 4, ""), nativeTime.formatted(2, 2, 2, ""),
-                nativeTime.formatted(0, 5, 8, "3+2"), nativeTime.formatted(0, 5, 8, "2+3"),
-                nativeTime.formatted(0, 5, 8, "2+2")};
+        String nativeTime = "<TimeSig><subtype>%d</subtype><sigN>%d</sigN><sigD>%d</sigD>"
+                + "<textN>%s</textN><textD>%s</textD></TimeSig>";
+        String[] cases = {nativeTime.formatted(1, 4, 4, "", ""), nativeTime.formatted(2, 2, 2, "", ""),
+                nativeTime.formatted(0, 5, 8, "3+2", "8"), nativeTime.formatted(0, 5, 8, "2+3", "8"),
+                nativeTime.formatted(0, 5, 8, "2++2", "")};
         for (int i = 0; i < cases.length; i++) {
             var root = Xml.parse(new ByteArrayInputStream(cases[i].getBytes(StandardCharsets.UTF_8)));
             var actual = MeterReader.nativeScore(root, new Meter(4, 4));
             check(actual.equals(i < bars.size() ? bars.get(i).opening().meter() : new Meter(5, 8)),
                     "native meter form and custom label fallback");
         }
+        MeterLabelTest.run();
     }
 
     private static void compositeMeter() throws Exception {

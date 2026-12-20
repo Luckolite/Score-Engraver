@@ -155,7 +155,7 @@ public final class Layout {
         var widths = new TreeMap<Time, Double>();
         Map<Column, Double> pauses = null;
         var prefix = Signatures.Boundary.at(score, bar, false);
-        double stretch = 1, jumpWidth = 0, minimumScale = 0;
+        double stretch = 1, minimumWidth = 0, minimumScale = 0;
         Break before = Break.AUTO;
         Time duration = Time.ZERO;
         for (int staff = 0; staff < score.staves().size(); staff++) {
@@ -170,7 +170,7 @@ public final class Layout {
             }
             // Chord boxes share the same centered spacing constraints as syllables.
             for (Direction d : measure.directions()) {
-                if (d.mark() == Mark.JUMP) jumpWidth = Math.max(jumpWidth, (Navigation.width(d) + .6) * size);
+                if (d.mark() == Mark.JUMP) minimumWidth = Math.max(minimumWidth, (Navigation.width(d) + .6) * size);
                 if (d.mark() == Mark.BREATH) {
                     if (pauses == null) pauses = new TreeMap<>();
                     // The widest simultaneous mark reserves space once across the ensemble.
@@ -180,6 +180,15 @@ public final class Layout {
                 Column column = new Column(d.time(), 0);
                 columns.putIfAbsent(column, 0.0);
                 underlay.diagram(column, staff, d, size);
+            }
+            if (measure.repeat() != null) {
+                minimumWidth = Math.max(minimumWidth, 4.5 * size);
+                if (measure.repeat().offset() > 0) before = before.combine(Break.KEEP);
+                plans.add(List.of());
+                Time length = measure.opening().meter().duration();
+                if (length.compareTo(duration) > 0) duration = length;
+                columns.putIfAbsent(new Column(Time.ZERO, 0), 0.0);
+                continue;
             }
             var chords = Chord.plan(measure, upFlags);
             plans.add(chords);
@@ -306,9 +315,9 @@ public final class Layout {
         Space width = new Space(fixed + BAR_PADDING, rhythmic + Math.max(minimumTail, tail * stretch), reserve + minimumTail);
         int count = rests.count(bar);
         if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
-        // A short final bar must still hold its closing instruction.
-        if (jumpWidth > width.fixed + width.reserve)
-            width = new Space(jumpWidth - width.reserve, width.rhythmic, width.reserve);
+        // Short bars must still hold their repeat symbol or closing instruction.
+        if (minimumWidth > width.fixed + width.reserve)
+            width = new Space(minimumWidth - width.reserve, width.rhythmic, width.reserve);
         return new Grid(offsets, plans, changes, pauseInsets, prefix, width, duration, before,
                 underlay.build(offsets, width), minimumScale);
     }
@@ -539,11 +548,16 @@ public final class Layout {
                          int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets,
                          Barlines barlines, Curves curves, double factor) {
         int noteStart = anchors.size();
-        new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor).draw(bar, grid.chords.get(staff),
-                (origin + span / 2) / factor,
-                event -> (origin + grid.offsets.get(new Column(event)).at(scale)) / factor);
+        if (bar.repeat() != null) {
+            MeasureRepeats.draw(ink, anchors, bar, staff, i, top, origin / factor, span / factor,
+                    barlines.center(i + 1, false) / factor);
+        } else {
+            new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor).draw(bar, grid.chords.get(staff),
+                    (origin + span / 2) / factor,
+                    event -> (origin + grid.offsets.get(new Column(event)).at(scale)) / factor);
+        }
         var notes = anchors.subList(noteStart, anchors.size());
-        lyrics.measure(bar, notes, grid.duration);
+        if (bar.repeat() == null) lyrics.measure(bar, notes, grid.duration);
         for (Direction d : bar.directions()) {
             double at = (origin + grid.position(d.time(), scale, span)) / factor;
             if (d.mark() == Mark.OCTAVE_END && d.time().equals(Time.ZERO)) {

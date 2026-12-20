@@ -251,7 +251,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public enum MeterSymbol { NUMERIC, COMMON, CUT, SINGLE_NUMBER, NOTE, DOTTED_NOTE }
     public enum MeterSeparator { NONE, HORIZONTAL, DIAGONAL, VERTICAL, ADJACENT }
 
-    public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts, MeterSeparator separator) {
+    public record Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
+                        MeterSeparator separator, MeterLabel label) {
+        public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts,
+                     MeterSeparator separator) {
+            this(beats, unit, symbol, groups, parts, separator, null);
+        }
         public Meter(int beats, int unit, MeterSymbol symbol, List<Integer> groups, List<MeterPart> parts) {
             this(beats, unit, symbol, groups, parts, MeterSeparator.NONE);
         }
@@ -265,6 +270,9 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public Meter {
             if (beats < 1 || unit < 1) throw new IllegalArgumentException("Invalid meter");
             java.util.Objects.requireNonNull(separator);
+            if (label != null && (!parts.isEmpty() || separator != MeterSeparator.NONE
+                    || symbol != (label.lower().isEmpty() ? MeterSymbol.SINGLE_NUMBER : MeterSymbol.NUMERIC)))
+                throw new IllegalArgumentException("Incompatible meter label");
             if (symbol == null || symbol == MeterSymbol.COMMON && (beats != 4 || unit != 4)
                     || symbol == MeterSymbol.CUT && (beats != 2 || unit != 2))
                 throw new IllegalArgumentException("Meter symbol disagrees with its fraction");
@@ -349,9 +357,22 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         static final Courtesy ALL = new Courtesy(true, true, true);
     }
 
+    /** Position within a printed measure repeat, counted from zero. */
+    public record MeasureRepeat(int length, int offset) {
+        public MeasureRepeat {
+            if ((length != 1 && length != 2 && length != 4) || offset < 0 || offset >= length)
+                throw new IllegalArgumentException("Invalid measure repeat");
+        }
+    }
+
     public record Bar(NavigableMap<Time, Signature> signatures, Break before,
                       int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
-                      double stretch, Courtesy courtesy) {
+                      double stretch, Courtesy courtesy, MeasureRepeat repeat) {
+        public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
+                   List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
+                   double stretch, Courtesy courtesy) {
+            this(signatures, before, tabLines, events, directions, tuplets, lines, stretch, courtesy, null);
+        }
         public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
                    List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines, double stretch) {
             this(signatures, before, tabLines, events, directions, tuplets, lines, stretch, Courtesy.ALL);
@@ -376,7 +397,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, signatures);
         }
         Bar withDirections(List<Direction> marks) {
-            return new Bar(signatures, before, tabLines, events, marks, tuplets, lines, stretch, courtesy);
+            return new Bar(signatures, before, tabLines, events, marks, tuplets, lines, stretch, courtesy, repeat);
         }
         public Signature at(Time time) { return signatures.floorEntry(time).getValue(); }
         public Signature opening() { return signatures.firstEntry().getValue(); }

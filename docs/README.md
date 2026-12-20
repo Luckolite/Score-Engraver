@@ -273,6 +273,9 @@ and `Svg.render(scene, font)`.
   endings. Barlines draws paired rules, repeat dots and ending fragments across
   systems and page turns. These symbols describe the printed score. Playback
   anchors follow written order without expanding repeats.
+* MeasureRepeats draws staff-specific one-, two- and four-bar signs in MusicXML
+  and native scores. Complete groups retain their source events. A rest under
+  a repeat sign does not count as silence for page turns.
 * Metronome reads MusicXML beat units from breve through 1024th, including
   multiple dots, parentheses and beat-to-beat equations. MuseScore tempo
   and staff text use the same note symbols. Both renderers switch fonts
@@ -322,8 +325,9 @@ and `Svg.render(scene, font)`.
   spacing, with automatic beams following the component beats.
   [Composite meter example](../examples/composite-meter.musicxml) renders
   2/4 + 3/8 and 3/8 + 2/4. MuseScore 4.7.5 imported only the
-  final fraction of each signature. Arbitrary native replacement text
-  remains unsupported. MusicXML single-number, note and dotted-note
+  final fraction of each signature. Native meter labels can use numeric rows,
+  addition, multiplication, parentheses, common fractions and common or cut time.
+  Unsupported text falls back to the stored meter. MusicXML single-number, note and dotted-note
   symbols and all five fraction separators are shown in the
   [meter display example](../examples/meter-display.musicxml). These
   presentation settings leave the metrical fraction and event timing intact.

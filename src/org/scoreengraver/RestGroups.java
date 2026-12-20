@@ -64,7 +64,7 @@ final class RestGroups {
     private static boolean eligible(List<List<Bar>> staves, int i, boolean automatic) {
         for (var staff : staves) {
             Bar bar = staff.get(i);
-            if (bar.tab() || !bar.tuplets().isEmpty() || bar.signatures().size() != 1) return false;
+            if (bar.repeat() != null || bar.tab() || !bar.tuplets().isEmpty() || bar.signatures().size() != 1) return false;
             for (Direction d : bar.directions())
                 if (!d.time().equals(Time.ZERO) || d.eventIndex() >= 0 || Fermata.isHold(d.mark())
                         || d.mark() == Mark.JUMP) return false;

@@ -125,8 +125,10 @@ public final class MusicXml {
             if (group.size() > 1) octaves.apply(group.stream().map(s -> s.bars).toList());
             form.musicXml(part);
             groups.part(part, result.size(), group.size());
-            for (Staff staff : group) {
+            for (int index = 0; index < group.size(); index++) {
+                Staff staff = group.get(index);
                 staff.tuplets.finishPart(staff.bars);
+                MeasureRepeats.musicXml(measures, staff.bars, index + 1);
                 result.add(staff.bars);
             }
         }

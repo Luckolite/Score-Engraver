@@ -53,22 +53,41 @@ final class MeterReader {
     static Meter nativeScore(Element time, Meter prior) {
         int beats = number(time, "sigN", prior.beats());
         int unit = number(time, "sigD", prior.unit());
-        String numerator = text(time, "textN"), denominator = text(time, "textD");
-        // MuseScore saves a single-number signature as a custom numerator
-        // without a denominator. Keep the stored meter for rhythmic layout.
-        if (numerator.equals(Integer.toString(beats)) && denominator.isEmpty())
-            return new Meter(beats, unit, MeterSymbol.SINGLE_NUMBER, List.of());
-        // Native labels are free text. Only use a grouping if it describes the actual bar.
-        if (numerator.contains("+") && (denominator.isEmpty() || denominator.equals(Integer.toString(unit)))) {
+        String upper = row(time, "textN"), lower = row(time, "textD");
+        if (upper.isEmpty() && lower.isEmpty()) return simple(beats, unit, text(time, "subtype"));
+        String count = Integer.toString(beats), base = Integer.toString(unit);
+        if (upper.isEmpty()) upper = count;
+        MeterSymbol form = lower.isEmpty() ? MeterSymbol.SINGLE_NUMBER : MeterSymbol.NUMERIC;
+        boolean compatible = lower.isEmpty() || lower.equals(base);
+        if (upper.equals(count) && compatible) return new Meter(beats, unit, form, List.of());
+
+        // A display can change either row independently. Only a compatible
+        // additive numerator can also define the automatic beam groups.
+        MeterLabel label;
+        try {
+            label = new MeterLabel(upper, lower);
+        } catch (IllegalArgumentException ignored) {
+            return simple(beats, unit, text(time, "subtype"));
+        }
+        List<Integer> pulses = List.of();
+        if (compatible && upper.contains("+")) {
             try {
-                var groups = groups(numerator);
-                if (groups.stream().mapToLong(Integer::longValue).sum() == beats)
-                    return new Meter(beats, unit, MeterSymbol.NUMERIC, groups);
+                var values = groups(upper);
+                if (values.stream().mapToLong(Integer::longValue).sum() == beats) {
+                    if (!upper.startsWith("0") && !upper.contains("+0"))
+                        return new Meter(beats, unit, form, values);
+                    pulses = values;
+                }
             } catch (NumberFormatException ignored) {
-                // Fall back to the stored time signature.
+                // A more complex expression can still be printed.
             }
         }
-        return simple(beats, unit, text(time, "subtype"));
+        return new Meter(beats, unit, form, pulses, List.of(), MeterSeparator.NONE, label);
+    }
+
+    private static String row(Element time, String name) {
+        String row = text(time, name);
+        return row.isEmpty() ? row : row.replaceAll("\\s+", "").replace('x', '×').replace('*', '×');
     }
 
     private static int gcd(int a, int b) {

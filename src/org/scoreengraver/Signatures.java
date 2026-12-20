@@ -121,16 +121,25 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private double meterWidth() {
         if (!meter()) return 0;
         Meter value = current.meter();
-        if (value.symbol() == MeterSymbol.COMMON || value.symbol() == MeterSymbol.CUT) return 1.4 + advance('4');
-        String upper = numerator(value.beats(), value.groups());
+        if (value.symbol() == MeterSymbol.COMMON || value.symbol() == MeterSymbol.CUT) return 1.4 + advance("4");
+        String upper = numerator(value);
         if (value.symbol() == MeterSymbol.SINGLE_NUMBER) return 1.4 + advance(upper);
         if (value.symbol() == MeterSymbol.NOTE || value.symbol() == MeterSymbol.DOTTED_NOTE)
             return 1.4 + Math.max(advance(noteNumerator(value)), 1.8);
         if (value.parts().isEmpty())
-            return 1.4 + fractionWidth(upper, value.unit(), value.separator());
+            return 1.4 + fractionWidth(upper, denominator(value), value.separator());
         double width = 1.4 + (value.parts().size() - 1) * (advance('+') + .6);
-        for (MeterPart part : value.parts()) width += fractionWidth(numerator(0, part.groups()), part.unit(), value.separator());
+        for (MeterPart part : value.parts())
+            width += fractionWidth(numerator(0, part.groups()), Integer.toString(part.unit()), value.separator());
         return width;
+    }
+
+    private static String numerator(Meter value) {
+        return value.label() == null ? numerator(value.beats(), value.groups()) : value.label().upper();
+    }
+
+    private static String denominator(Meter value) {
+        return value.label() == null ? Integer.toString(value.unit()) : value.label().lower();
     }
 
     private static String numerator(int beats, List<Integer> groups) {
@@ -184,7 +193,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         }
         x += .6;
         if (value.symbol() == MeterSymbol.SINGLE_NUMBER) {
-            String upper = numerator(value.beats(), value.groups());
+            String upper = numerator(value);
             number(ink, upper, x + advance(upper) / 2, middle);
             return;
         }
@@ -193,7 +202,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             return;
         }
         if (value.parts().isEmpty()) {
-            fraction(ink, numerator(value.beats(), value.groups()), value.unit(), value.separator(), x, middle);
+            fraction(ink, numerator(value), denominator(value), value.separator(), x, middle);
             return;
         }
         for (int i = 0; i < value.parts().size(); i++) {
@@ -203,8 +212,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             }
             MeterPart part = value.parts().get(i);
             String upper = numerator(0, part.groups());
-            fraction(ink, upper, part.unit(), value.separator(), x, middle);
-            x += fractionWidth(upper, part.unit(), value.separator());
+            String lower = Integer.toString(part.unit());
+            fraction(ink, upper, lower, value.separator(), x, middle);
+            x += fractionWidth(upper, lower, value.separator());
         }
     }
 
@@ -229,8 +239,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (dotted) ink.add(new Glyph(0xecb7, left + width + .18, y, .85));
     }
 
-    private static double fractionWidth(String upper, int unit, MeterSeparator separator) {
-        double a = advance(upper), b = advance(Integer.toString(unit));
+    private static double fractionWidth(String upper, String lower, MeterSeparator separator) {
+        double a = advance(upper), b = advance(lower);
         return switch (separator) {
             case NONE, HORIZONTAL -> Math.max(a, b);
             case ADJACENT -> a + b + .3;
@@ -238,10 +248,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         };
     }
 
-    private static void fraction(List<Ink> ink, String upper, int unit, MeterSeparator separator,
+    private static void fraction(List<Ink> ink, String upper, String lower, MeterSeparator separator,
                                  double x, double middle) {
-        String lower = Integer.toString(unit);
-        double width = fractionWidth(upper, unit, separator);
+        double width = fractionWidth(upper, lower, separator);
         if (separator == MeterSeparator.NONE || separator == MeterSeparator.HORIZONTAL) {
             double shift = separator == MeterSeparator.HORIZONTAL ? 1.15 : 1;
             number(ink, upper, x + width / 2, middle - shift);
@@ -270,9 +279,26 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return 4 - step * .5;
     }
 
-    private static double advance(char c) { return c == '+' ? 1.25 : 1.65; }
+    // Rounded Bravura advances in staff spaces keep adjacent digits clear.
+    private static double advance(char c) {
+        return switch (c) {
+            case '0', '4' -> 1.88;
+            case '1' -> 1.34;
+            case '2' -> 1.78;
+            case '3' -> 1.68;
+            case '5' -> 1.61;
+            case '6', '8', '9' -> 1.74;
+            case '7' -> 1.76;
+            case '+' -> 1.25;
+            case '(', ')' -> .55;
+            case '×' -> 1.75;
+            case '¼', '½', '¾', '⅓', '⅔' -> 1.8;
+            default -> 1.65;
+        };
+    }
 
     private static double advance(String label) {
+        if (label.length() == 1) return 1.65;
         double width = 0;
         for (int i = 0; i < label.length(); i++) width += advance(label.charAt(i));
         return width;
@@ -282,7 +308,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         double x = center - advance(label) / 2;
         for (int i = 0; i < label.length(); i++) {
             char c = label.charAt(i);
-            ink.add(new Glyph(c == '+' ? 0xe08d : 0xe080 + c - '0', x, y, 1));
+            ink.add(new Glyph(MeterLabel.glyph(c), x, y, 1));
             x += advance(c);
         }
     }

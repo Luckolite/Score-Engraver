@@ -38,7 +38,7 @@ See the [license and notice requirements](LICENSE). The font you supply has its 
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
 - **Playing technique** — Show fingerings, bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
 - **Multi-measure rests** — Draw a counted rest while retaining playback positions for each silent bar.
-- **Repeats and endings** — Draw repeat signs and numbered endings across line and page breaks. Place [segno, coda and return instructions](examples/navigation.musicxml) at their barlines.
+- **Repeats and endings** — Draw one-, two- and four-bar repeat signs and numbered endings across line and page breaks. Place [segno, coda and return instructions](examples/navigation.musicxml) at their barlines.
 
 </details>
 

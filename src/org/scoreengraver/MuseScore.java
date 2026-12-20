@@ -109,6 +109,7 @@ final class MuseScore {
                 bars.add(state.bar(measure));
             }
             state.tuplets.checkClosed();
+            MeasureRepeats.nativeStaff(staff, bars);
             staves.add(bars);
         }
         moves.apply(staves);
@@ -222,12 +223,13 @@ final class MuseScore {
                     }
                     case "Tuplet" -> tuplets.begin(item, cursor, id);
                     case "endTuplet" -> tuplets.end(cursor, id);
-                    case "Chord", "Rest" -> {
+                    case "Chord", "Rest", "MeasureRepeat", "RepeatMeasure" -> {
                         boolean grace = children(item, null).stream().map(Element::getTagName)
                                 .anyMatch(n -> n.startsWith("grace") || n.equals("acciaccatura")
                                         || n.equals("appoggiatura"));
                         graceIndex = grace ? graceIndex + 1 : 0;
                         String type = text(item, "durationType");
+                        if (type.isEmpty() && item.getTagName().contains("Repeat")) type = "measure";
                         int value = Durations.value(type);
                         int dots = number(item, "dots", 0);
                         if (dots < 0 || dots > 4) throw new SAXException("Invalid dots");
@@ -256,7 +258,7 @@ final class MuseScore {
                         String voice = has(item, "track")
                                 ? Integer.toString(number(item, "track", 0) % 4 + 1) : id;
                         int direction = direction(text(item, "StemDirection"));
-                        if (item.getTagName().equals("Rest")) {
+                        if (!item.getTagName().equals("Chord")) {
                             Placement placed = notePlacement(item, Placement.DEFAULT, dots);
                             Style rest = placed == Placement.DEFAULT ? Style.DEFAULT
                                     : new Style(BeamMode.AUTO, false, List.of(), null, List.of(), null,

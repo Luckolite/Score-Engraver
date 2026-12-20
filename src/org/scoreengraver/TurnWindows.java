@@ -20,6 +20,11 @@ final class TurnWindows {
         for (int bar = 0; bar < count; bar++) {
             double first = Double.POSITIVE_INFINITY, last = 0, length = 0;
             for (var staff : score.staves()) {
+                // A rest placeholder under a repeat sign does not free the player's hands.
+                if (staff.get(bar).repeat() != null) {
+                    first = last = length = 0;
+                    break;
+                }
                 for (var event : staff.get(bar).events()) {
                     double onset = event.onset().quarters();
                     double end = onset + (event.grace() ? 0 : event.duration().quarters());
