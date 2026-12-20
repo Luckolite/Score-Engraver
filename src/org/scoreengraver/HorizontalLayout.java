@@ -140,6 +140,44 @@ final class HorizontalLayout {
             if (release == null || end.compareTo(release) < 0) release = end;
         }
 
+        /** Reserve visible marks and report whether a slide starts in this column. */
+        boolean reserveMarks(Event note, Chord chord, boolean tab, double size) {
+            boolean startsSlide = false;
+            if (!tab) for (String mark : note.marks()) {
+                var line = ChordLine.read(mark);
+                if (line == null) continue;
+                if (line.incoming()) reserveBefore(line.reserve(chord) * size);
+                else reserveAfter(line.reserve(chord) * size);
+            }
+            if (note.style().bend() != null)
+                reserveAfter((chord.after() + BendLayout.reserve(note, tab)) * size);
+            for (Endpoint endpoint : note.style().endpoints()) {
+                if (endpoint.kind() == CurveKind.LET_RING) {
+                    double extension = TieFit.RING_LENGTH + (chord.heads().size() > 1 ? .65 : 0);
+                    reserveAfter((chord.after() + extension) * size);
+                    continue;
+                }
+                if (endpoint.kind() == CurveKind.BEND) {
+                    if (endpoint.start()) reserveAfter((chord.after() + 1.65) * size);
+                    else if (note.onset().equals(Time.ZERO)) reserveBefore(1.5 * size);
+                    continue;
+                }
+                if (!endpoint.kind().connectsHeads()) continue;
+                if (!endpoint.start()) {
+                    if (note.onset().equals(Time.ZERO) && !note.grace())
+                        reserveBefore((chord.before() + 1.5) * size);
+                    continue;
+                }
+                startsSlide = true;
+                double extra = note.grace() ? 1.15 : 0;
+                if (endpoint.slide().wavy()) extra = Math.max(extra, 1);
+                String label = endpoint.slide().label();
+                if (!label.isBlank()) extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
+                if (extra > 0) reserveAfter((chord.after() + extra) * size);
+            }
+            return startsSlide;
+        }
+
         void reserveBefore(double width) { before = Math.max(before, width); }
         void reserveAfter(double width) { after = Math.max(after, width); }
     }
@@ -210,38 +248,7 @@ final class HorizontalLayout {
                     if (note.printedDots() > 0) metrics.dotted = true;
                     if (!note.visible()) continue;
                     if (note.style().roll() != null) rolled.add(column);
-                    if (!measure.tab()) for (String mark : note.marks()) {
-                        var line = ChordLine.read(mark);
-                        if (line == null) continue;
-                        if (line.incoming()) metrics.reserveBefore(line.reserve(chord) * size);
-                        else metrics.reserveAfter(line.reserve(chord) * size);
-                    }
-                    if (note.style().bend() != null)
-                        metrics.reserveAfter((chord.after() + BendLayout.reserve(note, measure.tab())) * size);
-                    for (Endpoint endpoint : note.style().endpoints()) {
-                        if (endpoint.kind() == CurveKind.LET_RING) {
-                            double extension = TieFit.RING_LENGTH + (chord.heads().size() > 1 ? .65 : 0);
-                            metrics.reserveAfter((chord.after() + extension) * size);
-                            continue;
-                        }
-                        if (endpoint.kind() == CurveKind.BEND) {
-                            if (endpoint.start()) metrics.reserveAfter((chord.after() + 1.65) * size);
-                            else if (note.onset().equals(Time.ZERO)) metrics.reserveBefore(1.5 * size);
-                            continue;
-                        }
-                        if (!endpoint.kind().connectsHeads()) continue;
-                        if (!endpoint.start()) {
-                            if (note.onset().equals(Time.ZERO) && !note.grace())
-                                metrics.reserveBefore((chord.before() + 1.5) * size);
-                            continue;
-                        }
-                        slides.add(column);
-                        double extra = note.grace() ? 1.15 : 0;
-                        if (endpoint.slide().wavy()) extra = Math.max(extra, 1);
-                        String label = endpoint.slide().label();
-                        if (!label.isBlank()) extra = Math.max(extra, Math.min(12, TextMetrics.ems(label) * 1.45));
-                        if (extra > 0) metrics.reserveAfter((chord.after() + extra) * size);
-                    }
+                    if (metrics.reserveMarks(note, chord, measure.tab(), size)) slides.add(column);
                 }
                 double extraBearing = (size - 1) * 1.1;
                 metrics.reserveBefore(chord.before() * size + extraBearing);
@@ -483,6 +490,7 @@ final class HorizontalLayout {
         return quarters <= .25 ? bearing : Math.max(bearing, .55 * gap);
     }
 
+    private static final double MIN_AUTO_SCALE = .83;
     private static final double MIN_WRITTEN_SCALE = .68;
     private static final double LEDGER_BIAS = 3;
     private static final double GRACE_GAP = 2.05;
@@ -577,7 +585,56 @@ final class HorizontalLayout {
         return new ClefSpace(end - 1, width, grid.width, edges);
     }
 
-    /** Minimize uneven density across a passage, respecting all written breaks. */
+    private record Opening(double width, double adjustment) {}
+
+    private Opening systemOpening(int first, Grid grid) {
+        double header = 0, preferred = 0, minimumHeader = 0;
+        for (int staff = 0; staff < score.staves().size(); staff++) {
+            var signature = Signatures.start(score, staff, first);
+            double factor = score.systemLayout().staffSize(staff, first);
+            double measured = signature.width() * factor;
+            header = Math.max(header, measured);
+            preferred = Math.max(preferred, measured + signature.openingSpace() * factor);
+            minimumHeader = Math.max(minimumHeader, measured - signature.openingInset() * factor);
+        }
+        var opening = grid.offsets;
+        // Let leading symbols use the open space beside the signatures.
+        // A repeat sign needs its own column before those symbols.
+        var openingNote = opening.firstEntry();
+        double lead = openingNote == null ? 0 : Math.max(0, openingNote.getValue().fixed - FIRST_ATTACK);
+        if (openingNote != null && openingNote.getKey().grace > 0) lead += GRACE_GAP;
+        if (Barlines.opening(score.form(), first) > 0) minimumHeader = header;
+        double adjustment = Math.max(minimumHeader, preferred - lead) - header;
+        return new Opening(header, adjustment);
+    }
+
+    private static double breakPenalty(double spare, boolean compact, boolean written, int first, int end,
+                                       Signatures.Boundary[] trailers, int[] crossings) {
+        double penalty = spare * spare * (spare < 0 ? 2 : 1);
+        // If the written line fits at its minimum, splitting it
+        // costs more than compressing even a long run of rests.
+        if (compact) penalty = Math.min(penalty, .95);
+        // Prefer opening a line with a new meter. A lone changed bar
+        // followed by another warning meter crowds the end of a line.
+        // Keep this preference weaker than adding a system.
+        if (written) return penalty;
+        if (end > first + 1 && trailers[end].time() > 0) {
+            // A meter boundary can absorb a little extra white space.
+            if (spare > 0) penalty *= .25;
+            penalty += trailers[end - 1].time() > 0 ? .1 : -.1;
+        }
+        // A slightly loose final line is preferable to a crowded ending.
+        if (end == trailers.length - 1) penalty *= spare > 0 ? .75 : 1.25;
+        // When two lines fit similarly, prefer the end of a phrase. Cap the
+        // cost so tied chords in a large ensemble cannot dominate spacing.
+        return penalty + .01 * Math.min(3, crossings[end]);
+    }
+
+    /**
+     * Work backwards so each candidate can include the best suffix starting at end.
+     * Minimize broken keeps first, then line count plus density and phrase penalties.
+     * Equal costs favor the later break. Interior bars of grouped rests have no plan.
+     */
     SystemPlan[] planSystems(List<Grid> grids, double width, int[] crossings) {
         int count = grids.size();
         var plans = new SystemPlan[count];
@@ -587,23 +644,8 @@ final class HorizontalLayout {
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
             if (rests.interior(first)) continue;
-            double header = 0, preferred = 0, minimumHeader = 0;
-            for (int staff = 0; staff < score.staves().size(); staff++) {
-                var signature = Signatures.start(score, staff, first);
-                double factor = score.systemLayout().staffSize(staff, first);
-                double measured = signature.width() * factor;
-                header = Math.max(header, measured);
-                preferred = Math.max(preferred, measured + signature.openingSpace() * factor);
-                minimumHeader = Math.max(minimumHeader, measured - signature.openingInset() * factor);
-            }
-            var opening = grids.get(first).offsets;
-            // Let leading symbols use the open space beside the signatures.
-            // A repeat sign needs its own column before those symbols.
-            var openingNote = opening.firstEntry();
-            double lead = openingNote == null ? 0 : Math.max(0, openingNote.getValue().fixed - FIRST_ATTACK);
-            if (openingNote != null && openingNote.getKey().grace > 0) lead += GRACE_GAP;
-            if (Barlines.opening(score.form(), first) > 0) minimumHeader = header;
-            double adjustment = Math.max(minimumHeader, preferred - lead) - header;
+            var opening = systemOpening(first, grids.get(first));
+            double header = opening.width();
             var insets = score.systemLayout().at(first);
             double printable = width - paper.left() - paper.right() - insets.right();
             double left = paper.left() + Math.max(insets.left(), labelShift + score.names().indent(first, printable - labelShift));
@@ -664,29 +706,15 @@ final class HorizontalLayout {
                 // A single bar cannot break any further. Protect its head
                 // clearance even if no extra breathing room remains.
                 boolean indivisible = i == first && scale < minimumScale;
-                boolean compact = underlay == null && scale < Math.max(.83, minimumScale) && flexible > 0
+                boolean compact = underlay == null && scale < Math.max(MIN_AUTO_SCALE, minimumScale) && flexible > 0
                         && room >= (written || indivisible ? 0 : breathingRoom);
-                if (i > first && !compact && scale < (written ? MIN_WRITTEN_SCALE : .83)) {
+                if (i > first && !compact && scale < (written ? MIN_WRITTEN_SCALE : MIN_AUTO_SCALE)) {
                     if (scale < MIN_WRITTEN_SCALE && fixed + reserve > capacity) break;
                     continue;
                 }
-                // Compare line densities before sharing space with neighboring
-                // symbols so a run of accidentals still counts toward crowding.
+                // Compare densities before sharing space with neighboring symbols.
                 double spare = (available - fixed - rhythmic - spacingCredit) / available;
-                double penalty = spare * spare * (spare < 0 ? 2 : 1);
-                // If the written line fits at its minimum, splitting it
-                // costs more than compressing even a long run of rests.
-                if (compact) penalty = Math.min(penalty, .95);
-                // Prefer opening a line with a new meter. A lone changed bar
-                // followed by another warning meter crowds the end of a line.
-                // Keep this preference weaker than adding a system.
-                if (!written && i > first && trailer.time() > 0) {
-                    // A meter boundary can absorb a little extra white space.
-                    if (spare > 0) penalty *= .25;
-                    penalty += trailers[i].time() > 0 ? .1 : -.1;
-                }
-                // A slightly loose final line is preferable to a crowded ending.
-                if (end == count && !written) penalty *= spare > 0 ? .75 : 1.25;
+                double penalty = breakPenalty(spare, compact, written, first, end, trailers, crossings);
                 double trim = 0;
                 if (end == count && scale > 1) {
                     // Include instrument labels and signatures in the occupied fraction.
@@ -703,9 +731,6 @@ final class HorizontalLayout {
                         if (underlay == null) trim = next.finalTrim(scale, Barlines.closing(score.form(), end));
                     }
                 }
-                // When two lines fit similarly, prefer the end of a phrase. Cap the
-                // cost so tied chords in a large ensemble cannot dominate spacing.
-                if (!written) penalty += .01 * Math.min(3, crossings[end]);
                 double cost = 1 + penalty + costs[end];
                 // First minimize violations of explicit keeps. A run too wide for one
                 // system can still split at its best feasible boundary.
@@ -719,7 +744,7 @@ final class HorizontalLayout {
                     // space back to the rhythmic gaps, keeping the right edge.
                     double floor = Math.max(minimumScale, MIN_WRITTEN_SCALE);
                     double surplus = compact ? room : Math.max(0, scale - floor) * rhythmic;
-                    double extra = trim == 0 ? Math.min(adjustment, surplus) : 0;
+                    double extra = trim == 0 ? Math.min(opening.adjustment(), surplus) : 0;
                     if (compact) scale = (room - extra) / flexible;
                     else scale -= extra / rhythmic;
                     plans[first] = new SystemPlan(end, left, header + extra, scale, right, compact, padding, trailer);
