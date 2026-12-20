@@ -94,7 +94,9 @@ public final class SlurAudit {
                     || op instanceof Beam) obstacles.add(op);
         }
         for (Ink op : scene.ink()) {
-            if (!(op instanceof Curve c) || c.kind() != (counts.ties ? Score.CurveKind.TIE : Score.CurveKind.SLUR)) continue;
+            if (!(op instanceof Curve c)) continue;
+            if (counts.ties ? c.kind() != Score.CurveKind.TIE && c.kind() != Score.CurveKind.LET_RING
+                    : c.kind() != Score.CurveKind.SLUR) continue;
             counts.total++;
             // Opposite turns at the two control points imply an inflection.
             double span = c.endX() - c.x(), middle = span - c.arm() - c.rightArm();

@@ -455,6 +455,10 @@ and `Svg.render(scene, font)`.
   Once the tips clear a beam, a second fit checks whether the stems still
   require extra height. A crest near a staff line can move together with
   both tips if the new attachments stay clear of the staff lines.
+  Explicit MusicXML let-ring ties and native LaissezVib marks taper into
+  open space. Outer arcs fan away from a chord and inner arcs clear the
+  dots. A visible tie start on the final MusicXML attack also produces a
+  release arc when there is no following attack or repeat instruction.
   Grace slurs keep their separate attachment rules. TieFit keeps
   ties near their pitch, trims tips beside dots and accidentals, and moves
   blocked attachments around other voices. Only automatic ties within one
@@ -736,8 +740,8 @@ fragments independently for each system. The check pairs imported endpoints
 and includes continuations across line breaks. Hairpins and octave lines
 ending at the next downbeat close on the preceding system. The library
 check covered 4,390 slur, 4,508 tie, 66 slide, 146 hairpin and 199 octave
-fragments. An unclosed tie from the final bar of one excerpt is reported
-separately. The audit also checks pedal, trill and text line fragments.
+fragments, plus one let-ring arc. No final-bar ties remained open.
+The audit also checks pedal, trill and text line fragments.
 The private library had none of these three types. Four additional test
 inputs covered eight pedal, two trill and eight text line fragments.
 Counts alone cannot verify the shape or location of each span.

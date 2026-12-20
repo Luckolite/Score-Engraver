@@ -20,7 +20,11 @@ public final class Reference {
         if (ink instanceof Arpeggio) return "Arpeggio";
         if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) return "GuitarBendSegment";
         if (ink instanceof Slide) return "GlissandoSegment";
-        if (ink instanceof Curve c) return c.kind() == Score.CurveKind.TIE ? "TieSegment" : "SlurSegment";
+        if (ink instanceof Curve c) return switch (c.kind()) {
+            case TIE -> "TieSegment";
+            case LET_RING -> "LaissezVibSegment";
+            default -> "SlurSegment";
+        };
         if (ink instanceof Label label) return switch (label.mark()) {
             case FINGERING -> "Fingering";
             case SIGN -> "Marker";
@@ -285,13 +289,13 @@ public final class Reference {
         int errors = 0;
         // Tagged references group the strokes of each beam and emit different mark classes.
         // Compare only shapes with a one-to-one counterpart in the tagged export.
-        boolean lily = reference.containsKey("StaffSymbol");
-        String[] symbols = lily ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
-                : new String[]{"Note", "Rest", "NoteDot", "Accidental", "SlurSegment", "TieSegment",
+        boolean tagged = reference.containsKey("StaffSymbol");
+        String[] symbols = tagged ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
+                : new String[]{"Note", "Rest", "NoteDot", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
                 "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest"};
         for (String key : symbols) {
-            String name = lily ? switch (key) {
+            String name = tagged ? switch (key) {
                 case "Note" -> "NoteHead";
                 case "Dynamic" -> "DynamicText";
                 case "SlurSegment" -> "Slur";
@@ -300,7 +304,7 @@ public final class Reference {
                 default -> key;
             } : key;
             int count = actual.getOrDefault(key, 0), target = reference.getOrDefault(name, 0);
-            if (lily && key.equals("Rest")) count += actual.getOrDefault("MultiMeasureRest", 0);
+            if (tagged && key.equals("Rest")) count += actual.getOrDefault("MultiMeasureRest", 0);
             if (count != target) {
                 System.err.printf("%s %d, reference %d%n", scope + " " + key, count, target);
                 errors++;

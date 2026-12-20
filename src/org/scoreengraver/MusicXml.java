@@ -38,7 +38,8 @@ public final class MusicXml {
             var octaves = new OctavePlacement();
             var slurs = new MusicXmlSlurs();
             int divisions = 1;
-            for (Element measure : children(part, "measure")) {
+            var measures = children(part, "measure");
+            for (Element measure : measures) {
                 var links = new BeamLinks();
                 Time cursor = Time.ZERO, onset = cursor;
                 int graceIndex = 0;
@@ -97,7 +98,8 @@ public final class MusicXml {
                             }
                             String voice = text(e, "voice");
                             boolean explicit = beamSupport.orElse(false) || !grace && written.contains(voice);
-                            Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs, divisions);
+                            Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs, divisions,
+                                    measure == measures.get(measures.size() - 1));
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
                             // Display steps are relative to the bottom rule. Normalize reduced
@@ -224,13 +226,14 @@ public final class MusicXml {
         return voices;
     }
 
-    private static boolean endpoint(Element item, List<Endpoint> endpoints, int part, String voice, MusicXmlSlurs slurs, int divisions) {
+    private static boolean endpoint(Element item, List<Endpoint> endpoints, int part, String voice, MusicXmlSlurs slurs,
+                                    int divisions, boolean release) {
         if (item.getTagName().equals("slur")) {
             slurs.read(item, voice, part, divisions, endpoints);
             return true;
         }
         CurveKind kind = switch (item.getTagName()) {
-            case "tied" -> CurveKind.TIE;
+            case "tied" -> release || item.getAttribute("type").equals("let-ring") ? CurveKind.LET_RING : CurveKind.TIE;
             case "slide" -> CurveKind.SLIDE;
             case "glissando" -> CurveKind.GLISSANDO;
             case "hammer-on" -> CurveKind.HAMMER_ON;
@@ -238,7 +241,7 @@ public final class MusicXml {
             default -> null;
         };
         if (kind == null) return false;
-        boolean start = item.getAttribute("type").equals("start");
+        boolean start = kind == CurveKind.LET_RING || item.getAttribute("type").equals("start");
         if (!start && !item.getAttribute("type").equals("stop")) return true;
         if ("no".equals(item.getAttribute("print-object"))) return true;
         String number = item.getAttribute("number");
@@ -259,7 +262,7 @@ public final class MusicXml {
             if (technique.isEmpty()) technique = kind == CurveKind.HAMMER_ON ? "H" : "P";
         }
         endpoints.add(new Endpoint(kind, start, number.isBlank() ? 1 : Integer.parseInt(number),
-                direction, slide, technique, null, start && kind == CurveKind.TIE
+                direction, slide, technique, null, start && (kind == CurveKind.TIE || kind == CurveKind.LET_RING)
                         ? StrokePattern.musicXml(item) : StrokePattern.SOLID, 0,
                 kind == CurveKind.TIE ? SlurPlacement.musicXml(item, divisions) : SlurPlacement.NONE));
         return true;
@@ -271,8 +274,24 @@ public final class MusicXml {
         return degree < 0 ? null : 7 * number(display, "display-octave", 4) + degree;
     }
 
+    // Some exports leave a written tie open at the end of an excerpt.
+    // Only the last attack can release this way. Preserve repeat ties
+    // and do not turn a playback-only <tie> into printed notation.
+    private static boolean finalRelease(Element note, String voice) {
+        for (Node n = note.getNextSibling(); n != null; n = n.getNextSibling()) {
+            if (!(n instanceof Element e)) continue;
+            if (e.getTagName().equals("backup")) return false;
+            if (e.getTagName().equals("note") && !has(e, "chord") && text(e, "voice").equals(voice)) return false;
+            if (e.getTagName().equals("barline") && (has(e, "repeat") || has(e, "ending"))) return false;
+            if (e.getTagName().equals("direction") && has(e, "sound")) return false;
+        }
+        for (Element tie : children(note, "tie"))
+            if (tie.hasAttribute("time-only")) return false;
+        return true;
+    }
+
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
-                              boolean explicitBeams, int part, MusicXmlSlurs slurs, int divisions) {
+                              boolean explicitBeams, int part, MusicXmlSlurs slurs, int divisions, boolean finalBar) {
         Integer step = null;
         double alter = 0;
         boolean unpitched = has(e, "unpitched");
@@ -336,12 +355,14 @@ public final class MusicXml {
                     roll = new Roll(part, number.isEmpty() ? 1 : Integer.parseInt(number), 0, shape);
                     continue;
                 }
-                if (endpoint(group, endpoints, part, voice, slurs, divisions)) continue;
+                boolean release = finalBar && group.getTagName().equals("tied")
+                        && group.getAttribute("type").equals("start") && graceIndex == 0 && finalRelease(e, voice);
+                if (endpoint(group, endpoints, part, voice, slurs, divisions, release)) continue;
                 if (group.getTagName().equals("technical")) {
                     if (has(group, "string") && has(group, "fret"))
                         fret = new Fret(number(group, "string", 1), number(group, "fret", 0));
                     if (has(group, "bend")) bend = Bend.musicXml(group);
-                    for (var technique : children(group, null)) endpoint(technique, endpoints, part, voice, slurs, divisions);
+                    for (var technique : children(group, null)) endpoint(technique, endpoints, part, voice, slurs, divisions, false);
                     continue;
                 }
                 for (Element mark : children(group, null)) {

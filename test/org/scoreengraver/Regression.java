@@ -59,6 +59,36 @@ public final class Regression {
         return MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
     }
 
+    private static void letRing() throws Exception {
+        String note = "<note>%s<pitch><step>%s</step><octave>4</octave></pitch><duration>3</duration>"
+                + "<type>quarter</type><dot/><notations><tied type='%s' %s/></notations></note>";
+        var chord = parse("<measure><attributes><divisions>2</divisions></attributes>"
+                + note.formatted("", "D", "let-ring", "")
+                + note.formatted("<chord/>", "F", "let-ring", "")
+                + note.formatted("<chord/>", "A", "let-ring", "")
+                + note.formatted("", "B", "start", "")
+                + note.formatted("", "C", "let-ring", "print-object='no'") + "</measure>");
+        var scene = Layout.engrave(chord, 90);
+        var arcs = scene.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+        check(arcs.size() == 3 && arcs.stream().allMatch(c -> c.kind() == CurveKind.LET_RING
+                && c.endX() < scene.anchors().get(3).x() && Math.abs(c.endX() - arcs.get(0).endX()) < .001),
+                "only explicit visible let-ring marks share an ending");
+        check(arcs.get(0).leftLift() > 0 && arcs.get(2).leftLift() < 0, "outer ties fan away from the chord");
+        String last = "<measure>" + note.formatted("", "D", "start", "placement='below'");
+        var release = Layout.engrave(parse(last + "</measure>"), 90);
+        check(release.ink().stream().anyMatch(op -> op instanceof Scene.Curve c
+                && c.kind() == CurveKind.LET_RING && c.leftLift() > 0), "open tie on final written attack");
+        var repeat = Layout.engrave(parse(last + "<barline><repeat direction='backward'/></barline></measure>"), 90);
+        check(repeat.ink().stream().noneMatch(Scene.Curve.class::isInstance), "retain open repeat ties");
+        var nativeMark = nativeScore("""
+                <museScore><Score><Staff><Measure><voice><Chord><durationType>quarter</durationType>
+                <Note><pitch>62</pitch><LaissezVib><up>up</up></LaissezVib></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        check(Layout.engrave(nativeMark, 90).ink().stream().anyMatch(op -> op instanceof Scene.Curve c
+                && c.kind() == CurveKind.LET_RING && c.leftLift() < 0), "native let-ring respects written direction");
+    }
+
     private static void pageSpacing() throws Exception {
         String line = "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak>"
                 + "<voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
@@ -1248,6 +1278,7 @@ public final class Regression {
         turnWindows();
         phraseBreaks();
         keepMeasures();
+        letRing();
         pageSpacing();
         staffSpacing();
         staffSpacers();

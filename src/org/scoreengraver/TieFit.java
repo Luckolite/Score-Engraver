@@ -7,6 +7,50 @@ import org.scoreengraver.Curves.SystemLine;
 /** Keep ties close to their pitch. Only a blocked tie needs alternate attachments. */
 record TieFit(double top, double spacing, int lines) {
 
+    static final double RING_LENGTH = 2;
+
+    // A laissez vibrer tie leaves a single head and tapers into empty space.
+    static Curve ring(SystemLine line, Score.Bar staff, Anchor from, int direction, boolean automatic) {
+        var rules = new TieFit(line.top() + staff.ruleInset(), staff.tab() ? 1.5 : 1, staff.lines());
+        double high = from.y(), low = from.y(), last = from.headX();
+        var note = staff.events().get(from.index());
+        for (Anchor a : line.notes()) {
+            if (a.bar() != from.bar() || a.x() != from.x()) continue;
+            var other = staff.events().get(a.index());
+            if (!other.visible() || other.step() == null || !other.voice().equals(note.voice())) continue;
+            high = Math.min(high, a.y());
+            low = Math.max(low, a.y());
+            last = Math.max(last, a.headX());
+        }
+        // Fan the outer ties away from a chord. Inner ties start beyond
+        // the displaced heads and dot column, with a common release point.
+        if (automatic && high < low) {
+            if (from.y() == high) direction = 1;
+            if (from.y() == low) direction = -1;
+        }
+        boolean outer = from.y() == (direction > 0 ? high : low);
+        double x = outer && direction != from.stem() ? from.headX() + .18 : last + .8;
+        double y = from.y() - (outer ? direction * .4 : 0);
+        double release = high == low ? x : last + .8;
+        if (note.dots() > 0) {
+            for (Ink item : line.obstacles()) {
+                if (item instanceof Glyph dot && dot.code() == 0xe1e7 && dot.x() > last
+                        && dot.x() < last + 1.5 + .55 * note.dots() && dot.y() >= high - 1 && dot.y() <= low + 1) {
+                    double after = dot.x() + .6 * dot.scale();
+                    release = Math.max(release, after);
+                    if (!outer || Math.abs(dot.y() - y) < .9) x = Math.max(x, after);
+                }
+            }
+        }
+        double right = Math.min(line.right() - .2, release + RING_LENGTH);
+        if (right <= x) return null;
+        Curve arc = rules.arch(x, right, y, y, direction);
+        if (blocked(line, arc) && right - x > 1.2)
+            arc = rules.arch(x + .6, right, from.y(), from.y(), direction);
+        return new Curve(CurveKind.LET_RING, arc.x(), arc.y(), arc.endX(), arc.endY(),
+                arc.leftLift(), arc.rightLift(), arc.thickness());
+    }
+
     static Curve fit(SystemLine line, Score.Bar staff, Anchor from, Anchor to, double height,
                      int direction, boolean automatic) {
         var rules = new TieFit(line.top() + staff.ruleInset(), staff.tab() ? 1.5 : 1, staff.lines());

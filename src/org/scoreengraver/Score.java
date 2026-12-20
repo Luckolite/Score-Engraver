@@ -388,7 +388,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
 
     public enum CurveKind {
-        SLUR, TIE, SLIDE, GLISSANDO, HAMMER_ON, PULL_OFF, BEND;
+        SLUR, TIE, LET_RING, SLIDE, GLISSANDO, HAMMER_ON, PULL_OFF, BEND;
         boolean legato() { return this == HAMMER_ON || this == PULL_OFF; }
         boolean connectsHeads() { return this == SLIDE || this == GLISSANDO; }
     }

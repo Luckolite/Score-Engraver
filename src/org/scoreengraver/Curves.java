@@ -77,6 +77,13 @@ final class Curves {
                 Event event = events.get(i);
                 for (Endpoint end : event.style().endpoints()) {
                     if (routed.contains(end)) continue;
+                    if (end.kind() == CurveKind.LET_RING) {
+                        if (!event.visible() || event.step() == null) continue;
+                        Point head = new Point(bar, i);
+                        int direction = end.direction() != 0 || !voices.active() ? end.direction() : voices.direction(event, 0);
+                        spans.add(new Span(head, head, end, end, direction));
+                        continue;
+                    }
                     Integer pitch = end.kind() == CurveKind.TIE ? event.step() : null;
                     String voice = end.kind() == CurveKind.SLUR ? "" : event.voice();
                     Key key = new Key(voice, end.kind(), end.number(), pitch);
@@ -180,11 +187,13 @@ final class Curves {
                 if (slide != null) ink.add(slide);
                 continue;
             }
-            Curve curve = span.mark.kind() == CurveKind.TIE
-                    ? TieFit.fit(line, bars.get(first), from, to, item.height, item.direction, span.direction == 0)
-                    : SlurFit.fit(line, opening ? null : from, to, item.direction,
-                            span.direction == 0 && from != null && to != null && !opening,
-                            from != null && bars.get(from.bar()).events().get(from.index()).grace());
+            Curve curve = switch (span.mark.kind()) {
+                case LET_RING -> TieFit.ring(line, bars.get(from.bar()), from, item.direction, span.direction == 0);
+                case TIE -> TieFit.fit(line, bars.get(first), from, to, item.height, item.direction, span.direction == 0);
+                default -> SlurFit.fit(line, opening ? null : from, to, item.direction,
+                        span.direction == 0 && from != null && to != null && !opening,
+                        from != null && bars.get(from.bar()).events().get(from.index()).grace());
+            };
             if (curve != null) {
                 curve = span.mark.slurPlacement().apply(curve.withStroke(span.mark.stroke()), item.fragment, 1);
                 if (span.mark.slurPlacement().musicXml().specified() || span.stop.slurPlacement().musicXml().specified())

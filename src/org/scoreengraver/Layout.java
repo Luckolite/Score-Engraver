@@ -193,6 +193,11 @@ public final class Layout {
                     if (note.style().bend() != null)
                         trailing.merge(column, (chord.after() + BendLayout.reserve(note, measure.tab())) * size, Math::max);
                     for (Endpoint endpoint : note.style().endpoints()) {
+                        if (endpoint.kind() == CurveKind.LET_RING) {
+                            double extension = TieFit.RING_LENGTH + (chord.heads().size() > 1 ? .65 : 0);
+                            trailing.merge(column, (chord.after() + extension) * size, Math::max);
+                            continue;
+                        }
                         if (endpoint.kind() == CurveKind.BEND) {
                             if (endpoint.start()) trailing.merge(column, (chord.after() + 1.65) * size, Math::max);
                             else if (note.onset().equals(Time.ZERO)) columns.merge(column, 1.5 * size, Math::max);

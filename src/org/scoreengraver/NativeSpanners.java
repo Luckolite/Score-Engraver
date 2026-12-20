@@ -79,6 +79,10 @@ final class NativeSpanners {
     private void endpoints(Element parent, List<Endpoint> result, int track, int bar, Time time, int grace)
             throws SAXException {
         if (parent.getTagName().equals("Note")) {
+            for (Element ring : children(parent, "LaissezVib"))
+                if (!text(ring, "visible").equals("0"))
+                    result.add(new Endpoint(CurveKind.LET_RING, true, 1, MuseScore.direction(text(ring, "up")),
+                            SlideStyle.PLAIN, "", null, StrokePattern.nativeLine(ring)));
             for (Element tie : children(parent, "Tie"))
                 result.add(new Endpoint(CurveKind.TIE, true, legacyId(tie), 0, SlideStyle.PLAIN,
                         "", null, StrokePattern.nativeLine(tie)));
