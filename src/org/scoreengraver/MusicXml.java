@@ -125,9 +125,11 @@ public final class MusicXml {
                 result.add(staff.bars);
             }
         }
-        return new Score(result, groups.finish(root), groups.joinedBarlines, Paper.musicXml(root),
+        var grouping = groups.finish(root);
+        return new Score(result, grouping.symbols(), grouping.joins(), Paper.musicXml(root),
                 form.finish(result.isEmpty() ? 0 : result.get(0).size()), Credits.musicXml(root), Numbering.musicXml(root),
-                groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL, layout.finish());
+                groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
+                layout.finish(), grouping.mensurstriche());
     }
 
     private static final class Staff {

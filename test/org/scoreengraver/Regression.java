@@ -117,6 +117,41 @@ public final class Regression {
         }
     }
 
+    private static void staffGroups() throws Exception {
+        var score = ScoreFiles.read(Path.of("examples/staff-groups.musicxml"));
+        check(score.joinedBarlines().equals(java.util.Set.of(0, 2)), "nested barline joins preserve piano");
+        var scene = Layout.engrave(score, 100);
+        var brackets = scene.ink().stream().filter(Scene.Bracket.class::isInstance)
+                .map(Scene.Bracket.class::cast).toList();
+        check(brackets.stream().map(Scene.Bracket::join).toList()
+                .equals(List.of(Join.BRACE, Join.SQUARE, Join.LINE, Join.BRACKET)), "staff group shapes");
+        double outside = brackets.get(3).x();
+        check(outside < brackets.get(1).x() && outside < brackets.get(2).x()
+                && brackets.get(2).x() < brackets.get(0).x(), "nested columns");
+        for (var op : scene.ink())
+            if (op instanceof Scene.Caption c && c.role() == Credits.Role.INSTRUMENT)
+                check(c.x() < outside - 1, "instrument label clears outer group");
+        String between = java.nio.file.Files.readString(Path.of("examples/staff-groups.musicxml"))
+                .replace(">yes</group-barline>", ">Mensurstrich</group-barline>");
+        var choral = MusicXml.read(new ByteArrayInputStream(between.getBytes(StandardCharsets.UTF_8)));
+        check(choral.withLastSystemFillLimit(0).mensurstriche().equals(java.util.Set.of(0)),
+                "preserve inter-staff rules on reflow");
+        var layout = Layout.engrave(choral, 100);
+        double upper = layout.anchors().get(0).top();
+        double lower = layout.anchors().stream().filter(a -> a.staff() == 1).findFirst().orElseThrow().top();
+        check(layout.ink().stream().anyMatch(op -> op instanceof Scene.Line l && l.x() == l.endX()
+                && l.y() == upper + 4 && l.endY() == lower), "barline spans only the gap");
+        var nativeGroups = nativeScore("""
+                <museScore><Score><Part><Staff id="1">
+                <bracket type="3" span="2" col="1"/><bracket type="2" span="2" col="0"/>
+                </Staff><Staff id="2"/></Part>
+                <Staff id="1"><Measure><voice/></Measure></Staff>
+                <Staff id="2"><Measure><voice/></Measure></Staff></Score></museScore>
+                """);
+        check(nativeGroups.groups().stream().map(Group::join).toList().equals(List.of(Join.SQUARE, Join.LINE)),
+                "native bracket columns and type numbers");
+    }
+
     private static void staffSpacers() throws Exception {
         String rest = "<voice><Rest><durationType>measure</durationType></Rest></voice>";
         String line = "<LayoutBreak><subtype>line</subtype></LayoutBreak>";
@@ -1187,6 +1222,7 @@ public final class Regression {
         pageSpacing();
         staffSpacing();
         staffSpacers();
+        staffGroups();
         writtenSpacing();
         finalSystemSpacing();
         automaticSystems();

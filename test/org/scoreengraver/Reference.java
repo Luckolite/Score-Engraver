@@ -258,6 +258,9 @@ public final class Reference {
             }
             if (ink instanceof BendStroke b && b.shape() == BendStroke.Shape.TAB && !b.label().isEmpty())
                 actual.merge("GuitarBendText", 1, Integer::sum);
+            // A square or hooked staff bracket emits a shaft and two separate ends.
+            if (ink instanceof Bracket b && (b.join() == Score.Join.SQUARE || b.join() == Score.Join.BRACKET))
+                paths = 3;
             if (ink instanceof Label l && l.style().enclosure().visible()) paths = 2; // frame and text
             if (ink instanceof ExtensionLine line) {
                 // Each pedal notch joins two native segments. A trill sign

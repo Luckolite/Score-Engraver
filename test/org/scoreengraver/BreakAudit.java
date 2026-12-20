@@ -71,7 +71,7 @@ public final class BreakAudit {
             var s = ScoreFiles.read(Path.of(path));
             var staves = s.staves().stream().map(st -> st.stream().map(BreakAudit::release).toList()).toList();
             var score = new Score(staves, s.groups(), s.joinedBarlines(), s.paper(), s.form(), s.credits(),
-                    s.numbering(), s.names(), s.visibility(), s.spacingRatio(), s.lastSystemFillLimit(), s.systemLayout());
+                    s.numbering(), s.names(), s.visibility(), s.spacingRatio(), s.lastSystemFillLimit(), s.systemLayout(), s.mensurstriche());
             var prepared = Layout.prepare(score, score.paper());
             var crossings = new CrossSlurs(score).crossings(staves.get(0).size());
             for (var row : prepared.boxes()) splits += crossings[row.first()];

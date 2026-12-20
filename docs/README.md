@@ -528,6 +528,12 @@ and `Svg.render(scene, font)`.
   Fixed frames reserve at least their requested height. Auto-sized frames
   fit the text and use the saved height as a spacing preference. Inline
   images and independent frame-only pages remain unsupported.
+* [Staff groups](../examples/staff-groups.musicxml) use braces, hooked brackets,
+  square brackets or straight lines. Nested symbols reserve room beside the
+  instrument names. MusicXML `group-barline` values of `yes` and `no` control
+  joins between parts independently of the symbol. The engraver preserves
+  joins within a piano part. `Mensurstrich` puts ordinary barlines in the gaps
+  between staves, leaving repeat signs and explicit closing rules on the staff.
 * PartNames handles full instrument names and abbreviations. Numbering keeps printed
   measure labels independent of zero-based event indices.
 * Layout reads current and legacy MuseScore measure stretch. It also reads

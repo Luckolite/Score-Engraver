@@ -91,17 +91,39 @@ final class Barlines {
 
     private static boolean shared(Rule rule) { return rule == Rule.BACKWARD || rule == Rule.FINAL; }
 
-    void draw(List<Ink> ink, double[] tops, double[] bottoms, java.util.Set<Integer> joins,
-              java.util.BitSet visible, StaffSections sections) {
+    private static boolean connected(java.util.Set<Integer> joins, int above, int below) {
+        if (above < 0) return false;
+        for (int staff = above; staff < below; staff++)
+            if (!joins.contains(staff)) return false;
+        return true;
+    }
+
+    void draw(List<Ink> ink, double[] tops, double[] bottoms, Score score,
+              java.util.BitSet occupied, StaffSections sections) {
         for (int i = 0; i < positions.length; i++) {
             double x = positions[i];
             if (Double.isNaN(x)) continue; // Inside a multi-measure rest.
             boolean forward = forward(i);
             Rule rule = rule(i);
-            for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1)) {
-                if (!sections.boundary(staff, first + i)) continue;
+            int previous = -1;
+            for (int staff = occupied.nextSetBit(0); staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
+                if (!sections.boundary(staff, first + i)) {
+                    previous = -1; // A cutaway still occupies a slot in the system.
+                    continue;
+                }
                 double top = tops[staff], bottom = bottoms[staff];
-                double start = joins.contains(staff - 1) && sections.boundary(staff - 1, first + i) ? bottoms[staff - 1] : top;
+                int above = previous;
+                previous = staff;
+                // Keep explicit closing rules and repeat signs on the staves.
+                var between = score.mensurstriche();
+                if (!forward && rule == Rule.SINGLE && !between.isEmpty()) {
+                    if (connected(between, above, staff)) stroke(ink, x, bottoms[above], top, LIGHT);
+                    // Preserve a continuous rule within an adjacent multi-staff part.
+                    if ((between.contains(staff - 1) || between.contains(staff))
+                            && !score.joinedBarlines().contains(staff - 1)
+                            && !score.joinedBarlines().contains(staff)) continue;
+                }
+                double start = connected(score.joinedBarlines(), above, staff) ? bottoms[above] : top;
                 double center = (top + bottom) / 2;
                 if (forward) {
                     double opening = openingX(i);

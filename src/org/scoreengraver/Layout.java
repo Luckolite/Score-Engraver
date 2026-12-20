@@ -19,6 +19,8 @@ public final class Layout {
     private final Score score;
     private final double spacingExponent;
     private final RestGroups rests;
+    private final StaffGroups.Columns groups;
+    private final double labelShift;
     private final CrossBeams cross = new CrossBeams();
     private final Arpeggios arpeggios = new Arpeggios();
     private final List<Pagination.SystemBox> boxes = new ArrayList<>();
@@ -68,6 +70,8 @@ public final class Layout {
         this.score = score;
         spacingExponent = Math.log(score.spacingRatio()) / Math.log(2);
         rests = new RestGroups(score);
+        groups = new StaffGroups.Columns(score.groups(), score.staves().size());
+        labelShift = groups.labelShift();
         this.staffDistance = staffDistance;
     }
 
@@ -392,7 +396,7 @@ public final class Layout {
                 header = Math.max(header, Signatures.start(score, staff, first).width() * score.systemLayout().staffSize(staff, first));
             var insets = score.systemLayout().at(first);
             double printable = width - paper.left() - paper.right() - insets.right();
-            double left = paper.left() + Math.max(insets.left(), score.names().indent(first, printable));
+            double left = paper.left() + Math.max(insets.left(), labelShift + score.names().indent(first, printable - labelShift));
             double capacity = width - left - paper.right() - insets.right() - header;
             double fixed = 0, rhythmic = 0, reserve = 0;
             Underlay.Cursor underlay = null;
@@ -806,9 +810,10 @@ public final class Layout {
                 tops[staff] += inset;
                 bottoms[staff] -= inset;
             }
-            barlines.draw(ink, tops, bottoms, score.joinedBarlines(), visible, sections);
-            score.names().draw(ink, first, left, left - paper.left(), tops, bottoms, opening);
-            StaffGroups.draw(score.groups(), ink, left, tops, bottoms, opening);
+            barlines.draw(ink, tops, bottoms, score, occupied, sections);
+            double labelEdge = left - labelShift;
+            score.names().draw(ink, first, labelEdge, labelEdge - paper.left(), tops, bottoms, opening);
+            groups.draw(ink, left, tops, bottoms, opening);
             // A cutaway gap interrupts the opening rule. Collapsed staves
             // occupy no slot, so the rule continues across their neighbors.
             int run = -1, lastPrinted = -1;

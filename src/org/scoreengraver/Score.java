@@ -9,7 +9,15 @@ import java.util.Set;
 /** Sounding time and written duration are independent, particularly for tuplets. */
 public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                     List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
-                    double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout) {
+                    double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout,
+                    Set<Integer> mensurstriche) {
+    public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
+                 List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
+                 double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout) {
+        this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, visibility, spacingRatio,
+                lastSystemFillLimit, systemLayout, Set.of());
+    }
+
     public static final double DEFAULT_SPACING_RATIO = 1.5;
     public static final double DEFAULT_LAST_SYSTEM_FILL = .3;
 
@@ -17,7 +25,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public Score withStaffVisibility(StaffVisibility policy) {
         if (policy == visibility) return this;
         return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
-                java.util.Objects.requireNonNull(policy), spacingRatio, lastSystemFillLimit, systemLayout);
+                java.util.Objects.requireNonNull(policy), spacingRatio, lastSystemFillLimit, systemLayout, mensurstriche);
     }
 
     /** Override the occupied fraction below which the last system keeps natural spacing.
@@ -25,7 +33,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public Score withLastSystemFillLimit(double fraction) {
         if (fraction == lastSystemFillLimit) return this;
         return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
-                visibility, spacingRatio, fraction, systemLayout);
+                visibility, spacingRatio, fraction, systemLayout, mensurstriche);
     }
 
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
@@ -52,7 +60,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, StaffVisibility.ALL);
     }
 
-    public enum Join { BRACE, BRACKET, LINE }
+    public enum Join { BRACE, BRACKET, LINE, SQUARE }
     public record Group(int first, int last, Join join) {}
 
     public Score(List<List<Bar>> staves) {
@@ -70,6 +78,10 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         joinedBarlines = Set.copyOf(joinedBarlines);
         for (int index : joinedBarlines)
             if (index < 0 || index + 1 >= staves.size()) throw new IllegalArgumentException("Invalid barline span");
+        mensurstriche = Set.copyOf(mensurstriche);
+        for (int index : mensurstriche)
+            if (index < 0 || index + 1 >= staves.size() || joinedBarlines.contains(index))
+                throw new IllegalArgumentException("Invalid inter-staff barline");
         groups = List.copyOf(groups);
         for (Group group : groups)
             if (group.first() < 0 || group.first() > group.last() || group.last() >= staves.size())

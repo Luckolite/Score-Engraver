@@ -338,8 +338,13 @@ abstract class Drawing {
             }
             return;
         }
+        if (b.join() == Score.Join.SQUARE) {
+            segment(x, b.top(), x, b.bottom(), .11);
+            for (double y : new double[]{b.top(), b.bottom()}) segment(x - .055, y, x + .555, y, .11);
+            return;
+        }
         boolean hooks = b.join() == Score.Join.BRACKET;
-        segment(x, b.top(), x, b.bottom(), hooks ? .46 : .13);
+        segment(x, b.top(), x, b.bottom(), hooks ? .46 : .30);
         if (!hooks) return;
         for (int side : new int[]{-1, 1}) {
             double y = side < 0 ? b.top() : b.bottom();
