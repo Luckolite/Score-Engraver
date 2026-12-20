@@ -117,6 +117,11 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return clefWidth() + keyWidth() + meterWidth() + GAP;
     }
 
+    // The key needs a little more air when it leads directly into the music.
+    double openingSpace() {
+        return system && !meter() && keyWidth() > 0 ? GAP : 0;
+    }
+
     private double keyWidth() { return key() ? 1.1 * (cancellations() + Math.abs(current.fifths())) : 0; }
     private double meterWidth() {
         if (!meter()) return 0;

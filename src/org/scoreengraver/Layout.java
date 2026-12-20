@@ -131,7 +131,7 @@ public final class Layout {
             var column = new Column(time, 0);
             var before = offsets.floorEntry(column);
             var after = offsets.ceilingEntry(column);
-            if (before == null) return after == null ? 1.6 : after.getValue().at(scale);
+            if (before == null) return after == null ? FIRST_ATTACK : after.getValue().at(scale);
             double x = before.getValue().at(scale);
             if (before.getKey().onset.equals(time)) return x;
             double start = before.getKey().onset.quarters();
@@ -250,7 +250,7 @@ public final class Layout {
         }
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
-        double fixed = 1.6, rhythmic = 0, reserve = 0;
+        double fixed = FIRST_ATTACK, rhythmic = 0, reserve = 0;
         Column last = null;
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
@@ -376,6 +376,7 @@ public final class Layout {
     }
 
     private static final double MIN_WRITTEN_SCALE = .68;
+    private static final double FIRST_ATTACK = 1.6;
     private static final double BAR_PADDING = 1;
     private static final double QUARTER_SPACE = 4.8;
     private static final double RAGGED_SCALE = 3.5 / QUARTER_SPACE;
@@ -425,9 +426,18 @@ public final class Layout {
         for (int end = 1; end <= count; end++) trailers[end] = Signatures.Boundary.at(score, end, true);
         for (int first = count - 1; first >= 0; first--) {
             if (rests.interior(first)) continue;
-            double header = 0;
-            for (int staff = 0; staff < score.staves().size(); staff++)
-                header = Math.max(header, Signatures.start(score, staff, first).width() * score.systemLayout().staffSize(staff, first));
+            double header = 0, preferred = 0;
+            for (int staff = 0; staff < score.staves().size(); staff++) {
+                var signature = Signatures.start(score, staff, first);
+                double factor = score.systemLayout().staffSize(staff, first);
+                double measured = signature.width() * factor;
+                header = Math.max(header, measured);
+                preferred = Math.max(preferred, measured + signature.openingSpace() * factor);
+            }
+            var opening = grids.get(first).offsets;
+            // An accidental or another leading symbol already offsets the first attack.
+            double bearing = opening.isEmpty() ? 0 : opening.firstEntry().getValue().fixed - FIRST_ATTACK;
+            double keySpace = Math.max(0, preferred - header - Math.max(0, bearing));
             var insets = score.systemLayout().at(first);
             double printable = width - paper.left() - paper.right() - insets.right();
             double left = paper.left() + Math.max(insets.left(), labelShift + score.names().indent(first, printable - labelShift));
@@ -533,11 +543,17 @@ public final class Layout {
                     splitKeeps[first] = splits;
                     costs[first] = cost;
                     double right = left + header + fixed + rhythmic * scale - trim;
+                    // Spend only flexible rhythmic space after choosing the break.
+                    // Tight systems keep the original header and collision floors.
+                    double floor = Math.max(minimumScale, MIN_WRITTEN_SCALE);
+                    double surplus = compact ? room : Math.max(0, scale - floor) * rhythmic;
+                    double extra = trim == 0 ? Math.min(keySpace, surplus) : 0;
+                    if (compact) scale = (room - extra) / flexible;
+                    else scale -= extra / rhythmic;
                     if (!compact && trailer.clefSpace() > 0 && underlay == null && !next.offsets.isEmpty()
                             && rests.count(i) == 0 && !rests.interior(i))
                         scale = warningScale(next, end, trailer, scale, rhythmic);
-                    if (compact) scale = room / flexible;
-                    plans[first] = new SystemPlan(end, left, header, scale, right, compact, padding, trailer);
+                    plans[first] = new SystemPlan(end, left, header + extra, scale, right, compact, padding, trailer);
                 }
             }
             if (plans[first] == null) throw new StaffFit.NoRoom("Measure too wide for page");

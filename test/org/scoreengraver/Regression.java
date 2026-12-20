@@ -1399,6 +1399,7 @@ public final class Regression {
         meterPresentation();
         meterBreaks();
         boundarySignatures();
+        openingKeySpace();
         courtesySignatures();
         sharedWarningSpace();
         slurClearance();
@@ -1663,6 +1664,18 @@ public final class Regression {
                 && o.endX() > last && o.endX() < next && boundary.ink().stream().anyMatch(
                 part -> part instanceof Scene.Line l && l.x() == l.endX() && !l.stem()
                         && l.x() > o.endX() && l.x() < next)), "octave hook precedes the barline");
+    }
+
+    private static void openingKeySpace() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String passage = "<museScore><Score><Staff id='1'><Measure><voice><KeySig><concertKey>%d</concertKey></KeySig>"
+                + chord.repeat(4) + "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>"
+                + "<Measure><voice>" + chord.repeat(4) + "</voice></Measure></Staff></Score></museScore>";
+        var plain = Layout.engrave(nativeScore(passage.formatted(0)), 72).anchors();
+        var keyed = Layout.engrave(nativeScore(passage.formatted(1)), 72).anchors();
+        check(Math.abs(keyed.get(0).x() - plain.get(0).x() - 1.1) < 1e-6, "meter separates key and first note");
+        check(Math.abs(keyed.get(4).x() - plain.get(4).x() - 1.6) < 1e-6, "extra space after repeated key");
+        check(keyed.get(4).top() > keyed.get(3).top(), "keep written line break after key");
     }
 
     private static void courtesySignatures() throws Exception {

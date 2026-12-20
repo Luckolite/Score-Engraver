@@ -640,6 +640,10 @@ and `Svg.render(scene, font)`.
   to clearance for headers and music. When space is tight, the planner
   can reduce the upper and lower staff borders to preserve system spacing.
 * Layout shares horizontal positions across staves and balances system widths.
+  When a key signature leads directly into the music at a system opening,
+  the first attack can use up to half a staff space of extra separation.
+  Leading symbols count toward the gap. The adjustment uses flexible space
+  after line breaks are chosen.
   Where a warning time signature is visible, automatic breaks favor starting
   a line in the new meter. The planner discourages a single changed measure
   followed immediately by another warning at the end of the line.
