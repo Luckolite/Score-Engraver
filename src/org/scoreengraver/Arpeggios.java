@@ -10,7 +10,22 @@ import static org.scoreengraver.Scene.*;
 
 /** Join rolled chords after the staff positions are final, using one lane per shared attack. */
 final class Arpeggios {
-    static final double WIDTH = 1.35;
+    // Distance from the stem of the sign to the ink nearest the chord.
+    private static double reach(RollStyle style) {
+        return switch (style) {
+            case NORMAL -> .33;
+            case UP, DOWN -> .653;
+            case STRAIGHT_UP, STRAIGHT_DOWN -> .456;
+            case BRACKET -> .8;
+        };
+    }
+
+    static double width(RollStyle style) {
+        double right = reach(style);
+        double left = style == RollStyle.BRACKET ? .09 : right;
+        return .69 + left + right;
+    }
+
     private record Attack(Time time, int grace) {}
     private record Key(int origin, int number, String voice) {}
     private final Map<Integer, Map<Attack, Column>> bars = new HashMap<>();
@@ -24,7 +39,7 @@ final class Arpeggios {
     private static final class Span {
         final int origin, count;
         RollStyle style = RollStyle.NORMAL;
-        double dx, dy;
+        double dx, dy, extendTop, extendBottom;
         double right = Double.NEGATIVE_INFINITY;
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY;
         Span(int origin, int count) { this.origin = origin; this.count = count; }
@@ -43,7 +58,7 @@ final class Arpeggios {
         double length = roll.bottom() - roll.top();
         if (length <= 0) return;
         double start = down ? 2.064 : 0;
-        int count = Math.max(arrow ? 0 : 1, (int) Math.round((length - (arrow ? 1.85 : .24)) / .88));
+        int count = (int) Math.max(arrow ? 0 : 1, Math.min(512, Math.round((length - (arrow ? 1.85 : .24)) / .88)));
         double overhang = down ? .036 : count > 0 ? .132 : .148;
         double terminal = arrow && !down ? 2.104 : count > 0 ? .148 : .152;
         double baseline = down ? .413 : .33;
@@ -85,6 +100,8 @@ final class Arpeggios {
             var placement = event.style().placement();
             span.dx = placement.chord().x() + placement.roll().x();
             span.dy = placement.roll().y();
+            span.extendTop = roll.extendTop();
+            span.extendBottom = roll.extendBottom();
             span.include(a);
         }
         for (int bar = first; bar < end; bar++) {
@@ -95,10 +112,13 @@ final class Arpeggios {
                     // MSCX annotates only the initiating chord, not the lower staves.
                     for (Anchor a : column.notes)
                         if (a.staff() > span.origin && a.staff() - span.origin < span.count) span.include(a);
-                    double x = column.notes.get(0).x() - column.bearing - 1.48 + span.dx;
+                    double x = column.notes.get(0).x() - column.bearing - (1.15 + reach(span.style)) + span.dx;
                     // A displaced roll on the far side must clear the printed head.
                     if (x > span.right) x = Math.max(x, span.right + 1.15);
-                    ink.add(new Arpeggio(x, span.high - .62 + span.dy, span.low + .62 + span.dy, span.style));
+                    double pad = span.style == RollStyle.STRAIGHT_UP || span.style == RollStyle.STRAIGHT_DOWN ? .78 : .62;
+                    double top = span.high - pad + span.dy - span.extendTop;
+                    double bottom = span.low + pad + span.dy + span.extendBottom;
+                    if (bottom > top) ink.add(new Arpeggio(x, top, bottom, span.style));
                 }
             }
         }

@@ -284,8 +284,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                      double leftLift, double rightLift, double thickness, StrokePattern stroke,
                      double explicitArm, double explicitRightArm) {
             this(kind, x, y, endX, endY, leftLift, rightLift, thickness, stroke, explicitArm, explicitRightArm,
-                    !stroke.solid() ? SlurStyle.DEFAULT.dotted()
-                            : kind == Score.CurveKind.SLUR ? SlurStyle.DEFAULT.tip() : .045);
+                    stroke.solid() ? SlurStyle.DEFAULT.tip() : SlurStyle.DEFAULT.dotted());
         }
 
         public Curve(Score.CurveKind kind, double x, double y, double endX, double endY,
@@ -316,7 +315,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             if (explicitArm > 0) return explicitArm;
             double span = endX - x;
             return span * (kind == Score.CurveKind.SLUR ? slurArmRatio(span)
-                    : kind == Score.CurveKind.TIE ? .29 : .25);
+                    : kind == Score.CurveKind.TIE ? .20 : .25);
         }
         public double leftY() { return y + (endY - y) * arm() / (endX - x) + leftLift; }
         public double rightArm() { return explicitRightArm > 0 ? explicitRightArm : arm(); }

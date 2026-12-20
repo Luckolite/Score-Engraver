@@ -12,10 +12,15 @@ import static org.scoreengraver.Score.*;
 
 /** Fits shared attack positions to rhythmic gaps, inline clefs and independent rows of text or diagrams. */
 final class Underlay {
+    private static final double GAP = .85;
+
     private record Row(int staff, LyricLayout.Lane lyric, boolean below) {}
-    private record Mark(double left, double right, boolean extend) {
+    private record Mark(double left, double right, boolean extend, double overhang) {
+        Mark(double left, double right, boolean extend) { this(left, right, extend, 0); }
+
         Mark merge(Mark other) {
-            return new Mark(Math.max(left, other.left), Math.max(right, other.right), extend || other.extend);
+            return new Mark(Math.max(left, other.left), Math.max(right, other.right), extend || other.extend,
+                    Math.min(overhang, other.overhang));
         }
     }
 
@@ -63,8 +68,12 @@ final class Underlay {
         void harmony(Column column, int staff, Direction direction, double factor) {
             if (direction.mark() == Score.Mark.HARMONY && direction.diagram() == null) {
                 double width = HarmonyLayout.width(direction.value(), direction.stacks(), direction.style());
-                if (width > 0) add(column, new Row(staff, null, direction.below()),
-                        new Mark(.5 * factor, Math.max(0, width - .5) * factor, false));
+                if (width > 0) {
+                    double left = direction.harmonyAlign().leftExtent(width);
+                    add(column, new Row(staff, null, direction.below()),
+                            new Mark(left * factor, Math.max(0, width - left) * factor, false,
+                                    direction.harmonyAlign() == HarmonyAlign.LEFT ? 0 : factor));
+                }
                 return;
             }
             var row = new Row(staff, null, direction.below());
@@ -103,8 +112,11 @@ final class Underlay {
 
         void advance(double width) { origin += width; }
 
-        private double edge(Row row) {
+        private double edge(Row row, Mark mark) {
             Double end = ends.get(row);
+            // A centered chord may extend left over the previous barline. Keep
+            // the gap to its previous neighbor and the edge of the system.
+            if (mark.overhang > 0) return (end == null ? -mark.overhang - GAP : end) - origin;
             // Diagrams stay inside their own measure, even over a free lyric row.
             if (row.lyric == null) return end == null ? 0 : Math.max(0, end - origin);
             if (end != null) return end - origin;
@@ -168,13 +180,13 @@ final class Underlay {
                 }
             }
             double x = pos.at(scale);
-            extra = Math.max(extra, extension + .85 - x);
+            extra = Math.max(extra, extension + GAP - x);
             extension = Double.NEGATIVE_INFINITY;
             var rows = marks.get(column);
             if (rows != null) {
                 // Solve every constraint before publishing the shared note position.
                 for (var row : rows.entrySet())
-                    extra = Math.max(extra, cursor.edge(row.getKey()) + row.getValue().left + .85 - x);
+                    extra = Math.max(extra, cursor.edge(row.getKey(), row.getValue()) + row.getValue().left + GAP - x);
                 for (var row : rows.entrySet()) {
                     Mark mark = row.getValue();
                     double end = x + extra + mark.right;

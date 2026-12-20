@@ -44,6 +44,7 @@ final class MuseScore {
         var spacers = new StaffSpacers.Reader();
         var frames = new java.util.HashMap<Integer, List<SystemLayout.Frame>>();
         var sizes = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, Double>>();
+        var rules = new java.util.HashMap<Integer, java.util.NavigableMap<Integer, StaffRules>>();
         double cueScale = spacing(styles, "smallNoteMag", .1, 2, NoteSize.DEFAULT_CUE);
         double clefScale = spacing(styles, "smallClefMag", .1, 2, Clef.DEFAULT_CHANGE_SCALE);
         var meterStyle = MeterStyle.nativeScore(styles);
@@ -87,6 +88,8 @@ final class MuseScore {
                 for (var type : children(definition, "StaffType")) {
                     state.track.staffSigns(number(type, "clef", 1) != 0,
                             number(type, "keysig", 1) != 0, number(type, "timesig", 1) != 0);
+                    if (number(type, "invisible", 0) != 0)
+                        rules.computeIfAbsent(staves.size(), key -> new java.util.TreeMap<>()).put(0, StaffRules.NONE);
                     if (number(type, "barlines", 1) == 0) form.hideBarlines(staves.size());
                     double mag = decimal(type, "mag", 1);
                     if (number(type, "small", 0) != 0) mag *= smallStaff;
@@ -136,7 +139,8 @@ final class MuseScore {
         }
         moves.apply(staves);
         var layout = new SystemLayout(Map.of(), Map.of(), frames, Map.of(), sizes, spacers.build(),
-                SystemLayout.OpeningRules.nativeScore(styles, legacy), lines, SlurStyle.nativeScore(styles));
+                SystemLayout.OpeningRules.nativeScore(styles, legacy), lines, SlurStyle.nativeScore(styles, "slur"),
+                rules, SlurStyle.nativeScore(styles, "tie"));
         return new Score(staves, StaffGroups.nativeGroups(definitions, staves.size()),
                 StaffGroups.nativeBarlines(definitions, staves.size()), Paper.nativeStyle(styles),
                 form.nativeForm(staves, styles, legacy), Credits.nativeScore(score, layout.framesAt(0)),

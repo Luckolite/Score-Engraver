@@ -114,6 +114,7 @@ public final class HarmonyTest {
         check("C(+0.5)m", "<root><root-step>C</root-step><root-alter>0.5</root-alter></root><kind>minor</kind>");
         roman();
         denseChart();
+        chordAlignment();
         FretDiagramTest.run();
         nativeNumbers();
         nativeFonts();
@@ -320,6 +321,63 @@ public final class HarmonyTest {
         String svg = Svg.render(scene, new byte[0]);
         if (!labels.equals(expected) || !svg.contains(">7</text>") || !svg.contains(">♭♭</text>"))
             throw new AssertionError("Native chord case and double-flats: " + labels);
+    }
+
+    private static void chordAlignment() throws Exception {
+        var source = new StringBuilder("<score-partwise><part><measure>");
+        for (String align : List.of("left", "center", "right")) source.append("""
+                <harmony><root><root-step>B</root-step><root-alter>-1</root-alter></root>
+                  <kind halign="%s">major-seventh</kind></harmony>
+                <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+                """.formatted(align));
+        source.append("</measure></part></score-partwise>");
+        var score = MusicXml.read(new ByteArrayInputStream(source.toString().getBytes(StandardCharsets.UTF_8)));
+        var scene = Layout.engrave(score, 80);
+        int count = 0;
+        double end = 0;
+        for (var item : scene.ink()) {
+            if (!(item instanceof Scene.Label label) || label.mark() != HARMONY) continue;
+            double width = HarmonyLayout.width(label.value(), label.stacks(), label.style());
+            double anchor = label.x() + (count == 0 ? .5 : count == 1 ? width / 2 : width - .5);
+            if (Math.abs(anchor - scene.anchors().get(count).x()) > .001 || label.x() < end + .45)
+                throw new AssertionError("Chord alignment must reserve both sides of the notehead");
+            end = label.x() + width;
+            count++;
+        }
+        if (count != 3) throw new AssertionError("Missing aligned chords");
+
+        String nativeXml = """
+                <museScore version="4.0"><Score><Staff><Measure><voice>
+                  <Harmony><root>14</root><name>maj7</name><bass>19</bass></Harmony>
+                  <Rest><durationType>half</durationType></Rest>
+                  <Harmony><harmonyType>2</harmonyType><root>15</root><name>m7</name></Harmony>
+                  <Rest><durationType>half</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        score = MuseScore.read(Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8))), null);
+        scene = Layout.engrave(score, 80);
+        count = 0;
+        for (var item : scene.ink()) {
+            if (!(item instanceof Scene.Label label) || label.mark() != HARMONY) continue;
+            double center = label.x() + HarmonyLayout.width(label.value(), label.stacks(), label.style()) / 2;
+            if (Math.abs(center - scene.anchors().get(count++).x()) > .001)
+                throw new AssertionError("Center native chord names and resolved numbers over the beat");
+        }
+        if (count != 2) throw new AssertionError("Missing native chords");
+
+        // A centered chord can borrow clear space to the left of a barline
+        // without pushing the notes out of their original rhythmic positions.
+        String beat = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<type>quarter</type></note>";
+        String chord = "<harmony><root><root-step>F</root-step></root><kind halign='center'>dominant</kind></harmony>";
+        String xml = "<score-partwise><part>" + ("<measure>" + chord + beat.repeat(4) + "</measure>").repeat(3)
+                + "</part></score-partwise>";
+        var bare = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.replace(chord, "")
+                .getBytes(StandardCharsets.UTF_8))), 105);
+        var chart = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), 105);
+        for (int i = 0; i < 12; i++)
+            if (Math.abs(bare.anchors().get(i).x() - chart.anchors().get(i).x()) > .01)
+                throw new AssertionError("A short centered chord should not shift the beat");
     }
 
     private static void denseChart() throws Exception {

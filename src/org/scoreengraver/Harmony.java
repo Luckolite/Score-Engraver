@@ -135,8 +135,9 @@ final class Harmony {
             int fifths = bar.at(original.time()).key().fifths();
             String value = numeral(root, fifths, false) + quality;
             if (bass >= -1) value += "/" + numeral(bass, fifths, true);
-            directions.set(index, new Direction(original.time(), Mark.HARMONY, value, original.below(),
-                    original.style(), original.eventIndex(), original.diagram()));
+            directions.set(index, new Direction(original.time(), Mark.HARMONY, new StyledText(value), original.below(),
+                    original.style(), original.eventIndex(), original.diagram(), null, null, original.stacks(),
+                    WedgeStyle.PLAIN, original.harmonyAlign()));
         }
     }
 
@@ -176,7 +177,7 @@ final class Harmony {
         String value = nativePitch(root, lowerRoot) + name + (bass.isEmpty() ? "" : "/" + bass);
         TextStyle style = defaults.fonts().forItem(item);
         if (diagram != null) diagram = diagram.withChordStyle(style);
-        add(result, time, value, below, diagram, List.of(), style);
+        add(result, time, value, below, diagram, List.of(), style, HarmonyAlign.CENTER);
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {
@@ -188,10 +189,16 @@ final class Harmony {
         var items = children(item, null);
         record Group(int start, String pitch, boolean roman) {}
         var roots = new ArrayList<Group>();
+        HarmonyAlign align = HarmonyAlign.LEFT;
         boolean functions = true;
         for (int i = 0; i < items.size(); i++) {
             Element root = items.get(i);
             switch (root.getTagName()) {
+                case "kind" -> align = switch (root.getAttribute("halign")) {
+                    case "center" -> HarmonyAlign.CENTER;
+                    case "right" -> HarmonyAlign.RIGHT;
+                    default -> HarmonyAlign.LEFT;
+                };
                 case "root", "numeral", "function" -> {
                     String pitch = xmlPitch(root);
                     boolean roman = !root.getTagName().equals("root") && RomanHarmony.root(pitch);
@@ -212,7 +219,9 @@ final class Harmony {
                 ? null : DiagramReader.musicXml(frames.get(0));
         TextStyle style = HarmonyFonts.musicXml(item);
         if (diagram != null) diagram = diagram.withChordStyle(style);
-        add(result, time, groups.toString(), "below".equals(item.getAttribute("placement")), diagram, columns, style);
+        // A polychord remains a single label. Do not apply one group's alignment to the rest.
+        add(result, time, groups.toString(), "below".equals(item.getAttribute("placement")), diagram, columns,
+                style, roots.size() == 1 ? align : HarmonyAlign.LEFT);
     }
 
     private static String chord(List<Element> group, String pitchName, boolean roman,
@@ -353,14 +362,14 @@ final class Harmony {
 
     private static void add(List<Direction> result, Time time, String value, boolean below,
                             FretDiagram diagram, List<DegreeStack> columns) {
-        add(result, time, value, below, diagram, columns, HarmonyFonts.BASE);
+        add(result, time, value, below, diagram, columns, HarmonyFonts.BASE, HarmonyAlign.CENTER);
     }
 
     private static void add(List<Direction> result, Time time, String value, boolean below,
-                            FretDiagram diagram, List<DegreeStack> columns, TextStyle style) {
+                            FretDiagram diagram, List<DegreeStack> columns, TextStyle style, HarmonyAlign align) {
         if (!value.isBlank() || diagram != null)
             result.add(new Direction(time, Mark.HARMONY, new StyledText(value), below,
-                    style, -1, diagram, null, null, columns));
+                    style, -1, diagram, null, null, columns, WedgeStyle.PLAIN, align));
     }
 
     private static String quality(String kind) {

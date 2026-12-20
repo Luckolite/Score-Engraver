@@ -254,9 +254,27 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
+    /** Anchor a chord name at the left, middle or right of its notehead. */
+    public enum HarmonyAlign {
+        LEFT, CENTER, RIGHT;
+
+        double leftExtent(double width) {
+            return switch (this) {
+                case LEFT -> .5;
+                case CENTER -> width / 2;
+                case RIGHT -> Math.max(0, width - .5);
+            };
+        }
+    }
+
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                             FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
-                            WedgeStyle wedge) {
+                            WedgeStyle wedge, HarmonyAlign harmonyAlign) {
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
+                         WedgeStyle wedge) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks, wedge, HarmonyAlign.LEFT);
+        }
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks) {
             this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks, WedgeStyle.PLAIN);
@@ -270,6 +288,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             this(time, mark, content, below, style, eventIndex, diagram, extension, null);
         }
         public Direction {
+            if (harmonyAlign == null) harmonyAlign = HarmonyAlign.LEFT;
             if (wedge == null) wedge = WedgeStyle.PLAIN;
             stacks = DegreeStack.checked(content.value(), stacks);
             if ((mark == Mark.EXTENSION) != (extension != null))
@@ -285,7 +304,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
         public String value() { return content.value(); }
         Direction attached(int index) {
-            return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge);
+            return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge, harmonyAlign);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);
@@ -592,7 +611,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
     public enum RollStyle { NORMAL, UP, DOWN, BRACKET, STRAIGHT_UP, STRAIGHT_DOWN }
     /** MusicXML links numbered notes within a part. Native rolls specify a staff span. */
-    public record Roll(int part, int number, int staffSpan, RollStyle style) {
+    public record Roll(int part, int number, int staffSpan, RollStyle style, double extendTop, double extendBottom) {
+        public Roll {
+            if (!Double.isFinite(extendTop) || !Double.isFinite(extendBottom))
+                throw new IllegalArgumentException("Invalid arpeggio extension");
+        }
+        public Roll(int part, int number, int staffSpan, RollStyle style) {
+            this(part, number, staffSpan, style, 0, 0);
+        }
         public Roll(int part, int number, int staffSpan) {
             this(part, number, staffSpan, RollStyle.NORMAL);
         }

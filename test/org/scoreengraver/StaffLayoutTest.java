@@ -12,6 +12,7 @@ final class StaffLayoutTest {
         openingRules();
         strokeWidths();
         staffWidths();
+        individualRules();
         staffSpacing();
         staffGroups();
         staffSpacers();
@@ -27,6 +28,45 @@ final class StaffLayoutTest {
                 .mapToDouble(op -> ((Scene.Line) op).x()).min().orElseThrow();
         return ink.stream().filter(op -> op instanceof Scene.Line l && l.x() == l.endX()
                 && l.x() == left && l.thickness() == .18 && !l.stem()).count();
+    }
+
+    private static void individualRules() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        String bar = "<measure><attributes><staff-details>%s</staff-details></attributes>" + note + "</measure>";
+        String edge = "<staff-details number='%d'><staff-lines>5</staff-lines>"
+                + "<line-detail line='%d' print-object='no'/></staff-details>";
+        var pair = parse("<measure><print><staff-layout number='2'><staff-distance>140</staff-distance></staff-layout>"
+                + "</print><attributes><staves>2</staves>" + edge.formatted(1, 1) + edge.formatted(2, 5)
+                + "</attributes>" + note + "<backup><duration>4</duration></backup>"
+                + note.replace("</note>", "<staff>2</staff></note>") + "</measure>");
+        var pairAnchors = Layout.engrave(pair, 100).anchors();
+        check(Math.abs(pairAnchors.get(1).top() - pairAnchors.get(0).top() - 16) < 1e-6,
+                "staff distance begins and ends at the visible rules");
+        String detail = "<staff-lines>5</staff-lines><line-detail line='2' print-object='no'/>"
+                + "<line-detail line='4' width='2.1'/>";
+        var score = parse(bar.formatted(detail) + "<measure>" + note + "</measure>"
+                + bar.formatted("<staff-lines>0</staff-lines>") + bar.formatted("<staff-lines>5</staff-lines>"));
+        var scene = Layout.engrave(score, 160);
+        var rules = scene.ink().stream().filter(x -> x instanceof Scene.Line l && l.y() == l.endY())
+                .map(Scene.Line.class::cast).toList();
+        var anchors = scene.anchors();
+        check(anchors.size() == 4 && anchors.get(0).top() == anchors.get(1).top()
+                && anchors.stream().allMatch(a -> Math.abs(a.y() - a.top() - 5) < 1e-6), "hidden rules preserve pitch");
+        check(rules.stream().filter(l -> l.thickness() == .11).count() == 8
+                && rules.stream().filter(l -> l.thickness() == .16).count() == 3, "hidden staff lines and restoration");
+        double top = anchors.get(0).top();
+        check(rules.stream().anyMatch(l -> Math.abs(l.thickness() - .21) < 1e-6 && Math.abs(l.y() - top - 1) < 1e-6)
+                && rules.stream().noneMatch(l -> Math.abs(l.y() - top - 3) < 1e-6), "line numbers count from the bottom");
+        var nativeSource = nativeScore("""
+                <museScore><Score><Part><Staff id="1"><StaffType group="pitched"><invisible>1</invisible></StaffType>
+                </Staff></Part><Staff id="1"><Measure><voice><Chord><durationType>whole</durationType>
+                <Note><pitch>60</pitch><tpc>14</tpc></Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var hidden = Layout.engrave(nativeSource, 100);
+        check(hidden.anchors().size() == 1 && hidden.ink().stream().noneMatch(x -> x instanceof Scene.Line l && l.y() == l.endY())
+                && hidden.ink().stream().anyMatch(x -> x instanceof Scene.Line l && l.x() == l.endX())
+                && hidden.ink().stream().anyMatch(x -> x instanceof Scene.Glyph g && g.clefWidth() > 0),
+                "an invisible staff retains its notes, barlines and clef");
     }
 
     private static void staffWidths() throws Exception {

@@ -1,4 +1,4 @@
-"""Profile slur outlines by chord length in Score Engraver and reference SVG pages."""
+"""Profile slur or tie outlines by chord length in Score Engraver and reference SVG pages."""
 import argparse
 from bisect import bisect_right
 from dataclasses import dataclass
@@ -59,7 +59,8 @@ def outline(path, space):
     return Shape(span, lift, angle, tip, middle, reversal)
 
 
-def shapes(page):
+def shapes(page, ties=False):
+    group, segment, local = ("Tie", "TieSegment", "TIE") if ties else ("Slur", "SlurSegment", "SLUR")
     root = ET.parse(page)
     rows = sorted(numbers(p.get("points"))[1] for p in root.iter()
                   if p.get("class") == "StaffLines" and p.get("points"))
@@ -68,10 +69,10 @@ def shapes(page):
     page_space = median(gaps) if gaps else None
     for item in root.iter():
         kind = item.get("class")
-        if kind not in ("Slur", "SlurSegment", "SLUR"):
+        if kind not in (group, segment, local):
             continue
-        path = item.find(".//{*}path") if kind == "Slur" else item
-        space = page_space if kind == "SlurSegment" else 1
+        path = item.find(".//{*}path") if kind == group else item
+        space = page_space if kind == segment else 1
         if path is None or space is None:
             yield None
         else:
@@ -102,14 +103,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", help="Reference TSV used by geometry.py")
     parser.add_argument("--classpath", default="build")
+    parser.add_argument("--ties", action="store_true", help="Compare tie outlines, excluding let-ring marks")
     args = parser.parse_args()
     generated, reference = [], []
     entries = manifest_entries(args.manifest)
     for _, pages, refs, _ in render_batch(args.manifest, entries, args.classpath):
         for page in pages:
-            generated.extend(shapes(page))
+            generated.extend(shapes(page, args.ties))
         for path in refs:
-            reference.extend(shapes(path))
+            reference.extend(shapes(path, args.ties))
     report("Reference", reference)
     return bool(report("Score Engraver", generated))
 

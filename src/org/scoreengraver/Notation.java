@@ -10,7 +10,7 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves,
-                double factor, BarlineGroups joins, SystemLayout.StaffLines lines) {
+                double factor, BarlineGroups joins, SystemLayout.StaffLines lines, boolean printLedgers) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
                 Event baseNote, double baseSize, boolean displacedRight) {
         double width() { return Chord.STEM_WIDTH * size; }
@@ -63,7 +63,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
                 // Only heads beyond a given ledger contribute to its span.
                 // A displaced second on the staff must not extend the outer ledgers.
-                if (!measure.tab() && note.printedLedger()
+                if (printLedgers && !measure.tab() && note.printedLedger()
                         && (h.y() <= measure.ruleInset() - 1 || h.y() >= measure.firstLowerLedger())) {
                     double reach = (Chord.STANDARD_RADIUS + lines.extension() + Chord.extraRadius(note)) * note.headScale();
                     double axis = origin + h.offset();
@@ -148,7 +148,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         double x = origin + h.offset(), size = note.headScale();
         int value = note.value();
         if (note.step() == null) {
-            if (value <= 2 && (y < top || y > top + 4)) {
+            if (printLedgers && value <= 2 && (y < top || y > top + 4)) {
                 double reach = (Chord.STANDARD_RADIUS + lines.extension()) * size;
                 ink.add(new Line(x - reach, y, x + reach, y, lines.ledger() * size));
             }

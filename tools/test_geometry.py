@@ -140,6 +140,14 @@ class GeometryTest(unittest.TestCase):
 
 
 class SlurTest(unittest.TestCase):
+    def test_tie_selection(self):
+        svg = b"""<svg><path class="TIE" stroke-width=".05"
+            d="M0 0 C1 -1.16 3 -1.16 4 0 C3 -.84 1 -.84 0 0Z"/>
+            <path class="LET_RING"/><path class="SLUR"/></svg>"""
+        shape, = slurs.shapes(io.BytesIO(svg), ties=True)
+        self.assertAlmostEqual(shape.middle, .29)
+        self.assertFalse(shape.reversal)
+
     def test_dotted_centerline(self):
         svg = b"""<svg><path class="SLUR" fill="none" stroke-width=".1" stroke-dasharray="0 .2"
             d="M0 0 C1 -1 3 -1 4 0"/></svg>"""

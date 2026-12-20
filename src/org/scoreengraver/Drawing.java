@@ -305,35 +305,25 @@ abstract class Drawing {
     private void arpeggio(Arpeggio a) {
         double x = a.x(), top = a.top(), bottom = a.bottom();
         if (a.style() == Score.RollStyle.BRACKET) {
-            begin("Arpeggio", .17, false, false);
-            move(x + .65, top);
+            begin("Arpeggio", .18, false, false);
+            move(x + .8, top);
             line(x, top);
             line(x, bottom);
-            line(x + .65, bottom);
+            line(x + .8, bottom);
             end();
             return;
         }
-        int direction = switch (a.style()) {
-            case UP, STRAIGHT_UP -> -1;
-            case DOWN, STRAIGHT_DOWN -> 1;
-            default -> 0;
-        };
-        if (a.style() == Score.RollStyle.NORMAL || a.style() == Score.RollStyle.UP || a.style() == Score.RollStyle.DOWN) {
+        if (a.style() != Score.RollStyle.STRAIGHT_UP && a.style() != Score.RollStyle.STRAIGHT_DOWN) {
             Arpeggios.wave(this, a);
             return;
         }
-        double tip = direction < 0 ? top : bottom;
-        double inset = Math.min(.6, (bottom - top) * .4);
-        if (direction < 0) top += inset;
-        if (direction > 0) bottom -= inset;
-        segment(x, top, x, bottom, .18);
-        begin("RollArrow", 0, true, false);
-        move(x, tip);
-        line(x + .48, tip - direction * .94);
-        line(x, tip - direction * .56);
-        line(x - .48, tip - direction * .94);
-        close();
+        boolean up = a.style() == Score.RollStyle.STRAIGHT_UP;
+        double height = Math.min(1.196, bottom - top);
+        begin("RollArrow", .18, false, false);
+        move(x, up ? bottom : top);
+        line(x, up ? top + height / 2 : bottom - height / 2);
         end();
+        music(up ? 0xeb78 : 0xeb7c, x - .456, up ? top + height : bottom, 4, height / .299);
     }
 
     // Fit whole periods along the line, displacing the controls along its normal.

@@ -246,7 +246,8 @@ final class Expressions {
                         lines = rows;
                         width = width(d, lines);
                     }
-                    double x = Math.max(left - 1, Math.min(item.x - .5, right - width));
+                    double inset = d.mark() == HARMONY ? d.harmonyAlign().leftExtent(width) : .5;
+                    double x = Math.max(left - 1, Math.min(item.x - inset, right - width));
                     if ((d.mark() == EXPRESSION || d.mark() == WORDS) && dynamic != null
                             && dynamic.right + .9 + width <= right) x = dynamic.right + .9;
                     if (d.mark() == REHEARSAL) {

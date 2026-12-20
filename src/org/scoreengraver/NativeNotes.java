@@ -117,7 +117,8 @@ final class NativeNotes {
                     case "5" -> RollStyle.STRAIGHT_DOWN;
                     default -> RollStyle.NORMAL;
                 };
-                roll = new Roll(-1, 1, 1 + (tracks - 1) / 4, shape);
+                roll = new Roll(-1, 1, 1 + (tracks - 1) / 4, shape,
+                        decimal(arpeggio, "userLen1", 0), decimal(arpeggio, "userLen2", 0));
             }
         }
         int string = number(note, "string", -1), fret = number(note, "fret", -1);

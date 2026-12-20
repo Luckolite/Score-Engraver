@@ -593,11 +593,14 @@ and `Svg.render(scene, font)`.
   dots. A visible tie start on the final MusicXML attack also produces a
   release arc when there is no following attack or repeat instruction.
   Grace slurs keep their separate attachment rules. TieFit keeps
-  ties near their pitch and moves their tips beyond wide heads, dots and
+  ties near their pitch. Exposed heads can take a tie directly above or
+  below them. Other tips move beyond wide heads, dots and
   accidentals. Automatic ties fan outward from the median pitch of the
   chord. Written direction and voice placement take priority. TieFit moves
   blocked attachments around other voices. Only automatic ties within one
-  system can switch sides.
+  system can switch sides. Tie weights follow their own MusicXML tip
+  and middle widths or native end, middle and dotted settings. Longer
+  ties rise gradually to maintain rounded shoulders.
 * StrokePattern carries [dotted and dashed slurs and ties](../examples/threads.musicxml)
   through system breaks. Both SVG and PDF draw the fitted centerline with
   round dots or square-ended dashes. MusicXML dash and space lengths use
@@ -642,7 +645,10 @@ and `Svg.render(scene, font)`.
   explicit Roman functions such as V7/ii with stacked inversion figures.
   [Number charts](../examples/number-chart.musicxml) raise chord extensions
   above numeric roots. Local major and minor keys apply to their own
-  numeral group. HarmonyFonts reads separate native size, bold and italic
+  numeral group. Native chord labels center on the attack. MusicXML can
+  request left, center or right alignment. Centered and right-aligned
+  names may extend over a barline when there is room in the preceding
+  measure. HarmonyFonts reads separate native family, size, bold and italic
   settings for letter names, Roman numerals, number charts and diagram labels.
   MusicXML harmony elements can set the font family, size, weight and
   italics for an entire chord while retaining raised extensions.
@@ -707,7 +713,8 @@ and `Svg.render(scene, font)`.
   to the part. Native spans are measured in voice tracks. Directional arrows
   and non-arpeggiation brackets use the same column as a plain roll.
   The music font supplies complete waves and arrow tips, fitted to
-  the chord span.
+  the chord span. Native adjustments can lengthen or shorten each end
+  independently. Spacing accounts for the width of arrows and hooks.
 * Slides and glissandi keep their direction across system breaks. Labels follow
   the line on its first segment when there is space. The [gesture example](../examples/gestures.musicxml)
   shows the MusicXML forms. Dashed and dotted slides fit whole marks between
@@ -805,6 +812,9 @@ and `Svg.render(scene, font)`.
   can reduce the upper and lower staff borders to preserve system spacing.
 * Pitched staves support one to seven lines. Changes to the line count
   move ledger lines, rests and barline ends with the visible staff.
+  StaffRules preserves individual MusicXML line widths and hidden
+  lines. Native invisible staves can hide rules and ledgers while
+  leaving notes and clefs in place.
 * Layout shares horizontal positions across staves and balances system widths.
   When a key signature leads directly into the music at a system opening,
   the first attack can use half a staff space of extra separation, plus
@@ -1054,6 +1064,12 @@ For spans of at least 40 staff
 spaces the median endpoint angle was 25.45° here and 24.55° in MuseScore
 (138 curves in each set). Different breaks and spacing
 can move slurs between groups. The groups compare distributions by span.
+
+Use `python tools/slurs.py build/references.tsv --ties` to compare
+tie outlines without let-ring marks. All 4,508 library tie outlines
+passed in both sets. For spans of 4 to 6 spaces the median lift was
+0.669 here and 0.651 in MuseScore. The two renderers grouped different
+numbers of ties in this range, so these are distribution comparisons.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at
 dot and accidental centres and flags level tie crests within 0.15 staff spaces

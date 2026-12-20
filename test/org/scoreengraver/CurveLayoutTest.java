@@ -211,6 +211,11 @@ final class CurveLayoutTest {
         Bar bar = parse("<measure><note><rest/><duration>1</duration></note></measure>").staves().get(0).get(0);
         var from = new Scene.Anchor(0, 0, 0, 10, 4.5, 0, 10, -1);
         var to = new Scene.Anchor(0, 0, 1, 40, 4.5, 0, 40, -1);
+        var close = new Scene.Anchor(0, 0, 1, 12.5, 4.5, 0, 12.5, -1);
+        var clear = new Curves.SystemLine(0, 50, 0, List.of(from, close), List.of());
+        var open = TieFit.fit(clear, bar, from, close, 4.5, 1, false);
+        check(open.endX() - open.x() > 2 && open.y() < 4 && open.endY() < 4,
+                "short tie over exposed heads retains its span");
         var voices = new Curves.SystemLine(0, 50, 0, List.of(from, to), List.of(
                 new Scene.Glyph(0xe0a4, 10.73, 4.5, 1),
                 new Scene.Line(10.79, 4.5, 10.79, 7, .12),

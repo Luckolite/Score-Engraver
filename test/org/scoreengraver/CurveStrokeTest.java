@@ -35,6 +35,19 @@ final class CurveStrokeTest {
                 .filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
         require(nativeCurves.stream().anyMatch(c -> c.kind() == SLUR && c.stroke().equals(LONG_DASHED)));
         require(nativeCurves.stream().anyMatch(c -> c.kind() == TIE && c.stroke().equals(DASHED)));
+        var nativeStyled = Files.readString(file).replace("<Score>", "<Score><Style>"
+                + "<tieDottedWidth>0.15</tieDottedWidth><tieEndWidth>0.08</tieEndWidth>"
+                + "<tieMidWidth>0.24</tieMidWidth></Style>");
+        for (boolean solid : new boolean[]{false, true}) {
+            String input = solid ? nativeStyled.replace("<lineType>2</lineType>", "") : nativeStyled;
+            var styled = TestScores.nativeScore(input).withLastSystemFillLimit(0);
+            var arcs = Layout.pages(styled, 90, 100).get(0).scene().ink().stream()
+                    .filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).toList();
+            var held = arcs.stream().filter(c -> c.kind() == TIE).findFirst().orElseThrow();
+            require(arcs.stream().anyMatch(c -> c.kind() == SLUR && c.stroke().equals(LONG_DASHED)));
+            if (solid) require(held.strokeWidth() == .08 && Math.abs(held.thickness() - .32) < 1e-6);
+            else require(held.strokeWidth() == .15 && Math.abs(held.stroke().gap() - .45) < 1e-6);
+        }
     }
 
     private static void require(boolean ok) {

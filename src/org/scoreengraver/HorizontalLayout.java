@@ -130,7 +130,7 @@ final class HorizontalLayout {
 
     /** Shared bearings and earliest release of the voices in one rhythmic column. */
     private static final class ColumnMetrics {
-        double before, after, tremoloGap;
+        double before, after, tremoloGap, rollWidth;
         Time release;
         boolean dotted, accidental;
         private BitSet ledgers;
@@ -205,7 +205,6 @@ final class HorizontalLayout {
         if (rests.interior(bar))
             return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), Signatures.Boundary.EMPTY, new Space(0, 0), Time.ZERO, Break.AUTO, null, 0, 0);
         var columns = new TreeMap<Column, ColumnMetrics>();
-        var rolled = new java.util.HashSet<Column>();
         var upFlags = new java.util.HashSet<Time>();
         var slides = new java.util.HashSet<Column>();
         var underlay = new Underlay.Builder();
@@ -228,7 +227,7 @@ final class HorizontalLayout {
                 widths.merge(time, inline(measure, time).width() * size, Math::max);
                 columns.computeIfAbsent(new Column(time, 0), key -> new ColumnMetrics());
             }
-            // Reserve attack spacing for left-aligned chord names and centered diagrams or figures.
+            // Reserve attack spacing for aligned chord names and centered diagrams or figures.
             for (Direction d : measure.directions()) {
                 if (d.mark() == Mark.JUMP) minimumWidth = Math.max(minimumWidth, (Navigation.width(d) + .6) * size);
                 if (d.mark() == Mark.BREATH) {
@@ -278,7 +277,8 @@ final class HorizontalLayout {
                     if (note.printedDots() > 0) metrics.dotted = true;
                     if (head.accidental() != 0) metrics.accidental = true;
                     if (!note.visible()) continue;
-                    if (note.style().roll() != null) rolled.add(column);
+                    Roll roll = note.style().roll();
+                    if (roll != null) metrics.rollWidth = Math.max(metrics.rollWidth, Arpeggios.width(roll.style()));
                     if (metrics.reserveMarks(note, chord, measure.tab(), size)) slides.add(column);
                 }
                 double extraBearing = (size - 1) * 1.1;
@@ -379,9 +379,9 @@ final class HorizontalLayout {
                 changes.put(current.onset, new Space(fixed - .65, rhythmic, reserve, graceReserve, ledgerWeight));
                 fixed += change;
             }
-            if (rolled.contains(current)) {
+            if (metrics.rollWidth > 0) {
                 arpeggios.reserve(bar, current.onset, current.grace, metrics.before);
-                fixed += Arpeggios.WIDTH;
+                fixed += metrics.rollWidth;
             }
             fixed += metrics.before;
             if (pause != null) pauseInsets.put(current, fixed - boundary + pause / 2 + .95);

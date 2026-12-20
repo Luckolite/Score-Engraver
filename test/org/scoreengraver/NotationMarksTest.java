@@ -12,6 +12,7 @@ final class NotationMarksTest {
         letRing();
         gestures();
         rollWaves();
+        nativeRolls();
         rollsAndSlides();
         chordMarks();
         shortMarks();
@@ -72,6 +73,38 @@ final class NotationMarksTest {
                 """);
         check(Layout.engrave(nativeMark, 90).ink().stream().anyMatch(op -> op instanceof Scene.Curve c
                 && c.kind() == CurveKind.LET_RING && c.leftLift() < 0), "native let-ring respects written direction");
+    }
+
+    private static void nativeRolls() throws Exception {
+        for (int subtype = 0; subtype <= 5; subtype++) {
+            Score score = nativeScore("""
+                    <museScore version="4.00"><Score><Staff><Measure><voice>
+                      <Chord><durationType>whole</durationType>
+                        <Arpeggio><subtype>%d</subtype><userLen1>1.25</userLen1><userLen2>2</userLen2></Arpeggio>
+                        <Note><pitch>60</pitch></Note><Note><pitch>67</pitch></Note>
+                      </Chord>
+                    </voice></Measure></Staff></Score></museScore>
+                    """.formatted(subtype));
+            var scene = Layout.engrave(score, 80);
+            var rolls = scene.ink().stream().filter(Scene.Arpeggio.class::isInstance)
+                    .map(Scene.Arpeggio.class::cast).toList();
+            check(rolls.size() == 1, "one marked chord");
+            var roll = rolls.get(0);
+            double edge = roll.x() + switch (roll.style()) {
+                case NORMAL -> .33;
+                case UP, DOWN -> .653;
+                case STRAIGHT_UP, STRAIGHT_DOWN -> .456;
+                case BRACKET -> .8;
+            };
+            check(scene.anchors().get(0).headX() - edge >= 1.14, "roll clears the chord");
+            double pad = subtype >= 4 ? .78 : .62;
+            check(Math.abs(roll.top() - (scene.anchors().get(1).y() - pad - 1.25)) < .001
+                    && Math.abs(roll.bottom() - (scene.anchors().get(0).y() + pad + 2)) < .001,
+                    "two independent native roll extensions");
+            if (subtype >= 4)
+                check(Svg.render(scene, new byte[0]).contains("&#" + (subtype == 4 ? 0xeb78 : 0xeb7c) + ";"),
+                        "straight arpeggio arrowhead");
+        }
     }
 
     private static void rollWaves() throws Exception {

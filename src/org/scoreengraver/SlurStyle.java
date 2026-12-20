@@ -3,7 +3,7 @@ package org.scoreengraver;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
-/** Slur weights in staff spaces. The centre width includes both edges. */
+/** Tapered slur and tie weights in staff spaces. The centre width includes both edges. */
 public record SlurStyle(double tip, double middle, double dotted) {
     public static final SlurStyle DEFAULT = new SlurStyle(.05, .29, .10);
 
@@ -12,11 +12,11 @@ public record SlurStyle(double tip, double middle, double dotted) {
             throw new IllegalArgumentException("Invalid slur widths");
     }
 
-    static SlurStyle nativeScore(Element styles) {
+    static SlurStyle nativeScore(Element styles, String prefix) {
         for (Element style : children(styles, "Style")) {
-            double end = decimal(style, "slurEndWidth", DEFAULT.tip);
-            double mid = decimal(style, "slurMidWidth", .21);
-            double dots = decimal(style, "slurDottedWidth", DEFAULT.dotted);
+            double end = decimal(style, prefix + "EndWidth", DEFAULT.tip);
+            double mid = decimal(style, prefix + "MidWidth", .21);
+            double dots = decimal(style, prefix + "DottedWidth", DEFAULT.dotted);
             // Native midpoint settings control both cubic handles. At the
             // midpoint their combined weight is three quarters of the spread.
             return new SlurStyle(end, end + 1.5 * Math.max(0, mid - end), dots);
@@ -30,7 +30,7 @@ public record SlurStyle(double tip, double middle, double dotted) {
     }
 
     Scene.Curve apply(Scene.Curve c, double scale) {
-        if (c.kind() != Score.CurveKind.SLUR || scale == 1 && equals(DEFAULT)) return c;
+        if (scale == 1 && equals(DEFAULT)) return c;
         var pattern = c.stroke();
         double width = (pattern.solid() ? tip : dotted) * scale;
         if (!pattern.solid() && width != DEFAULT.dotted) {

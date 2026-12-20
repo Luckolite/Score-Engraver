@@ -145,7 +145,8 @@ final class MetricLayout {
             }
             boolean next = i + 1 < notes.size();
             if (n.tied() && next) {
-                parts.add(new Curve(CurveKind.TIE, x + .45, .55, x + width + 1.55, .55, .6, .6, .12));
+                parts.add(new Curve(CurveKind.TIE, x + .45, .55, x + width + 1.55, .55, .6, .6, .12,
+                        StrokePattern.SOLID, 0, 0, .045));
                 descent = 1.2;
             }
             x += width + (next ? 1.25 : .55);

@@ -92,7 +92,8 @@ public final class Layout {
             MeasureRepeats.draw(ink, anchors, bar, staff, i, top, origin / factor, span / factor,
                     barlines.center(i + 1, false) / factor);
         } else {
-            new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor, joins, score.systemLayout().lines())
+            new Notation(ink, anchors, staff, i, top, cross, tuplets, curves, factor, joins, score.systemLayout().lines(),
+                    !score.systemLayout().rulesAt(staff, i).invisible())
                     .draw(bar, grid.chords().get(staff),
                     (origin + span / 2) / factor, (origin + span) / factor,
                     event -> (origin + grid.offsets().get(new Column(event)).at(scale)) / factor);
@@ -251,7 +252,9 @@ public final class Layout {
                     if (flexible && adjustment != null && adjustment.ordinaryFloor() > 0)
                         gap = Math.max(gap == null ? 0 : gap, adjustment.ordinaryFloor());
                     var prior = score.staves().get(above).get(first);
-                    double inset = start.ruleInset() * factor + prior.ruleInset() * score.systemLayout().staffSize(above, first);
+                    var layout = score.systemLayout();
+                    double inset = layout.rulesAt(staff, first).inset(start, true) * factor
+                            + layout.rulesAt(above, first).inset(prior, false) * layout.staffSize(above, first);
                     var spacers = score.systemLayout().spacers();
                     if (!spacers.isEmpty()) {
                         double base = gap == null ? top - bottoms[above] + inset : gap;
@@ -279,10 +282,14 @@ public final class Layout {
                     double lineStart = section == first ? left : x;
                     double sectionLeft = section == first ? left + header : x;
                     int sectionInk = ink.size(), sectionAnchor = anchors.size();
+                    var pattern = score.systemLayout().rulesAt(staff, section);
                     for (int i = 0; i < start.lines(); i++) {
+                        double stroke = pattern.width(start.lines() - i, score.systemLayout().lines().staff());
+                        if (stroke == 0) continue;
                         double line = top + start.ruleInset() + i * start.ruleSpacing();
-                        ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, score.systemLayout().lines().staff()));
+                        ink.add(new Line(lineStart / factor, line, staffEnd / factor, line, stroke));
                     }
+                    int afterRules = ink.size();
                     if (section == first) signs.draw(staff, ink, left / factor, top, openingRule,
                             openingCount > 1, lateClef / factor);
                     int inkStart = ink.size();
@@ -329,9 +336,9 @@ public final class Layout {
                         }
                     }
                     if (stop < end) {
-                        for (int i = 0; i < start.lines(); i++) {
-                            Line rule = (Line) ink.get(sectionInk + i);
-                            ink.set(sectionInk + i, new Line(rule.x(), rule.y(), x / factor, rule.endY(), rule.thickness()));
+                        for (int i = sectionInk; i < afterRules; i++) {
+                            Line rule = (Line) ink.get(i);
+                            ink.set(i, new Line(rule.x(), rule.y(), x / factor, rule.endY(), rule.thickness()));
                         }
                     }
                     if (printed || authored) {

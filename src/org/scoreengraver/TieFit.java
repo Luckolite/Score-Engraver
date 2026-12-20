@@ -97,6 +97,15 @@ record TieFit(double top, double spacing, int lines) {
                 if (before - x >= .65) right = Math.min(right, before);
             }
         }
+        // On exposed heads the tips can sit above or below the note itself.
+        // Keep side attachments for displaced chords, dots and accidentals.
+        if (!staff.tab() && from != null && to != null && Math.abs(start - end) < 1e-6
+                && x == from.headX() + .68 && right == to.headX() - .68
+                && exposed(line, from, direction) && exposed(line, to, direction)) {
+            double pitch = start - direction * .36;
+            Curve outside = rules.arch(from.headX() + .15, to.headX() - .08, pitch, pitch, direction);
+            if (!blocked(line, outside)) return outside;
+        }
         Curve natural = rules.arch(x, right, start, end, direction);
         if (!blocked(line, natural)) return natural;
         if (automatic && from != null && to != null) {
@@ -122,11 +131,21 @@ record TieFit(double top, double spacing, int lines) {
         return natural;
     }
 
+    private static boolean exposed(SystemLine line, Anchor tip, int direction) {
+        for (Anchor note : line.notes()) {
+            if (tip == note || tip.x() != note.x()) continue;
+            if (direction * (tip.y() - note.y()) > 0) return false;
+        }
+        return true;
+    }
+
     private Curve arch(double x, double right, double start, double end, int direction) {
         double width = right - x;
         double y = start - direction * .32, endY = end - direction * .32;
         double limit = .32 * width;
-        double lift = Math.min(limit, Math.min(1.2, .36 + Math.sqrt(width) * .36));
+        // Keep short ties shallow and give long ties a gradual rise instead
+        // of flattening every arch beyond a single beat.
+        double lift = Math.min(limit, Math.min(2.2, .2 + Math.sqrt(width) * .32));
         // A level tie peaks at t=.5, three quarters of its handle lift.
         if (Math.abs(start - end) < .1) {
             double peak = (y + endY) / 2 - direction * .75 * lift - top;
@@ -147,7 +166,7 @@ record TieFit(double top, double spacing, int lines) {
                 }
             }
         }
-        double thickness = Math.min(.155, .08 + width * .035);
+        double thickness = SlurStyle.DEFAULT.spread(Math.hypot(width, endY - y));
         return new Curve(CurveKind.TIE, x, y, right, endY, -direction * lift, -direction * lift, thickness);
     }
 
