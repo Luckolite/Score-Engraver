@@ -414,7 +414,10 @@ and `Svg.render(scene, font)`.
   eighth notes on either side. Notation collects articulations across the
   visible notes of a chord and prints shared marks once.
 * Free stems shorten near the middle line. Inward stems from distant ledger
-  notes reach at least the middle line. Extra flags lengthen the stem.
+  notes reach at least the middle line. Downward flags fit the
+  space between the stem tip and the lowest head. Upward flags reserve
+  horizontal space before the next attack. Mixed percussion heads align
+  their edges to the shaft attached to the outermost head.
   MuseScore `userLen` moves a free tip and its flag together. A shared beam
   determines its own stem tips.
 * Tremolo stores the stroke count separately from note duration. BeamPlan
@@ -691,10 +694,11 @@ passed on all 184 files with 155,587 anchors and 709 pages each.
 
 Run `java -cp build org.scoreengraver.InkAudit Bravura.otf build/paths.txt`
 to check printed outlines in page coordinates. The audit compares noteheads,
-accidentals, rests and augmentation dots against each other and against
-vertical rules at least 1.9 spaces tall and 0.15 spaces thick. It permits
-contact between two heads only inside a shared stem. It does not check
-text, flags or the distance between nonintersecting shapes.
+accidentals, rests, augmentation dots, flags and stems against each other
+and against vertical rules at least 1.9 spaces tall and 0.15 spaces thick.
+It permits stem attachments at head edges and flag origins, and contact
+between two heads only inside a shared stem. It does not check text or
+the distance between nonintersecting shapes.
 
 Run `java -cp build org.scoreengraver.BreakAudit build/paths.txt` to compare
 system and page starts with the imported measure boundaries. Append
@@ -742,9 +746,10 @@ A missing, unreadable or reversed output slur outline fails the shape check
 when encountered. Use SpanAudit to detect omitted segments.
 
 In the 184-score run, all 4,390 output slur outlines passed. MuseScore supplied
-4,390 measurable curves and seven empty paths. Of the 2,298 printed slurs
-at least four spaces wide, 4 had a mean tip angle above 50° relative to
-the chord. The first pass with larger heads produced 21. Small outward tip adjustments reduced the count to four. This measurement in `SlurAudit --pages` flags candidates for visual review.
+4,390 measurable curves and seven empty paths. Of the 2,302 printed slurs
+at least four spaces wide, none had a mean tip angle above 50° relative to
+the chord. The first pass with larger heads produced 21. Outward tip
+adjustments and flatter shoulders cleared those warnings. This measurement in `SlurAudit --pages` flags candidates for visual review.
 A high arch can be necessary to clear intervening notes.
 
 For spans of at least 40 staff

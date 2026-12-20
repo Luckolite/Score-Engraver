@@ -10,13 +10,13 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves, double factor) {
-    record Stem(double x, double high, double low, int direction, double size, Event note, boolean division) {
+    record Stem(double x, double high, double low, int direction, double size, Event note, boolean division, Event baseNote) {
         double width() { return Chord.STEM_WIDTH * size; }
         double edge(int sign) { return sign > 0 ? high : low; }
         double base() {
-            return edge(-direction) + note.style().head().stemBase(direction) * size;
+            return edge(-direction) + baseNote.style().head().stemBase(direction) * size;
         }
-        double axis() { return x + direction * Chord.stemOffset(note) * size; }
+        double axis() { return x + direction * Chord.stemOffset(baseNote) * size; }
         static double axis(double x, int direction, double size) { return x + direction * Chord.STEM_OFFSET * size; }
     }
 
@@ -78,7 +78,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         ink.add(new Line(x, base, x, base + 1.75, Chord.STEM_WIDTH, true));
                         continue;
                     }
-                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e));
+                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e), e);
                     group.add(rhythm);
                 }
                 continue;
@@ -94,7 +94,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (e.value() == 1 && e.style().tremolo() == null && group.isEmpty()) continue;
             Offset stemOffset = placement.stem();
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
-                    direction, size, e, Tuplets.division(measure, e));
+                    direction, size, e, Tuplets.division(measure, e), chord.stemNote(measure));
             if (e.style().bridge() == null) group.add(stem);
             else cross.add(bar, staff, top, stem, factor);
         }
@@ -214,9 +214,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double x = s.axis(), y = baseline + slope * (x - start);
             if (s.note.value() != 1) ink.add(new Line(x, s.base(), x, y + inset, s.width(), true));
             if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
-            if (group.size() == 1 && s.note.value() >= 8)
-                ink.add(new Glyph(0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3)
-                        + (sign < 0 ? 1 : 0), x - s.width() / 2, y, s.size));
+            if (group.size() == 1 && s.note.value() >= 8) {
+                int code = 0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3) + (sign < 0 ? 1 : 0);
+                // A down flag curls back under the head. Fit the curl to the
+                // available stem without moving its tip or changing its width.
+                double height = s.size;
+                if (sign < 0) {
+                    double room = y - s.low - .68 * s.size;
+                    height = Math.max(.78 * s.size, Math.min(s.size, room / Glyph.FLAG_REACH));
+                }
+                ink.add(new Glyph(code, x - s.width() / 2, y, s.size, false, height));
+            }
             if (i == 0 && s.note.style().slash()) {
                 double center = y + sign * 1.1;
                 ink.add(new Line(x - .55, center + .43, x + .75, center - .43, .13));

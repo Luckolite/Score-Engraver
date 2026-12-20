@@ -103,11 +103,11 @@ public final class Layout {
 
     private record Grid(NavigableMap<Column, Space> offsets, List<List<Chord>> chords,
                         Map<Time, Space> changes, Map<Column, Double> pauseInsets,
-                        Signatures.Boundary prefix, Space width, Time duration, Break before, Underlay words) {
+                        Signatures.Boundary prefix, Space width, Time duration, Break before, Underlay words, double minimumScale) {
         Grid compact() {
             offsets.replaceAll((column, space) -> space.compact());
             changes.replaceAll((time, space) -> space.compact());
-            return new Grid(offsets, chords, changes, pauseInsets, prefix, width.compact(), duration, before, words);
+            return new Grid(offsets, chords, changes, pauseInsets, prefix, width.compact(), duration, before, words, 0);
         }
 
         // A final double rule already provides a visual stop. Keep the last
@@ -144,16 +144,17 @@ public final class Layout {
 
     private Grid grid(int bar) {
         if (rests.interior(bar))
-            return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), Signatures.Boundary.EMPTY, new Space(0, 0), Time.ZERO, Break.AUTO, null);
+            return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), Signatures.Boundary.EMPTY, new Space(0, 0), Time.ZERO, Break.AUTO, null, 0);
         var columns = new TreeMap<Column, Double>();
         var rolled = new java.util.HashSet<Column>();
         var trailing = new TreeMap<Column, Double>();
+        var upFlags = new java.util.HashSet<Time>();
         var underlay = new Underlay.Builder();
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
         Map<Column, Double> pauses = null;
         var prefix = Signatures.Boundary.at(score, bar, false);
-        double stretch = 1, jumpWidth = 0;
+        double stretch = 1, jumpWidth = 0, minimumScale = 0;
         Break before = Break.AUTO;
         Time duration = Time.ZERO;
         for (int staff = 0; staff < score.staves().size(); staff++) {
@@ -179,7 +180,7 @@ public final class Layout {
                 columns.putIfAbsent(column, 0.0);
                 underlay.diagram(column, staff, d, size);
             }
-            var chords = Chord.plan(measure);
+            var chords = Chord.plan(measure, upFlags);
             plans.add(chords);
             for (Chord chord : chords) {
                 Column column = new Column(chord.event());
@@ -244,8 +245,16 @@ public final class Layout {
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
                     double minimum = minimumGap(gap, span, 1.45);
+                    if (upFlags.contains(last.onset)) {
+                        // Allow the free flag, the next head and a narrow gap.
+                        // The ordinary rhythmic spacing already covers most longer values.
+                        double room = Chord.FLAG_GAP - trailing.getOrDefault(last, 0.0) - entry.getValue();
+                        minimum = Math.max(minimum, room);
+                    }
+                    double natural = Math.max(minimum, gap * stretch);
+                    minimumScale = Math.max(minimumScale, minimum / natural);
                     reserve += minimum;
-                    rhythmic += Math.max(minimum, gap * stretch);
+                    rhythmic += natural;
                 }
             }
             // Fix the gap before grace notes, inline signatures and accidentals.
@@ -286,7 +295,7 @@ public final class Layout {
         if (jumpWidth > width.fixed + width.reserve)
             width = new Space(jumpWidth - width.reserve, width.rhythmic, width.reserve);
         return new Grid(offsets, plans, changes, pauseInsets, prefix, width, duration, before,
-                underlay.build(offsets, width));
+                underlay.build(offsets, width), minimumScale);
     }
 
     private static double fitUnderlay(List<Grid> grids, int first, int end, double scale,
@@ -305,7 +314,7 @@ public final class Layout {
             if (apply) {
                 Space width = new Space(grid.width.fixed + extra, grid.width.rhythmic);
                 grids.set(i, new Grid(offsets, grid.chords, grid.changes, grid.pauseInsets, grid.prefix, width,
-                        grid.duration, grid.before, null));
+                        grid.duration, grid.before, null, 0));
             }
         }
         return padding;
@@ -400,7 +409,7 @@ public final class Layout {
             double capacity = width - left - paper.right() - insets.right() - header;
             double fixed = 0, rhythmic = 0, reserve = 0;
             Underlay.Cursor underlay = null;
-            double padding = 0, leading = 0;
+            double padding = 0, leading = 0, minimumScale = 0;
             boolean isolated = true;
             boolean changedMeter = false;
             int paddedBars = 0, columns = 0;
@@ -415,6 +424,7 @@ public final class Layout {
                         + Barlines.opening(score.form(), i) + Barlines.closing(score.form(), i + 1);
                 rhythmic += next.width.rhythmic;
                 reserve += next.width.reserve;
+                minimumScale = Math.max(minimumScale, next.minimumScale);
                 // Cost the candidate as one line so a new verse can use space
                 // before the barline without stealing it from a continuing word.
                 if (next.words != null) {
@@ -449,7 +459,7 @@ public final class Layout {
                 double fraction = rhythmic < columns * QUARTER_SPACE ? .30 : .20;
                 double breathingRoom = completeMeter ? Math.max(.10 * flexible, .075 * reserve)
                         : Math.max(fraction * flexible, .15 * reserve);
-                boolean compact = underlay == null && scale < .83 && flexible > 0
+                boolean compact = underlay == null && scale < Math.max(.83, minimumScale) && flexible > 0
                         && room >= (written ? 0 : breathingRoom);
                 if (i > first && !compact && scale < (written ? MIN_WRITTEN_SCALE : .83)) {
                     if (scale < MIN_WRITTEN_SCALE && fixed + reserve > capacity) break;
@@ -477,11 +487,12 @@ public final class Layout {
                     double occupied = left - paper.left() + header - Signatures.GAP + fixed - paddedBars * BAR_PADDING
                             - Barlines.closing(score.form(), end);
                     boolean singleAttacks = isolated && underlay == null;
-                    occupied += singleAttacks ? reserve : rhythmic * RAGGED_SCALE;
+                    double ragged = Math.max(RAGGED_SCALE, minimumScale);
+                    occupied += singleAttacks ? reserve : rhythmic * ragged;
                     if (occupied < printable * score.lastSystemFillLimit()) {
                         // An isolated onset has no following attack to space against.
                         scale = singleAttacks ? Math.max(MIN_WRITTEN_SCALE, Math.min(1, rhythm(2) * paddedBars / rhythmic))
-                                : RAGGED_SCALE;
+                                : ragged;
                         if (underlay == null) trim = next.finalTrim(scale, Barlines.closing(score.form(), end));
                     }
                 }

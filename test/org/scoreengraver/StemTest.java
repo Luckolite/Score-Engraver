@@ -67,6 +67,13 @@ final class StemTest {
             near(flag.y(), stem.endY());
             near(stem.y() - stem.endY(), 4);
             near(flag.code(), 0xe240 + 2 * (Integer.numberOfTrailingZeros(value) - 3));
+            var down = render(file, SCORE.formatted(CHORD.replace("quarter", type).formatted("down", 0, "right")));
+            var lower = down.ink().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                    .filter(Glyph::flag).findFirst().orElseThrow();
+            near(lower.y(), stems(down).get(0).endY());
+            near(lower.scale(), 1);
+            if (lower.y() - lower.reach(-1) < down.anchors().get(0).y() + .67)
+                throw new AssertionError("Flag touches head: " + type);
             var inferred = Durations.infer(Durations.length(value, 1));
             if (inferred.value() != value || inferred.dots() != 1) throw new AssertionError(type);
             value *= 2;

@@ -17,8 +17,18 @@ import static org.scoreengraver.Scene.*;
 
 /** Check the actual font outlines of common rhythmic symbols against adjacent ink. */
 public final class InkAudit {
-    private record Symbol(String kind, Shape shape, Rectangle2D bounds) {
-        Symbol(String kind, Shape shape) { this(kind, shape, shape.getBounds2D()); }
+    private record Symbol(String kind, Ink source, Shape shape, Rectangle2D bounds) {
+        Symbol(String kind, Ink source, Shape shape) { this(kind, source, shape, shape.getBounds2D()); }
+
+        boolean attachesTo(Symbol other) {
+            if (!(source instanceof Line stem) || !stem.stem() || !(other.source instanceof Glyph g)) return false;
+            if (g.flag()) return Math.abs(bounds.getMinX() - g.x()) < .001 && Math.abs(stem.endY() - g.y()) < .001;
+            // A head in a chord can meet the shaft anywhere along its length.
+            // Compare the nominal edges rather than the ink of overhanging slashes.
+            double radius = Notehead.radius(g.code()) * g.scale();
+            return radius > 0 && (Math.abs(bounds.getMinX() - g.x()) < .001
+                    || Math.abs(bounds.getMaxX() - g.x() - 2 * radius) < .001);
+        }
     }
 
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
@@ -41,17 +51,20 @@ public final class InkAudit {
             String kind;
             if (Notehead.radius(g.code()) > 0) kind = "head";
             else if (g.accidental()) kind = "accidental";
+            else if (g.flag()) kind = "flag";
             else if (g.rest()) kind = "rest";
             else if (g.code() == 0xe1e7) kind = "dot";
             else return null;
             var transform = AffineTransform.getTranslateInstance(g.x(), g.y());
             transform.scale(g.scale() / 1000, g.verticalScale() / 1000);
-            return new Symbol(kind, transform.createTransformedShape(outlines.computeIfAbsent(g.code(), this::outline)));
+            return new Symbol(kind, g, transform.createTransformedShape(outlines.computeIfAbsent(g.code(), this::outline)));
         }
-        if (ink instanceof Line l && !l.stem() && l.x() == l.endX() && l.thickness() >= .15
-                && Math.abs(l.endY() - l.y()) >= 1.9)
-            return new Symbol("rule", new Rectangle2D.Double(l.x() - l.thickness() / 2,
-                    Math.min(l.y(), l.endY()), l.thickness(), Math.abs(l.endY() - l.y())));
+        if (ink instanceof Line l && l.x() == l.endX()) {
+            double height = Math.abs(l.endY() - l.y());
+            if (l.stem() || l.thickness() >= .15 && height >= 1.9)
+                return new Symbol(l.stem() ? "stem" : "rule", l, new Rectangle2D.Double(
+                        l.x() - l.thickness() / 2, Math.min(l.y(), l.endY()), l.thickness(), height));
+        }
         return null;
     }
 
@@ -76,6 +89,7 @@ public final class InkAudit {
                 Symbol b = symbols.get(j);
                 if (b.bounds.getMinX() >= a.bounds.getMaxX()) break;
                 if (!a.bounds.intersects(b.bounds) || a.kind.equals("rule") && b.kind.equals("rule")) continue;
+                if (a.attachesTo(b) || b.attachesTo(a)) continue;
                 var overlap = new Area(a.shape);
                 overlap.intersect(new Area(b.shape));
                 if (overlap.isEmpty()) continue;

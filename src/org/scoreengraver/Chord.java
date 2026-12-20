@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import static org.scoreengraver.Score.*;
 
 /** One written attack. Coordinates are relative to the rhythmic column and staff top. */
@@ -14,6 +15,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     static final double STANDARD_RADIUS = Notehead.radius(Notehead.NORMAL.glyph(4));
     static final double STEM_WIDTH = .12;
     static final double STEM_OFFSET = Notehead.NORMAL.printedRadius(4) - STEM_WIDTH / 2;
+    // Stem left edge to outer flag contour, in staff spaces.
+    private static final double FLAG_WIDTH = 1.116;
+    static final double FLAG_GAP = 2.4;
     static final double SECOND_GAP = 2 * STEM_OFFSET;
 
     static double stemOffset(Event note) {
@@ -74,7 +78,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 Math.max(before, leading), Math.max(after, trailing), shift);
     }
 
-    static List<Chord> plan(Bar bar) {
+    static List<Chord> plan(Bar bar) { return plan(bar, null); }
+
+    static List<Chord> plan(Bar bar, Set<Time> upFlags) {
         Map<Attack, List<Integer>> groups = new LinkedHashMap<>();
         for (int i = 0; i < bar.events().size(); i++) {
             Event e = bar.events().get(i);
@@ -85,31 +91,40 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         var plan = new BeamPlan();
         var voices = new VoicePlan(bar);
         for (var indices : groups.values()) result.add(place(bar, indices, plan, voices));
-        if (!bar.tab()) clearFlags(bar, result);
+        if (!bar.tab()) clearFlags(bar, result, upFlags);
         voices.resolve(bar, result);
         return result;
     }
 
-    private static void clearFlags(Bar bar, List<Chord> chords) {
+    private static void clearFlags(Bar bar, List<Chord> chords, Set<Time> upFlags) {
         int[] members = null;
         for (int i = 0; i < chords.size(); i++) {
             Chord chord = chords.get(i);
             Event e = chord.event;
             if (chord.direction < 0 || e.value() < 8 || e.step() == null || e.style().bridge() != null
-                    || chord.after <= chord.right) continue;
+                    || !e.visible()) continue;
             // The next attack can complete a beam even when this note has no beam tags.
             if (members == null) {
                 members = new int[chords.size()];
                 for (Chord other : chords) members[other.group]++;
             }
-            if (members[chord.group] == 1) chords.set(i, chord.clearFlag(bar));
+            if (members[chord.group] != 1) continue;
+            if (upFlags != null && !e.grace()) upFlags.add(e.onset());
+            if (chord.after > chord.right) chords.set(i, chord.clearFlag(bar));
         }
     }
 
+    Event stemNote(Bar bar) {
+        for (Head head : heads) {
+            Event note = bar.events().get(head.index);
+            if (note.visible()) return note;
+        }
+        return event;
+    }
+
     private Chord clearFlag(Bar bar) {
-        // The widest up flag extends 1.116 spaces from the left edge of the stem.
         double edge = event.style().placement().stem().x()
-                + (stemOffset(event) - STEM_WIDTH / 2 + 1.116 + .22) * size;
+                + (stemOffset(stemNote(bar)) - STEM_WIDTH / 2 + FLAG_WIDTH + .22) * size;
         double shiftDots = 0;
         for (Head h : heads) {
             Event note = bar.events().get(h.index);
@@ -175,7 +190,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         var dots = new HashSet<Double>();
         double previous = Double.NaN, left = 0, right = 0, after = 0;
         boolean shifted = false;
-        Event prior = null;
+        Event prior = null, base = null;
         for (int j = 0; j < indices.size(); j++) {
             int i = indices.get(j);
             Event note = notes.get(i);
@@ -191,6 +206,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (prior != null && splitUnison(prior, note)) shifted = direction < 0;
             else if (j + 1 < indices.size() && splitUnison(note, notes.get(indices.get(j + 1)))) shifted = direction > 0;
             else shifted = !shifted && Math.abs(y - previous) == .5;
+            if (base == null) base = note;
             prior = note;
             boolean opposite = switch (placement.headSide()) {
                 case AUTO -> shifted;
@@ -199,8 +215,11 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             };
             previous = y;
             // Whole notes have no shared stem and need the full head width.
-            double separation = note.value() == 1 ? 1.24 + 2 * extraRadius(note) : 2 * stemOffset(note);
-            double offset = opposite ? direction * separation * size : 0;
+            // Align mixed head widths to the same shaft, even on the normal side.
+            double offset = note.value() == 1
+                    ? (opposite ? 1.24 + 2 * extraRadius(note) : 0)
+                    : stemOffset(base) + (opposite ? 1 : -1) * stemOffset(note);
+            offset *= direction * size;
             left = Math.min(left, offset);
             right = Math.max(right, offset);
             double sign = bar.tab() || note.accidental().isEmpty() ? 0 : lanes.place(y, note.sign(), signClearance(note, y, bar)) * size;

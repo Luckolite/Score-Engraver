@@ -24,7 +24,7 @@ final class CrossBeams {
         if (factor != 1) {
             top *= factor;
             stem = new Stem(stem.x() * factor, stem.high() * factor, stem.low() * factor,
-                    stem.direction(), stem.size() * factor, stem.note(), stem.division());
+                    stem.direction(), stem.size() * factor, stem.note(), stem.division(), stem.baseNote());
         }
         var key = new Key(bar, stem.note().style().bridge());
         groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Placed(staff, top, stem));
@@ -39,7 +39,7 @@ final class CrossBeams {
         for (Placed p : group) {
             Stem s = p.stem;
             double dy = p.staff < positioned ? tops[p.staff] - p.top : 0;
-            stems.add(new Stem(s.x(), s.high() + dy, s.low() + dy, s.direction(), s.size(), s.note(), s.division()));
+            stems.add(new Stem(s.x(), s.high() + dy, s.low() + dy, s.direction(), s.size(), s.note(), s.division(), s.baseNote()));
         }
         stems.sort(Comparator.comparingDouble(Stem::x));
         double start = stems.get(0).axis();

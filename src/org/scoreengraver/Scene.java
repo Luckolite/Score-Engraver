@@ -148,6 +148,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public Glyph(int code, double x, double y, double scale) { this(code, x, y, scale, false); }
         boolean accidental() { return noteAccidental || code >= 0xe260 && code <= 0xe26d; }
 
+        static final double FLAG_REACH = 3.26;
         boolean flag() { return code >= 0xe240 && code <= 0xe24f; }
 
         boolean rest() { return code >= 0xe4e3 && code <= 0xe4ed; }
@@ -185,7 +186,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             int inward = (code & 1) == 0 ? 1 : -1;
             int level = (code - 0xe240) / 2;
             double outside = level == 7 ? 4.85 : .08 + .78 * Math.max(0, level - 1);
-            return (side == inward ? 3.26 : outside) * scale;
+            return (side == inward ? FLAG_REACH : outside) * verticalScale;
         }
     }
     public enum Stroke { BEAM, TREMOLO, ALTERNATING }
