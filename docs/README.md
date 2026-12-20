@@ -648,6 +648,9 @@ and `Svg.render(scene, font)`.
   at that measure. The next system uses the score defaults again. Margins
   leave room for instrument names. Page layout treats vertical distances
   as preferences, expanding for ink clearance and tightening on crowded pages.
+  With written page turns, a note on or beyond the third ledger line requests
+  extra clearance only where its head faces the neighboring staff. Text and
+  notes elsewhere in the system keep their own spacing.
 * Pagination balances whole systems between explicit page breaks, preserving
   slur continuations, brackets and playback coordinates. On scores without
   written page turns it considers outer staff margins and the requested

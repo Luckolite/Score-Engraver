@@ -8,17 +8,32 @@ final class Skyline {
     private final double[] upper = new double[COLUMNS], lower = new double[COLUMNS];
     private double scale;
     private double offset;
-    private boolean highLedger, lowLedger;
+    private static final byte HIGH = 1, LOW = 2;
+    private byte[] ledgers;
 
-    void note(double y, double top, double bottom) {
-        highLedger |= y <= top - 3 + 1e-6;
-        lowLedger |= y >= bottom + 3 - 1e-6;
+    void note(double left, double right, double y, double top, double bottom) {
+        byte side;
+        if (y <= top - 3 + 1e-6) side = HIGH;
+        else if (y >= bottom + 3 - 1e-6) side = LOW;
+        else return;
+        if (ledgers == null) ledgers = new byte[COLUMNS];
+        int last = lastColumn(right);
+        for (int i = firstColumn(left); i <= last; i++) ledgers[i] |= side;
     }
 
-    // Notes on the third ledger line can sit halfway between ordinary staves.
-    // Keep a wider gap there to disambiguate which staff they belong to.
-    double staffClearance(Skyline next, double tighten) {
-        return Math.max(.5, (lowLedger || next.highLedger ? 2 : 1) - tighten);
+    // A third-ledger note can sit halfway between the staves. Keep its
+    // wider clearance local so it cannot enlarge a distant text gap.
+    double staffShift(Skyline next, double tighten) {
+        double normal = Math.max(.5, 1 - tighten);
+        if (ledgers == null && next.ledgers == null) return normal - separation(next);
+        double wide = Math.max(.5, 2 - tighten);
+        double shift = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < COLUMNS; i++) {
+            boolean ledger = ledgers != null && (ledgers[i] & LOW) != 0
+                    || next.ledgers != null && (next.ledgers[i] & HIGH) != 0;
+            shift = Math.max(shift, (ledger ? wide : normal) - (next.upper[i] - lower[i]));
+        }
+        return shift + offset - next.offset;
     }
 
     Skyline(double width, double top, double bottom) {
@@ -27,9 +42,12 @@ final class Skyline {
         Arrays.fill(lower, bottom + .75);
     }
 
+    private int firstColumn(double left) { return Math.max(0, (int) ((left - .45) * scale)); }
+    private int lastColumn(double right) { return Math.min(COLUMNS - 1, (int) ((right + .45) * scale)); }
+
     void include(double left, double right, double top, double bottom) {
-        int last = Math.min(COLUMNS - 1, (int) ((right + .45) * scale));
-        for (int i = Math.max(0, (int) ((left - .45) * scale)); i <= last; i++) {
+        int last = lastColumn(right);
+        for (int i = firstColumn(left); i <= last; i++) {
             upper[i] = Math.min(upper[i], top);
             lower[i] = Math.max(lower[i], bottom);
         }
@@ -49,8 +67,10 @@ final class Skyline {
             upper[i] = Math.min(upper[i], other.upper[i]);
             lower[i] = Math.max(lower[i], other.lower[i]);
         }
-        highLedger |= other.highLedger;
-        lowLedger |= other.lowLedger;
+        if (other.ledgers != null) {
+            if (ledgers == null) ledgers = other.ledgers.clone();
+            else for (int i = 0; i < COLUMNS; i++) ledgers[i] |= other.ledgers[i];
+        }
     }
 
     void move(double dy) { offset += dy; }

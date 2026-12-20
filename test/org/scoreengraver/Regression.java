@@ -150,15 +150,23 @@ public final class Regression {
 
         var upper = new Skyline(100, 0, 4);
         var lower = new Skyline(100, 10, 14);
-        upper.note(6.5, 0, 4);
-        lower.note(7.5, 10, 14);
-        check(upper.staffClearance(lower, 0) == 1, "normal clearance within a written page");
-        upper.note(7, 0, 4);
-        check(upper.staffClearance(lower, 0) == 2, "third ledger line below upper staff");
+        upper.note(8, 10, 6.5, 0, 4);
+        lower.note(8, 10, 7.5, 10, 14);
+        check(upper.staffShift(lower, 0) == -3.5, "normal clearance within a written page");
+        upper.note(8, 10, 7, 0, 4);
+        check(upper.staffShift(lower, 0) == -2.5, "third ledger line below upper staff");
         upper = new Skyline(100, 0, 4);
-        lower.note(7, 10, 14);
-        check(upper.staffClearance(lower, 0) == 2 && upper.staffClearance(lower, 1.5) == .5,
+        lower.note(8, 10, 7, 10, 14);
+        check(upper.staffShift(lower, 0) == -2.5 && upper.staffShift(lower, 1.5) == -4,
                 "third ledger line above lower staff and compression floor");
+        upper.include(40, 50, 0, 9);
+        check(upper.staffShift(lower, 0) == .75, "remote ledger does not push distant text down");
+        var fragment = new Skyline(100, 10, 14);
+        fragment.note(44, 46, 7, 10, 14);
+        lower.merge(fragment);
+        check(upper.staffShift(lower, 0) == 1.75, "merged ledger retains local clearance");
+        lower.move(1.75);
+        check(upper.staffShift(lower, 0) == 0, "clearance accounts for staff movement");
 
         String bar = "<Measure><voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
         String style = "<staffDistance>9</staffDistance><akkoladeDistance>7</akkoladeDistance>"

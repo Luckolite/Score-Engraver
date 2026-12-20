@@ -80,7 +80,7 @@ final class Expressions {
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY())));
             } else if (op instanceof Glyph g) {
                 double radius = Notehead.radius(g.code());
-                if (radius > 0) skyline.note(g.y(), top, top + height);
+                if (radius > 0) skyline.note(g.x(), g.x() + 2 * radius * g.scale(), g.y(), top, top + height);
                 if (Notehead.opticalScaleForGlyph(g.code()) != 1) {
                     // Reserve the actual head and a fixed vertical clearance.
                     // Scaling a generic symbol box also scales its empty margins.

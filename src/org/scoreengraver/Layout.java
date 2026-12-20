@@ -823,9 +823,10 @@ public final class Layout {
                         minimumGap = Math.max(7 - tighten - padding, Math.max(.65, 1.5 - tighten) - extra);
                     }
                 }
-                if (staff != leading && fixedPages)
-                    clearance = previous.staffClearance(skyline, tighten);
-                double needed = staff == leading ? previousBottom + 4 - edge : clearance - previous.separation(skyline);
+                double needed;
+                if (staff == leading) needed = previousBottom + 4 - edge;
+                else if (fixedPages) needed = previous.staffShift(skyline, tighten);
+                else needed = clearance - previous.separation(skyline);
                 // On compressed pages even sixteenth-space rounding can add a page.
                 // Keep exact clearance when moving the complete staff and its anchors.
                 needed = Math.max(needed, cross.clearance(staff, tops, sections));
