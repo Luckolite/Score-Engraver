@@ -54,13 +54,14 @@ public final class Layout {
 
     static Prepared prepare(Score score, Paper paper) {
         Layout layout = new Layout(score, 10, paper.systemArea());
-        Scene scene = layout.systems(paper.width(), true, null);
+        Scene scene = layout.systems(paper.width(), true, null, null);
+        double[] reductions = Pagination.staffReductions(layout.boxes, paper, score.systemLayout());
         double[] compression = null;
         for (int pass = 0; pass < 2; pass++) {
             compression = Pagination.compression(layout.boxes, paper, compression);
-            if (compression == null) break;
+            if (compression == null && (pass > 0 || reductions == null)) break;
             layout = new Layout(score, 10, paper.systemArea());
-            scene = layout.systems(paper.width(), true, compression);
+            scene = layout.systems(paper.width(), true, compression, reductions);
         }
         return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering(), score.systemLayout());
     }
@@ -76,7 +77,7 @@ public final class Layout {
     }
 
     public static Scene engrave(Score score, double width) {
-        return new Layout(score, 16, Paper.A4).systems(width, false, null);
+        return new Layout(score, 16, Paper.A4).systems(width, false, null, null);
     }
 
     record Column(Time onset, int grace) implements Comparable<Column> {
@@ -620,7 +621,7 @@ public final class Layout {
         return lyrics.draw(ink, extent, left, right);
     }
 
-    private Scene systems(double width, boolean paged, double[] compression) {
+    private Scene systems(double width, boolean paged, double[] compression, double[] reductions) {
         if (!Double.isFinite(width) || width < 30) throw new StaffFit.NoRoom("Page too narrow");
         List<Grid> grids = new ArrayList<>();
         for (int i = 0; i < score.staves().get(0).size(); i++) grids.add(grid(i));
@@ -685,7 +686,8 @@ public final class Layout {
                     var spacing = paper.spacing().staves();
                     if (gap != null) gap -= tighten;
                     else if (spacing != null) {
-                        gap = spacing.gap(score.groups(), above, staff, tighten);
+                        double reduction = reductions == null ? 0 : reductions[boxes.size()];
+                        gap = spacing.gap(score.groups(), above, staff, Math.max(tighten, reduction));
                         // The header reserves two spaces above and below each staff.
                         // Narrow pairs can use this padding up to the ink clearance floor.
                         clearance = Math.max(spacing.clearance(), Math.min(clearance, gap - 2 * Expressions.HEADER_PADDING));

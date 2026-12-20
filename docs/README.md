@@ -621,7 +621,9 @@ and `Svg.render(scene, font)`.
   allowance in source mode. Written distances and clearance still apply.
 * MuseScore page layout reads `staffDistance` and `akkoladeDistance` for
   ordinary and braced pairs. Vertical spread bounds these preferences with
-  `minStaffSpread`, `maxStaffSpread` and `maxAkkoladeDistance`. Ink clearance
+  `minStaffSpread`, `maxStaffSpread` and `maxAkkoladeDistance`. On pages with written turns,
+  `spreadSystem` can tighten ordinary and braced gaps together to leave
+  more room between systems, up to `maxSystemSpread`. Ink clearance
   can widen a pair beyond its preferred gap. Native `distOffset` shifts the
   default gap above a staff. The largest `vspacerDown` or `vspacerUp` within a
   system sets a minimum. A `vspacerFixed` replaces the preferred gap, subject

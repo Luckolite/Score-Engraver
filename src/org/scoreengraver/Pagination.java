@@ -70,6 +70,42 @@ public final class Pagination {
         }
     }
 
+    // Divide the space between the outer rules by the relative weights of staff
+    // and system gaps. Use the measured title and footer, including odd/even margins.
+    static double[] staffReductions(List<SystemBox> systems, Paper paper, SystemLayout hints) {
+        var spacing = paper.spacing();
+        var staff = spacing.staves();
+        if (staff == null || spacing.fill() == 0 || spacing.systemWeight() <= 1
+                || systems.stream().skip(1).noneMatch(SystemBox::pageBreak)) return null;
+        double[] reductions = null;
+        for (int i = 0, page = 0; i < systems.size(); page++) {
+            int first = i;
+            int gaps = 0;
+            double available = paper.side(page % 2).capacity();
+            do {
+                SystemBox row = systems.get(i++);
+                gaps += row.visibleStaves - 1;
+                available -= row.height() - row.above - row.below;
+            } while (i < systems.size() && !systems.get(i).pageBreak);
+            int boundaries = i - first - 1;
+            if (boundaries == 0 || gaps == 0) continue;
+            var start = systems.get(first);
+            var end = systems.get(i - 1);
+            available -= start.above + start.preferredInset(spacing, hints) + end.below + end.lowerInset(spacing);
+            // Restore the nominal staff gaps before distributing them. Any extra space
+            // needed for notation stays reserved. The next layout rechecks each skyline.
+            double nominal = Math.min(staff.ordinary(), staff.brace());
+            double budget = available + nominal * gaps;
+            double target = Math.max(staff.minimum(), budget / (gaps + spacing.systemWeight() * boundaries));
+            if (target >= nominal || available < 0) continue;
+            double freed = Math.min((nominal - target) * gaps, spacing.maxGap() * boundaries - available);
+            if (freed <= 0) continue;
+            if (reductions == null) reductions = new double[systems.size()];
+            java.util.Arrays.fill(reductions, first, i, freed / gaps);
+        }
+        return reductions;
+    }
+
     // A written page can be just too tall even at the tightest system gaps.
     // Share the shortfall between staves and systems, using a second layout
     // pass only where the ink envelopes could plausibly absorb the difference.

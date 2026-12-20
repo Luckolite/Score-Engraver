@@ -116,6 +116,25 @@ public final class Regression {
     }
 
     private static void staffSpacing() throws Exception {
+        String line = "<Measure><LayoutBreak><subtype>line</subtype></LayoutBreak>"
+                + "<voice><Rest><durationType>measure</durationType></Rest></voice></Measure>";
+        String music = line + line.replace(">line<", ">page<") + line;
+        String pair = "<museScore><Score><Style><staffDistance>7</staffDistance><akkoladeDistance>7</akkoladeDistance>"
+                + "<maxAkkoladeDistance>7</maxAkkoladeDistance><minVerticalDistance>0.5</minVerticalDistance>"
+                + "<spreadSystem>2.5</spreadSystem></Style><Staff id='1'>" + music
+                + "</Staff><Staff id='2'>" + music + "</Staff></Score></museScore>";
+        for (boolean enabled : new boolean[] {true, false}) {
+            var source = nativeScore(enabled ? pair : pair.replace("<Style>", "<Style><enableVerticalSpread>0</enableVerticalSpread>"));
+            var sheet = new Paper(100, 62, 4, 4, 4, 4, 1.75, null, source.paper().spacing());
+            var pages = Layout.pages(source, sheet);
+            check(pages.size() == 2, "keep written turn during vertical spread");
+            var first = pages.get(0).scene().anchors();
+            var last = pages.get(1).scene().anchors();
+            double gap = first.get(1).top() - first.get(0).top() - 4;
+            check(Math.abs(gap - (enabled ? 24 / 4.5 : 7)) < .07, "weighted staff distance " + gap);
+            check(last.get(1).top() - last.get(0).top() == 11, "single system retains preferred distance");
+        }
+
         var upper = new Skyline(100, 0, 4);
         var lower = new Skyline(100, 10, 14);
         upper.note(6.5, 0, 4);
