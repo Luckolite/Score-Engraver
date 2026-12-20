@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -96,15 +97,15 @@ public final class Layout {
     }
 
     /** Only rhythmic gaps stretch during justification. Glyph bearings stay at print size. */
-    record Space(double fixed, double rhythmic, double reserve, double graceReserve) {
-        Space(double fixed, double rhythmic, double reserve) { this(fixed, rhythmic, reserve, 0); }
-        Space shift(double extra) { return new Space(fixed + extra, rhythmic, reserve, graceReserve); }
+    record Space(double fixed, double rhythmic, double reserve, double graceReserve, double ledgerWeight) {
+        Space(double fixed, double rhythmic, double reserve) { this(fixed, rhythmic, reserve, 0, 0); }
+        Space shift(double extra) { return new Space(fixed + extra, rhythmic, reserve, graceReserve, ledgerWeight); }
         Space(double fixed, double rhythmic) { this(fixed, rhythmic, 0); }
-        Space compact() { return new Space(fixed + reserve, rhythmic - reserve); }
-        // Grace clusters borrow from the preceding beat at natural size.
-        // Below that size only the unreserved portion can shrink.
+        Space compact() { return new Space(fixed + reserve, rhythmic - reserve, 0, 0, ledgerWeight / LEDGER_BIAS); }
+        // Keep the grace floor. Give shared ledger lines more of the spare
+        // width under compression, with no change at either endpoint.
         double at(double scale) {
-            return fixed + rhythmic * scale + graceReserve * Math.max(0, 1 - scale);
+            return fixed + rhythmic * scale + (graceReserve + ledgerWeight * scale) * Math.max(0, 1 - scale);
         }
     }
 
@@ -155,6 +156,17 @@ public final class Layout {
         double before, after;
         Time release;
         boolean dotted;
+        private BitSet ledgers;
+
+        // Each staff has two independent rows, one for each side.
+        private void ledger(int row) {
+            if (ledgers == null) ledgers = new BitSet();
+            ledgers.set(row);
+        }
+
+        boolean sharesLedger(ColumnMetrics other) {
+            return ledgers != null && other.ledgers != null && ledgers.intersects(other.ledgers);
+        }
 
         int firstStaff = Integer.MAX_VALUE, lastStaff = -1;
 
@@ -222,6 +234,10 @@ public final class Layout {
                 Time end = chord.event().onset().plus(chord.event().duration());
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
+                if (!measure.tab() && chord.event().step() != null) {
+                    if (chord.high() <= measure.ruleInset() - 1) metrics.ledger(2 * staff);
+                    if (chord.low() >= 5 - measure.ruleInset()) metrics.ledger(2 * staff + 1);
+                }
                 if (end.compareTo(duration) > 0) duration = end;
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
@@ -277,7 +293,7 @@ public final class Layout {
         }
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
-        double fixed = FIRST_ATTACK, rhythmic = 0, reserve = 0, graceReserve = 0, spacingCredit = 0;
+        double fixed = FIRST_ATTACK, rhythmic = 0, reserve = 0, graceReserve = 0, ledgerWeight = 0, spacingCredit = 0;
         Column last = null;
         ColumnMetrics previous = null;
         for (var entry : columns.entrySet()) {
@@ -323,6 +339,9 @@ public final class Layout {
                         minimum += shared;
                         graceReserve += minimum;
                         spacingCredit += shared;
+                    } else if (natural < 2.4 && previous.sharesLedger(metrics)) {
+                        // Keep the weight within the scalable width in either mode.
+                        ledgerWeight += Math.min(natural, LEDGER_BIAS * (natural - minimum));
                     }
                     spacingCredit += credit;
                     minimumScale = Math.max(minimumScale, minimum / natural);
@@ -338,7 +357,7 @@ public final class Layout {
             double boundary = fixed;
             Double change = widths.remove(current.onset);
             if (change != null) {
-                changes.put(current.onset, new Space(fixed - .65, rhythmic, reserve, graceReserve));
+                changes.put(current.onset, new Space(fixed - .65, rhythmic, reserve, graceReserve, ledgerWeight));
                 fixed += change;
             }
             if (rolled.contains(current)) {
@@ -347,7 +366,7 @@ public final class Layout {
             }
             fixed += metrics.before;
             if (pause != null) pauseInsets.put(current, fixed - boundary + pause / 2 + .95);
-            offsets.put(current, new Space(fixed, rhythmic, reserve, graceReserve));
+            offsets.put(current, new Space(fixed, rhythmic, reserve, graceReserve, ledgerWeight));
             fixed += metrics.after;
             previous = metrics;
             last = current;
@@ -378,7 +397,7 @@ public final class Layout {
             endGap += Barlines.LIGHT / 2;
             spacingCredit -= Barlines.LIGHT / 2;
         }
-        Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve);
+        Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve, ledgerWeight);
         int count = rests.count(bar);
         if (count > 0) {
             width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);
@@ -386,7 +405,7 @@ public final class Layout {
         }
         // Short bars must still hold their repeat symbol or closing instruction.
         if (minimumWidth > width.fixed + width.reserve)
-            width = new Space(minimumWidth - width.reserve, width.rhythmic, width.reserve, width.graceReserve);
+            width = width.shift(minimumWidth - width.reserve - width.fixed);
         return new Grid(offsets, plans, changes, pauseInsets, prefix, width, duration, before,
                 underlay.build(offsets, width), minimumScale, spacingCredit);
     }
@@ -415,31 +434,35 @@ public final class Layout {
 
     private static double justify(List<Grid> grids, int first, int end, SystemPlan plan,
                                   double header, List<LyricLayout> lanes) {
-        double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0;
+        double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0, ledgerWeight = 0;
         boolean lyrics = false;
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
             lyrics |= grid.words != null;
             target += grid.width.fixed + grid.width.rhythmic * plan.scale;
             graceReserve += grid.width.graceReserve;
+            ledgerWeight += grid.width.ledgerWeight;
             fixed += grid.width.fixed;
             rhythmic += grid.width.rhythmic;
         }
-        if (!lyrics) {
-            if (graceReserve == 0 || plan.scale >= 1) return plan.scale;
+        if (!lyrics && plan.scale >= 1) return plan.scale;
+        if (!lyrics && ledgerWeight == 0) {
+            if (graceReserve == 0) return plan.scale;
             if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
             return (target - fixed - graceReserve) / (rhythmic - graceReserve);
         }
-        Space line = new Space(fixed, rhythmic, 0, graceReserve);
+        Space line = new Space(fixed, rhythmic, 0, graceReserve, ledgerWeight);
         double low = 0, high = (target - fixed) / rhythmic;
         for (int step = 0; step < 30; step++) {
             double scale = (low + high) / 2;
-            double used = line.at(scale) + fitUnderlay(grids, first, end, scale, header, lanes, false);
+            double used = line.at(scale);
+            if (lyrics) used += fitUnderlay(grids, first, end, scale, header, lanes, false);
             if (used > target) high = scale;
             else low = scale;
         }
-        if (low == 0) throw new StaffFit.NoRoom("Lyrics or chord diagrams exceed system width");
-        fitUnderlay(grids, first, end, low, header, lanes, true);
+        if (low == 0) throw new StaffFit.NoRoom(lyrics ? "Lyrics or chord diagrams exceed system width"
+                : "Grace notes exceed system width");
+        if (lyrics) fitUnderlay(grids, first, end, low, header, lanes, true);
         return low;
     }
 
@@ -459,6 +482,7 @@ public final class Layout {
     }
 
     private static final double MIN_WRITTEN_SCALE = .68;
+    private static final double LEDGER_BIAS = 3;
     private static final double GRACE_GAP = 2.05;
     private static final double FIRST_ATTACK = 1.6;
     private static final double BAR_PADDING = 1;

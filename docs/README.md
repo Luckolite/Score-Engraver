@@ -652,7 +652,9 @@ and `Svg.render(scene, font)`.
   first dot, including at a barline.
   When another voice enters before the shortest note at the previous
   attack ends, the gap uses the elapsed fraction of that note’s width.
-  Dots can share space with notes on a separate staff.
+  Dots can share space with notes on a separate staff. When a line is
+  tight, neighboring notes that share a ledger line get a larger share
+  of the available space without forcing an extra system.
   Grace notes use part of the preceding beat so that the main notes stay
   aligned with the pulse. Tight lines preserve the gap into the grace group.
   The minimum space for symbols stays reserved. A single barline also

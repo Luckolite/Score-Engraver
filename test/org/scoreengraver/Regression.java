@@ -673,6 +673,16 @@ public final class Regression {
             check(Math.abs(firstHalf - (simultaneous ? secondHalf : full / 2)) < 1e-6,
                     "interleaved spacing follows the shortest duration at the previous attack");
         }
+        String sixteenth = plainNote.replace("quarter", "16th");
+        String below = sixteenth.replace(">G<", ">C<");
+        String above = below.replace(">4</octave>", ">6</octave>");
+        String run = "<measure><attributes><divisions>4</divisions></attributes>"
+                + below + below + above + above + sixteenth.repeat(12) + "</measure>";
+        var ledgerNotes = Layout.engrave(parse(run).withLastSystemFillLimit(0), 46).anchors();
+        double opposite = ledgerNotes.get(2).x() - ledgerNotes.get(1).x();
+        check(ledgerNotes.get(1).x() - ledgerNotes.get(0).x() > opposite + .1
+                && ledgerNotes.get(3).x() - ledgerNotes.get(2).x() > opposite + .1,
+                "only ledger lines on the same side need extra room");
         String eighth = chord.replace("quarter", "eighth");
         String mixed = "<Measure><voice>" + eighth + chord + eighth + chord.repeat(2) + "</voice></Measure>";
         String source = "<museScore><Score>%s<Staff id='1'>%s</Staff></Score></museScore>";
