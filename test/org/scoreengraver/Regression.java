@@ -1728,6 +1728,32 @@ public final class Regression {
         check(scene.ink().stream().filter(Scene.TupletMark.class::isInstance).count() == 3, "tuplet labels");
         check(scene.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()
                 && o.label().equals("8va") && !o.below()), "octave line");
+        String nativeShift = """
+                <museScore><Score><Style><ottavaNumbersOnly>1</ottavaNumbersOnly></Style>
+                <Staff><Measure><voice>
+                  <Spanner type="Ottava"><Ottava><subtype>15mb</subtype>%s</Ottava></Spanner>
+                  <Chord><durationType>quarter</durationType><Note><pitch>48</pitch></Note></Chord>
+                  <Spanner type="Ottava"><prev/></Spanner>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (boolean abbreviated : new boolean[] {true, false}) {
+            String override = abbreviated ? "" : "<numbersOnly>0</numbersOnly>";
+            var shifted = Layout.engrave(nativeScore(nativeShift.formatted(override)), 80);
+            String label = abbreviated ? "15" : "15mb";
+            check(shifted.ink().stream().anyMatch(op -> op instanceof Scene.Ottava o && o.end()
+                    && o.below() && o.label().equals(label)), "octave style preserves direction and local override");
+            check(Svg.render(shifted, new byte[0]).contains("&#" + (abbreviated ? 0xe514 : 0xe51d) + ";"),
+                    "octave sign uses its music glyph");
+        }
+        for (double length : new double[] {.4, 1.2, 4.69, 17.84, 101.2}) {
+            var pattern = StrokePattern.octave(length);
+            if (length < 1.3) check(pattern.solid(), "short octave stroke stays visible");
+            else {
+                double repeats = (length - pattern.ink()) / (pattern.ink() + pattern.gap());
+                check(repeats >= 1 && Math.abs(repeats - Math.rint(repeats)) < 1e-8,
+                        "last octave dash ends at the hook");
+            }
+        }
         var boundary = Layout.engrave(parse("<measure><attributes><divisions>3</divisions></attributes>"
                 + shift + triplet + "</measure><measure>" + shift.replace("down", "stop")
                 + triplet + "</measure>"), 100);

@@ -713,7 +713,11 @@ and `Svg.render(scene, font)`.
   original content and stores the display rows and line spacing separately.
   Expressions reserves space for the entire block and splits hairpins
   across systems. Each segment keeps a full opening on its wide side
-  and leaves the narrow end open at a break. Octave lines ending on
+  and leaves the narrow end open at a break. Octave shifts use SMuFL signs
+  for 8, 15 and 22 above or below the staff. MuseScore's ottavaNumbersOnly
+  style and each sign's numbersOnly override control suffixes. Continuations
+  omit the label. Each line fits whole dashes between its ends, so the
+  final dash meets the closing hook. Octave lines ending on
   a downbeat close before the barline and any courtesy clef. System
   numbers reserve space above the staff for overlapping rehearsal marks.
 * Enclosure reads the MusicXML shape on rehearsal marks and ordinary words.

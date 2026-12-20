@@ -59,7 +59,7 @@ public final class PrintRegression {
         String pdf = new String(bytes, StandardCharsets.ISO_8859_1);
         check(pdf.startsWith("%PDF-1.4") && pdf.endsWith("%%EOF\n"));
         check(pdf.contains("/Count 2 ") && pdf.contains("/MediaBox [0 0 720 960]"));
-        check(!pdf.contains("/Image") && pdf.split("/Subtype /Form ").length == 2);
+        check(!pdf.contains("/Image") && pdf.split("/Subtype /Form ").length == 3);
         int xref = Integer.parseInt(pdf.split("startxref\n")[1].split("\n")[0]);
         String[] lines = pdf.substring(xref).split("\n");
         check(lines[0].equals("xref"));
@@ -88,7 +88,7 @@ public final class PrintRegression {
                     printed++;
                     check(operators.contains("q 0.00432 0 0 0.00392 15 34 cm "));
                     check(operators.contains("BT 3 Tr") && operators.contains("> Tj ET Q"));
-                    check(operators.split(" Do ").length == 3);
+                    check(operators.split(" Do ").length == 4);
                     check(operators.contains("q 0 -1 1 0 "));
                     check(operators.contains("1 J [0 0.2] 0 d ") && operators.contains("2 J [0.3 0.3] 0 d "));
                     check(operators.contains(" c ") && operators.contains("1 G .28 w") && operators.contains("] 0 d"));
@@ -97,7 +97,7 @@ public final class PrintRegression {
             }
             streams++;
         }
-        check(printed == 2 && mappings == 1 && procedures > 0 && streams == 3 + mappings + procedures);
+        check(printed == 2 && mappings == 1 && procedures > 0 && streams == 4 + mappings + procedures);
         unicodeText();
         try {
             Pdf.render(pages, new byte[0], 1);

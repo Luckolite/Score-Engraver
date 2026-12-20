@@ -182,15 +182,20 @@ abstract class Drawing {
     private void octave(Ottava o) {
         double start = o.x();
         if (!o.label().isEmpty()) {
-            label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85));
-            start += o.label().length() * .95;
+            var glyph = OctaveGlyph.find(o.label());
+            if (glyph == null) label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85));
+            else music(glyph.code, start, o.y() + .72, OctaveGlyph.SIZE);
+            start += OctaveGlyph.width(o.label()) + .25;
         }
         if (start >= o.endX()) return;
-        begin("", .12, false, true);
+        begin("", .12, false, StrokePattern.octave(o.endX() - start));
         move(start, o.y());
         line(o.endX(), o.y());
         end();
-        if (o.end()) segment(o.endX(), o.y(), o.endX(), o.y() + (o.below() ? -1 : 1), .12);
+        if (o.end()) {
+            double direction = o.below() ? -1 : 1;
+            segment(o.endX(), o.y() - direction * .06, o.endX(), o.y() + direction, .12);
+        }
     }
 
     private void multiRest(MultiRest r) {

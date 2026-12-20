@@ -336,13 +336,16 @@ final class Expressions {
 
     private void ottava(List<Ink> ink, List<Range> ranges, double end, boolean stop, double top, double height) {
         if (end - octave.x < .25) return;
-        double edge = edge(ranges, octave.x, end, octave.below, top, height);
+        double labelEnd = octave.x + OctaveGlyph.width(octave.label);
+        double edge = edge(ranges, octave.x, Math.max(end, labelEnd), octave.below, top, height);
         double padding = octave.label.isEmpty() && !stop ? .8 : 1.55;
         double y = edge + (octave.below ? padding : -padding);
         ink.add(new Ottava(octave.label, octave.x, end, y, octave.below, stop));
         ranges.add(new Range(octave.x, end, y - .15, y + .15));
+        if (stop && end > labelEnd)
+            ranges.add(new Range(end - .1, end + .1, y - (octave.below ? 1.1 : .1), y + (octave.below ? .1 : 1.1)));
         if (!octave.label.isEmpty())
-            ranges.add(new Range(octave.x, octave.x + octave.label.length(), y - 1.25, y + 1.25));
+            ranges.add(new Range(octave.x, labelEnd, y - 1.25, y + 1.25));
     }
 
     private static void wedge(List<Ink> ink, List<Range> ranges, Pin pin, double end,

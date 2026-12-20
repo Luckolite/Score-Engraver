@@ -19,6 +19,15 @@ public record StrokePattern(double ink, double gap, Cap cap) {
 
     boolean solid() { return gap == 0; }
 
+    /** Fit whole dashes to both ends of an octave line, including its hook. */
+    static StrokePattern octave(double length) {
+        // An odd number of alternating equal strokes and spaces ends in ink.
+        long gaps = Math.max(0, Math.round((length / .66 - 1) / 2));
+        if (gaps == 0) return SOLID;
+        double unit = length / (2 * gaps + 1);
+        return new StrokePattern(unit, unit, Cap.BUTT);
+    }
+
     static StrokePattern nativeLine(Element detail) {
         return switch (Xml.text(detail, "lineType")) {
             case "1" -> DOTTED;

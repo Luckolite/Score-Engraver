@@ -25,7 +25,7 @@ final class MuseScore {
         NativeSpanners spanners = new NativeSpanners();
         Element styles = style == null ? score : style;
         var diagramDefaults = DiagramReader.Defaults.read(styles);
-        var rehearsal = Enclosure.rehearsalStyle(styles);
+        var directionStyle = Directions.NativeStyle.read(styles);
         var lyricFonts = LyricFonts.Native.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         var courtesy = new Courtesy(true, true, true);
@@ -48,7 +48,7 @@ final class MuseScore {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
-            var scan = new Staff(moves, i, diagramDefaults, rehearsal, spanners, lyricFonts);
+            var scan = new Staff(moves, i, diagramDefaults, directionStyle, spanners, lyricFonts);
             scan.division = division;
             scan.recording = true;
             scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
@@ -56,7 +56,7 @@ final class MuseScore {
                 if (!has(measure, "multiMeasureRest")) scan.bar(measure);
         }
         for (Element staff : sources) {
-            var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal, spanners, lyricFonts);
+            var state = new Staff(moves, staves.size(), diagramDefaults, directionStyle, spanners, lyricFonts);
             state.division = division;
             state.cueScale = cueScale;
             if (root.getAttribute("version").startsWith("2."))
@@ -140,14 +140,14 @@ final class MuseScore {
         private int barIndex;
 
         private final DiagramReader.Defaults diagramDefaults;
-        private final TextStyle rehearsal;
+        private final Directions.NativeStyle directionStyle;
         private final LyricFonts.Native lyricFonts;
 
-        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults, TextStyle rehearsal,
+        Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults, Directions.NativeStyle directionStyle,
               NativeSpanners spanners, LyricFonts.Native lyricFonts) {
             this.lyricFonts = lyricFonts;
             this.spanners = spanners;
-            this.rehearsal = rehearsal;
+            this.directionStyle = directionStyle;
             this.diagramDefaults = diagramDefaults;
             this.moves = moves;
             this.staff = staff;
@@ -328,10 +328,10 @@ final class MuseScore {
             switch (item.getTagName()) {
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, diagramDefaults);
                 case "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
-                        Directions.nativeItem(item, cursor, directions, rehearsal);
+                        Directions.nativeItem(item, cursor, directions, directionStyle);
                 case "Ottava" -> {
                     ottavas.add(item.getAttribute("id"));
-                    Directions.nativeItem(item, cursor, directions);
+                    Directions.nativeItem(item, cursor, directions, directionStyle);
                 }
                 case "endSpanner" -> {
                     if (ottavas.remove(item.getAttribute("id")))

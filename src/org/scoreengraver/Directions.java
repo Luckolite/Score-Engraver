@@ -120,11 +120,20 @@ final class Directions {
         attach(result, start, eventIndex);
     }
 
-    static void nativeItem(Element item, Time time, List<Direction> result) {
-        nativeItem(item, time, result, TextStyle.standard(REHEARSAL));
+    record NativeStyle(TextStyle rehearsal, boolean octaveNumbers) {
+        static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false);
+
+        static NativeStyle read(Element styles) {
+            boolean numbers = children(styles, "Style").stream().anyMatch(s -> number(s, "ottavaNumbersOnly", 0) != 0);
+            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers);
+        }
     }
 
-    static void nativeItem(Element item, Time time, List<Direction> result, TextStyle rehearsal) {
+    static void nativeItem(Element item, Time time, List<Direction> result) {
+        nativeItem(item, time, result, NativeStyle.DEFAULT);
+    }
+
+    static void nativeItem(Element item, Time time, List<Direction> result, NativeStyle defaults) {
         if ("0".equals(text(item, "visible"))) return;
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");
@@ -169,18 +178,21 @@ final class Directions {
                 add(result, time, TEMPO, richText(item), placement);
             }
             case "RehearsalMark" -> {
-                var base = Enclosure.nativeItem(item, rehearsal);
+                var base = Enclosure.nativeItem(item, defaults.rehearsal);
                 addWords(result, time, REHEARSAL, NativeText.read(item, base), placement, base);
             }
             case "Ottava" -> {
                 String label = text(item, "subtype");
-                if (label.matches("(8v|15m|22m)[ab]"))
-                    result.add(new Direction(time, OCTAVE, label, label.endsWith("b")));
+                if (label.matches("(8v|15m|22m)[ab]")) {
+                    boolean numbers = number(item, "numbersOnly", defaults.octaveNumbers ? 1 : 0) != 0;
+                    String display = numbers ? label.substring(0, label.length() - 2) : label;
+                    result.add(new Direction(time, OCTAVE, display, label.endsWith("b")));
+                }
             }
             case "Spanner" -> {
                 if ("Ottava".equals(item.getAttribute("type"))) {
                     if (has(item, "prev")) add(result, time, OCTAVE_END, "stop", placement);
-                    for (Element ottava : children(item, "Ottava")) nativeItem(ottava, time, result);
+                    for (Element ottava : children(item, "Ottava")) nativeItem(ottava, time, result, defaults);
                     return;
                 }
                 if (!item.getAttribute("type").equalsIgnoreCase("HairPin")) {
