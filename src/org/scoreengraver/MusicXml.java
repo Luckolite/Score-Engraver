@@ -407,6 +407,6 @@ public final class MusicXml {
                 value, dots, stem, has(e, "grace"), graceIndex,
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
-                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, size));
+                        Notehead.fromNote(e), unpitched, placement, tremolo, bend, size, HeadParentheses.musicXml(e)));
     }
 }

@@ -48,6 +48,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double high = baseY + chord.high(), low = baseY + chord.low();
             double size = chord.size();
             LinkedHashSet<String> marks = null;
+            HeadParentheses.Layout parentheses = null;
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 Offset head = note.style().placement().head();
@@ -66,11 +67,19 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     marks.addAll(note.marks());
                 }
                 if (measure.tab() && note.step() != null)
-                    curves.tabNumber(ink, bar, h.index(), origin, y, note.style().fret().number());
-                else head(note, chord, h, origin, y, stack);
+                    curves.tabNumber(ink, bar, h.index(), origin, y, note.style().fret().number(),
+                            note.style().parentheses().present());
+                else {
+                    head(note, chord, h, origin, y, stack);
+                    if (!h.shared() && note.step() != null && note.style().parentheses().present()) {
+                        if (parentheses == null) parentheses = new HeadParentheses.Layout();
+                        parentheses.add(note, chord, h, origin, y);
+                    }
+                }
                 if (note.style().bend() != null)
                     BendLayout.place(ink, note, measure.tab(), origin + h.offset(), y, top);
             }
+            if (parentheses != null) parentheses.draw(ink, measure, chord, x, baseY);
             if (e.step() == null || !Double.isFinite(high)) continue;
             var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
             if (measure.tab()) {
@@ -191,6 +200,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         }
         // A slash touches the stem a full space away from the centre.
         if (stem.baseNote.style().head() == Notehead.SLASH) length = Math.max(length, 3.5);
+        if (flags > 0 && stem.note.style().parentheses().right())
+            length = Math.max(length, Glyph.FLAG_REACH + 1);
         // Keep the base attached to the note. The flag follows the adjusted tip.
         double scaled = length * stem.size;
         if (stem.size < 1 && !stem.note.grace()) scaled = Math.max(scaled, -outward);

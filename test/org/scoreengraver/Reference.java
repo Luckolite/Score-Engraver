@@ -61,6 +61,7 @@ public final class Reference {
             int code = g.code();
             if (code == 0xe22a) return "TremoloSingleChord";
             if (code >= 0xe240 && code <= 0xe24f) return "Hook";
+            if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return "Parenthesis";
             if (Notehead.radius(code) > 0) return "Note";
             if (code >= 0xe4e3 && code <= 0xe4ed) return "Rest";
             if (code >= 0xe4a0 && code <= 0xe4bf) return "Articulation";
@@ -291,7 +292,7 @@ public final class Reference {
         // Compare only shapes with a one-to-one counterpart in the tagged export.
         boolean tagged = reference.containsKey("StaffSymbol");
         String[] symbols = tagged ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
-                : new String[]{"Note", "Rest", "NoteDot", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
+                : new String[]{"Note", "Rest", "NoteDot", "Parenthesis", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
                 "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "GuitarBendSegment", "GuitarBendText", "Arpeggio", "MMRest"};
         for (String key : symbols) {

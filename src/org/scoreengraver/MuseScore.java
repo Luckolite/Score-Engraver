@@ -276,6 +276,8 @@ final class MuseScore {
                             Placement placement = placement(item);
                             var active = instrument(cursor);
                             var drums = active.drums();
+                            var parens = HeadParentheses.groups(item);
+                            int noteIndex = 0;
                             for (Element note : children(item, "Note")) {
                                 if (visible(item) && visible(note)) {
                                     int start = directions.size();
@@ -293,7 +295,8 @@ final class MuseScore {
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
-                                        style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts, cueScale)));
+                                        style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts,
+                                                cueScale, parens.get(noteIndex++))));
                                 first = false;
                             }
                         }
@@ -430,7 +433,8 @@ final class MuseScore {
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
                                Placement placement, int dotCount, Tremolo tremolo,
-                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale) throws SAXException {
+                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts, double cueScale,
+                               HeadParentheses group) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
         Integer line = number(note, "fixed", 0) == 1 ? number(note, "fixedLine", 0) : null;
         placement = placement.withRhythm(number(chord, "noStem", 0) == 1, line);
@@ -464,7 +468,7 @@ final class MuseScore {
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
                 string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note),
-                NoteSize.nativeSize(chord, note, cueScale));
+                NoteSize.nativeSize(chord, note, cueScale), HeadParentheses.nativeNote(note, group));
     }
 
     static int direction(String value) {

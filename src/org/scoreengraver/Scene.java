@@ -154,6 +154,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         boolean rest() { return code >= 0xe4e3 && code <= 0xe4ed; }
 
         double reach(int side) {
+            if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) return .724 * verticalScale;
             if (noteAccidental) return scale * switch (code) {
                 case 0xe260, 0xe264, 0xe266, 0xe280, 0xe281 -> side < 0 ? 1.76 : .71;
                 case 0xe282 -> side < 0 ? 1.23 : 1.42;

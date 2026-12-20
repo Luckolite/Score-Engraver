@@ -521,6 +521,11 @@ and `Svg.render(scene, font)`.
   MusicXML cue notes and cue-sized types use the score's appearance percentage
   (70% by default). Native small chords, rests and individual heads honor
   `smallNoteMag`. A mixed chord shares one stem at the larger size.
+  A MusicXML notehead with `parentheses="yes"` or a native ghost note
+  draws parentheses around the head, its accidentals and its dots.
+  Native `NoteParenGroup` members share a pair. Legacy left and right
+  symbols are read separately. Parentheses on an accidental alone remain
+  independent of the head.
   Stems attach to the head edges, with space reserved for projecting strokes.
   The slur fitter and geometry
   checks use the same head widths as the renderer. With Bravura, the

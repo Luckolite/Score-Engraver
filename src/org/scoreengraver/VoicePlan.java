@@ -83,6 +83,7 @@ final class VoicePlan {
                             separate.set(index);
                         double separation = a.offset() + here.headX() - (b.offset() + there.headX() + prior.shift());
                         if (distance == 0 && separation == 0
+                                && note.style().parentheses().equals(other.style().parentheses())
                                 && note.style().head() == other.style().head() && note.headScale() == other.headScale()
                                 && note.alteration() == other.alteration() && note.value() == other.value()
                                 && note.dots() == other.dots() && note.duration().equals(other.duration())
@@ -93,6 +94,8 @@ final class VoicePlan {
                         boolean whole = note.value() == 1 || other.value() == 1;
                         boolean second = distance == .5 && here.headX() != there.headX();
                         double width = whole ? 1.85 : second ? Chord.SECOND_GAP : 1.32;
+                        if (note.style().parentheses().left()) width += HeadParentheses.PAD * note.headScale();
+                        if (other.style().parentheses().right()) width += HeadParentheses.PAD * other.headScale();
                         dx = Math.max(dx, width - separation);
                     }
                 }

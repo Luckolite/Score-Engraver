@@ -193,6 +193,7 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         var lanes = new Accidentals.Columns();
         var dots = new HashSet<Double>();
         double previous = Double.NaN, left = 0, right = 0, after = 0;
+        double opening = 0, closing = 0;
         boolean shifted = false;
         Event prior = null, base = null;
         for (int j = 0; j < indices.size(); j++) {
@@ -204,6 +205,9 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 continue;
             }
             Placement placement = note.style().placement();
+            var parentheses = note.style().parentheses();
+            if (parentheses.left()) opening = Math.max(opening, HeadParentheses.PAD * note.headScale());
+            if (parentheses.right()) closing = Math.max(closing, HeadParentheses.PAD * note.headScale());
             // An explicit side moves only this head, leaving adjacent seconds in their own lanes.
             // A chromatic unison in one chord straddles the stem. Place the
             // right head first so its sign occupies the nearest accidental lane.
@@ -247,7 +251,13 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             after = Math.max(after, bearing);
             left -= bearing;
         }
-        double before = -left + lanes.width() * size;
+        if ((opening > 0 || closing > 0) && right > left) {
+            // Allow nested parentheses on two individually marked seconds.
+            if (opening > 0) opening += .5 * size;
+            if (closing > 0) closing += .5 * size;
+        }
+        double before = -left + lanes.width() * size + opening;
+        after += closing;
         return new Chord(first, heads, member.group(), direction, size, high, low, left, right, before, right + after, 0);
     }
 }

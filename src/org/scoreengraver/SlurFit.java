@@ -252,6 +252,8 @@ final class SlurFit {
             double gap = .3 * g.scale() / Notehead.opticalScaleForGlyph(code);
             for (int i = -1; i <= 1; i++)
                 clear(g.x() + radius * (1 + .7 * i), y + gap + (i == 0 ? .5 : .34) * g.scale());
+        } else if (code == HeadParentheses.OPEN || code == HeadParentheses.CLOSE) {
+            clear(g.x() + .15 * g.scale(), y + g.reach(sign) + .2);
         } else if (g.flag()) {
             for (int i = 0; i < 3; i++)
                 clear(g.x() + (.1 + .5 * i) * g.scale(), y + g.reach(sign) + .25);
