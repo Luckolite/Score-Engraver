@@ -43,7 +43,49 @@ final class UnderlayTest {
                 throw new AssertionError("Unrelated rows shifted a note " + expected + " vs " + actual);
     }
 
+    private static void fontDefaults(Path file) throws Exception {
+        Files.writeString(file, """
+                <score-partwise><defaults>
+                  <lyric-font number="2" font-weight="bold" font-size="15"/>
+                  <lyric-font font-family="monospace" font-size="10"/>
+                  <lyric-font name="chorus" font-style="italic"/>
+                </defaults><part><measure>%s</measure></part></score-partwise>
+                """.formatted(note("""
+                  <lyric><text underline="1">First</text></lyric>
+                  <lyric number="2" name="chorus"><text line-through="1">Sing</text>
+                    <text font-weight="normal" font-family="serif">out</text></lyric>
+                """)));
+        var scene = Layout.engrave(ScoreFiles.read(file), 90);
+        var labels = scene.ink().stream().filter(Scene.Caption.class::isInstance)
+                .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+        var runs = labels.get(1).content().runs();
+        if (labels.get(1).size() != 3 || !runs.get(0).style().bold() || !runs.get(0).style().italic()
+                || runs.get(1).style().bold() || !runs.get(1).style().families().equals(List.of("serif")))
+            throw new AssertionError("Verse defaults and run overrides");
+        String svg = Svg.render(scene, new byte[0]);
+        if (!svg.contains("font-family:monospace,") || !svg.contains("text-decoration-line:underline")
+                || !svg.contains("text-decoration-line:line-through")) throw new AssertionError("Styled lyric output");
+
+        Files.writeString(file, """
+                <museScore><Score><Style><lyricsOddFontFace>monospace</lyricsOddFontFace>
+                  <lyricsOddFontStyle>4</lyricsOddFontStyle><lyricsEvenFontSize>15</lyricsEvenFontSize>
+                  <lyricsEvenFontStyle>1</lyricsEvenFontStyle></Style>
+                <Staff><Measure><voice><Chord><durationType>quarter</durationType><Note><pitch>60</pitch></Note>
+                  <Lyrics><text>First</text></Lyrics><Lyrics><no>1</no><text>Second</text></Lyrics>
+                  <Lyrics><no>2</no><family>serif</family><fontStyle>8</fontStyle><text>Third</text></Lyrics>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var lyrics = ScoreFiles.read(file).staves().get(0).get(0).events().get(0).style().lyrics();
+        if (!lyrics.get(0).content().equals(labels.get(0).content()) || lyrics.get(1).size() != 3
+                || !lyrics.get(1).content().runs().get(0).style().bold())
+            throw new AssertionError("Odd and even native verse styles");
+        var local = lyrics.get(2).content().runs().get(0).style();
+        if (!local.families().equals(List.of("serif")) || local.decoration().strike() != 1
+                || local.decoration().underline() != 0) throw new AssertionError("Local lyric style");
+    }
+
     static void run(Path file) throws Exception {
+        fontDefaults(file);
         String blank = note(""), sung = note(LYRIC), tail = blank.repeat(2);
         var pulse = positions(file, blank.repeat(4));
         for (String next : List.of(note(VERSE), sung.replace("<lyric>", "<lyric placement='above'>"),

@@ -149,6 +149,7 @@ public final class Layout {
         var rolled = new java.util.HashSet<Column>();
         var trailing = new TreeMap<Column, Double>();
         var upFlags = new java.util.HashSet<Time>();
+        var slides = new java.util.HashSet<Column>();
         var underlay = new Underlay.Builder();
         List<List<Chord>> plans = new ArrayList<>();
         var widths = new TreeMap<Time, Double>();
@@ -209,6 +210,7 @@ public final class Layout {
                                 columns.merge(column, (chord.before() + 1.5) * size, Math::max);
                             continue;
                         }
+                        slides.add(column);
                         double extra = note.grace() ? 1.15 : 0;
                         if (endpoint.slide().wavy()) extra = Math.max(extra, 1);
                         String label = endpoint.slide().label();
@@ -256,6 +258,10 @@ public final class Layout {
                         double room = Chord.FLAG_GAP - trailing.getOrDefault(last, 0.0) - entry.getValue();
                         minimum = Math.max(minimum, room);
                     }
+                    // A clipped slide still needs a visible stroke between the
+                    // head bearings. An upward flag projects beyond its head.
+                    if (slides.contains(last))
+                        minimum = Math.max(minimum, upFlags.contains(last.onset) ? 3.65 : 2.8);
                     double natural = Math.max(minimum, gap * stretch);
                     minimumScale = Math.max(minimumScale, minimum / natural);
                     reserve += minimum;
@@ -293,6 +299,10 @@ public final class Layout {
         boolean silent = columns.size() <= 1 && plans.stream().flatMap(List::stream)
                 .allMatch(c -> c.event().step() == null);
         double minimumTail = silent ? Math.min(tail, 2.35) : minimumGap(tail, remaining, 1.1);
+        // The last system can give back the bar padding during final trimming.
+        if (last != null && upFlags.contains(last.onset) && bar + 1 == score.staves().get(0).size())
+            minimumTail = Math.max(minimumTail, Chord.STEM_OFFSET + Chord.FLAG_WIDTH + .2
+                    - trailing.getOrDefault(last, 0.0));
         Space width = new Space(fixed + BAR_PADDING, rhythmic + Math.max(minimumTail, tail * stretch), reserve + minimumTail);
         int count = rests.count(bar);
         if (count > 0) width = new Space(6, 4 + Math.min(8, Math.sqrt(count) * 3), 3);

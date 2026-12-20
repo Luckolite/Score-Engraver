@@ -748,8 +748,29 @@ public final class Regression {
                 .map(Scene.Slide.class::cast).findFirst().orElseThrow();
         check(line.x() > page.anchors().get(0).headX() && line.endX() < page.anchors().get(1).headX()
                 && line.y() > line.endY() && line.endX() - line.x() > 1, "grace slide clearance");
+        var flag = page.ink().stream().filter(Scene.Glyph.class::isInstance).map(Scene.Glyph.class::cast)
+                .filter(Scene.Glyph::flag).findFirst().orElseThrow();
+        check(line.x() > flag.x() + Chord.FLAG_WIDTH * flag.scale(), "grace slide clears the flag");
         check(page.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
                 .map(Scene.Label::x).distinct().count() == 2, "fingerings track grace and principal note");
+        String attack = """
+                <note>%s<pitch><step>%s</step>%s<octave>4</octave></pitch><duration>1</duration>
+                <type>16th</type><stem>up</stem>%s</note>
+                """;
+        String link = "<beam number='1'>end</beam><notations><slide type='%s'/></notations>";
+        String sharp = "<alter>1</alter>";
+        var compact = Layout.engrave(parse("<measure><attributes><divisions>4</divisions></attributes>"
+                + attack.formatted("", "E", "", link.formatted("start"))
+                + attack.formatted("<chord/>", "F", "", "")
+                + attack.formatted("", "A", sharp, link.formatted("stop"))
+                + attack.formatted("<chord/>", "B", sharp, "") + "</measure>"), 80);
+        var stroke = compact.ink().stream().filter(Scene.Slide.class::isInstance)
+                .map(Scene.Slide.class::cast).findFirst().orElseThrow();
+        var signs = compact.ink().stream().filter(Scene.Glyph.class::isInstance)
+                .map(Scene.Glyph.class::cast).filter(Scene.Glyph::noteAccidental).toList();
+        check(signs.size() == 2 && signs.stream().allMatch(g -> g.x() > stroke.endX())
+                && stroke.x() > compact.anchors().get(1).headX() + .64 && stroke.length() > 1,
+                "short slide clears displaced seconds and both accidental columns");
         check(Svg.render(page, new byte[0]).contains("class='Slide'")
                 && Svg.render(scene, new byte[0]).contains("class='Arpeggio'"), "spanning symbols in SVG");
     }

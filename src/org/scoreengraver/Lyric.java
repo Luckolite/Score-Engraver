@@ -3,8 +3,8 @@ package org.scoreengraver;
 import java.util.ArrayList;
 import java.util.List;
 import org.w3c.dom.Element;
-import org.scoreengraver.Score.TextStyle;
 import org.xml.sax.SAXException;
+import static org.scoreengraver.LyricFonts.PLAIN;
 import static org.scoreengraver.Score.Time;
 import static org.scoreengraver.Xml.*;
 
@@ -19,19 +19,18 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     public enum Extension { NONE, START, CONTINUE, STOP, TIMED, SINGLE }
     static final double SIZE = 2;
 
-    private static final TextStyle PLAIN = new TextStyle(false, false, SIZE);
-
     double halfWidth() { return halfWidth(content); }
     static double halfWidth(StyledText text) { return text.width(SIZE, TextMetrics::lyricEms) / 2; }
     double size() { return content.height(SIZE); }
 
-    static List<Lyric> musicXml(Element note) {
+    static List<Lyric> musicXml(Element note, LyricFonts.MusicXml fonts) {
         List<Lyric> result = new ArrayList<>();
         for (Element node : children(note, "lyric")) {
             if ("no".equals(node.getAttribute("print-object"))) continue;
             String verse = node.getAttribute("number");
             if (verse.isEmpty()) verse = node.getAttribute("name");
             if (verse.isEmpty()) verse = "1";
+            var base = fonts.base(node);
             var words = new StyledText.Builder();
             String syllabic = "";
             Extension extension = Extension.NONE;
@@ -40,7 +39,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
                     case "text", "elision" -> {
                         String value = item.getTextContent();
                         if (item.getTagName().equals("elision") && value.isBlank()) value = "‿";
-                        words.append(value, TextMetrics.musicXmlStyle(item, SIZE));
+                        words.append(value, LyricFonts.MusicXml.run(item, base));
                     }
                     case "syllabic" -> syllabic = item.getTextContent().strip();
                     case "extend" -> extension = switch (item.getAttribute("type")) {
@@ -57,14 +56,15 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         return result;
     }
 
-    static List<Lyric> nativeScore(Element chord) throws SAXException {
+    static List<Lyric> nativeScore(Element chord, LyricFonts.Native fonts) throws SAXException {
         List<Lyric> result = new ArrayList<>();
         for (Element node : children(chord, "Lyrics")) {
             if ("0".equals(Xml.text(node, "visible"))) continue;
-            String verse = Integer.toString(number(node, "no", 0) + 1);
+            int verse = number(node, "no", 0) + 1;
             String length = Xml.text(node, "ticks_f");
             Time span = length.isEmpty() ? Time.ZERO : MuseScore.fraction(length);
-            result.add(new Lyric(verse, "above".equals(Xml.text(node, "placement")), NativeText.read(node, PLAIN),
+            result.add(new Lyric(Integer.toString(verse), "above".equals(Xml.text(node, "placement")),
+                    NativeText.read(node, "text", fonts.base(node, verse), PLAIN),
                     joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span));
         }
         return result;

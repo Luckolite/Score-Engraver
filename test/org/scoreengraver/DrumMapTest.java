@@ -23,6 +23,7 @@ public final class DrumMapTest {
     }
 
     public static void main(String[] args) throws Exception {
+        NoteheadTest.run();
         String kit = "<useDrumset>1</useDrumset>";
         var standard = new DrumMap(Xml.parse(new ByteArrayInputStream(
                 ("<Instrument>" + kit + "</Instrument>").getBytes(StandardCharsets.UTF_8))));

@@ -10,7 +10,7 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves, double factor) {
-    record Stem(double x, double high, double low, int direction, double size, Event note, boolean division, Event baseNote) {
+    record Stem(double x, double high, double low, int direction, double size, Event note, boolean division, Event baseNote, boolean displacedRight) {
         double width() { return Chord.STEM_WIDTH * size; }
         double edge(int sign) { return sign > 0 ? high : low; }
         double base() {
@@ -57,6 +57,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 double origin = (fullRest ? center : x) + head.x();
                 anchors.add(new Anchor(staff, bar, h.index(), column, y, top, origin + h.offset(), chord.direction()));
                 if (!note.visible()) continue;
+                for (Endpoint endpoint : note.style().endpoints())
+                    if (endpoint.kind().connectsHeads()) curves.slideHead(bar, h.index(), x, chord);
                 // MusicXML can repeat a chord marking or attach it only to an inner note.
                 if (!note.marks().isEmpty()) {
                     if (marks == null) marks = new LinkedHashSet<>();
@@ -79,7 +81,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                         ink.add(new Line(x, base, x, base + 1.75, Chord.STEM_WIDTH, true));
                         continue;
                     }
-                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e), e);
+                    Stem rhythm = new Stem(x + Chord.stemOffset(e), base, base, -1, 1, e, Tuplets.division(measure, e), e, false);
                     group.add(rhythm);
                 }
                 continue;
@@ -95,7 +97,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (e.value() == 1 && e.style().tremolo() == null && group.isEmpty()) continue;
             Offset stemOffset = placement.stem();
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
-                    direction, size, e, Tuplets.division(measure, e), chord.stemNote(measure));
+                    direction, size, e, Tuplets.division(measure, e), chord.stemNote(measure), chord.right() > 0);
             if (e.style().bridge() == null) group.add(stem);
             else cross.add(bar, staff, top, stem, factor);
         }
@@ -115,8 +117,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             ink.add(new Glyph(0xe4e3 + Integer.numberOfTrailingZeros(value), x - (.55 + Chord.restBearing(note)) * size, y, size));
         } else {
             Notehead shape = note.style().head();
-            if (!h.shared()) {
-                Glyph glyph = new Glyph(shape.glyph(value), x - shape.printedRadius(value) * size,
+            if (!h.shared() && shape != Notehead.NONE) {
+                Glyph glyph = new Glyph(shape.glyph(value, chord.direction()), x - shape.printedRadius(value) * size,
                         y, shape.opticalScale(value) * size);
                 ink.add(stack == null ? glyph : Notehead.stack(ink, stack, glyph));
             }
@@ -228,11 +230,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             if (!pair) TremoloLayout.single(ink, s, y, group.size() > 1);
             if (group.size() == 1 && s.note.value() >= 8) {
                 int code = 0xe240 + 2 * (Integer.numberOfTrailingZeros(s.note.value()) - 3) + (sign < 0 ? 1 : 0);
-                // A down flag curls back under the head. Fit the curl to the
-                // available stem without moving its tip or changing its width.
+                // A flag curls towards the heads on the right of the shaft,
+                // including displaced seconds on an up-stem chord.
                 double height = s.size;
-                if (sign < 0) {
-                    double room = y - s.low - .68 * s.size;
+                if (sign < 0 || s.displacedRight) {
+                    double room = sign * (s.edge(sign) - y) - .68 * s.size;
                     height = Math.max(.78 * s.size, Math.min(s.size, room / Glyph.FLAG_REACH));
                 }
                 ink.add(new Glyph(code, x - s.width() / 2, y, s.size, false, height));

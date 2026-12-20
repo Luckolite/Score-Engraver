@@ -26,6 +26,7 @@ final class MuseScore {
         Element styles = style == null ? score : style;
         var diagramDefaults = DiagramReader.Defaults.read(styles);
         var rehearsal = Enclosure.rehearsalStyle(styles);
+        var lyricFonts = LyricFonts.Native.read(styles);
         boolean concert = children(styles, "Style").stream().anyMatch(s -> number(s, "concertPitch", 0) != 0);
         var courtesy = new Courtesy(true, true, true);
         for (Element s : children(styles, "Style"))
@@ -46,7 +47,7 @@ final class MuseScore {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
-            var scan = new Staff(moves, i, diagramDefaults, rehearsal, spanners);
+            var scan = new Staff(moves, i, diagramDefaults, rehearsal, spanners, lyricFonts);
             scan.division = division;
             scan.recording = true;
             scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
@@ -54,7 +55,7 @@ final class MuseScore {
                 if (!has(measure, "multiMeasureRest")) scan.bar(measure);
         }
         for (Element staff : sources) {
-            var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal, spanners);
+            var state = new Staff(moves, staves.size(), diagramDefaults, rehearsal, spanners, lyricFonts);
             state.division = division;
             if (root.getAttribute("version").startsWith("2."))
                 state.spanners.legacySlurs = LegacySlurs.read(staff);
@@ -137,9 +138,11 @@ final class MuseScore {
 
         private final DiagramReader.Defaults diagramDefaults;
         private final TextStyle rehearsal;
+        private final LyricFonts.Native lyricFonts;
 
         Staff(StaffMoves moves, int staff, DiagramReader.Defaults diagramDefaults, TextStyle rehearsal,
-              NativeSpanners spanners) {
+              NativeSpanners spanners, LyricFonts.Native lyricFonts) {
+            this.lyricFonts = lyricFonts;
             this.spanners = spanners;
             this.rehearsal = rehearsal;
             this.diagramDefaults = diagramDefaults;
@@ -284,7 +287,7 @@ final class MuseScore {
                                 events.add(new Event(cursor, duration, voice, p.step, p.alter,
                                         sign, value, dots, direction, grace, graceIndex,
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
-                                        style(item, note, first, hit, placement, dots, tremolo, endpoints)));
+                                        style(item, note, first, hit, placement, dots, tremolo, endpoints, lyricFonts)));
                                 first = false;
                             }
                         }
@@ -421,7 +424,7 @@ final class MuseScore {
 
     private static Style style(Element chord, Element note, boolean first, DrumMap.Hit hit,
                                Placement placement, int dotCount, Tremolo tremolo,
-                               List<Endpoint> endpoints) throws SAXException {
+                               List<Endpoint> endpoints, LyricFonts.Native lyricFonts) throws SAXException {
         placement = notePlacement(note, placement, dotCount);
         BeamMode mode = switch (text(chord, "BeamMode")) {
             case "begin" -> BeamMode.START;
@@ -451,7 +454,7 @@ final class MuseScore {
         String name = text(note, "head");
         Notehead head = hit != null && (name.isEmpty() || name.equals("auto") || name.equals("custom")) ? hit.head() : Notehead.parse(name);
         return new Style(mode, has(chord, "acciaccatura"), endpoints,
-                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord) : List.of(),
+                string >= 0 && fret >= 0 ? new Fret(string + 1, fret) : null, first ? Lyric.nativeScore(chord, lyricFonts) : List.of(),
                 roll, null, head, hit != null, placement, tremolo, Bend.nativeNote(note));
     }
 

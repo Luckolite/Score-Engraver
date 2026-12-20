@@ -26,6 +26,8 @@ final class Curves {
         double nearestRule(double relative) { return Math.rint(relative / spacing) * spacing; }
     }
 
+    private record SlideHead(double before, double after) {}
+    private final Map<Point, SlideHead> slideHeads = new HashMap<>();
     private final Map<Point, GuitarBend.Link> bends = new HashMap<>();
     private final List<Bar> bars;
     private final List<List<Bar>> ensemble;
@@ -236,6 +238,14 @@ final class Curves {
         return new SlurPlacement.Tip(anchor, event, bar, delta);
     }
 
+    // Keep the slope anchored to the written pitches. Clip the stroke against
+    // the complete chord, including displaced seconds, dots and sign columns.
+    void slideHead(int bar, int index, double x, Chord chord) {
+        double margin = (.85 + Chord.extraRadius(chord.event())) * chord.size();
+        slideHeads.put(new Point(bar, index), new SlideHead(x - chord.before() - margin,
+                x + chord.after() - chord.shift() + margin));
+    }
+
     private Slide slide(SystemLine line, Anchor from, Anchor to, Continuation item) {
         double x = from == null ? line.left : from.headX();
         double right = to == null ? line.right : to.headX();
@@ -243,12 +253,23 @@ final class Curves {
         double endY = to == null ? startY : to.y();
         double leftInset = 0, rightInset = 0;
         if (from != null) {
-            Event note = bars.get(from.bar()).events().get(from.index());
-            leftInset = (note.value() == 1 ? 1.1 : .85) * (note.grace() ? .7 : 1) + .55 * note.dots();
+            SlideHead head = slideHeads.get(item.span.from);
+            if (head == null) return null;
+            leftInset = head.after - x;
+            for (Ink op : line.obstacles) {
+                if (!(op instanceof Glyph g) || !g.flag() || (g.code() & 1) != 0
+                        || g.x() < x - .2 || g.x() > x + leftInset) continue;
+                double edge = g.x() + Chord.FLAG_WIDTH * g.scale();
+                if (edge <= x + leftInset || right <= x) continue;
+                double at = startY + (endY - startY) * leftInset / (right - x);
+                if (at < g.y() + g.reach(1) + .25 && at > g.y() - g.reach(-1) - .25)
+                    leftInset = edge - x + .14;
+            }
         }
         if (to != null) {
-            Event note = bars.get(to.bar()).events().get(to.index());
-            rightInset = (note.value() == 1 ? 1.1 : .85) + (note.accidental().isEmpty() ? 0 : 1.25 + note.sign().extra());
+            SlideHead head = slideHeads.get(item.span.to);
+            if (head == null) return null;
+            rightInset = right - head.before;
         }
         if (right - x <= leftInset + rightInset) return null;
         // Broken slides retain their direction at both system edges. Limit the

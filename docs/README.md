@@ -356,8 +356,10 @@ and `Svg.render(scene, font)`.
   syllable. MusicXML text and elision elements and MuseScore inline tags
   produce the same runs. SVG uses a single anchored text element with spans.
   PDF shapes the full syllable as one attributed string. The tallest run in
-  each verse sets its clearance. Font family, color and underline overrides
-  are still unsupported.
+  each verse sets its clearance. MusicXML lyric-font defaults can select a
+  verse by number or name. Native scores supply odd and even verse styles.
+  Font family, size, weight, italics and text decorations follow the run
+  styles. Color overrides remain unsupported.
 * When MuseScore requests counted rests without storing display measures,
   RestGroups finds runs of full-measure silence and applies the minimum
   length and manual rest breaks. Explicit rest groups take priority.
@@ -500,7 +502,11 @@ and `Svg.render(scene, font)`.
   The display step on an unpitched event does not identify its MIDI sound.
 * Notehead selects duration-specific normal, X, circled X, plus, diamond,
   square, triangle, inverted triangle, rounded ti, slash and slashed glyphs.
-  Custom kit symbols include slash X, ornate X and heavy X with a hat.
+  Shape notes include do, re, mi, both fa orientations, sol, la and ti.
+  Other shapes include arrows, circled heads, circle dots, left triangles
+  and historic diamonds. MusicXML `none` hides a head while retaining the
+  stem and attack position. Custom kit symbols include slash X, ornate X
+  and heavy X with a hat.
   Stems attach to the head edges, with space reserved for projecting strokes.
   The slur fitter and geometry
   checks use the same head widths as the renderer. With Bravura, the
@@ -516,7 +522,9 @@ and `Svg.render(scene, font)`.
   and non-arpeggiation brackets use the same column as a plain roll.
 * Slides and glissandi keep their direction across system breaks. Labels follow
   the line on its first segment when there is space. The [gesture example](../examples/gestures.musicxml)
-  shows the MusicXML forms. Dashed and dotted slides fit whole marks between the noteheads.
+  shows the MusicXML forms. Dashed and dotted slides fit whole marks between
+  the noteheads. The slide follows the pitch slope while clearing flags,
+  displaced chord heads, dots and accidental columns at its endpoints.
 * Accidentals resolves written changes across voices in musical time on the
   destination staff after staff moves.
   A tie into a new bar carries the pitch without repeating an automatic sign.

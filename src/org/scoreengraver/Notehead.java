@@ -8,6 +8,7 @@ import org.scoreengraver.Scene.Ink;
 /** SMuFL whole, half and filled glyphs and optical half-widths in staff spaces. */
 public enum Notehead {
     NORMAL(0xe0a2, .85, 0xe0a3, .59, 0xe0a4, .59),
+    NONE(NORMAL),
     CROSS(0xe0a7, .75, 0xe0a8, .67, 0xe0a9, .58),
     PLUS(0xe0ad, .57, 0xe0ae, .52, 0xe0af, .5),
     CIRCLE_X(0xe0b1, .5, 0xe0b2, .5, 0xe0b3, .5),
@@ -20,6 +21,19 @@ public enum Notehead {
     BACK_SLASHED(0xe0d4, .836, 0xe0d2, .586, 0xe0d0, .59),
     HEAVY_X_HAT(0xe0f9, .77),
     ORNATE_X(0xe0aa, .496),
+    LEFT_TRIANGLE(0xe0bf, .678, 0xe0bf, .678, 0xe0c0, .678),
+    CIRCLED(0xe0e6, .874, 0xe0e5, .586, 0xe0e4, .59),
+    CIRCLE_DOT(0xe115, .502),
+    ARROW_UP(0xe0ee, .72, 0xe0ef, .72, 0xe0f0, .664),
+    ARROW_DOWN(0xe0f2, .72, 0xe0f3, .72, 0xe0f4, .664),
+    OLD_DIAMOND(0xe0e0, .586, 0xe0e1, .582, 0xe0e2, .58),
+    DO(0xe1ba, .712, 0xe1ba, .712, 0xe1bb, .712),
+    RE(0xe1bc, .722, 0xe1bc, .722, 0xe1bd, .722),
+    MI(0xe1b8, .718, 0xe1b8, .718, 0xe1b9, .722),
+    FA(0xe1b4, .72, 0xe1b4, .72, 0xe1b5, .72),
+    FA_UP(0xe1b6, .72, 0xe1b6, .72, 0xe1b7, .72),
+    SOL(0xe1b0, .728, 0xe1b0, .728, 0xe1b1, .722),
+    LA(0xe1b2, .72, 0xe1b2, .72, 0xe1b3, .72),
     TI(0xe1be, .712, 0xe1be, .712, 0xe1bf, .712),
     DIAMOND(0xe0d8, .83, 0xe0d9, .49, 0xe0db, .49);
 
@@ -33,6 +47,12 @@ public enum Notehead {
     private final int[] codes;
     private final double[] radii;
 
+    // An omitted head has the same rhythmic bearings and stem axis as a normal note.
+    Notehead(Notehead model) {
+        codes = model.codes;
+        radii = model.radii;
+    }
+
     Notehead(int code, double radius) {
         this(code, radius, code, radius, code, radius);
     }
@@ -43,6 +63,11 @@ public enum Notehead {
     }
 
     int glyph(int value) { return codes[value == 1 ? 0 : value == 2 ? 1 : 2]; }
+
+    // Native shape notes use one fa group for both stem directions.
+    int glyph(int value, int direction) {
+        return this == FA && direction > 0 ? FA_UP.glyph(value) : glyph(value);
+    }
 
     // Bravura's filled head is 1.18 spaces wide. Enlarge standard heads
     // around their centres while keeping the staff, flags and rests at pitch scale.
@@ -85,6 +110,7 @@ public enum Notehead {
         return switch (this) {
             case SLASHED, BACK_SLASHED -> value == 1 ? .93 : .96;
             case HEAVY_X_HAT -> 1.07;
+            case CIRCLED -> value == 1 ? printedRadius(value) : .70;
             default -> printedRadius(value);
         };
     }
@@ -92,8 +118,11 @@ public enum Notehead {
     // Vertical attachment relative to the head centre, positive down the page.
     double stemBase(int sign) {
         return switch (this) {
-            case TRIANGLE -> .46;
-            case INVERTED_TRIANGLE -> -.46;
+            case TRIANGLE, LEFT_TRIANGLE, ARROW_UP, DO -> .46;
+            case INVERTED_TRIANGLE, ARROW_DOWN -> -.46;
+            case FA, FA_UP -> .46 * sign;
+            case SOL -> -.15 * sign;
+            case RE -> -.06;
             case SLASH, SLASH_X -> -.94 * sign;
             case CROSS, HEAVY_X_HAT -> -.41 * sign;
             case ORNATE_X -> -.28 * sign;
@@ -116,7 +145,11 @@ public enum Notehead {
 
     static Notehead musicXml(String name) {
         // MusicXML calls the upright plus a cross. MSCX reserves cross for X.
-        return name.equals("cross") ? PLUS : parse(name);
+        return switch (name) {
+            case "cross" -> PLUS;
+            case "none" -> NONE;
+            default -> parse(name);
+        };
     }
 
     static Notehead parse(String name) {
@@ -130,11 +163,24 @@ public enum Notehead {
             case "noteheadSlashX" -> SLASH_X;
             case "noteheadHeavyXHat" -> HEAVY_X_HAT;
             case "noteheadXOrnate" -> ORNATE_X;
+            case "do" -> DO;
+            case "re" -> RE;
+            case "mi" -> MI;
+            case "fa" -> FA;
+            case "fa up" -> FA_UP;
+            case "so", "sol" -> SOL;
+            case "la" -> LA;
             case "ti" -> TI;
-            case "square", "la" -> SQUARE;
+            case "square" -> SQUARE;
+            case "circled" -> CIRCLED;
+            case "circle dot" -> CIRCLE_DOT;
+            case "left triangle" -> LEFT_TRIANGLE;
+            case "arrow up" -> ARROW_UP;
+            case "arrow down" -> ARROW_DOWN;
             case "triangle", "triangle-up" -> TRIANGLE;
             case "inverted triangle", "triangle-down" -> INVERTED_TRIANGLE;
-            case "diamond", "diamond-old" -> DIAMOND;
+            case "diamond" -> DIAMOND;
+            case "diamond-old" -> OLD_DIAMOND;
             default -> NORMAL;
         };
     }

@@ -14,9 +14,13 @@ final class NativeText {
     }
 
     static StyledText read(Element item, String field, TextStyle base) {
+        return read(item, field, base, base);
+    }
+
+    static StyledText read(Element item, String field, TextStyle base, TextStyle inherited) {
         var words = new StyledText.Builder();
         for (Element text : children(item, field)) append(text, base, words, false);
-        return words.build(base);
+        return words.build(inherited);
     }
 
     static StyledText credit(Element text, TextStyle base) {
