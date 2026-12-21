@@ -18,7 +18,7 @@ public final class SpanAudit {
     private record Start(int system, int bar, int event, boolean visible) {}
 
     private final Map<Kind, Integer> totals = new EnumMap<>(Kind.class);
-    private int dangling;
+    private int dangling, timedOmissions;
 
     public static void main(String[] args) throws Exception {
         var reflow = List.of(args).contains("--reflow") ? Reflow.ALL : Reflow.SOURCE;
@@ -30,6 +30,13 @@ public final class SpanAudit {
         }
         System.out.printf("%d scores, fragments %s, %d unclosed final-bar ties%n",
                 inputs, audit.totals, audit.dangling);
+        if (audit.timedOmissions > 0) System.out.printf("%d authored fragments omitted by timed staff visibility%n", audit.timedOmissions);
+    }
+
+    static int timedOmissions(Score score) {
+        var audit = new SpanAudit();
+        audit.check(score, 1);
+        return audit.timedOmissions;
     }
 
     private void check(Score score, int input) {
@@ -193,9 +200,15 @@ public final class SpanAudit {
                 else continue;
                 actual.merge(kind, 1, Integer::sum);
             }
-            if (!actual.equals(expected.get(i)))
+            boolean timed = StaffSections.hasTimedGap(score, box.first(), box.end());
+            var source = expected.get(i);
+            boolean mismatch = timed ? actual.entrySet().stream().anyMatch(entry -> entry.getValue() > source.getOrDefault(entry.getKey(), 0))
+                    : !actual.equals(source);
+            if (mismatch)
                 throw new AssertionError("Input " + input + " system " + (i + 1) + " expected "
                         + expected.get(i) + " drew " + actual);
+            if (timed) for (var entry : source.entrySet())
+                timedOmissions += Math.max(0, entry.getValue() - actual.getOrDefault(entry.getKey(), 0));
             actual.forEach((kind, n) -> totals.merge(kind, n, Integer::sum));
         }
     }

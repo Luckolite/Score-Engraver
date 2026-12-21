@@ -14,6 +14,7 @@ import android.text.SpannableString;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.style.MetricAffectingSpan;
+import android.text.style.ReplacementSpan;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
@@ -159,6 +160,56 @@ final class AndroidDrawing extends Drawing {
         }, start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
+    private StaticLayout shapeNative(SpannableString value, StyledText content) {
+        for (int i = 0; i < value.length(); i++) {
+            var glyph = content.inline(value.charAt(i));
+            if (glyph == null) continue;
+            if (glyph.aspect() != 1) {
+                value.setSpan(new NativeMusicSpan(glyph), i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                continue;
+            }
+            value.setSpan(new MetricAffectingSpan() {
+                @Override public void updateDrawState(TextPaint paint) { updateMeasureState(paint); }
+                @Override public void updateMeasureState(TextPaint paint) {
+                    paint.setTypeface(music);
+                    paint.setTextSize((float) (EM * glyph.fontSize()));
+                    paint.baselineShift += (int) Math.round(EM * glyph.baselineShift());
+                }
+            }, i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return staticLayout(value);
+    }
+
+    /** Draw the optical aspect on the Canvas, including Android's PDF Canvas. */
+    private final class NativeMusicSpan extends ReplacementSpan {
+        private final NativeTextSymbol.Inline glyph;
+        NativeMusicSpan(NativeTextSymbol.Inline glyph) { this.glyph = glyph; }
+
+        private Paint musicPaint(Paint original) {
+            var result = new Paint(original);
+            result.setTypeface(music);
+            result.setTextSize((float) (EM * glyph.fontSize()));
+            result.setTextScaleX(1);
+            return result;
+        }
+
+        @Override public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
+            if (metrics != null) {
+                metrics.top = metrics.ascent = -(int) Math.ceil(EM * glyph.rise());
+                metrics.bottom = metrics.descent = (int) Math.ceil(EM * glyph.drop());
+            }
+            return Math.round(musicPaint(paint).measureText(text, start, end) * (float) glyph.aspect());
+        }
+
+        @Override public void draw(Canvas target, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            int saved = target.save();
+            target.translate(x, y + (float) (EM * glyph.baselineShift()));
+            target.scale((float) glyph.aspect(), 1);
+            target.drawText(text, start, end, 0, 0, musicPaint(paint));
+            target.restoreToCount(saved);
+        }
+    }
+
     private StaticLayout shape(SpannableString value) {
         var signs = Metronome.MUSIC.matcher(value);
         while (signs.find()) {
@@ -170,6 +221,10 @@ final class AndroidDrawing extends Drawing {
                 }
             }, signs.start(), signs.end(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
+        return staticLayout(value);
+    }
+
+    private StaticLayout staticLayout(SpannableString value) {
         float width = android.text.Layout.getDesiredWidth(value, text);
         return StaticLayout.Builder.obtain(value, 0, value.length(), text, Math.max(1, (int) Math.ceil(width) + 1))
                 .setIncludePad(false).build();
@@ -212,7 +267,7 @@ final class AndroidDrawing extends Drawing {
             span(block, at, end, new FontRun(face(style), (float) (EM * style.size()), style.argb()));
             at = end;
         }
-        var layout = shape(block);
+        var layout = content.hasNativeMusic() ? shapeNative(block, content) : shape(block);
         print(layout, x, y, align);
         double left = x - offset(align, advance(layout) / EM);
         at = 0;

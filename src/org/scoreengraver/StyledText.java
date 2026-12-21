@@ -6,7 +6,26 @@ import java.util.function.ToDoubleFunction;
 import static org.scoreengraver.Score.TextStyle;
 
 /** One aligned text block. An empty run list inherits the enclosing caption style. */
-public record StyledText(String value, List<Run> runs) {
+public record StyledText(String value, List<Run> runs, MusicContext musicContext, NativeScale nativeScale) {
+    public enum MusicContext { DEFAULT, NATIVE_TEXT, NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO }
+
+    /** Native text sizes follow the local staff, score staff space, or physical points. */
+    public record NativeScale(Scope scope, double glyphFactor) {
+        public enum Scope { STAFF, SCORE, PHYSICAL }
+        static final NativeScale STAFF = new NativeScale(Scope.STAFF, 1);
+        public NativeScale {
+            java.util.Objects.requireNonNull(scope);
+            if (!(glyphFactor > 0 && Double.isFinite(glyphFactor))) throw new IllegalArgumentException("Invalid native text scale");
+        }
+        double ratio(double staffScale, double spaceMm) {
+            return switch (scope) {
+                case STAFF -> 1;
+                case SCORE -> 1 / staffScale;
+                case PHYSICAL -> TextMetrics.nativePhysicalScale(spaceMm, staffScale);
+            };
+        }
+    }
+
     public record Run(String text, TextStyle style) {
         public Run {
             if (text.isEmpty() || !(style.size() > 0 && Double.isFinite(style.size())))
@@ -24,8 +43,47 @@ public record StyledText(String value, List<Run> runs) {
     }
 
     public StyledText(String value) { this(value, List.of()); }
+    public StyledText(String value, List<Run> runs) { this(value, runs, MusicContext.DEFAULT); }
+    public StyledText(String value, List<Run> runs, MusicContext musicContext) {
+        this(value, runs, musicContext, NativeScale.STAFF);
+    }
+
+    StyledText nativeScope(NativeScale.Scope scope) {
+        if (scope == nativeScale.scope()) return this;
+        return new StyledText(value, runs, musicContext, new NativeScale(scope, nativeScale.glyphFactor()));
+    }
+
+    double musicScale() { return nativeScale.glyphFactor(); }
+
+    StyledText atNativeStaff(double staffScale, double spaceMm) {
+        if (nativeScale.scope() == NativeScale.Scope.STAFF) return this;
+        double factor = nativeScale.ratio(staffScale, spaceMm);
+        var text = scaled(factor);
+        return new StyledText(text.value(), text.runs(), musicContext,
+                new NativeScale(NativeScale.Scope.STAFF, nativeScale.glyphFactor() * factor));
+    }
+
+    StyledText nativeMusic(boolean playTechnique) {
+        if (!value.chars().anyMatch(code -> NativeTextSymbol.inline(code, playTechnique) != null)) return this;
+        return new StyledText(value, runs, playTechnique ? MusicContext.NATIVE_PLAY_TECHNIQUE : MusicContext.NATIVE_TEXT, nativeScale);
+    }
+
+    StyledText nativeTempoMusic() {
+        if (!value.chars().anyMatch(code -> NativeTextSymbol.inline(code, false) != null)) return this;
+        return new StyledText(value, runs, MusicContext.NATIVE_TEMPO, nativeScale);
+    }
+
+    boolean hasNativeMusic() { return musicContext != MusicContext.DEFAULT; }
+    NativeTextSymbol.Inline inline(int code) {
+        return hasNativeMusic() ? NativeTextSymbol.inline(code, musicContext == MusicContext.NATIVE_PLAY_TECHNIQUE,
+                musicScale() * (musicContext == MusicContext.NATIVE_TEMPO ? 2 : 1)) : null;
+    }
+
+    StyledText withRuns(List<Run> replacement) { return new StyledText(value, replacement, musicContext, nativeScale); }
+
 
     public StyledText {
+        java.util.Objects.requireNonNull(nativeScale);
         runs = List.copyOf(runs);
         int offset = 0;
         for (Run run : runs) {
@@ -46,9 +104,31 @@ public record StyledText(String value, List<Run> runs) {
     }
 
     double width(double fallback, ToDoubleFunction<String> ems) {
+        if (hasNativeMusic()) {
+            if (runs.isEmpty()) return nativeWidth(value, fallback, false, ems);
+            double width = 0;
+            for (Run run : runs) {
+                var style = run.style();
+                boolean mono = !style.families().isEmpty() && style.families().get(0).equals("monospace");
+                width += nativeWidth(run.text(), style.size() * (style.bold() ? 1.1 : 1), mono, ems);
+            }
+            return width;
+        }
         if (runs.isEmpty()) return ems.applyAsDouble(value) * fallback;
         double width = 0;
         for (Run run : runs) width += run.width(ems);
+        return width;
+    }
+
+    private double nativeWidth(String value, double size, boolean mono, ToDoubleFunction<String> ems) {
+        double width = 0;
+        for (int i = 0; i < value.length();) {
+            int code = value.codePointAt(i);
+            var glyph = inline(code);
+            width += glyph == null ? (mono ? .65 : ems.applyAsDouble(value.substring(i, i + Character.charCount(code)))) * size
+                    : glyph.width();
+            i += Character.charCount(code);
+        }
         return width;
     }
 
@@ -57,19 +137,19 @@ public record StyledText(String value, List<Run> runs) {
         return new StyledText(value, runs.stream().map(run -> {
             var s = run.style();
             return new Run(run.text(), s.withSize(s.size() * factor));
-        }).collect(JavaCompat.immutableList()));
+        }).collect(JavaCompat.immutableList()), musicContext, nativeScale);
     }
 
     StyledText strip() {
         String trimmed = value.strip();
-        if (trimmed.isEmpty()) return new StyledText("");
+        if (trimmed.isEmpty()) return new StyledText("", List.of(), musicContext, nativeScale);
         int start = value.length() - value.stripLeading().length();
         return slice(start, start + trimmed.length());
     }
 
     private StyledText slice(int start, int end) {
         if (start == 0 && end == value.length()) return this;
-        if (runs.isEmpty()) return new StyledText(value.substring(start, end));
+        if (runs.isEmpty()) return new StyledText(value.substring(start, end), List.of(), musicContext, nativeScale);
         var result = new Builder();
         int offset = 0;
         for (Run run : runs) {
@@ -79,7 +159,8 @@ public record StyledText(String value, List<Run> runs) {
             if (next >= end) break;
             offset = next;
         }
-        return result.buildLine();
+        var subset = result.buildLine();
+        return new StyledText(subset.value(), subset.runs(), musicContext, nativeScale);
     }
 
     /** Break at whitespace, never at a change of style inside a word. */
@@ -141,7 +222,7 @@ public record StyledText(String value, List<Run> runs) {
         if (!BREAK.matcher(value).find()) return List.of(this);
         List<StyledText> lines = new ArrayList<>();
         if (runs.isEmpty()) {
-            for (String line : BREAK.split(value)) lines.add(new StyledText(line));
+            for (String line : BREAK.split(value)) lines.add(new StyledText(line, List.of(), musicContext, nativeScale));
             return lines;
         }
         var line = new Builder();
@@ -150,13 +231,15 @@ public record StyledText(String value, List<Run> runs) {
             var breaks = BREAK.matcher(run.text);
             while (breaks.find()) {
                 line.append(run.text.substring(start, breaks.start()), run.style);
-                lines.add(line.buildLine());
+                var part = line.buildLine();
+                lines.add(new StyledText(part.value(), part.runs(), musicContext, nativeScale));
                 line = new Builder();
                 start = breaks.end();
             }
             line.append(run.text.substring(start), run.style);
         }
-        lines.add(line.buildLine());
+        var part = line.buildLine();
+        lines.add(new StyledText(part.value(), part.runs(), musicContext, nativeScale));
         return lines;
     }
 

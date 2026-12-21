@@ -56,7 +56,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     }
 
     static double signClearance(Event e, double y, Bar bar) {
-        boolean ledger = y <= bar.ruleInset() - bar.ruleSpacing() || y >= bar.firstLowerLedger();
+        Time time = e.onset();
+        boolean ledger = y <= bar.ruleInsetAt(time) - bar.ruleSpacing() || y >= bar.firstLowerLedgerAt(time);
         AccidentalSpacing spacing = AccidentalSpacing.of(e);
         double ledgerExtra = spacing.authored() ? Math.max(0, spacing.ledgerGap() - spacing.noteGap()) : .2;
         return extraRadius(e) + (ledger && e.printedLedger() ? ledgerExtra : 0);
@@ -101,6 +102,11 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
 
     static List<Chord> plan(Bar bar, Set<Time> upFlags, Map<Integer, Integer> sides,
                             List<TimedStaffDisplay.Run> runs) {
+        return plan(bar, upFlags, sides, runs, Set.of());
+    }
+
+    static List<Chord> plan(Bar bar, Set<Time> upFlags, Map<Integer, Integer> sides,
+                            List<TimedStaffDisplay.Run> runs, Set<CrossBeamVisibility.Attack> bridgeFlags) {
         Map<Attack, List<Integer>> groups = new LinkedHashMap<>();
         for (int i = 0; i < bar.events().size(); i++) {
             Event e = bar.events().get(i);
@@ -117,8 +123,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (sides != null) direction = sides.getOrDefault(attack.member.group(), direction);
             result.add(place(bar, attack, direction));
         }
-        if (!bar.tab()) clearFlags(bar, result, upFlags, runs);
-        voices.resolve(bar, result);
+        if (!bar.tab()) clearFlags(bar, result, upFlags, runs, bridgeFlags);
+        voices.resolve(bar, result, runs, bridgeFlags);
         if (bar.tab()) TabRhythm.reserveDots(bar.tabStyle(), result);
         return result;
     }
@@ -150,18 +156,19 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     }
 
     private static void clearFlags(Bar bar, List<Chord> chords, Set<Time> upFlags,
-                                   List<TimedStaffDisplay.Run> runs) {
+                                   List<TimedStaffDisplay.Run> runs, Set<CrossBeamVisibility.Attack> bridgeFlags) {
         int[] members = null;
         for (int i = 0; i < chords.size(); i++) {
             Chord chord = chords.get(i);
             Event e = chord.event;
-            if (e.style().placement().stemless() || e.value() < 8 || e.step() == null || e.style().bridge() != null
-                    || !e.visible()) continue;
+            boolean bridgeFlag = !bridgeFlags.isEmpty() && e.style().bridge() != null && bridgeFlags.contains(CrossBeamVisibility.Attack.of(e));
+            if (e.style().placement().stemless() || e.value() < 8 || e.step() == null
+                    || e.style().bridge() != null && !bridgeFlag || !e.visible()) continue;
             boolean secondaryUp = chord.direction < 0 && chord.doubleStem(bar);
             if (chord.direction < 0 && !secondaryUp) continue;
             // The next attack can complete a beam even when this note has no beam tags.
             if (members == null) members = groupMembers(chords, runs);
-            if (members[i] != 1 && !secondaryUp) continue;
+            if (members[i] != 1 && !secondaryUp && !bridgeFlag) continue;
             if (upFlags != null && !e.grace()) upFlags.add(e.onset());
             if (chord.after > chord.right) chords.set(i, chord.clearFlag(bar));
         }
@@ -215,18 +222,19 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     }
 
     static double height(Bar bar, Event note) {
+        Time time = bar.hasLineProfiles() ? bar.printTime(note) : note.onset();
         if (bar.tab()) {
-            if (note.step() == null) return bar.height() / 2;
+            if (note.step() == null) return bar.heightAt(time) / 2;
             Fret fret = note.style().fret();
-            if (fret == null || fret.string() > bar.tabLines())
+            if (fret == null || fret.string() > bar.tabLinesAt(time))
                 throw new IllegalArgumentException("Missing or out-of-range TAB string");
-            return bar.tabStyle().position(fret.string(), bar.tabLines());
+            return bar.tabStyle().position(fret.string(), bar.tabLinesAt(time));
         }
         Integer fixed = note.style().placement().fixedLine();
-        if (fixed != null) return bar.ruleInset() + fixed * .5 * bar.pitchedSpacing();
+        if (fixed != null) return bar.ruleInsetAt(time) + fixed * .5 * bar.pitchedSpacing();
         Integer step = note.step() == null ? note.style().placement().restStep() : note.step();
         if (step == null) {
-            double middle = Math.ceil(bar.pitchedHeight() / 2.0) * bar.pitchedSpacing();
+            double middle = Math.ceil(bar.pitchedHeightAt(time) / 2.0) * bar.pitchedSpacing();
             return note.headValue() == 1 ? Math.max(0, middle - bar.pitchedSpacing()) : middle;
         }
         return (4 - .5 * (step - bar.at(note.onset()).clef().bottomStep())) * bar.pitchedSpacing();
@@ -274,14 +282,14 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 if (authored == 0) authored = e.stem();
             }
         }
-        boolean conventional = !bar.tab() && bar.lines() == 5 && first.step() != null;
+        boolean conventional = !bar.tab() && bar.linesAt(first.onset()) == 5 && first.step() != null;
         boolean middleNote = high == middle && low == middle
                 && (first.value() == 2 || first.value() == 4 || first.style().headType().longStem()) && !bar.tab();
         // Notes on the centre rule and balanced chords default down. Rest and specialized-staff conventions are retained.
         boolean up = first.grace() || (conventional ? high + low > 2 * middle : !middleNote && high + low >= 2 * middle);
         int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
-        if (!bar.tab() && bar.lines() == 5 && !voices.active() && !first.grace() && first.value() >= 8
+        if (!bar.tab() && bar.linesAt(first.onset()) == 5 && !voices.active() && !first.grace() && first.value() >= 8
                 && first.style().bridge() == null && first.style().tremolo() == null && Double.isFinite(pitchHigh))
             member.include(pitchHigh, pitchLow, upper, lower, authored);
         if (size == 0) size = first.chordScale();

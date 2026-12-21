@@ -40,6 +40,18 @@ final class StaffSections {
         return authored(score) && score.systemLayout().timedStaffDisplay().hasStaff(staff);
     }
 
+    static boolean hasTimedGap(Score score, int first, int end) {
+        if (!authored(score)) return false;
+        var layout = score.systemLayout();
+        for (int staff = 0; staff < score.staves().size(); staff++) {
+            if (!timed(score, staff)) continue;
+            for (int bar = first; bar < end; bar++)
+                for (var run : layout.displayRuns(staff, bar, score.measureDuration(bar)))
+                    if (run.display() != StaffDisplay.SHOW) return true;
+        }
+        return false;
+    }
+
     static boolean sourceAttack(Score score, int staff, int bar, Time time) {
         if (!timed(score, staff)) return true;
         Time endTime = TimedStaffDisplay.measureDuration(score, bar);

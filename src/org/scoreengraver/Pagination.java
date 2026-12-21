@@ -153,11 +153,16 @@ public final class Pagination {
         }
 
         double preferredInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
-            double measured = frameInk == null ? 0 : frameInk.clearance();
-            return Math.max(measured, sourceInset(spacing, hints));
+            return preferredInset(spacing, hints, null);
         }
 
-        private double sourceInset(Paper.VerticalSpacing spacing, SystemLayout hints) {
+        double preferredInset(Paper.VerticalSpacing spacing, SystemLayout hints, Double runningHeader) {
+            double measured = frameInk == null ? 0 : frameInk.clearance();
+            double inset = Math.max(measured, sourceInset(spacing, hints, runningHeader != null));
+            return runningHeader == null ? inset : Math.max(inset, runningHeader);
+        }
+
+        private double sourceInset(Paper.VerticalSpacing spacing, SystemLayout hints, boolean explicitHeader) {
             // A saved frame height is a preference for auto-sized text. Apply
             // it after choosing turns so it cannot displace a complete system.
             if (frameOnly()) return 0;
@@ -166,7 +171,7 @@ public final class Pagination {
                 double inset = upperInset(spacing, hints);
                 // Leave breathing room above projecting notes on continuation
                 // pages when it fits, respecting explicit top distances.
-                if (first == 0 || localFrames == null && hints.at(first).top() != null) return inset;
+                if (explicitHeader || first == 0 || localFrames == null && hints.at(first).top() != null) return inset;
                 double clearance = spacing.continuationClearance() == null ? 1.5 : spacing.continuationClearance();
                 return Math.max(inset, Math.min(clearance, spacing.upper()));
             }
@@ -659,7 +664,7 @@ public final class Pagination {
         var opening = systems.get(first);
         boolean measuredFrame = opening.modernOpeningFrame(hints);
         double rules = Math.max(Math.max(spacing.upper(), opening.edge.up()), opening.above);
-        double frameInset = measuredFrame ? Math.max(0, opening.above + opening.sourceInset(spacing, hints) - rules) : 0;
+        double frameInset = measuredFrame ? Math.max(0, opening.above + opening.sourceInset(spacing, hints, false) - rules) : 0;
         double collision = 0;
         double ink = opening.hardUpper();
         for (int i = first; i < end; i++) {
@@ -881,9 +886,12 @@ public final class Pagination {
             double spare = capacity - music;
             var spacing = sheet.spacing();
             if (automaticEnsemble && spacing.staves() == null) spacing = EnsembleSpacing.geometry(spacing);
-            double upper = rows.get(0).preferredInset(spacing, hints);
-            if (section != null && !section.ordinary) upper = Math.max(upper, rows.get(0).generatedUpperInset(spacing, hints));
+            var running = numbering.nativePageClearance(sheet, pages.size() + 1, total, label);
+            double upper = rows.get(0).preferredInset(spacing, hints, running.header());
+            if (running.header() == null && section != null && !section.ordinary)
+                upper = Math.max(upper, rows.get(0).generatedUpperInset(spacing, hints));
             double lower = rows.get(rows.size() - 1).lowerInset(spacing);
+            if (running.footer() != null) lower = Math.max(lower, running.footer());
             // Use the page borders to protect a requested rule-to-rule gap.
             // If even that cannot fit, preserve ink clearance and written turns.
             for (int index = 1; index < rows.size(); index++) {
@@ -910,7 +918,8 @@ public final class Pagination {
                 StaffShift.move(ink.subList(op, ink.size()), anchors.subList(note, anchors.size()),
                         sheet.left() - row.layoutLeft(paper), y - row.top);
                 if (index == 0 && row.frameInk != null) {
-                    double clearance = (upper - hardUpper) * fraction;
+                    double clearance = Math.max(0, (upper - hardUpper) * fraction
+                            - (running.header() == null ? 0 : running.header()));
                     var frame = row.frameInk;
                     StaffShift.move(ink.subList(op + frame.first - row.firstInk, op + frame.end - row.firstInk),
                             new ArrayList<>(), -clearance);

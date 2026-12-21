@@ -251,7 +251,7 @@ final class Barlines {
                     // two bordering rules so neither dot lands on a line.
                     var bar = boundaryBar(score, sections, staff, first + i);
                     double distance = bar.ruleSpacing() * score.systemLayout().staffSize(staff, first);
-                    offset = bar.lines() % 2 == 0 ? distance : distance / 2;
+                    offset = bar.linesAt(boundaryTime(score, sections, staff, first + i)) % 2 == 0 ? distance : distance / 2;
                 }
                 boolean lastTip = false;
                 if (openingTip != Wing.NONE || closingTip != Wing.NONE) {
@@ -304,8 +304,15 @@ final class Barlines {
         return score.staves().get(staff).get(boundaryMeasure(score, sections, staff, boundary));
     }
 
+    private static Score.Time boundaryTime(Score score, StaffSections sections, int staff, int boundary) {
+        int measure = boundaryMeasure(score, sections, staff, boundary);
+        Score.Bar bar = score.staves().get(staff).get(measure);
+        return measure < boundary && bar.hasLineProfiles() ? bar.priorTime(score.measureDuration(measure)) : Score.Time.ZERO;
+    }
+
     private double boundaryHeight(Score score, StaffSections sections, int staff, int boundary) {
-        return boundaryBar(score, sections, staff, boundary).height() * score.systemLayout().staffSize(staff, first);
+        return boundaryBar(score, sections, staff, boundary).heightAt(boundaryTime(score, sections, staff, boundary))
+                * score.systemLayout().staffSize(staff, first);
     }
 
     private void paintRule(List<Ink> ink, Rule rule, double x, double start, double top, double bottom, double unit) {
@@ -346,8 +353,13 @@ final class Barlines {
                     continue;
                 var mark = entry.getValue();
                 Rule rule = mark.rule();
-                double top = tops[staff], bottom = top + score.staves().get(staff).get(position.bar).height()
-                        * score.systemLayout().staffSize(staff, position.bar), center = (top + bottom) / 2;
+                var staffBar = score.staves().get(staff).get(position.bar);
+                double height = staffBar.heightAt(position.time);
+                if (staffBar.lineProfiles().containsKey(position.time) && (!sections.timed(staff)
+                        || score.systemLayout().displayBeforeEnd(staff, position.bar, position.time) == SystemLayout.StaffDisplay.SHOW))
+                    height = Math.max(height, staffBar.heightAt(staffBar.priorTime(position.time)));
+                double top = tops[staff], bottom = top + height * score.systemLayout().staffSize(staff, position.bar);
+                double center = (top + bottom) / 2;
                 int below = occupied.nextSetBit(staff + 1);
                 if (below >= 0 && mark.sameRule(rules.get(below)) && sections.prints(below, position.bar, position.time)
                         && !hidden(score, below, position.bar) && connected(score.joinedBarlines(), staff, below)
@@ -359,7 +371,7 @@ final class Barlines {
                 } else {
                     var bar = score.staves().get(staff).get(position.bar);
                     double distance = bar.ruleSpacing() * unit;
-                    double offset = bar.lines() % 2 == 0 ? distance : distance / 2;
+                    double offset = bar.linesAt(position.time) % 2 == 0 ? distance : distance / 2;
                     double right = position.right;
                     double axis = mark.forward() ? right - strokes.repeatSpace() + strokes.heavy() / 2
                             : right - strokes.heavy() / 2;

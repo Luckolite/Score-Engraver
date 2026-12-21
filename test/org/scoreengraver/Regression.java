@@ -176,6 +176,8 @@ public final class Regression {
                 for (int i = bar + 1; i < page.end(); i++)
                     check(staff.get(i).before() != Break.PAGE, "missed page break");
             var scene = page.scene();
+            long displayPage = score.numbering().pageNumbers().offset() + (long) physical;
+            var running = score.numbering().nativePageClearance(sheet, physical, pages.size(), Long.toString(displayPage));
             for (var a : scene.anchors()) {
                 var source = continuous.anchors().get(anchor++);
                 check(a.bar() >= bar && a.bar() < page.end() && a.bar() == source.bar()
@@ -196,11 +198,13 @@ public final class Regression {
                     }
                     check(c.y() > 0 && c.y() < scene.height(), "caption outside page");
                     if (c.role() == Credits.Role.PAGE) {
-                        check(c.y() + c.size() * .3 < sheet.top(), "header outside margin");
+                        if (running.header() == null) check(c.y() + c.size() * .3 < sheet.top(), "header outside margin");
+                        else verifyNativeBand(c, sheet, running.header(), false, scene, score);
                         continue;
                     }
                     if (c.role() == Credits.Role.FOOTER) {
-                        check(c.y() - c.size() > sheet.height() - sheet.bottom(), "footer outside margin");
+                        if (running.footer() == null) check(c.y() - c.size() > sheet.height() - sheet.bottom(), "footer outside margin");
+                        else verifyNativeBand(c, sheet, running.footer(), true, scene, score);
                         continue;
                     }
                     if (c.role() == Credits.Role.TITLE) check(bar == 0 || score.systemLayout().frames().entrySet().stream()
@@ -234,6 +238,31 @@ public final class Regression {
         check(bar == score.staves().get(0).size() && anchor == continuous.anchors().size()
                 && ink == continuous.ink().size(), "lost page content");
         return pages.size();
+    }
+
+    private static void verifyNativeBand(Scene.Caption caption, Paper paper, double clearance,
+                                         boolean footer, Scene scene, Score score) {
+        var bounds = TextMetrics.inkBounds(caption.content(), caption.size());
+        double top = caption.y() - bounds.rise(), bottom = caption.y() + bounds.drop();
+        double width = caption.content().width(caption.size());
+        double left = switch (caption.align()) {
+            case LEFT -> caption.x();
+            case CENTER -> caption.x() - width / 2;
+            case RIGHT -> caption.x() - width;
+        };
+        double tolerance = 1e-7;
+        check(left >= -tolerance && left + width <= paper.width() + tolerance
+                && top >= -tolerance && bottom <= paper.height() + tolerance, "native running text outside page");
+        double staffEdge = footer ? paper.height() - paper.bottom() : paper.top();
+        check(footer ? top >= staffEdge - clearance - tolerance : bottom <= staffEdge + clearance + tolerance,
+                "native running text outside declared clearance");
+        for (var anchor : scene.anchors()) {
+            var bar = score.staves().get(anchor.staff()).get(anchor.bar());
+            double height = bar.heightAt(bar.printTime(bar.events().get(anchor.index())));
+            double edge = footer ? anchor.top() + height * anchor.staffScale() : anchor.top();
+            check(footer ? top >= edge - tolerance : bottom <= edge + tolerance,
+                    "native running text touches staff rules");
+        }
     }
 
     static int verify(Score score) {

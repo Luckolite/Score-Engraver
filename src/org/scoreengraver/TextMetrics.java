@@ -3,6 +3,12 @@ package org.scoreengraver;
 final class TextMetrics {
     private TextMetrics() {}
 
+    static final double NATIVE_REFERENCE_SPACE_MM = 1.75;
+
+    static double nativePhysicalScale(double spaceMm, double staffScale) {
+        return NATIVE_REFERENCE_SPACE_MM / (spaceMm * staffScale);
+    }
+
     static double points(String value, double fallback) {
         if (value.isBlank()) return fallback;
         try {
@@ -97,6 +103,33 @@ final class TextMetrics {
     }
 
     private static InkBounds inkBounds(StyledText text, double fallback, boolean italic, double italicRise) {
+        if (text.hasNativeMusic()) {
+            if (text.value().isEmpty()) return new InkBounds(0, 0);
+            double rise = 0, drop = 0;
+            var runs = text.runs().isEmpty()
+                    ? java.util.List.of(new StyledText.Run(text.value(), new Score.TextStyle(false, italic, fallback))) : text.runs();
+            for (var run : runs) {
+                String value = run.text();
+                int start = 0;
+                for (int i = 0; i <= value.length(); i++) {
+                    var glyph = i == value.length() ? null : text.inline(value.charAt(i));
+                    if (glyph == null && i < value.length()) continue;
+                    if (i > start) {
+                        String normal = value.substring(start, i);
+                        if (!normal.isBlank()) {
+                            rise = Math.max(rise, inkAscent(normal) * run.style().size() * (run.style().italic() ? italicRise : 1));
+                            drop = Math.max(drop, inkDescent(normal) * run.style().size());
+                        }
+                    }
+                    if (glyph != null) {
+                        rise = Math.max(rise, glyph.rise());
+                        drop = Math.max(drop, glyph.drop());
+                    }
+                    start = i + 1;
+                }
+            }
+            return new InkBounds(rise, drop);
+        }
         if (text.runs().isEmpty())
             return new InkBounds(inkAscent(text.value()) * fallback * (italic ? italicRise : 1),
                     inkDescent(text.value()) * fallback);

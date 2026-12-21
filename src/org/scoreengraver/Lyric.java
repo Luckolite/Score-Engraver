@@ -74,8 +74,15 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     static final double SIZE = 2;
 
     double halfWidth() { return halfWidth(content); }
-    static double halfWidth(StyledText text) { return text.width(SIZE, TextMetrics::lyricEms) / 2; }
-    double size() { return content.height(SIZE); }
+    static double halfWidth(StyledText text) {
+        return text.width(SIZE * text.nativeScale().glyphFactor(), TextMetrics::lyricEms) / 2;
+    }
+    double size() { return content.height(SIZE * content.nativeScale().glyphFactor()); }
+
+    Lyric atNativeStaff(double staffScale, double spaceMm) {
+        if (content.nativeScale().scope() == StyledText.NativeScale.Scope.STAFF) return this;
+        return new Lyric(verse, above, content.atNativeStaff(staffScale, spaceMm), hyphen, extension, span, position, dash);
+    }
 
     static List<Lyric> musicXml(Element note, LyricFonts.MusicXml fonts) {
         List<Lyric> result = new ArrayList<>();
@@ -124,7 +131,8 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             String length = Xml.text(node, "ticks_f");
             Time span = length.isEmpty() ? Time.ZERO : MuseScore.fraction(length);
             boolean above = "above".equals(Xml.text(node, "placement"));
-            result.add(new Lyric(Integer.toString(verse), above, NativeText.read(node, "text", fonts.base(node, verse), PLAIN),
+            var content = NativeText.read(node, "text", fonts.base(node, verse), PLAIN).nativeScope(fonts.scope(node, verse));
+            result.add(new Lyric(Integer.toString(verse), above, content,
                     joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span,
                     fonts.position(node, above), fonts.dash()));
         }

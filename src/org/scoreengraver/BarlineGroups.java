@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.scoreengraver.HorizontalLayout.Grid;
 import org.scoreengraver.Notation.Stem;
 import static org.scoreengraver.Score.*;
@@ -22,14 +23,23 @@ final class BarlineGroups {
     record Group(int beam, int segment) {}
 
     private final Map<Integer, Map<Group, Run>> groups = new HashMap<>();
+    private final Score score;
+    private final int staff;
+
+    private BarlineGroups(Score score, int staff) {
+        this.score = score;
+        this.staff = staff;
+    }
 
     private record Link(int staff, Chord from, Chord to) {}
 
     /** Resolve endpoints once so wrapping and drawing agree on which joins exist. */
     static final class Index {
         private final Map<Integer, List<Link>> links = new HashMap<>();
+        private final Score score;
 
         Index(List<Grid> grids, Score score) {
+            this.score = score;
             for (int staff = 0; staff < score.staves().size(); staff++)
                 scan(grids, score.staves().get(staff), staff);
         }
@@ -52,7 +62,7 @@ final class BarlineGroups {
                         next = StaffSections.printedRun(nextRuns, link.to.event().onset());
                         if (previous < 0 || previous != priorRuns.size() - 1 || next != 0) continue;
                     }
-                    if (result == null) result = new BarlineGroups();
+                    if (result == null) result = new BarlineGroups(score, staff);
                     result.join(i, link.from, link.to, previous, next);
                 }
             }
@@ -150,10 +160,14 @@ final class BarlineGroups {
             segments.computeIfAbsent(segment, key -> new HashMap<>()).put(chord.group(), run.direction);
         }
         if (segments == null) return chords;
-        if (runs.size() <= 1) return Chord.plan(measure, null, segments.get(0), runs);
+        var bridgeFlags = !StaffSections.authored(score) || score.systemLayout().timedStaffDisplay().isEmpty()
+                ? Set.<CrossBeamVisibility.Attack>of()
+                : CrossBeamVisibility.isolatedFlags(score, bar, TimedStaffDisplay.measureDuration(score, bar))
+                        .getOrDefault(staff, Set.of());
+        if (runs.size() <= 1) return Chord.plan(measure, null, segments.get(0), runs, bridgeFlags);
         var adjusted = new ArrayList<>(chords);
         for (var segment : segments.entrySet()) {
-            var planned = Chord.plan(measure, null, segment.getValue(), runs);
+            var planned = Chord.plan(measure, null, segment.getValue(), runs, bridgeFlags);
             for (int i = 0; i < chords.size(); i++)
                 if (StaffSections.printedRun(runs, chords.get(i).event().onset()) == segment.getKey())
                     adjusted.set(i, planned.get(i));

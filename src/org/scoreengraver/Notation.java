@@ -11,7 +11,7 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
 record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double top, CrossBeams cross, TupletLayout tuplets, Curves curves,
-                double factor, BarlineGroups joins, SystemLayout.StaffLines lines, boolean printLedgers,
+                double factor, BarlineGroups joins, SystemLayout.StaffLines lines, StaffRules staffRules,
                 TabDurations tabDurations) {
     record Stem(double x, double high, double low, int direction, double size, Event note, boolean division,
                 Event baseNote, double baseSize, boolean displacedRight, Double authoredTip, List<StemAttachment> attachments)
@@ -73,7 +73,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         var pairStarts = tabPairs.isEmpty() ? null : new java.util.HashMap<Group, TabRhythm.Attack>();
         for (Chord chord : chords) {
             Event e = chord.event();
-            Time printTime = !runs.isEmpty() && fullRest(e, measure) ? e.duration().scaled(1, 2) : e.onset();
+            Time printTime = !runs.isEmpty() || measure.hasLineProfiles() ? measure.printTime(e) : e.onset();
             int run = StaffSections.printedRun(runs, printTime);
             boolean printed = run >= 0;
             var key = new Group(chord.group(), run);
@@ -103,7 +103,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 Offset head = note.style().placement().head();
                 double y = baseY + h.y() + head.y();
                 // Keep the onset on the shared grid while centering the printed measure rest.
-                boolean fullRest = fullRest(note, measure);
+                boolean fullRest = measure.centeredRest(note);
                 double origin = (fullRest ? center : x) + head.x();
                 double headX = origin + h.offset();
                 anchors.add(hasShaft ? new Anchor(staff, bar, h.index(), column, y, top, headX, chord.direction(),
@@ -111,17 +111,19 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (!printed) continue;
                 // Only heads beyond a given ledger contribute to its span.
                 // A displaced second on the staff must not extend the outer ledgers.
-                if (printLedgers && !measure.tab() && note.printedLedger()
-                        && (h.y() <= measure.ruleInset() - measure.ruleSpacing() + 1e-8 || h.y() >= measure.firstLowerLedger() - 1e-8)) {
+                Time time = note.onset();
+                double ruleInset = measure.ruleInsetAt(time), lowerLedger = measure.firstLowerLedgerAt(time);
+                if (!measure.lineRulesAt(time, staffRules).invisible() && !measure.tab() && note.printedLedger()
+                        && (h.y() <= ruleInset - measure.ruleSpacing() + 1e-8 || h.y() >= lowerLedger - 1e-8)) {
                     double reach = (Chord.STANDARD_RADIUS + lines.extension() + Chord.extraRadius(note)) * note.headScale();
                     double axis = origin + h.offset();
                     for (int n = 1; ; n++) {
-                        double line = measure.ruleInset() - n * measure.ruleSpacing();
+                        double line = ruleInset - n * measure.ruleSpacing();
                         if (line < h.y() - 1e-8) break;
                         ledgers.add(column, axis - reach, axis + reach, line + baseY, note.headScale());
                     }
-                    for (int n = measure.lines(); ; n++) {
-                        double line = measure.ruleInset() + n * measure.ruleSpacing();
+                    for (int n = measure.linesAt(time); ; n++) {
+                        double line = ruleInset + n * measure.ruleSpacing();
                         if (line > h.y() + 1e-8) break;
                         ledgers.add(column, axis - reach, axis + reach, line + baseY, note.headScale());
                     }
@@ -181,13 +183,13 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (tabPairs.contains(key)) {
                     var attack = new TabRhythm.Attack(e, x, high, low, attachments);
                     var start = pairStarts.putIfAbsent(key, attack);
-                    if (start != null) TabRhythm.pair(ink, tab, start, attack, top, top + measure.height());
+                    if (start != null) TabRhythm.pair(ink, tab, start, attack, top, top + measure.heightAt(e.onset()));
                     continue;
                 }
                 boolean stemmed = !tab.stemless() && !placement.stemless() && e.value() > 1;
                 if (stemmed || tab.stemsThrough() || e.style().tremolo() != null) {
                     int sign = tab.direction(e.stem());
-                    double bottom = top + measure.height();
+                    double bottom = top + measure.heightAt(e.onset());
                     double base = tab.stemStart(top, bottom, high, low, sign);
                     if (TabRhythm.draw(ink, tab, e, sign, x, top, bottom, base, high, low, stemmed, attachments)) continue;
                     Stem rhythm = new Stem(x - sign * Chord.stemOffset(e), base, base, sign, 1, e,
@@ -203,7 +205,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             Offset stemOffset = placement.stem();
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
                     direction, size, e, Tuplets.division(measure, e), shaftNote, shaftNote.headScale(), chord.right() > 0,
-                    authoredTip == null ? null : authoredTip + measure.ruleInset(), StemAttachment.from(marks));
+                    authoredTip == null ? null : authoredTip + measure.ruleInsetAt(e.onset()), StemAttachment.from(marks));
             if (e.style().bridge() == null) group.add(stem);
             else {
                 cross.add(bar, staff, top, stem, factor);
@@ -288,20 +290,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         }
         var recorder = bridging.isEmpty() ? null : cross.markRecorder(staff, bar, top, factor);
         for (var marks : pending)
-            marks.draw(ink, first, chords, top, measure.height(), position, measureEnd, bridging, recorder);
+            marks.draw(ink, first, chords, top, measure.heightAt(marks.chord().event().onset()), position, measureEnd, bridging, recorder);
         tuplets.collect(measure, chords, position);
-    }
-
-    private static boolean fullRest(Event note, Bar measure) {
-        return note.step() == null && note.headValue() == 1 && note.onset().equals(Time.ZERO)
-                && note.duration().equals(measure.opening().meter().duration());
     }
 
     private void head(Event note, Chord chord, Chord.Head h, double origin, double y, List<Integer> stack, Bar measure) {
         double x = origin + h.offset(), size = note.headScale();
         int value = note.headValue();
         if (note.step() == null) {
-            if (printLedgers && value <= 2 && (y < top || y > top + (measure.pitchedSpacing() == 1 ? 4 : measure.height()))) {
+            Time time = measure.hasLineProfiles() ? measure.printTime(note) : note.onset();
+            double height = measure.hasLineProfiles() ? measure.heightAt(time) : measure.pitchedSpacing() == 1 ? 4 : measure.height();
+            if (!measure.lineRulesAt(time, staffRules).invisible() && value <= 2 && (y < top || y > top + height)) {
                 double reach = (Chord.STANDARD_RADIUS + lines.extension()) * size;
                 ink.add(Line.ledger(x - reach, x + reach, y, lines.ledger() * size));
             }
@@ -359,8 +358,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             length = Math.max(length, Glyph.FLAG_REACH + 1);
         // Keep the base attached to the note. The flag follows the adjusted tip.
         double scaled = length * stem.size * factor;
-        if (spacing != 1 && measure.lines() != 5)
-            scaled = Math.max(scaled, sign * (stem.edge(sign) - top - measure.height() / 2));
+        if (spacing != 1 && measure.linesAt(stem.note.onset()) != 5)
+            scaled = Math.max(scaled, sign * (stem.edge(sign) - top - measure.heightAt(stem.note.onset()) / 2));
         if (stem.size < 1 && !stem.note.grace()) scaled = Math.max(scaled, -outward);
         return Math.max(.5 * stem.size, scaled + stem.note.style().placement().stemExtension());
     }
@@ -398,7 +397,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 var rest = new Glyph(s.note.restGlyph(), 0, 0, s.size);
                 length = rest.reach(-sign) + .35 * s.size + shape.depth(depth, beamSize);
             } else if (measure != null && measure.tab()) {
-                double edge = sign > 0 ? top : top + measure.height();
+                double edge = sign > 0 ? top : top + measure.heightAt(s.note.onset());
                 double reach = measure.tabStyle().reach(s.edge(sign), sign, edge);
                 double beamReach = shape.wide() || shape.expanded() ? 1.85 + shape.depth(levels(s), beamSize)
                         : 2.35 + .75 * (levels(s) - 1);
@@ -451,8 +450,8 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 double tip = shape.french() && !pair ? FrenchBeams.tip(ink, firstStrip, endStrip, s, y + inset) : y + inset;
                 ink.add(Line.stem(x, s.base(), tip, s.width(), s.note));
                 if (measure == null) StemAttachment.draw(ink, s, y + inset, group.size() > 1);
-                else StemAttachment.draw(ink, s, y + inset, group.size() > 1, top + measure.ruleInset(),
-                        measure.height() - 2 * measure.ruleInset(), measure.ruleSpacing());
+                else StemAttachment.draw(ink, s, y + inset, group.size() > 1, top + measure.ruleInsetAt(s.note.onset()),
+                        measure.heightAt(s.note.onset()) - 2 * measure.ruleInsetAt(s.note.onset()), measure.ruleSpacing());
             }
             if (!pair) {
                 if (measure != null && measure.tab())
@@ -493,19 +492,27 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     static Glyph isolatedFlag(Bar bar, Chord chord) {
-        if (chord.event().value() < 8 || chord.event().style().bridge() != null) return null;
+        return isolatedFlag(bar, chord, false);
+    }
+
+    static Glyph isolatedFlag(Bar bar, Chord chord, boolean bridgeSingleton) {
+        if (chord.event().value() < 8 || chord.event().style().bridge() != null && !bridgeSingleton) return null;
         Stem stem = previewStem(bar, chord);
         return stem == null ? null : flagGlyph(stem, stem.axis(), isolatedTip(bar, stem, 0));
     }
 
     static Line voiceShaft(Bar bar, Chord chord) {
+        return voiceShaft(bar, chord, false);
+    }
+
+    static Line voiceShaft(Bar bar, Chord chord, boolean bridgeSingleton) {
         Stem stem = previewStem(bar, chord);
-        if (stem != null && stem.note().style().bridge() != null) return crossShaft(stem, bar);
+        if (stem != null && stem.note().style().bridge() != null && !bridgeSingleton) return crossShaft(stem, bar);
         return stem == null ? null : Line.stem(stem.axis(), stem.base(), isolatedTip(bar, stem, 0), stem.width(), stem.note());
     }
 
     private static Line crossShaft(Stem stem, Bar bar) {
-        double tip = CrossBeams.previewTip(stem, 0, bar.height());
+        double tip = CrossBeams.previewTip(stem, 0, bar.heightAt(stem.note().onset()));
         return Line.stem(stem.axis(), stem.base(), tip, stem.width(), stem.note());
     }
 
@@ -521,7 +528,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         Double authored = placement.stemTip();
         return new Stem(chord.origin(0) + placement.stem().x(), y + chord.high(), y + chord.low(),
                 chord.direction(), chord.size(), event, false, base, base.headScale(), chord.right() > 0,
-                authored == null ? null : authored + bar.ruleInset(), StemAttachment.from(marks));
+                authored == null ? null : authored + bar.ruleInsetAt(event.onset()), StemAttachment.from(marks));
     }
 
     private static double isolatedTip(Bar bar, Stem stem, double top) {
@@ -537,8 +544,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     private static double graceFlagTip(Bar bar, Stem stem, double top, double tip) {
         if (!stem.note().grace() || stem.note().value() < 8 || stem.direction() < 0 || bar.tab()
                 || !stem.note().printedLedger() || stem.authoredTip() != null) return tip;
-        double spacing = bar.ruleSpacing(), upper = top + bar.ruleInset();
-        double lower = top + bar.firstLowerLedger();
+        Time time = stem.note().onset();
+        double spacing = bar.ruleSpacing(), upper = top + bar.ruleInsetAt(time);
+        double lower = top + bar.firstLowerLedgerAt(time);
         double rule;
         if (stem.high() <= upper - spacing) {
             rule = upper - Math.floor((upper - stem.high()) / spacing) * spacing;

@@ -77,7 +77,7 @@ final class StaffMoves {
                 var bars = staves.get(staff);
                 Bar old = bars.get(bar);
                 bars.set(bar, new Bar(old.signatures(), old.before(), old.tabLines(),
-                        events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy(), old.repeat(), old.tabStyle(), old.pitchedSpacing()));
+                        events.get(staff), marks.get(staff), old.tuplets(), old.lines(), old.stretch(), old.courtesy(), old.repeat(), old.tabStyle(), old.pitchedSpacing(), old.lineProfiles()));
             }
         }
         if (!tupletRoutes.isEmpty()) {
@@ -93,7 +93,7 @@ final class StaffMoves {
                         routed.add(voices == null ? tuplet : tuplet.routed(new TupletRoute(staff, voices)));
                     }
                     if (changed) bars.set(index, new Bar(bar.signatures(), bar.before(), bar.tabLines(), bar.events(),
-                            bar.directions(), routed, bar.lines(), bar.stretch(), bar.courtesy(), bar.repeat(), bar.tabStyle(), bar.pitchedSpacing()));
+                            bar.directions(), routed, bar.lines(), bar.stretch(), bar.courtesy(), bar.repeat(), bar.tabStyle(), bar.pitchedSpacing(), bar.lineProfiles()));
                 }
             }
         }

@@ -1,7 +1,6 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -108,43 +107,13 @@ final class CrossBeams {
         return new Limits(above, below);
     }
 
-    private record PrintedInterval(Score.Time from, Score.Time to) {}
-
     private static List<List<Placed>> visibleGroups(List<Placed> source, StaffSections sections, int bar) {
         var visible = source;
         if (!source.stream().allMatch(p -> sections.printsAtEvent(p.staff, bar, p.stem.note().onset())))
             visible = source.stream().filter(p -> sections.printsAtEvent(p.staff, bar, p.stem.note().onset()))
                     .collect(JavaCompat.immutableList());
-        if (visible.isEmpty()) return List.of();
-        if (visible.stream().anyMatch(p -> !sections.timed(p.staff))) return List.of(visible);
-        // A cross-staff beam can traverse a cutaway while another participating
-        // staff still prints. Split only when none of its staves prints the interval.
-        var staffs = new BitSet();
-        for (Placed p : visible) staffs.set(p.staff);
-        var runs = new ArrayList<PrintedInterval>();
-        for (int staff = staffs.nextSetBit(0); staff >= 0; staff = staffs.nextSetBit(staff + 1))
-            for (var run : sections.runs(staff, bar))
-                if (run.display() == SystemLayout.StaffDisplay.SHOW) runs.add(new PrintedInterval(run.from(), run.to()));
-        runs.sort(Comparator.comparing(PrintedInterval::from));
-        var merged = new ArrayList<PrintedInterval>();
-        for (var run : runs) {
-            int last = merged.size() - 1;
-            if (last < 0 || merged.get(last).to.compareTo(run.from) < 0) merged.add(run);
-            else if (merged.get(last).to.compareTo(run.to) < 0)
-                merged.set(last, new PrintedInterval(merged.get(last).from, run.to));
-        }
-        if (merged.size() <= 1) return List.of(visible);
-        var groups = new java.util.TreeMap<Integer, List<Placed>>();
-        for (Placed p : visible) {
-            Score.Time time = p.stem.note().onset();
-            for (int i = 0; i < merged.size(); i++) {
-                var run = merged.get(i);
-                if (time.compareTo(run.from) < 0 || time.compareTo(run.to) > 0) continue;
-                groups.computeIfAbsent(i, key -> new ArrayList<>()).add(p);
-                break;
-            }
-        }
-        return List.copyOf(groups.values());
+        return CrossBeamVisibility.fragments(visible, p -> p.staff, p -> p.stem.note().onset(), sections::timed,
+                staff -> sections.runs(staff, bar));
     }
 
     double clearance(int staff, double[] tops, StaffSections sections) {

@@ -79,8 +79,10 @@ final class TimedStaffSpacingTest {
         var leadingGrid = new HorizontalLayout(leading, PageAreas.resolve(leading, leading.paper()),
                 new RestGroups(leading), new Arpeggios(), new StaffGroups.Columns(leading.groups(), 1)).measure().get(0);
         double arriving = leadingGrid.position(new Time(2,1), scale, leadingGrid.width().at(scale));
-        check(Math.abs(leadingGrid.staffBoundary(new Time(2,1), scale, leadingGrid.width().at(scale)) - arriving / 2) < 1e-8,
-                "initially hidden staff without earlier attack starts between the content origin and visible head");
+        double opening = leadingGrid.position(Time.ZERO, scale, leadingGrid.width().at(scale));
+        check(Math.abs(leadingGrid.staffBoundary(new Time(2,1), scale, leadingGrid.width().at(scale))
+                - (opening + arriving) / 2) < 1e-8,
+                "initially hidden staff starts between the elapsed opening and visible head");
         String grace = "<note><grace/><pitch><step>D</step><octave>4</octave></pitch>"
                 + "<voice>1</voice><type>eighth</type><staff>1</staff></note>";
         Score graceScore = parse(ATTRIBUTES + NOTE + grace.repeat(2) + NOTE.repeat(3) + "</measure>");

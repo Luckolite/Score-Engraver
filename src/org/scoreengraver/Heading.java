@@ -286,8 +286,9 @@ final class Heading {
     }
 
     private List<Row> rows(Credits.Entry entry, double width) {
-        double unit = entry.framePosition() != null && entry.framePosition().staffDependent()
-                ? 25.4 / (72 * Credits.FramePosition.REFERENCE_SPACE_MM) : unitsPerPoint;
+        boolean dependent = entry.content().nativeScale().scope() == StyledText.NativeScale.Scope.SCORE
+                || entry.framePosition() != null && entry.framePosition().staffDependent();
+        double unit = dependent ? 25.4 / (72 * TextMetrics.NATIVE_REFERENCE_SPACE_MM) : unitsPerPoint;
         double size = entry.points() * unit;
         var content = entry.content().scaled(unit);
         var rows = new ArrayList<Row>();

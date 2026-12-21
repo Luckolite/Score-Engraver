@@ -47,21 +47,8 @@ public record TimedStaffDisplay(Map<Integer, NavigableMap<Position, StaffDisplay
         changes = Map.copyOf(copy);
     }
 
-    /** Same event-time basis used by the horizontal measure grid. */
-    static Time measureDuration(Score score, int measure) {
-        Time end = Time.ZERO;
-        for (var staff : score.staves()) {
-            var bar = staff.get(measure);
-            if (bar.repeat() != null && bar.opening().meter().duration().compareTo(end) > 0)
-                end = bar.opening().meter().duration();
-            for (var event : bar.events()) {
-                Time finish = event.onset().plus(event.duration());
-                if (finish.compareTo(end) > 0) end = finish;
-            }
-        }
-        if (end.equals(Time.ZERO)) end = score.staves().get(0).get(measure).opening().meter().duration();
-        return end;
-    }
+    /** The score retains cursor extents that have no corresponding note attack. */
+    static Time measureDuration(Score score, int measure) { return score.measureDuration(measure); }
 
     boolean isEmpty() { return changes.isEmpty(); }
     boolean hasStaff(int staff) { return changes.containsKey(staff); }

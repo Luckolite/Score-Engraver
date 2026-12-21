@@ -718,6 +718,9 @@ staff-details visibility and spacing changes at their written rhythmic positions
 printed staff retains the allocated row, its full musical timing and playback anchors, with
 separate staff-rule runs and visible attack groups. Local slurs, hairpins, octave and other
 line fragments retain their shapes with ink clipped across the hidden intervals. See [Between the Lines](../examples/timed-cutaway.musicxml).
+Individual MusicXML notes marked invisible with `print-spacing="no"` keep their playback anchors
+without adding rhythmic spacing columns. Explicit printed dots, ledger lines and lyrics remain
+available. Forward elements preserve authored elapsed time, including trailing forwards in short or empty measures.
 
 [`Skyline`](../src/org/scoreengraver/Skyline.java) compares overlapping columns of notation to
 determine staff and system clearance. The page planner can reduce whitespace before moving a
@@ -755,7 +758,10 @@ spacing.
 Pitched staves support one to seven lines. Changes to the line count move ledger lines, rests
 and barline ends with the visible staff. StaffRules preserves individual MusicXML line widths
 and hidden lines, including dotted and dashed patterns. Native invisible staves can hide rules
-and ledgers while leaving notes and clefs in place.
+and ledgers while leaving notes and clefs in place. MusicXML line counts and individual
+rule overrides can also change during a measure. The [Shifting Staves](../examples/timed-staff-lines.musicxml)
+example preserves these rhythmic transitions, joins unchanged rules and places ledger lines
+against the active profile.
 
 [`Layout`](../src/org/scoreengraver/Layout.java) shares horizontal positions across staves and
 balances system widths. When a key signature leads directly into the music at a system opening,

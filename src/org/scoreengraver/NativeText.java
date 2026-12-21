@@ -34,9 +34,17 @@ final class NativeText {
     }
 
     static StyledText read(Element item, String field, TextStyle base, TextStyle inherited) {
+        return read(item, field, base, inherited, false);
+    }
+
+    static StyledText readAnnotation(Element item, TextStyle base, boolean modern) {
+        return read(item, "text", base, base, modern);
+    }
+
+    private static StyledText read(Element item, String field, TextStyle base, TextStyle inherited, boolean literalMusic) {
         base = base.withColor(NoteColors.nativeColor(item, base.argb()));
         var words = new StyledText.Builder();
-        for (Element text : children(item, field)) append(text, base, words, false);
+        for (Element text : children(item, field)) append(text, base, words, false, literalMusic);
         return words.build(inherited);
     }
 
@@ -56,18 +64,18 @@ final class NativeText {
 
     static StyledText credit(Element text, TextStyle base) {
         var words = new StyledText.Builder();
-        append(text, base, words, true);
+        append(text, base, words, true, false);
         return words.build(new TextStyle(false, false, base.size()));
     }
 
-    private static void append(Element parent, TextStyle style, StyledText.Builder words, boolean points) {
+    private static void append(Element parent, TextStyle style, StyledText.Builder words, boolean points, boolean literalMusic) {
         for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n.getNodeName().equals("sym")) {
                 String name = n.getTextContent();
                 String sign = switch (name) {
-                    case "csymAccidentalFlat", "accidentalFlat" -> "\u266d";
-                    case "csymAccidentalNatural", "accidentalNatural" -> "\u266e";
-                    case "csymAccidentalSharp", "accidentalSharp" -> "\u266f";
+                    case "csymAccidentalFlat", "accidentalFlat" -> literalMusic ? "" : "\u266d";
+                    case "csymAccidentalNatural", "accidentalNatural" -> literalMusic ? "" : "\u266e";
+                    case "csymAccidentalSharp", "accidentalSharp" -> literalMusic ? "" : "\u266f";
                     default -> Metronome.symbol(name);
                 };
                 if (sign.isEmpty()) sign = InstrumentDirection.inline(name);
@@ -89,7 +97,7 @@ final class NativeText {
                 }
                 append(child, style.withFlags(style.bold() || child.getTagName().equals("b"),
                         style.italic() || child.getTagName().equals("i"))
-                        .withDecoration(style.decoration().withTag(child.getTagName())), words, points);
+                        .withDecoration(style.decoration().withTag(child.getTagName())), words, points, literalMusic);
             } else if (n.getNodeType() == Node.TEXT_NODE || n.getNodeType() == Node.CDATA_SECTION_NODE)
                 words.append(n.getNodeValue(), style);
         }

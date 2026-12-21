@@ -38,7 +38,10 @@ public record StaffRules(boolean invisible, Map<Integer, Double> widths, Map<Int
     }
 
     static StaffRules musicXml(Element detail) {
-        int count = number(detail, "staff-lines", 5);
+        return musicXml(detail, number(detail, "staff-lines", 5));
+    }
+
+    static StaffRules musicXml(Element detail, int count) {
         if (count == 0) return NONE;
         var widths = new HashMap<Integer, Double>();
         var patterns = new HashMap<Integer, StrokePattern>();

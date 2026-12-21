@@ -95,7 +95,11 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
     /** Board measurements in staff spaces, before applying local magnification. */
     public record Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth,
-                           double barreLineWidth, boolean barreSlur, boolean extended) {
+                           double barreLineWidth, boolean barreSlur, boolean extended, double scoreFactor) {
+        public Geometry(double stringGap, double fretGap, double dotDiameter, double nutWidth,
+                        double barreLineWidth, boolean barreSlur, boolean extended) {
+            this(stringGap, fretGap, dotDiameter, nutWidth, barreLineWidth, barreSlur, extended, 1);
+        }
         static final Geometry DEFAULT = new Geometry(.7, .7, .5, .3);
         static final Geometry NATIVE_LEGACY = new Geometry(.7, .8, .5, .3);
 
@@ -110,8 +114,15 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
 
         public Geometry {
             if (!(stringGap > 0 && fretGap > 0 && dotDiameter > 0 && nutWidth >= 0
-                    && barreLineWidth >= 0 && Double.isFinite(stringGap + fretGap + dotDiameter + nutWidth + barreLineWidth)))
+                    && barreLineWidth >= 0 && scoreFactor > 0
+                    && Double.isFinite(stringGap + fretGap + dotDiameter + nutWidth + barreLineWidth + scoreFactor)))
                 throw new IllegalArgumentException("Invalid diagram measurements");
+        }
+
+        Geometry scoreCoordinates(double staffScale) {
+            double factor = 1 / staffScale;
+            return new Geometry(stringGap * factor, fretGap * factor, dotDiameter * factor, nutWidth * factor,
+                    barreLineWidth, barreSlur, extended, factor);
         }
     }
 
@@ -241,6 +252,13 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
                 throw new IllegalArgumentException("Barre outside fret diagram");
     }
 
+    FretDiagram nativeStaffGeometry(double staffScale) {
+        if (!position.gridBottom || staffScale == 1 || geometry.scoreFactor != 1) return this;
+        var local = position.coordinates.toStaffCoordinates(staffScale, false);
+        return new FretDiagram(firstFret, rows, markers, dots, barres, horizontal, legend, scale, nut,
+                geometry.scoreCoordinates(staffScale), spacing, new Position(local, true, position.automatic), argb, fingerings);
+    }
+
     FretDiagram withChordStyle(Score.TextStyle style) {
         if (style.equals(legend.chordStyle)) return this;
         var label = new Legend(legend.position, legend.right, legend.unplayed, legend.chordAlign, style, legend.below, legend.numberStyle, legend.structure);
@@ -293,8 +311,8 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     double fretCenter(int row) { return nutInset() + (row - .5) * geometry.fretGap; }
     double markerRadius() {
         // Keep neighboring outlines apart on tightly spaced boards.
-        double gap = geometry.stringGap;
-        return Math.max(.25 * gap, Math.min(.4 * gap, (gap - .12) / 2));
+        double gap = geometry.stringGap / geometry.scoreFactor;
+        return geometry.scoreFactor * Math.max(.25 * gap, Math.min(.4 * gap, (gap - .12) / 2));
     }
     double markerOffset() {
         double gap = geometry.barreSlur && barres.stream().anyMatch(b -> b.fret == 1) ? .62 : .20;

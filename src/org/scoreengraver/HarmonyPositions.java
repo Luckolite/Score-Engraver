@@ -51,12 +51,13 @@ record HarmonyPositions(Map<String, Offset> positions, Map<String, LabelPlacemen
         String prefix = HarmonyFonts.prefix(item);
         Offset position = positions.get(prefix + (below ? "PosBelow" : "PosAbove"));
         var offset = children(item, "offset").stream().findFirst().orElse(null);
-        if (offset != null) position = point(offset, position);
+        if (offset != null) position = point(offset, new Offset(0, 0));
         String local = text(item, "align");
         var vertical = local.isBlank() ? verticals.getOrDefault(prefix, LabelPlacement.Vertical.BASELINE) : vertical(local);
         // Harmony horizontal alignment follows chordSymPosition, independently of the text's vertical alignment.
-        return new LabelPlacement(null, position.y(), position.x(), 0, null, vertical,
+        var placement = new LabelPlacement(null, position.y(), position.x(), 0, null, vertical,
                 below, number(item, "autoplace", 1) != 0, Math.max(0, decimal(item, "minDistance", minimumDistance)));
+        return offset == null ? placement : placement.withScoreCoordinates();
     }
 
     private static LabelPlacement.Vertical vertical(String align) {

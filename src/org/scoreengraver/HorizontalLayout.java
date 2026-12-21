@@ -127,10 +127,6 @@ final class HorizontalLayout {
             for (Column column : hidden) {
                 var before = offsets.floorEntry(column);
                 var after = offsets.ceilingEntry(column);
-                if (before == null && after != null) {
-                    anchors.put(column, after.getValue());
-                    continue;
-                }
                 Space start = before == null ? new Space(0, 0) : before.getValue();
                 Space end = after == null ? width : after.getValue();
                 Time startTime = before == null ? Time.ZERO : before.getKey().onset;
@@ -179,28 +175,37 @@ final class HorizontalLayout {
 
         /** At an attack use its leading edge; within a beat interpolate from the last written head. */
         double staffBoundary(Time time, double scale, double span) {
+            return staffBoundary(time, scale, span, Map.of());
+        }
+
+        double staffBoundary(Time time, double scale, double span, Map<Time, Double> ruleWidths) {
             if (time.compareTo(Time.ZERO) <= 0) return 0;
             if (time.compareTo(duration) >= 0) return span;
             var column = new Column(time, 1);
             var before = spacingOffsets.lowerEntry(column);
             var after = spacingOffsets.ceilingEntry(column);
-            if (after != null && after.getKey().onset.equals(time)) return attackEdge(time, scale, span);
+            if (after != null && after.getKey().onset.equals(time)) return attackEdge(time, scale, span, ruleWidths);
             Time start = before == null ? Time.ZERO : before.getKey().onset;
             Time end = after == null ? duration : after.getKey().onset;
             double left = before == null ? 0 : Math.max(0, Math.min(span, before.getValue().at(scale)));
-            double right = after == null ? span : attackEdge(end, scale, span);
+            double right = after == null ? span : attackEdge(end, scale, span, ruleWidths);
             double length = end.quarters() - start.quarters();
             if (length <= 0) return left;
             double fraction = (time.quarters() - start.quarters()) / length;
             return left + fraction * (right - left);
         }
 
-        private double attackEdge(Time time, double scale, double span) {
+        private double attackEdge(Time time, double scale, double span, Map<Time, Double> ruleWidths) {
             var column = new Column(time, 1);
             var before = spacingOffsets.lowerEntry(column);
             var attack = spacingOffsets.ceilingEntry(column);
             double left = before == null ? 0 : before.getValue().at(scale);
-            return Math.max(0, Math.min(span, (left + attack.getValue().at(scale)) / 2));
+            double right = attack.getValue().at(scale);
+            double edge = (left + right) / 2;
+            Double rule = ruleWidths.get(time);
+            if (rule != null && changes.containsKey(time))
+                edge = changes.get(time).at(scale) + Barlines.INLINE_CLEARANCE / 2 + rule / 2;
+            return Math.max(0, Math.min(span, Math.max(left, Math.min(right, edge))));
         }
         double position(Time time, double scale, double span) {
             var column = new Column(time, 0);
@@ -363,6 +368,23 @@ final class HorizontalLayout {
         return display != SystemLayout.StaffDisplay.HIDE;
     }
 
+    private static boolean reservesNote(Bar measure, Chord chord) {
+        if (chord.event().reservesSpacing()) return true;
+        for (var head : chord.heads())
+            if (measure.events().get(head.index()).reservesSpacing()) return true;
+        return false;
+    }
+
+    private void reserveHarmony(Underlay.Builder underlay, Column column, int staff, int bar, Direction direction, double staffScale) {
+        double factor = Math.max(1, staffScale);
+        boolean physical = direction.harmonyStructure().fixedFont()
+                || direction.diagram() != null && direction.diagram().position().gridBottom();
+        if (physical || direction.placement().scoreRelative())
+            direction = HarmonySizing.atStaff(direction, staffScale, pages.at(bar).spaceMm());
+        if (physical) factor = staffScale;
+        underlay.harmony(column, staff, direction, factor);
+    }
+
     private Grid grid(int bar, boolean spaceChords) {
         if (rests.interior(bar))
             return new Grid(new TreeMap<>(), List.of(), Map.of(), Map.of(), Signatures.Boundary.EMPTY, new Space(0, 0), Time.ZERO, Break.AUTO, null, 0, 0);
@@ -382,18 +404,22 @@ final class HorizontalLayout {
         var prefix = Signatures.Boundary.at(score, bar, false);
         double stretch = 1, minimumWidth = style.minimumMeasureWidth(), minimumScale = 0;
         Break before = Break.AUTO;
-        Time duration = Time.ZERO;
+        Time duration = score.forwardExtent(bar);
         Time timedDuration = StaffSections.authored(score) && !score.systemLayout().timedStaffDisplay().isEmpty()
                 ? TimedStaffDisplay.measureDuration(score, bar) : Time.ZERO;
+        var isolatedBridges = timedDuration.equals(Time.ZERO) ? Map.<Integer, Set<CrossBeamVisibility.Attack>>of()
+                : CrossBeamVisibility.isolatedFlags(score, bar, timedDuration);
         for (int staff = 0; staff < score.staves().size(); staff++) {
             Bar measure = score.staves().get(staff).get(bar);
             boolean timed = StaffSections.timed(score, staff);
-            double size = Math.max(1, score.systemLayout().staffSize(staff, bar));
+            double staffScale = score.systemLayout().staffSize(staff, bar);
+            double size = Math.max(1, staffScale);
             if (measure.stretch() != 1) stretch = measure.stretch();
             before = before.combine(measure.before());
             if (bar > 0) {
                 Bar prior = score.staves().get(staff).get(bar - 1);
-                if (measure.lines() != prior.lines() && !(measure.tab() && prior.tab())
+                int priorLines = prior.hasLineProfiles() ? prior.linesAt(prior.priorTime(score.measureDuration(bar - 1))) : prior.lines();
+                if (measure.lines() != priorLines && !(measure.tab() && prior.tab())
                         && !score.systemLayout().nativeProfile(staff, bar))
                     before = before.combine(Break.SYSTEM);
             }
@@ -423,8 +449,8 @@ final class HorizontalLayout {
                     // A system-scoped chord may appear on any printed staff. Reserve its
                     // bearings against local harmonies even before visibility is resolved.
                     for (int target = 0; target < score.staves().size(); target++)
-                        underlay.harmony(column, target, d, Math.max(1, score.systemLayout().staffSize(target, bar)));
-                } else underlay.harmony(column, staff, d, size);
+                        reserveHarmony(underlay, column, target, bar, d, score.systemLayout().staffSize(target, bar));
+                } else reserveHarmony(underlay, column, staff, bar, d, staffScale);
             }
             if (measure.repeat() != null) {
                 if (!timed || reservesTimedInk(staff, bar, Time.ZERO, timedDuration))
@@ -439,7 +465,8 @@ final class HorizontalLayout {
             var staffFlags = timed ? new java.util.HashSet<Time>() : upFlags;
             var displayRuns = timed ? score.systemLayout().displayRuns(staff, bar, timedDuration)
                     : List.<TimedStaffDisplay.Run>of();
-            var chords = Chord.plan(measure, staffFlags, null, displayRuns);
+            var bridgeFlags = isolatedBridges.getOrDefault(staff, Set.of());
+            var chords = Chord.plan(measure, staffFlags, null, displayRuns, bridgeFlags);
             var hookBearings = BeamHookReserve.bearings(measure, chords);
             int[] groupMembers = Chord.groupMembers(chords, displayRuns);
             plans.add(chords);
@@ -448,6 +475,11 @@ final class HorizontalLayout {
                 Column column = new Column(chord.event());
                 Time end = chord.event().onset().plus(chord.event().duration());
                 if (end.compareTo(duration) > 0) duration = end;
+                if (!reservesNote(measure, chord)) {
+                    if (hiddenAttacks == null) hiddenAttacks = new TreeSet<>();
+                    hiddenAttacks.add(column);
+                    continue;
+                }
                 if (timed) {
                     Time onset = chord.event().onset();
                     if (!reservesTimedInk(staff, bar, onset, timedDuration)) {
@@ -459,9 +491,11 @@ final class HorizontalLayout {
                 }
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
+                boolean bridgeFlag = !bridgeFlags.isEmpty() && chord.event().style().bridge() != null
+                        && bridgeFlags.contains(CrossBeamVisibility.Attack.of(chord.event()));
                 if (!measure.tab() && !chord.event().grace() && chord.direction() > 0
-                        && chord.event().value() >= 8 && groupMembers[i] == 1) {
-                    var flag = Notation.isolatedFlag(measure, chord);
+                        && chord.event().value() >= 8 && (groupMembers[i] == 1 || bridgeFlag)) {
+                    var flag = Notation.isolatedFlag(measure, chord, bridgeFlag);
                     if (flag != null) metrics.flagEnd = Math.max(metrics.flagEnd, VoiceClearance.flagRight(flag) * size);
                 }
                 var tremolo = chord.event().style().tremolo();
@@ -477,11 +511,13 @@ final class HorizontalLayout {
                 }
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
-                    for (Lyric lyric : note.style().lyrics())
-                        underlay.lyric(column, staff, note.voice(), lyric, size);
+                    for (Lyric lyric : note.style().lyrics()) {
+                        var local = lyric.atNativeStaff(staffScale, pages.at(bar).spaceMm());
+                        underlay.lyric(column, staff, note.voice(), local, local == lyric ? size : staffScale);
+                    }
                     if (!measure.tab() && note.printedLedger()) {
-                        if (head.y() <= measure.ruleInset() - 1) metrics.ledger(2 * staff);
-                        if (head.y() >= measure.firstLowerLedger()) metrics.ledger(2 * staff + 1);
+                        if (head.y() <= measure.ruleInsetAt(note.onset()) - 1) metrics.ledger(2 * staff);
+                        if (head.y() >= measure.firstLowerLedgerAt(note.onset())) metrics.ledger(2 * staff + 1);
                     }
                     if (note.printedDots() > 0) metrics.dotted = true;
                     if (head.accidental() != 0) metrics.accidental = true;
@@ -520,15 +556,17 @@ final class HorizontalLayout {
         }
         if (hiddenAttacks != null) {
             hiddenAttacks.removeAll(columns.keySet());
-            // If every early attack is hidden, preserve the elapsed distance from a
-            // virtual opening time without adding a separate gap for every attack.
-            if (!hiddenAttacks.isEmpty() && (columns.isEmpty()
-                    || hiddenAttacks.first().onset.compareTo(columns.firstKey().onset) < 0)) {
+            // A fully unprinted measure still needs a minimal grid for its anchors.
+            if (!hiddenAttacks.isEmpty() && columns.isEmpty()) {
                 var start = new Column(Time.ZERO, 0);
                 columns.computeIfAbsent(start, key -> new ColumnMetrics());
                 hiddenAttacks.remove(start);
             }
         }
+        // Written silence before the first attack occupies elapsed rhythmic space,
+        // even when its duration is carried only by a forward or hidden notes.
+        if (!columns.isEmpty() && columns.firstKey().onset.compareTo(Time.ZERO) > 0)
+            columns.put(new Column(Time.ZERO, 0), new ColumnMetrics());
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
         double fixed = style.initialAttack(FIRST_ATTACK), rhythmic = 0, reserve = 0, graceReserve = 0, ledgerWeight = 0, spacingCredit = 0;
@@ -816,7 +854,7 @@ final class HorizontalLayout {
 
     static Signatures inline(Bar bar, Time time) {
         return new Signatures(bar.signatures().lowerEntry(time).getValue(), bar.at(time),
-                false, bar.height(), bar.tab(), bar.ruleSpacing());
+                false, bar.heightAt(time), bar.tab(), bar.ruleSpacing());
     }
 
     record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
@@ -865,7 +903,7 @@ final class HorizontalLayout {
                 width = Math.max(width, change.width() * size);
                 for (Chord chord : grid.chords.get(staff)) {
                     Time onset = chord.event().onset();
-                    if (onset.compareTo(from) < 0 || onset.compareTo(time) >= 0
+                    if (onset.compareTo(from) < 0 || onset.compareTo(time) >= 0 || !reservesNote(bar, chord)
                             || timed && !reservesTimedInk(staff, index, onset, grid.duration)) continue;
                     Space pos = grid.spacingOffsets.get(new Column(chord.event()));
                     edges.add(pos.shift((chord.after() + 1.55) * size));
@@ -891,7 +929,8 @@ final class HorizontalLayout {
             if (!changed) continue;
             boolean timed = StaffSections.timed(score, staff);
             for (Chord chord : grid.chords.get(staff)) {
-                if (timed && !reservesTimedInk(staff, end - 1, chord.event().onset(), grid.duration)) continue;
+                if (!reservesNote(bars.get(end - 1), chord)
+                        || timed && !reservesTimedInk(staff, end - 1, chord.event().onset(), grid.duration)) continue;
                 Space pos = grid.spacingOffsets.get(new Column(chord.event()));
                 edges.add(pos.shift(chord.after() + BAR_PADDING + minimum));
             }

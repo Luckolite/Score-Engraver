@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,6 +37,7 @@ public final class MusicXml {
         StaffGroups groups = new StaffGroups();
         FormReader form = new FormReader(EndingStyle.Defaults.musicXml(root));
         List<List<Bar>> result = new ArrayList<>();
+        var forwardExtents = new HashMap<Integer, Time>();
         List<Integer> partCounts = new ArrayList<>();
         for (Element part : children(root, "part")) {
             Set<String> written = beamSupport.isPresent() ? Set.of() : writtenBeams(part);
@@ -50,7 +52,7 @@ public final class MusicXml {
             for (Element measure : measures) {
                 var links = new BeamLinks();
                 FiguredBass figures = null;
-                Time cursor = Time.ZERO, onset = cursor;
+                Time cursor = Time.ZERO, onset = cursor, forwardEnd = cursor;
                 int graceIndex = 0;
                 Break before = Break.AUTO;
                 for (Element e : children(measure, null)) {
@@ -73,6 +75,7 @@ public final class MusicXml {
                             int sign = e.getTagName().equals("backup") ? -1 : 1;
                             cursor = cursor.plus(divisions.duration(e, sign));
                             if (cursor.numerator() < 0) throw new SAXException("Backup before measure");
+                            if (sign > 0 && cursor.compareTo(forwardEnd) > 0) forwardEnd = cursor;
                             graceIndex = 0;
                         }
                         case "barline" -> {
@@ -131,13 +134,15 @@ public final class MusicXml {
                                 figures.place(onset, duration, staff.directions);
                                 figures = null;
                             }
-                            // Display steps are relative to the bottom rule. Normalize reduced
-                            // percussion staves to the same centered grid as native drum maps.
-                            if (event.style().unpitched() && staff.staffLines != 0 && staff.staffLines != 5
-                                    && has(children(e, "unpitched").get(0), "display-step"))
-                                event = event.spelled(event.step() + 5 - staff.staffLines, "");
-                            if (staff.slashes && event.step() != null)
-                                event = event.asSlash(staff.slashStems, staff.staffLines == 0 ? 4 : staff.staffLines - 1, chord);
+                            // Attributes in later voice blocks can precede this event in musical time.
+                            // Resolve line-dependent display coordinates after the whole measure is read.
+                            if (event.style().unpitched() && has(children(e, "unpitched").get(0), "display-step"))
+                                staff.explicitUnpitched.set(staff.events.size());
+                            if (staff.slashes && event.step() != null) {
+                                staff.slashNotes.set(staff.events.size());
+                                int lines = staff.lineProfileAt(onset).lines();
+                                event = event.asSlash(staff.slashStems, lines == 0 ? 4 : lines - 1, chord);
+                            }
                             staff.events.add(event);
                             if (group.size() > 1) links.accept(result.size() + target, staff.events, chord);
                             if (event.visible()) Directions.note(e, event, staff.directions, staff.events.size() - 1);
@@ -145,6 +150,8 @@ public final class MusicXml {
                         }
                     }
                 }
+                if (!forwardEnd.equals(Time.ZERO))
+                    forwardExtents.merge(group.get(0).bars.size(), forwardEnd, (a, b) -> a.compareTo(b) >= 0 ? a : b);
                 boolean shifted = false;
                 for (Staff staff : group) shifted |= staff.prepareOctaves();
                 for (Staff staff : group) {
@@ -170,11 +177,19 @@ public final class MusicXml {
         return new Score(result, grouping.symbols(), grouping.joins(), paper,
                 form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper, numbering.pageNumbers().blankBefore(0) > 0), numbering,
                 groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
-                layout.finish(), grouping.mensurstriche(), HorizontalStyle.musicXml(root));
+                layout.finish(), grouping.mensurstriche(), HorizontalStyle.musicXml(root), forwardExtents);
     }
 
     private static final class Staff {
-        int staffLines;
+        private StaffLineProfile inheritedLines = new StaffLineProfile(0, StaffRules.DEFAULT);
+        private final java.util.TreeMap<Time, StaffLineProfile> lineProfiles = new java.util.TreeMap<>();
+        private boolean inheritedProfileOverride, openingLineDetailOnly;
+        private final java.util.BitSet explicitUnpitched = new java.util.BitSet(), slashNotes = new java.util.BitSet();
+
+        StaffLineProfile lineProfileAt(Time time) {
+            var entry = lineProfiles.floorEntry(time);
+            return entry == null ? inheritedLines : entry.getValue();
+        }
         boolean slashes, slashStems;
         final Tuplets tuplets = new Tuplets();
         final SignatureTrack track = new SignatureTrack();
@@ -194,7 +209,16 @@ public final class MusicXml {
                             slashStems = "yes".equals(mark.getAttribute("use-stems"));
                         }
                     }
-                    case "staff-details" -> staffLines = number(item, "staff-lines", staffLines);
+                    case "staff-details" -> {
+                        boolean count = has(item, "staff-lines"), details = has(item, "line-detail");
+                        if (!count && !details) continue;
+                        StaffLineProfile current = lineProfileAt(time);
+                        int lines = number(item, "staff-lines", current.lines());
+                        int ruleCount = !count && !current.rules().invisible() ? current.resolved(track.tablatureAt(time)).lines() : lines;
+                        StaffRules rules = StaffRules.musicXml(item, ruleCount);
+                        lineProfiles.put(time, new StaffLineProfile(lines, rules));
+                        if (time.equals(Time.ZERO)) openingLineDetailOnly = details && !count;
+                    }
                     case "key" -> track.key(time, KeySignature.musicXml(item, keySpacing));
                     case "time" -> track.meter(time, MeterReader.musicXml(item, track.openingMeter()));
                     case "clef" -> {
@@ -247,8 +271,33 @@ public final class MusicXml {
         }
 
         void finish(Break before) {
+            for (int i = explicitUnpitched.nextSetBit(0); i >= 0; i = explicitUnpitched.nextSetBit(i + 1)) {
+                Event event = events.get(i);
+                int count = lineProfileAt(event.onset()).lines();
+                if (count != 0 && count != 5) events.set(i, event.spelled(event.step() + 5 - count, ""));
+            }
+            for (int i = slashNotes.nextSetBit(0); i >= 0; i = slashNotes.nextSetBit(i + 1)) {
+                Event event = events.get(i);
+                int count = lineProfileAt(event.onset()).lines();
+                events.set(i, event.withFixedLine(count == 0 ? 4 : count - 1));
+            }
+            explicitUnpitched.clear();
+            slashNotes.clear();
             spanScopes.inherit(directions);
-            bars.add(track.finish(before, staffLines, events, directions, tuplets.finish(events), 1));
+            StaffLineProfile initial = lineProfileAt(Time.ZERO);
+            boolean timed = lineProfiles.higherKey(Time.ZERO) != null;
+            boolean inherited = inheritedProfileOverride && !lineProfiles.containsKey(Time.ZERO);
+            boolean override = timed || inherited || openingLineDetailOnly;
+            var profiles = new java.util.TreeMap<Time, StaffLineProfile>();
+            if (override) {
+                profiles.put(Time.ZERO, initial);
+                profiles.putAll(lineProfiles);
+            }
+            bars.add(track.finish(before, initial.lines(), events, directions, tuplets.finish(events), 1, profiles));
+            if (!lineProfiles.isEmpty()) inheritedLines = lineProfiles.lastEntry().getValue();
+            inheritedProfileOverride = override;
+            openingLineDetailOnly = false;
+            lineProfiles.clear();
             directions.clear();
             events.clear();
         }
@@ -397,7 +446,8 @@ public final class MusicXml {
         String stemType = text(e, "stem");
         if ("none".equals(stemType)) placement = placement.withRhythm(true, null);
         if ("double".equals(stemType)) placement = placement.withDoubleStem(true);
-        placement = placement.withPrint(NotePrint.of(e.getAttribute("print-dot")), NotePrint.of(e.getAttribute("print-leger")));
+        placement = placement.withPrint(NotePrint.of(e.getAttribute("print-dot")), NotePrint.of(e.getAttribute("print-leger")))
+                .withHiddenSpacing(!"no".equals(e.getAttribute("print-spacing")));
         int stem = switch (stemType) { case "up" -> 1; case "down" -> -1; default -> 0; };
         Roll roll = null;
         Tremolo tremolo = null;

@@ -52,6 +52,116 @@ final class InstrumentDirectionTest {
             TestScores.check(inventory.getOrDefault(role, 0) == 1, "native annotation semantic inventory");
     }
 
+    private static void nativeMixedTextGlyphs() throws Exception {
+        var score = TestScores.nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Part><Staff id="1"/><Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                  <StaffText><text>look <sym>miscEyeglasses</sym></text></StaffText>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <SystemText><text>play <sym>pictXyl</sym></text></SystemText>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <PlayTechAnnotation><text>play <sym>pictXyl</sym></text></PlayTechAnnotation>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <Expression><text>see <sym>chantPunctum</sym></text></Expression>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var scene = Layout.engrave(score, 105);
+        var labels = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast).toList();
+        TestScores.check(labels.size() == 4 && labels.stream().allMatch(l -> l.content().hasNativeMusic()),
+                "mixed native text retains its musical-glyph context");
+        for (int i = 0; i < labels.size(); i++) {
+            var label = labels.get(i);
+            var anchor = scene.anchors().get(i);
+            var event = score.staves().get(0).get(0).events().get(anchor.index());
+            double left = NativeSymbol.noteLeft(score.staves().get(0).get(0), event, anchor);
+            TestScores.check(i == 2 ? label.x() <= left : Math.abs(label.x() - left) < .08,
+                    "mixed native text uses the note-left anchor before system-edge clearance");
+        }
+        String svg = Svg.render(scene, new byte[0]);
+        TestScores.check(svg.contains("font:1.616px music") && svg.contains("font:2.02px music")
+                && svg.contains("font:4.0px music") && svg.contains("baseline-shift='0.808'"),
+                "inline native music uses role-specific optical scale and fallback baseline");
+        var dynamic = NativeTextSymbol.inline(SmuflGlyphs.find("dynamicForte").code(), false);
+        var mixedDynamic = new StyledText("cue " + Character.toString(dynamic.metrics().code())).nativeMusic(false);
+        var dynamicLabel = new Label(Score.Mark.WORDS, mixedDynamic, 2, 6, Score.TextStyle.standard(Score.Mark.WORDS));
+        String aspectSvg = Svg.render(new Scene(20, 12, List.of(dynamicLabel), List.of()), new byte[0]);
+        TestScores.check(aspectSvg.contains("font:" + dynamic.fontSize() + "px music'")
+                        && aspectSvg.contains("textLength='" + dynamic.advance() + "' lengthAdjust='spacingAndGlyphs'"),
+                "mixed dynamics text preserves distinct measured glyph width and height");
+        var labeled = labels.get(0).content();
+        TestScores.check(labeled.strip().hasNativeMusic() && labeled.scaled(2).hasNativeMusic()
+                        && labeled.wrap(2, 2).stream().allMatch(StyledText::hasNativeMusic),
+                "mixed musical text preserves its font context through wrapped and scaled runs");
+    }
+
+    private static void nativeTextSpecialtyGlyphs() throws Exception {
+        String[] names = {"noteheadBlack", "noteheadXBlack", "restQuarter", "articStaccatoAbove", "accidentalSharp",
+                "fermataAbove", "cClef", "fClef", "ornamentTrill", "dynamicForte", "segno"};
+        double[] scales = {.451, .404, .404, .404, .404, .404, .404, .404, .733, .901, .404};
+        double[] shifts = {0, -.808, -.808, -.808, -.808, -.808, -.808, -1.212, 0, 0, 0};
+        StringBuilder voice = new StringBuilder();
+        for (int i = 0; i < names.length; i++) {
+            var glyph = SmuflGlyphs.find(names[i]);
+            var optical = NativeTextSymbol.inline(glyph.code(), false);
+            TestScores.check(Math.abs(optical.scale() - scales[i]) < 1e-9
+                            && Math.abs(optical.baselineShift() - shifts[i]) < 1e-9
+                            && Math.abs(optical.verticalScale() - (names[i].equals("dynamicForte") ? .995 : scales[i])) < 1e-9,
+                    "native text optical glyph class: " + names[i]);
+            voice.append("<StaffText><text><sym>").append(names[i]).append("</sym></text></StaffText>")
+                    .append("<Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>");
+        }
+        var score = TestScores.nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Part><Staff id="1"/><Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>%s</voice></Measure></Staff></Score></museScore>
+                """.formatted(voice));
+        var scene = Layout.engrave(score, 130);
+        var marks = Scene.leaves(scene.ink()).filter(SymbolMark.class::isInstance).map(SymbolMark.class::cast).toList();
+        TestScores.check(marks.size() == names.length && marks.stream().allMatch(mark -> mark.role() == SymbolRole.STAFF_TEXT),
+                "literal accidentals and navigation signs keep their source staff-text identity");
+        var inventory = new java.util.TreeMap<String, Integer>();
+        Reference.count(scene, inventory);
+        TestScores.check(inventory.getOrDefault("StaffText", 0) == names.length
+                        && inventory.getOrDefault("Note", 0) == names.length,
+                "literal noteheads, rests and signs do not enter the rhythm inventory");
+    }
+
+    private static void nativeTextPhysicalGlyphs() throws Exception {
+        String template = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Style><spatium>%s</spatium><smallStaffMag>0.7</smallStaffMag>
+                  <staffTextFontSpatiumDependent>%d</staffTextFontSpatiumDependent>
+                  <systemTextFontSpatiumDependent>%d</systemTextFontSpatiumDependent></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><small>%d</small></StaffType></Staff>
+                <Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                  <%s><text><sym>miscEyeglasses</sym></text></%s>
+                  <Chord><durationType>half</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <%s><text>look <sym>chantPunctum</sym></text></%s>
+                  <Chord><durationType>half</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (double space : new double[]{1.25, 2.5}) for (int dependent : new int[]{0, 1})
+            for (int small : new int[]{0, 1}) for (String tag : List.of("StaffText", "SystemText")) {
+                var score = TestScores.nativeScore(template.formatted(space, dependent, dependent, small, tag, tag, tag, tag));
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                double staff = scene.anchors().get(0).staffScale();
+                double factor = dependent == 0 ? 1.75 / (score.paper().spaceMm() * staff)
+                        : tag.equals("SystemText") ? 1 / staff : 1;
+                var pure = Scene.leaves(scene.ink()).filter(SymbolMark.class::isInstance).map(SymbolMark.class::cast)
+                        .findFirst().orElseThrow();
+                var mixed = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                        .filter(l -> l.value().startsWith("look")).findFirst().orElseThrow();
+                var glyph = mixed.content().inline(0xe990);
+                TestScores.check(Math.abs(pure.glyph().scale() - .404 * factor) < 1e-8
+                                && Math.abs(glyph.scale() - .404 * factor) < 1e-8
+                                && Math.abs(glyph.baselineShift() + .808 * factor) < 1e-8,
+                        "native pure and mixed musical text respect staff, system and physical font scope");
+            }
+    }
+
     private static void freeSymbols() throws Exception {
         var score = TestScores.nativeScore("""
                 <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
@@ -186,6 +296,9 @@ final class InstrumentDirectionTest {
 
     static void run() throws Exception {
         nativeTextGlyphs();
+        nativeMixedTextGlyphs();
+        nativeTextSpecialtyGlyphs();
+        nativeTextPhysicalGlyphs();
         freeSymbols();
         attachedFreeSymbols();
         denseSymbols();

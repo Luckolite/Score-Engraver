@@ -8,6 +8,7 @@ import static org.scoreengraver.TestScores.*;
 final class PageNumberTest {
     static void run() throws Exception {
         nativeOffset();
+        NativePageTextTest.run();
         xmlLabels();
         xmlBlankPages();
     }

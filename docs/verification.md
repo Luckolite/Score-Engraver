@@ -139,7 +139,9 @@ automatic line breaks.
 Run `java -cp build org.scoreengraver.SpanAudit build/paths.txt` to count
 fragments independently for each system. It counts jazz inflections once per chord
 and follows each row of figured bass. The check pairs imported endpoints
-and includes continuations across line breaks. Hairpins and octave lines
+and includes continuations across line breaks. Authored timed cutaways may suppress a span fragment;
+those omissions are reported separately while the audit still checks source endpoint balance and excess
+printed fragments. Hairpins and octave lines
 ending at the next downbeat close on the preceding system. The library
 check covered 4,308 slur, 4,738 tie, 66 slide, 142 hairpin and 199 octave
 fragments, plus one let-ring arc. No final-bar ties remained open.

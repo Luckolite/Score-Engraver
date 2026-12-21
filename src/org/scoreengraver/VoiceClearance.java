@@ -4,25 +4,96 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import static org.scoreengraver.Score.*;
 
 /** Reserve space between simultaneous voices before final stems and beams are drawn. */
 final class VoiceClearance {
     private VoiceClearance() {}
 
+    private record Group(int beam, int segment) {}
+
+    /** Provisional voice geometry follows the same visible beam fragments as the final renderer. */
+    static final class Flags {
+        private final List<TimedStaffDisplay.Run> runs;
+        private final Set<CrossBeamVisibility.Attack> bridgeFlags;
+        private final Map<Integer, Integer> original = new HashMap<>();
+        private final Map<Group, Integer> printed;
+        private final Map<Integer, Double> originalTips = new HashMap<>();
+        private final Map<Group, Double> printedTips;
+
+        Flags(Bar bar, List<Chord> chords, List<TimedStaffDisplay.Run> runs,
+              Set<CrossBeamVisibility.Attack> bridgeFlags) {
+            this.runs = runs;
+            this.bridgeFlags = bridgeFlags;
+            printed = runs.isEmpty() ? Map.of() : new HashMap<>();
+            printedTips = runs.isEmpty() ? Map.of() : new HashMap<>();
+            for (Chord chord : chords) {
+                original.merge(chord.group(), 1, Integer::sum);
+                int segment = segment(chord);
+                if (segment >= 0) printed.merge(new Group(chord.group(), segment), 1, Integer::sum);
+            }
+            for (Chord chord : chords) {
+                if (original.get(chord.group()) < 2) continue;
+                Scene.Line shaft = Notation.voiceShaft(bar, chord);
+                if (shaft == null) continue;
+                // Keep original preview geometry for reserved hidden notation;
+                // printed fragments get their own independent beam preview.
+                double outer = shaft.endY() - chord.direction() * 2;
+                originalTips.merge(chord.group(), outer, chord.direction() > 0 ? Math::min : Math::max);
+                int segment = segment(chord);
+                if (segment >= 0 && !singleton(chord))
+                    printedTips.merge(new Group(chord.group(), segment), outer, chord.direction() > 0 ? Math::min : Math::max);
+            }
+        }
+
+        private int segment(Chord chord) {
+            return runs.isEmpty() ? -1 : StaffSections.printedRun(runs, chord.event().onset());
+        }
+
+        private boolean bridgeFlag(Chord chord) {
+            return !bridgeFlags.isEmpty() && chord.event().style().bridge() != null
+                    && bridgeFlags.contains(CrossBeamVisibility.Attack.of(chord.event()));
+        }
+
+        boolean singleton(Chord chord) {
+            if (bridgeFlag(chord)) return true;
+            int segment = segment(chord);
+            return (segment < 0 ? original.get(chord.group()) : printed.get(new Group(chord.group(), segment))) == 1;
+        }
+
+        Scene.Glyph flag(Bar bar, Chord chord) {
+            return singleton(chord) ? Notation.isolatedFlag(bar, chord, bridgeFlag(chord)) : null;
+        }
+
+        Scene.Line rawShaft(Bar bar, Chord chord) {
+            return Notation.voiceShaft(bar, chord, bridgeFlag(chord));
+        }
+
+        Scene.Line shaft(Bar bar, Chord chord) {
+            Scene.Line shaft = rawShaft(bar, chord);
+            int segment = segment(chord);
+            Double outer = singleton(chord) ? null : segment < 0 ? originalTips.get(chord.group())
+                    : printedTips.get(new Group(chord.group(), segment));
+            if (shaft == null || outer == null) return shaft;
+            return new Scene.Line(shaft.x(), shaft.y(), shaft.endX(), outer, shaft.thickness(),
+                    shaft.role(), shaft.stroke(), shaft.argb());
+        }
+    }
+
     static double shafts(Bar bar, Chord chord, List<Chord> chords, List<Integer> column, int count,
-                         Map<Integer, Integer> members, Map<Integer, Double> beamTips, BitSet separate, double dx) {
+                         Flags flags, BitSet separate, double dx) {
         double initial = dx;
         double previous;
-        Scene.Line movingStem = shaft(bar, chord, beamTips);
-        Scene.Glyph movingFlag = members.get(chord.group()) == 1 ? Notation.isolatedFlag(bar, chord) : null;
+        Scene.Line movingStem = flags.shaft(bar, chord);
+        Scene.Glyph movingFlag = flags.flag(bar, chord);
         do {
             previous = dx;
             for (int k = 0; k < count; k++) {
                 int priorIndex = column.get(k);
                 Chord other = chords.get(priorIndex);
-                Scene.Line priorStem = shaft(bar, other, beamTips);
-                Scene.Glyph priorFlag = members.get(other.group()) == 1 ? Notation.isolatedFlag(bar, other) : null;
+                Scene.Line priorStem = flags.shaft(bar, other);
+                Scene.Glyph priorFlag = flags.flag(bar, other);
                 if (movingFlag != null) dx = clearFlagLedgers(bar, other, movingFlag, dx, true);
                 if (priorFlag != null) dx = clearFlagLedgers(bar, chord, priorFlag, dx, false);
                 if (priorStem != null && movingStem != null && other.direction() == chord.direction()
@@ -43,33 +114,12 @@ final class VoiceClearance {
                     dx = clearDisplacedHeads(bar, chord, other, dx);
                     if (movingFlag != null) {
                         dx = clearPriorHeads(bar, other, movingFlag, dx);
-                        if (priorStem != null) dx = clearPriorShaft(bar, other, chord, movingFlag, dx);
+                        if (priorStem != null) dx = clearPriorShaft(bar, other, chord, movingFlag, flags, dx);
                     }
                 }
             }
         } while (dx > previous);
         return dx;
-    }
-
-    static Map<Integer, Double> beamTips(Bar bar, List<Chord> chords, Map<Integer, Integer> members) {
-        var tips = new HashMap<Integer, Double>();
-        for (Chord chord : chords) {
-            if (members.get(chord.group()) < 2) continue;
-            Scene.Line shaft = Notation.voiceShaft(bar, chord);
-            if (shaft == null) continue;
-            // Beam slant and clearance from accidentals can lengthen any shaft.
-            double outer = shaft.endY() - chord.direction() * 2;
-            tips.merge(chord.group(), outer, chord.direction() > 0 ? Math::min : Math::max);
-        }
-        return tips;
-    }
-
-    private static Scene.Line shaft(Bar bar, Chord chord, Map<Integer, Double> tips) {
-        Scene.Line shaft = Notation.voiceShaft(bar, chord);
-        Double outer = tips.get(chord.group());
-        if (shaft == null || outer == null) return shaft;
-        return new Scene.Line(shaft.x(), shaft.y(), shaft.endX(), outer, shaft.thickness(),
-                shaft.role(), shaft.stroke(), shaft.argb());
     }
 
     private static double clearFlagLedgers(Bar bar, Chord chord, Scene.Glyph flag, double dx, boolean flagMoves) {
@@ -88,11 +138,12 @@ final class VoiceClearance {
             if (flagMoves ? flag.x() + dx >= right || flagEnd + dx <= left
                     : flag.x() >= right + dx || flagEnd <= left + dx) continue;
             double start, end;
-            if (head.y() <= bar.ruleInset() - spacing) {
-                start = bar.ruleInset() - Math.floor((bar.ruleInset() - head.y()) / spacing) * spacing;
-                end = bar.ruleInset() - spacing;
-            } else if (head.y() >= bar.firstLowerLedger()) {
-                start = bar.firstLowerLedger();
+            double inset = bar.ruleInsetAt(note.onset()), lower = bar.firstLowerLedgerAt(note.onset());
+            if (head.y() <= inset - spacing) {
+                start = inset - Math.floor((inset - head.y()) / spacing) * spacing;
+                end = inset - spacing;
+            } else if (head.y() >= lower) {
+                start = lower;
                 end = start + Math.floor((head.y() - start) / spacing) * spacing;
             } else continue;
             for (double ledger = start; ledger <= end + 1e-8; ledger += spacing) {
@@ -175,8 +226,8 @@ final class VoiceClearance {
         return dx;
     }
 
-    static double clearPriorShaft(Bar bar, Chord other, Chord moving, Scene.Glyph flag, double dx) {
-        Scene.Line shaft = Notation.voiceShaft(bar, other);
+    static double clearPriorShaft(Bar bar, Chord other, Chord moving, Scene.Glyph flag, Flags flags, double dx) {
+        Scene.Line shaft = flags.rawShaft(bar, other);
         if (shaft == null) return dx;
         double movingAxis = flag.x() + Chord.stemWidth(moving.stemNote(bar)) * moving.size() / 2 + dx;
         if (other.direction() == moving.direction() && Math.abs(shaft.x() - movingAxis) < .001) return dx;

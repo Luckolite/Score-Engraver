@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import static org.scoreengraver.Score.*;
 
 /** Assign stem sides and rest positions before beaming. Displace heads after beam sides are fixed. */
@@ -39,7 +40,8 @@ final class VoicePlan {
         return event.grace() ? fallback : sides.getOrDefault(event.voice(), fallback);
     }
 
-    void resolve(Bar bar, List<Chord> chords) {
+    void resolve(Bar bar, List<Chord> chords, List<TimedStaffDisplay.Run> runs,
+                 Set<CrossBeamVisibility.Attack> bridgeFlags) {
         if (sides.isEmpty()) return;
         Map<AttackTime, List<Integer>> simultaneous = new HashMap<>();
         Map<Time, List<Integer>> rests = new HashMap<>();
@@ -53,9 +55,7 @@ final class VoicePlan {
                 rests.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
             } else simultaneous.computeIfAbsent(new AttackTime(event.onset(), event.graceIndex()), t -> new ArrayList<>()).add(i);
         }
-        var members = new HashMap<Integer, Integer>();
-        for (Chord chord : chords) members.merge(chord.group(), 1, Integer::sum);
-        var beamTips = VoiceClearance.beamTips(bar, chords, members);
+        var flags = new VoiceClearance.Flags(bar, chords, runs, bridgeFlags);
         for (var column : simultaneous.values()) {
             if (column.size() < 2) continue;
             // Respect the engraved left/right order before separating adjacent voices.
@@ -122,8 +122,7 @@ final class VoicePlan {
                 }
                 for (int k = 0; k < j; k++) {
                     Chord prior = chords.get(column.get(k));
-                    if (members.get(prior.group()) != 1) continue;
-                    Scene.Glyph flag = Notation.isolatedFlag(bar, prior);
+                    Scene.Glyph flag = flags.flag(bar, prior);
                     if (flag == null) continue;
                     for (Chord.Head head : chord.heads()) {
                         Event note = bar.events().get(head.index());
@@ -139,13 +138,12 @@ final class VoicePlan {
                     dx = Math.max(dx, VoiceMarks.splitOffset(bar, chords, column, j));
                     for (int k = 0; k < j; k++) {
                         Chord prior = chords.get(column.get(k));
-                        if (members.get(prior.group()) != 1) continue;
-                        Scene.Glyph flag = Notation.isolatedFlag(bar, prior);
+                        Scene.Glyph flag = flags.flag(bar, prior);
                         if (flag != null) dx = VoiceMarks.clearMovingSigns(bar, chord, flag, dx);
                     }
                 }
-                if (members.get(chord.group()) == 1 && shared.isEmpty()) {
-                    var flag = Notation.isolatedFlag(bar, chord);
+                if (shared.isEmpty()) {
+                    var flag = flags.flag(bar, chord);
                     if (flag != null) {
                         double previous;
                         do {
@@ -155,23 +153,22 @@ final class VoicePlan {
                                 var other = chords.get(prior);
                                 if (separate.get(prior)) dx = VoiceMarks.clearSplitSigns(bar, other, chord, flag, dx);
                                 dx = VoiceClearance.clearPriorHeads(bar, other, flag, dx);
-                                if (members.get(other.group()) == 1)
-                                    dx = VoiceClearance.clearPriorShaft(bar, other, chord, flag, dx);
+                                if (flags.singleton(other))
+                                    dx = VoiceClearance.clearPriorShaft(bar, other, chord, flag, flags, dx);
                             }
                         } while (dx > previous);
                     }
                 }
-                if (shared.isEmpty()) dx = VoiceClearance.shafts(bar, chord, chords, column, j, members, beamTips, separate, dx);
+                if (shared.isEmpty()) dx = VoiceClearance.shafts(bar, chord, chords, column, j, flags, separate, dx);
                 if (dx != 0 || !shared.isEmpty()) chords.set(index, chord.displace(dx, shared));
             }
-            var flags = new ArrayList<Scene.Glyph>();
+            var glyphs = new ArrayList<Scene.Glyph>();
             for (int index : column) {
                 Chord chord = chords.get(index);
-                if (members.get(chord.group()) != 1) continue;
-                Scene.Glyph flag = Notation.isolatedFlag(bar, chord);
-                if (flag != null) flags.add(flag);
+                Scene.Glyph flag = flags.flag(bar, chord);
+                if (flag != null) glyphs.add(flag);
             }
-            VoiceMarks.resolve(bar, chords, column, separate, flags);
+            VoiceMarks.resolve(bar, chords, column, separate, glyphs);
         }
         for (var entry : rests.entrySet()) {
             var column = entry.getValue();
@@ -179,14 +176,14 @@ final class VoicePlan {
             for (int index : column) {
                 Chord rest = chords.get(index);
                 if (!positioned(rest.event()) && rest.event().value() != 1)
-                    chords.set(index, clearRestShafts(bar, rest, chords, attacks, members));
+                    chords.set(index, clearRestShafts(bar, rest, chords, attacks, flags));
             }
             if (column.size() > 1) separateRests(chords, column, bar.pitchedSpacing());
         }
     }
 
     private static Chord clearRestShafts(Bar bar, Chord rest, List<Chord> chords, List<Integer> attacks,
-                                         Map<Integer, Integer> members) {
+                                         VoiceClearance.Flags flags) {
         Event event = rest.event();
         double spacing = bar.pitchedSpacing();
         double origin = rest.origin(0) + event.style().placement().headX();
@@ -199,11 +196,11 @@ final class VoicePlan {
             previous = y;
             for (int index : attacks) {
                 Chord chord = chords.get(index);
-                if (members.get(chord.group()) != 1) continue;
-                Scene.Line stem = Notation.voiceShaft(bar, chord);
+                if (!flags.singleton(chord)) continue;
+                Scene.Line stem = flags.rawShaft(bar, chord);
                 if (stem != null && left < stem.x() + stem.thickness() / 2 && right > stem.x() - stem.thickness() / 2)
                     y = clearRest(rest, y, Math.min(stem.y(), stem.endY()), Math.max(stem.y(), stem.endY()), spacing);
-                Scene.Glyph flag = Notation.isolatedFlag(bar, chord);
+                Scene.Glyph flag = flags.flag(bar, chord);
                 if (flag != null && left < VoiceClearance.flagRight(flag) && right > flag.x())
                     y = clearRest(rest, y, flag.y() - flag.reach(-1), flag.y() + flag.reach(1), spacing);
             }

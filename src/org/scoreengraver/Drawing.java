@@ -570,7 +570,9 @@ abstract class Drawing {
     }
 
     private void labelLine(Label label, StyledText content, double y) {
-        if (!content.runs().isEmpty()) {
+        if (!content.runs().isEmpty() || content.hasNativeMusic()) {
+            if (content.runs().isEmpty())
+                content = content.withRuns(java.util.List.of(new StyledText.Run(content.value(), label.style())));
             styled(content, label.x(), y, Align.LEFT);
             return;
         }

@@ -21,11 +21,55 @@ final class TextLayoutTest {
         authoredLyricPlacement();
         authoredLyricDashes();
         nativeStaffTextMetrics();
+        nativeFontSizing();
+        nativeTempoRehearsalSizing();
         nativeDynamicMusicFont();
         nativeCuePlacement();
         nativeDynamicClearance();
         xmlDynamicClearance();
         localLyricClearance();
+    }
+
+    private static void nativeTempoRehearsalSizing() throws Exception {
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Style><spatium>%s</spatium><smallStaffMag>0.7</smallStaffMag>
+                  <tempoFontSpatiumDependent>%d</tempoFontSpatiumDependent>
+                  <metronomeFontSpatiumDependent>%d</metronomeFontSpatiumDependent>
+                  <rehearsalMarkFontSpatiumDependent>%d</rehearsalMarkFontSpatiumDependent>
+                  <dynamicsFontSpatiumDependent>%d</dynamicsFontSpatiumDependent></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><small>%d</small></StaffType></Staff>
+                <Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                  <Tempo><tempo>1.5</tempo><size>20</size><text><sym>metNoteQuarterUp</sym> = 90</text></Tempo>
+                  <RehearsalMark><text>A</text></RehearsalMark>
+                  <Dynamic><subtype>f</subtype></Dynamic>
+                  <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (double space : new double[]{1.25, 2.5}) for (int dependent : new int[]{0, 1})
+            for (int small : new int[]{0, 1}) {
+                var score = nativeScore(source.formatted(space, dependent, 1 - dependent, dependent, dependent, small));
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                double staff = scene.anchors().get(0).staffScale();
+                double factor = dependent == 0 ? TextMetrics.nativePhysicalScale(score.paper().spaceMm(), staff) : 1 / staff;
+                var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+                var tempo = labels.stream().filter(l -> l.mark() == Mark.TEMPO).findFirst().orElseThrow();
+                var rehearsal = labels.stream().filter(l -> l.mark() == Mark.REHEARSAL).findFirst().orElseThrow();
+                var dynamic = labels.stream().filter(l -> l.mark() == Mark.DYNAMIC).findFirst().orElseThrow();
+                var beat = tempo.content().inline(SmuflGlyphs.find("metNoteQuarterUp").code());
+                check(Math.abs(tempo.style().size() - 4 * factor) < 1e-8
+                                && Math.abs(beat.verticalScale() - .758 * factor) < 1e-8,
+                        "tempo text uses authored size and score/physical scope while beat glyph keeps its optical size: "
+                                + space + "," + dependent + "," + small + " style=" + tempo.style().size()
+                                + " beat=" + beat.verticalScale() + " factor=" + factor);
+                check(Math.abs(rehearsal.style().size() - 2.8 * factor) < 1e-8
+                                && Math.abs(rehearsal.style().enclosure().padding() - .5 / staff) < 1e-8
+                                && Math.abs(rehearsal.style().enclosure().stroke() - .16 / staff) < 1e-8,
+                        "rehearsal text honors physical scope while frame remains score-relative");
+                check(dynamic.style().size() == TextStyle.standard(Mark.DYNAMIC).size(),
+                        "authored dynamic glyph keeps its local staff size independently of text font dependency");
+            }
     }
 
     private static void textColors() throws Exception {
@@ -465,6 +509,81 @@ final class TextLayoutTest {
         var labels = Scene.leaves(ink).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
         check(labels.size() == 2 && Math.abs(labels.get(0).y() - labels.get(1).y()) < .01,
                 "proportional staff text does not reserve a false overlapping row");
+    }
+
+    private static void nativeFontSizing() throws Exception {
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style><Spatium>%s</Spatium>
+                <staffTextFontSize>10</staffTextFontSize><systemTextFontSize>10</systemTextFontSize><lyricsOddFontSize>10</lyricsOddFontSize>
+                <staffTextFontSpatiumDependent>%d</staffTextFontSpatiumDependent>
+                <systemTextFontSpatiumDependent>%d</systemTextFontSpatiumDependent>
+                <lyricsOddFontSpatiumDependent>%d</lyricsOddFontSpatiumDependent></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><mag>%s</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice>
+                <StaffText><fontSpatiumDependent>1</fontSpatiumDependent><text><b>Allegro</b> poco</text></StaffText>
+                <SystemText><fontSpatiumDependent>1</fontSpatiumDependent><offset x="2" y="-6"/><text>Allegro</text></SystemText>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note>
+                <Lyrics><fontSpatiumDependent>1</fontSpatiumDependent><text>Allegro</text></Lyrics>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        double baseline = 0;
+        for (int global : List.of(0, 1)) for (int local : List.of(0, 1)) {
+            var score = nativeScore(source.formatted(2.2, global, global, global, .7)
+                    .replace("<fontSpatiumDependent>1</fontSpatiumDependent>",
+                            "<sizeIsSpatiumDependent>" + local + "</sizeIsSpatiumDependent>"));
+            var bar = score.staves().get(0).get(0);
+            var staff = bar.directions().stream().filter(d -> d.mark() == Mark.WORDS).findFirst().orElseThrow();
+            var system = bar.directions().stream().filter(d -> d.mark() == Mark.SYSTEM_TEXT).findFirst().orElseThrow();
+            var lyric = bar.events().get(0).style().lyrics().get(0);
+            var scope = local == 0 ? StyledText.NativeScale.Scope.PHYSICAL : StyledText.NativeScale.Scope.STAFF;
+            check(staff.content().nativeScale().scope() == scope && lyric.content().nativeScale().scope() == scope
+                    && system.content().nativeScale().scope() == (local == 0 ? scope : StyledText.NativeScale.Scope.SCORE),
+                    "native local sizeIsSpatiumDependent overrides the score style");
+        }
+        for (double[] control : new double[][]{{1.75, 1}, {1.2, 1}, {2.2, .7}}) {
+            for (int dependent : List.of(0, 1)) {
+                var score = nativeScore(source.formatted(control[0], dependent, dependent, dependent, control[1]));
+                var bar = score.staves().get(0).get(0);
+                var staff = bar.directions().stream().filter(d -> d.mark() == Mark.WORDS).findFirst().orElseThrow();
+                var system = bar.directions().stream().filter(d -> d.mark() == Mark.SYSTEM_TEXT).findFirst().orElseThrow();
+                var scope = dependent == 0 ? StyledText.NativeScale.Scope.PHYSICAL : StyledText.NativeScale.Scope.STAFF;
+                check(staff.content().nativeScale().scope() == scope, "native staff text retains global font size scope");
+                check(system.content().nativeScale().scope() == (dependent == 0 ? scope : StyledText.NativeScale.Scope.SCORE),
+                        "native system text font size uses score spaces");
+                double scale = score.systemLayout().staffSize(0, 0);
+                var local = NativeTextSizing.atStaff(system, scale, score.paper().spaceMm());
+                check(Math.abs(local.placement().staffY() - system.placement().staffY() / scale) < .001
+                                && Math.abs(local.placement().x() - system.placement().x() / scale) < .001,
+                        "native system text offsets use score spaces independently of font size");
+                var lyric = bar.events().get(0).style().lyrics().get(0);
+                check(lyric.content().nativeScale().scope() == scope, "native lyric retains global font size scope");
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                double paper = score.paper().spaceMm();
+                var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+                var staffLabel = labels.stream().filter(l -> l.mark() == Mark.WORDS).findFirst().orElseThrow();
+                var systemLabel = labels.stream().filter(l -> l.mark() == Mark.SYSTEM_TEXT).findFirst().orElseThrow();
+                var lyricLabel = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                        .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+                double staffSize = staffLabel.content().height(staffLabel.style().size()) * scale * paper;
+                double systemSize = systemLabel.content().height(systemLabel.style().size()) * scale * paper;
+                double lyricSize = lyricLabel.size() * scale * paper;
+                if (baseline == 0) baseline = staffSize;
+                double staffExpected = dependent == 0 ? baseline : baseline * scale * paper / 1.75;
+                double systemExpected = dependent == 0 ? baseline : baseline * paper / 1.75;
+                check(Math.abs(staffSize - staffExpected) < .001 && Math.abs(lyricSize - staffExpected) < .001,
+                        "staff text and lyrics preserve fixed physical size or follow actual staff magnification");
+                check(Math.abs(systemSize - systemExpected) < .001, "system text preserves physical size or score staff spacing");
+                if (dependent == 0) {
+                    var reflow = Layout.pages(score, score.paper().withStaffHeightMm(8)).get(0).scene();
+                    var reflowLabel = Scene.leaves(reflow.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                            .filter(l -> l.mark() == Mark.WORDS).findFirst().orElseThrow();
+                    check(Math.abs(reflowLabel.content().height(reflowLabel.style().size()) * scale * 2 - baseline) < .001,
+                            "fixed native text retains physical size on new paper");
+                }
+                check(staff.content().nativeScale().scope() == scope && lyric.content().nativeScale().scope() == scope,
+                        "layout preserves immutable native source scope on repeated engraving");
+            }
+        }
     }
 
     private static void nativeDynamicMusicFont() throws Exception {

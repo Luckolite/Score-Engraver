@@ -277,7 +277,8 @@ final class PdfDrawing extends Drawing {
             } else assignFamilies(value, start, run);
             start = end;
         }
-        TextLayout layout = layoutRuns(content.value(), value);
+        TextLayout layout = content.hasNativeMusic() ? nativeLayout(content, value, music, CONTEXT, EM)
+                : layoutRuns(content.value(), value);
         int uniform = content.runs().get(0).style().argb();
         if (content.runs().stream().allMatch(run -> run.style().argb() == uniform)) {
             if (uniform != NoteColors.BLACK) color(uniform);
@@ -291,6 +292,48 @@ final class PdfDrawing extends Drawing {
         TextLayout layout = layoutRuns(text, value);
         drawText(text, layout, x, y, align, 1.0 / EM, halo);
         return layout;
+    }
+
+    static TextLayout nativeLayout(StyledText content, AttributedString value, Font music,
+                                   FontRenderContext context, double em) {
+        String text = content.value();
+        for (int i = 0; i < text.length(); i++) {
+            var glyph = content.inline(text.charAt(i));
+            if (glyph == null) continue;
+            if (!music.canDisplay(text.charAt(i)))
+                throw new IllegalArgumentException("Missing native text glyph U+" + Integer.toHexString(text.charAt(i)));
+            var font = music.deriveFont((float) (em * glyph.fontSize()));
+            if (glyph.aspect() != 1) font = font.deriveFont(AffineTransform.getScaleInstance(glyph.aspect(), 1));
+            value.addAttribute(TextAttribute.FONT, font, i, i + 1);
+            if (glyph.baselineShift() != 0)
+                value.addAttribute(TextAttribute.CHAR_REPLACEMENT,
+                        new ShiftedMusic(font, context, text.charAt(i), em * glyph.baselineShift()), i, i + 1);
+        }
+        return new TextLayout(value.getIterator(), context);
+    }
+
+    /** A shifted music glyph keeps its original advance and exact optical text baseline. */
+    private static final class ShiftedMusic extends java.awt.font.GraphicAttribute {
+        private final java.awt.Shape outline;
+        private final float advance;
+
+        ShiftedMusic(Font font, FontRenderContext context, char code, double shift) {
+            super(ROMAN_BASELINE);
+            var vector = font.createGlyphVector(context, new char[]{code});
+            outline = AffineTransform.getTranslateInstance(0, shift).createTransformedShape(vector.getOutline());
+            advance = vector.getGlyphMetrics(0).getAdvance();
+        }
+
+        @Override public float getAscent() { return (float) Math.max(0, -outline.getBounds2D().getMinY()); }
+        @Override public float getDescent() { return (float) Math.max(0, outline.getBounds2D().getMaxY()); }
+        @Override public float getAdvance() { return advance; }
+        @Override public java.awt.geom.Rectangle2D getBounds() { return outline.getBounds2D(); }
+        @Override public java.awt.Shape getOutline(AffineTransform transform) {
+            return transform == null ? outline : transform.createTransformedShape(outline);
+        }
+        @Override public void draw(java.awt.Graphics2D graphics, float x, float y) {
+            graphics.fill(AffineTransform.getTranslateInstance(x, y).createTransformedShape(outline));
+        }
     }
 
     private TextLayout layoutRuns(String text, AttributedString value) {

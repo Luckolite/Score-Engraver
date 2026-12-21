@@ -59,6 +59,21 @@ public final class Svg extends Drawing {
         escaped(value.substring(start));
     }
 
+    private void inlineNative(StyledText content, String value) {
+        int start = 0;
+        for (int i = 0; i < value.length(); i++) {
+            var glyph = content.inline(value.charAt(i));
+            if (glyph == null) continue;
+            escaped(value.substring(start, i));
+            out.append("<tspan style='font:").append(glyph.fontSize()).append("px music'");
+            if (glyph.baselineShift() != 0) out.append(" baseline-shift='").append(-glyph.baselineShift()).append("'");
+            if (glyph.aspect() != 1) out.append(" textLength='").append(glyph.advance()).append("' lengthAdjust='spacingAndGlyphs'");
+            out.append(">&#").append((int) value.charAt(i)).append(";</tspan>");
+            start = i + 1;
+        }
+        escaped(value.substring(start));
+    }
+
     @Override void raster(Raster image) {
         out.append("<image class='Image' x='").append(image.x()).append("' y='").append(image.y())
                 .append("' width='").append(image.width()).append("' height='").append(image.height())
@@ -89,7 +104,8 @@ public final class Svg extends Drawing {
             var rules = style.decoration();
             int spans = decoration("underline", rules.underline())
                     + decoration("overline", rules.overline()) + decoration("line-through", rules.strike());
-            inline(run.text());
+            if (content.hasNativeMusic()) inlineNative(content, run.text());
+            else inline(run.text());
             for (int i = 0; i < spans; i++) out.append("</tspan>");
             out.append("</tspan>");
         }
@@ -166,17 +182,24 @@ public final class Svg extends Drawing {
                 .append(x).append(' ').append(y).append(") scale(").append(factor).append(")'>");
     }
 
-    private int clips;
+    private record ClipKey(java.util.List<HorizontalClip> ranges, double top, double bottom) {}
+    private final java.util.Map<ClipKey, String> clipIds = new java.util.HashMap<>();
 
     @Override void clip(java.util.List<HorizontalClip> ranges, double top, double bottom) {
         colorStates.push(colored);
-        String id = "clip-x-" + ++clips;
-        out.append("<defs><clipPath id='").append(id).append("' clipPathUnits='userSpaceOnUse'>");
-        for (HorizontalClip range : ranges)
-            out.append("<rect x='").append(range.left()).append("' y='").append(top)
-                    .append("' width='").append(range.right() - range.left()).append("' height='").append(bottom - top)
-                    .append("'/>");
-        out.append("</clipPath></defs><g clip-path='url(#").append(id).append(")'>");
+        var key = new ClipKey(ranges, top, bottom);
+        String id = clipIds.get(key);
+        if (id == null) {
+            id = "clip-x-" + (clipIds.size() + 1);
+            clipIds.put(key, id);
+            out.append("<defs><clipPath id='").append(id).append("' clipPathUnits='userSpaceOnUse'>");
+            for (HorizontalClip range : ranges)
+                out.append("<rect x='").append(range.left()).append("' y='").append(top)
+                        .append("' width='").append(range.right() - range.left()).append("' height='").append(bottom - top)
+                        .append("'/>");
+            out.append("</clipPath></defs>");
+        }
+        out.append("<g clip-path='url(#").append(id).append(")'>");
     }
 
     private boolean colored;

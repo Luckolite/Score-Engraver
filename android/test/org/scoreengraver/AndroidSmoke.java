@@ -85,6 +85,7 @@ public final class AndroidSmoke extends Activity {
             }
         }
         verifyHorizontalClip(renderer, directory);
+        verifyNativeMusicText(renderer, directory);
         verifyEntities(directory);
         Files.write(directory.resolve("fingerprints.txt"), fingerprints.toString().getBytes(StandardCharsets.UTF_8));
     }
@@ -121,6 +122,55 @@ public final class AndroidSmoke extends Activity {
                 || Color.red(bitmap.getPixel(100, 70)) < 230 || Color.red(bitmap.getPixel(25, 70)) < 230
                 || Color.red(bitmap.getPixel(100, 100)) > 30)
             throw new AssertionError("Disjoint horizontal clip or graphics-state restoration failed");
+    }
+
+    private static void verifyNativeMusicText(AndroidRenderer renderer, Path directory) throws Exception {
+        // A mixed text cue with a specialty glyph whose musical text baseline differs by two glyph spaces.
+        var style = Score.TextStyle.standard(Score.Mark.WORDS);
+        var content = new StyledText("i      \ue990").nativeMusic(false);
+        var label = new Scene.Label(Score.Mark.WORDS, content, 2, 6, style);
+        var dynamic = new StyledText("i      \ue522").nativeMusic(false);
+        var dynamicLabel = new Scene.Label(Score.Mark.WORDS, dynamic, 2, 10, style);
+        var scene = new Scene(15, 13, java.util.List.of(label, dynamicLabel), java.util.List.of());
+        int pixels = 40;
+        var bitmap = Bitmap.createBitmap(600, 520, Bitmap.Config.ARGB_8888);
+        try {
+            var canvas = new Canvas(bitmap);
+            canvas.drawColor(Color.WHITE);
+            renderer.draw(canvas, scene, pixels);
+            verifyNativeGlyphPixels(bitmap, pixels, 0xe990, 6);
+            verifyNativeGlyphPixels(bitmap, pixels, 0xe522, 10);
+            Path pdf = directory.resolve("native-mixed-glyph.pdf");
+            try (var output = Files.newOutputStream(pdf)) {
+                renderer.pdf(java.util.List.of(new Pagination.Page(0, 0, scene)), 25.4 * pixels / 72, output);
+            }
+            bitmap.eraseColor(Color.WHITE);
+            try (var descriptor = ParcelFileDescriptor.open(pdf.toFile(), ParcelFileDescriptor.MODE_READ_ONLY);
+                 var reader = new PdfRenderer(descriptor); var page = reader.openPage(0)) {
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                verifyNativeGlyphPixels(bitmap, pixels, 0xe990, 6);
+                verifyNativeGlyphPixels(bitmap, pixels, 0xe522, 10);
+            }
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyNativeGlyphPixels(Bitmap bitmap, int pixels, int code, int baseline) {
+        int left = bitmap.getWidth(), right = 0, upper = bitmap.getHeight(), lower = 0;
+        for (int y = (baseline - 3) * pixels; y < (baseline + 1) * pixels; y++) for (int x = 3 * pixels; x < 10 * pixels; x++) {
+            if (Color.red(bitmap.getPixel(x, y)) > 160) continue;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            upper = Math.min(upper, y);
+            lower = Math.max(lower, y);
+        }
+        var glyph = NativeTextSymbol.inline(code, false);
+        double expectedTop = baseline - glyph.rise(), expectedBottom = baseline + glyph.drop();
+        if (Math.abs((upper + .5) / pixels - expectedTop) > .1 || Math.abs((lower + .5) / pixels - expectedBottom) > .1
+                || Math.abs((right - left + 1) / (double) pixels - glyph.width()) > .1)
+            throw new AssertionError("Native mixed glyph optical scale or fallback baseline: "
+                    + left + "," + upper + " to " + right + "," + lower);
     }
 
     private static void verifyEntities(Path directory) throws Exception {

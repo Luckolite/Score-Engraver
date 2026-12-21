@@ -8,6 +8,7 @@ final class ChordSpellingTest {
     private ChordSpellingTest() {}
 
     static void run() throws Exception {
+        bassCase();
         check("standard", "bm7/E♭", "B♭7/F♯", "D7/A♭");
         check("german", "hm7/E♭", "B♭7/F♯", "D7/A♭");
         check("germanPure", "hm7/Es", "B7/Fis", "D7/As");
@@ -19,6 +20,31 @@ final class ChordSpellingTest {
         legacy("French", "sim7/Mi♭", "Si♭7/Fa♯", "Ré7/La♭");
         checkStyle("4.0", "<chordSymbolSpelling>standard</chordSymbolSpelling><useGermanNoteNames>1</useGermanNoteNames>",
                 "bm7/E♭", "B♭7/F♯", "D7/A♭");
+    }
+
+    private static void bassCase() throws Exception {
+        String score = """
+                <museScore version="%s"><Score><Style><automaticCapitalization>0</automaticCapitalization></Style>
+                <Staff><Measure><voice><Harmony><rootCase>%d</rootCase>%s%s</Harmony>
+                <Rest><durationType>whole</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        record Format(String version, String chord, String selected, String ignored) {}
+        String old = "<root>14</root><name>7</name><base>15</base>";
+        String recent = "<harmonyInfo><root>14</root><name>7</name><bass>15</bass></harmonyInfo>";
+        for (var format : List.of(new Format("3.6", old, "baseCase", "bassCase"),
+                new Format("4.0", old, "baseCase", "bassCase"), new Format("4.50", old, "baseCase", "bassCase"),
+                new Format("4.60", recent, "bassCase", "baseCase"), new Format("4.70", recent, "bassCase", "baseCase"))) {
+            for (int rootCase : List.of(0, 1)) {
+                for (String flag : List.of("<" + format.selected() + ">1</" + format.selected() + ">",
+                        "<" + format.selected() + ">0</" + format.selected() + "><" + format.ignored() + ">1</" + format.ignored() + ">")) {
+                    String xml = score.formatted(format.version(), rootCase, flag, format.chord());
+                    var parsed = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+                    String text = parsed.staves().get(0).get(0).directions().get(0).value();
+                    String expected = (rootCase == 0 ? "C7/" : "c7/") + (flag.startsWith("<" + format.selected() + ">1") ? "g" : "G");
+                    if (!expected.equals(text)) throw new AssertionError("Native " + format.version() + " chord case: " + text + " vs " + expected);
+                }
+            }
+        }
     }
 
     private static void check(String spelling, String minor, String flat, String seventh) throws Exception {

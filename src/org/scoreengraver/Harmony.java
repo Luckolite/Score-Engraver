@@ -237,7 +237,7 @@ final class Harmony {
             directions.set(index, new Direction(original.time(), Mark.HARMONY, new StyledText(value), original.below(),
                     original.style(), original.eventIndex(), original.diagram(), null, null, original.stacks(),
                     WedgeStyle.PLAIN, original.harmonyAlign(), original.placement(), null, null, null,
-                    FigureStyle.STANDARD, structure.withSpacing(source.minimumSpacing())));
+                    FigureStyle.STANDARD, structure.withSpacing(source.minimumSpacing()).withFixedFont(source.fixedFont())));
         }
     }
 
@@ -261,7 +261,7 @@ final class Harmony {
                 add(result, time, "", below, diagram, List.of());
                 // A separated legend still follows the board's horizontal offset.
                 nestedPosition = new LabelPlacement(null, null, diagram.position().coordinates().x(), 0,
-                        null, LabelPlacement.Vertical.BASELINE);
+                        null, LabelPlacement.Vertical.BASELINE).withScoreCoordinates();
                 below = chordBelow;
                 diagram = null;
             }
@@ -319,15 +319,19 @@ final class Harmony {
 
     private static NativeChord nativeChord(Element item, Element info, Defaults defaults) {
         String name = text(info, "name");
+        int root = number(info, "root", -2);
+        // Legacy Harmony could save literal, non-rooted text in TextBase's text field.
+        if (info == item && name.isEmpty() && root < -1) name = text(info, "text");
         int normal = defaults.allCaps() ? 2 : 0;
         int rootCase = defaults.automatic() ? (defaults.minorLower() && minorQuality(name) ? 1 : normal)
                 : number(item, "rootCase", 0);
-        int bassCase = defaults.automatic() ? (defaults.bassLower() ? 1 : normal) : number(item, "bassCase", 0);
-        int root = number(info, "root", -2);
+        boolean legacyBass = info == item && !has(info, "bass");
+        int bassCase = defaults.automatic() ? (defaults.bassLower() ? 1 : normal)
+                : number(item, legacyBass && has(item, "baseCase") ? "baseCase" : "bassCase", 0);
         String pitch = nativePitch(root, rootCase, defaults.spelling());
         name = HarmonyLayout.nativeQuality(pitch, name);
         // Older direct Harmony records spell the slash-bass field "base".
-        int bassTpc = number(info, info == item && !has(info, "bass") ? "base" : "bass", -2);
+        int bassTpc = number(info, legacyBass ? "base" : "bass", -2);
         return new NativeChord(root, bassTpc, rootCase, bassCase, pitch, name, nativePitch(bassTpc, bassCase, defaults.spelling()));
     }
 
@@ -361,7 +365,8 @@ final class Harmony {
             structure = HarmonyStructure.nativeTypography(value, typography, baselines, fonts.musicalParentheses(), !stacks.isEmpty());
             if (!groups.isEmpty()) structure = structure.withNativeBass(value, groups.get(0).separatorStart(), style, bass);
         }
-        structure = structure.withJazz(value, style, fonts.jazzStyle()).withSpacing(defaults.positions().minimumSpacing());
+        structure = structure.withJazz(value, style, fonts.jazzStyle()).withSpacing(defaults.positions().minimumSpacing())
+                .withFixedFont(fonts.fixedFont(item));
         if (transpose) structure = structure.withCapo(value, capo.toString());
         return new NativeLabel(value, List.copyOf(stacks), structure);
     }

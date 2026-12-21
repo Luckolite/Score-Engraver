@@ -75,6 +75,11 @@ public record Numbering(List<String> labels, boolean measures, boolean firstMeas
         return appearance.select(labels, index, systemStart, restCount, measures, firstMeasure, staff, visible);
     }
 
+    PageText.Clearance nativePageClearance(Paper paper, int page, int total, String label) {
+        return running.nativeClearance(paper, page, total, label,
+                pageNumbers.offset() + (long) total, pageNumbers.side(page - 1));
+    }
+
     void page(List<Scene.Ink> ink, Paper paper, int page, int total) {
         page(ink, paper, page, total, Long.toString(pageNumbers.offset() + (long) page), false, false);
     }

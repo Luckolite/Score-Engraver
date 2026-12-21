@@ -57,14 +57,17 @@ final class MeasureRepeats {
         for (int offset = 0; offset < length; offset++) {
             Bar b = bars.get(first + offset);
             bars.set(first + offset, new Bar(b.signatures(), b.before(), b.tabLines(), b.events(), b.directions(),
-                    b.tuplets(), b.lines(), b.stretch(), b.courtesy(), new MeasureRepeat(length, offset), b.tabStyle(), b.pitchedSpacing()));
+                    b.tuplets(), b.lines(), b.stretch(), b.courtesy(), new MeasureRepeat(length, offset), b.tabStyle(), b.pitchedSpacing(), b.lineProfiles()));
         }
     }
 
     static void draw(List<Ink> ink, List<Anchor> anchors, Bar bar, int staff, int index,
                      double top, double left, double width, double boundary) {
-        double middle = top + (bar.lines() - 1) * .5 * (bar.tab() ? 1 : bar.pitchedSpacing());
-        double duration = bar.opening().meter().duration().quarters();
+        Time durationTime = bar.opening().meter().duration();
+        Time time = bar.repeat().length() == 1 ? durationTime.scaled(1, 2) : bar.priorTime(durationTime);
+        double middle = bar.hasLineProfiles() ? top + bar.ruleInsetAt(time) + (bar.linesAt(time) - 1) * .5 * bar.ruleSpacing()
+                : top + (bar.lines() - 1) * .5 * (bar.tab() ? 1 : bar.pitchedSpacing());
+        double duration = durationTime.quarters();
         for (int j = 0; j < bar.events().size(); j++) {
             Event event = bar.events().get(j);
             double beat = Math.min(1, event.onset().quarters() / duration);

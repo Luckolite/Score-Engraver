@@ -171,7 +171,8 @@ final class DiagramPainter {
                 for (int i = b.left(); i <= b.right(); i++)
                     if (stopped[i] == null || b.fret() > stopped[i].fret()) stopped[i] = b;
                 double edge = b.fret() == 1 ? top - frame.topRule() / 2 : y - g.fretGap() / 2 - .04;
-                arch(pen, x, end, edge - .12);
+                double rise = frame.position().gridBottom() ? .35 * g.scoreFactor() + .1 : .46;
+                arch(pen, x, end, edge - .12, rise);
             }
             if (colored) pen.restore();
         }
@@ -190,11 +191,11 @@ final class DiagramPainter {
         }
     }
 
-    private static void arch(Drawing pen, double left, double right, double y) {
+    private static void arch(Drawing pen, double left, double right, double y, double limit) {
         double inset = Math.min(.16, (right - left) * .14);
         left += inset;
         right -= inset;
-        double span = right - left, rise = Math.min(.46, span * .55);
+        double span = right - left, rise = Math.min(limit, span * .55);
         double inner = rise * .52;
         pen.begin("BarreSlur", .02, true, false);
         pen.move(left, y);

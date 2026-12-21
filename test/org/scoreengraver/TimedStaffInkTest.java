@@ -8,6 +8,7 @@ import static org.scoreengraver.TestScores.*;
 final class TimedStaffInkTest {
     static void run() throws Exception {
         clippedSpans();
+        fullyHiddenSpans();
         splitBeam();
         crossMeasureBeam();
         trailingGrace();
@@ -46,8 +47,45 @@ final class TimedStaffInkTest {
                 "a slur across the gap retains its shape and both visible pieces");
         check(clips.stream().anyMatch(clip -> clip.item() instanceof Hairpin && clip.ranges().size() == 2),
                 "a hairpin across the gap retains both visible pieces");
+        String slurStart = "<notations><slur type='start' number='1'/></notations></note>";
+        String slurEnd = "<notations><slur type='stop' number='1'/></notations></note>";
+        Score hiddenSlur = parse(start + note + "</note>" + hide + note + slurStart + note + slurEnd
+                + show + note + "</note></measure>");
+        var hiddenScene = Layout.engrave(hiddenSlur, 82);
+        check(Scene.leaves(hiddenScene.ink()).noneMatch(Curve.class::isInstance),
+                "a slur wholly inside a timed cutaway has no rendered segment");
+        check(SlurAudit.segmentCountMatches(hiddenSlur, 0, 1)
+                        && !SlurAudit.segmentCountMatches(hiddenSlur, 2, 1)
+                        && !SlurAudit.segmentCountMatches(hiddenSlur.withStaffVisibility(StaffVisibility.ALL), 0, 1),
+                "slur endpoint count allows hidden timed fragments only while authored visibility applies");
     }
 
+    private static void fullyHiddenSpans() throws Exception {
+        String hide = "<attributes><staff-details print-object='no'/></attributes>";
+        String show = "<attributes><staff-details print-object='yes'/></attributes>";
+        String start = "<measure><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>";
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type>";
+        String first = note + "<notations><slur type='start' number='1'/></notations></note>";
+        String last = note + "<notations><slur type='stop' number='1'/></notations></note>";
+        String concealedStart = note + "<notations><slur type='start' number='2'/></notations></note>";
+        String concealedEnd = note + "<notations><slur type='stop' number='2'/></notations></note>";
+        String wedge = "<direction placement='below'><direction-type><wedge type='crescendo' number='1'/></direction-type></direction>";
+        String stop = wedge.replace("crescendo", "stop");
+        Score score = parse(start + first + note + "</note>" + hide + concealedStart + wedge + note + "</note>" + note
+                + "</note>" + stop + concealedEnd + show + note + "</note>" + last + "</measure>");
+        Score nextBar = parse(start + first + note + "</note>" + hide + concealedStart + wedge + note + "</note>" + note
+                + "</note>" + stop + concealedEnd + show + note + "</note>" + last
+                + "</measure><measure>" + note + "</note></measure>");
+        check(StaffSections.hasTimedGap(nextBar, 0, 1) && !StaffSections.hasTimedGap(nextBar, 1, 2),
+                "only the affected measure range may omit authored timed fragments");
+        Scene scene = Layout.engrave(score, 100);
+        long slurs = Scene.leaves(scene.ink()).filter(Curve.class::isInstance).count();
+        check(slurs == 1 && Scene.leaves(scene.ink()).noneMatch(Hairpin.class::isInstance),
+                "wholly hidden spans do not add visible curves or wedges");
+        check(SpanAudit.timedOmissions(score) == 2, "span audit recognizes concealed source fragments and retains exact visible count");
+        Score visible = score.withStaffVisibility(StaffVisibility.ALL);
+        check(SpanAudit.timedOmissions(visible) == 0, "forcing all staves visible restores exact imported span counts");
+    }
     private static void splitBeam() throws Exception {
         String hide = "<attributes><staff-details print-object='no'/></attributes>";
         String show = "<attributes><staff-details print-object='yes'/></attributes>";

@@ -118,6 +118,11 @@ final class SignatureTrack {
 
     Bar finish(Score.Break before, int lines, List<Event> events, List<Direction> directions,
                List<Tuplet> tuplets, double stretch) {
+        return finish(before, lines, events, directions, tuplets, stretch, java.util.Collections.emptyNavigableMap());
+    }
+
+    Bar finish(Score.Break before, int lines, List<Event> events, List<Direction> directions,
+               List<Tuplet> tuplets, double stretch, java.util.NavigableMap<Time, StaffLineProfile> profiles) {
         TreeMap<Time, Signature> result = new TreeMap<>();
         result.put(Time.ZERO, printed(current));
         Time end = Time.ZERO;
@@ -166,6 +171,6 @@ final class SignatureTrack {
         int count = lines == 0 ? (tab ? 6 : 5) : lines;
         return new Bar(result, before, tab ? count : 0, events, directions, tuplets, count, stretch,
                 new Courtesy(defaults.clef() && opening.clef(), defaults.key() && opening.key(),
-                        defaults.meter() && opening.meter(), opening.clefAfterBarline()), null, tab ? tabStyle : TabStyle.STANDARD, tab ? 1 : pitchedSpacing);
+                        defaults.meter() && opening.meter(), opening.clefAfterBarline()), null, tab ? tabStyle : TabStyle.STANDARD, tab ? 1 : pitchedSpacing, profiles);
     }
 }

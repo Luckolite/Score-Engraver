@@ -235,7 +235,7 @@ final class Tuplets {
                 Group cross = crossGroups.get(t.group());
                 return cross == null ? t : t.routed(new TupletRoute(cross.origin, cross.participants));
             }).collect(JavaCompat.immutableList());
-            return new Bar(bar.signatures(), bar.before(), bar.tabLines(), bar.events(), bar.directions(), kept, bar.lines(), bar.stretch(), bar.courtesy(), bar.repeat(), bar.tabStyle(), bar.pitchedSpacing());
+            return new Bar(bar.signatures(), bar.before(), bar.tabLines(), bar.events(), bar.directions(), kept, bar.lines(), bar.stretch(), bar.courtesy(), bar.repeat(), bar.tabStyle(), bar.pitchedSpacing(), bar.lineProfiles());
         });
     }
 

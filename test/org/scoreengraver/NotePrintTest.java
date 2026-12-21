@@ -23,6 +23,7 @@ final class NotePrintTest {
         expect(note("print-object='no' print-leger='yes'", LOW), 0, 1, 0);
         expect(note("print-dot='no'", "<rest/>"), 0, 0, 0);
         expect(note("print-leger='no'", "<rest/>"), 1, 0, 0);
+        NoteSpacingTest.run();
     }
 
     private static String note(String flags, String pitch) {

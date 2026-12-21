@@ -363,18 +363,24 @@ final class Directions {
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
                 TextStyle base = nativeStaffTextStyle(item, defaults.style, mark);
-                StyledText words = NativeText.read(item, base);
+                StyledText words = NativeText.readAnnotation(item, base, modern);
                 if (mark != PLAY_TECHNIQUE) {
-                    if (Navigation.hasSign(words.value())) mark = SIGN;
+                    if (Navigation.hasSign(words.value()) && !(modern && NativeTextSymbol.singleCode(words) >= 0)) mark = SIGN;
                     else if (Navigation.instruction(time, words.value())) mark = JUMP;
                 }
-                if (modern && mark == EXPRESSION && placement.isBlank() && NativeTextSymbol.singleCode(words) >= 0)
-                    placement = "below";
+                if (mark == WORDS || mark == SYSTEM_TEXT || mark == EXPRESSION || mark == PLAY_TECHNIQUE) {
+                    var scope = mark == SYSTEM_TEXT ? StyledText.NativeScale.Scope.SCORE : StyledText.NativeScale.Scope.STAFF;
+                    var inherited = NativeTextSizing.scope(defaults.style, nativeTextPrefix(mark), scope);
+                    words = words.nativeScope(NativeTextSizing.localScope(item, inherited, scope));
+                    if (modern) {
+                        words = words.nativeMusic(mark == PLAY_TECHNIQUE);
+                        if (mark == EXPRESSION && placement.isBlank() && words.hasNativeMusic()) placement = "below";
+                    }
+                }
                 addWords(result, time, mark, words, placement, base);
                 if (modern && result.size() > start && (mark == WORDS || mark == PLAY_TECHNIQUE || mark == SYSTEM_TEXT
-                        || mark == EXPRESSION && NativeTextSymbol.singleCode(words) >= 0)) {
-                    String prefix = mark == SYSTEM_TEXT ? "systemText" : mark == EXPRESSION ? "expression" : "staffText";
-                    placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, prefix, below(mark, placement)));
+                        || mark == EXPRESSION && words.hasNativeMusic())) {
+                    placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, nativeTextPrefix(mark), below(mark, placement)));
                     return;
                 }
             }
@@ -384,7 +390,26 @@ final class Directions {
                     if ("0".equals(color.getAttribute("a")) || ("255".equals(color.getAttribute("r"))
                             && "255".equals(color.getAttribute("g")) && "255".equals(color.getAttribute("b")))) return;
                 }
-                add(result, time, TEMPO, richText(item), placement);
+                var root = item.getOwnerDocument().getDocumentElement();
+                boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
+                if (!modern) {
+                    add(result, time, TEMPO, richText(item), placement);
+                    break;
+                }
+                var base = TextStyle.standard(TEMPO).withSize(2.4).withFlags(true, false).withFamilies(List.of("Edwin"));
+                if (defaults.style != null) {
+                    base = NativeText.font(defaults.style, "tempoFont", base, false);
+                    if ((placement.isBlank() || placement.equals("auto")) && number(defaults.style, "tempoPlacement", 0) == 1)
+                        placement = "below";
+                }
+                base = Enclosure.nativeItem(item, base);
+                var scope = StyledText.NativeScale.Scope.SCORE;
+                var inherited = NativeTextSizing.scope(defaults.style, "tempo", scope);
+                var words = NativeText.readAnnotation(item, base, true)
+                        .nativeScope(NativeTextSizing.localScope(item, inherited, scope)).nativeTempoMusic();
+                addWords(result, time, TEMPO, words, placement, base);
+                placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, "tempo", below(TEMPO, placement)));
+                return;
             }
             case "RehearsalMark" -> {
                 var base = Enclosure.nativeItem(item, defaults.rehearsal);
@@ -392,7 +417,13 @@ final class Directions {
                 boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
                 if (modern && (placement.isBlank() || placement.equals("auto")) && defaults.style != null
                         && number(defaults.style, "rehearsalMarkPlacement", 0) == 1) placement = "below";
-                addWords(result, time, REHEARSAL, NativeText.read(item, base), placement, base);
+                var words = NativeText.read(item, base);
+                if (modern) {
+                    var scope = StyledText.NativeScale.Scope.SCORE;
+                    var inherited = NativeTextSizing.scope(defaults.style, "rehearsalMark", scope);
+                    words = words.nativeScope(NativeTextSizing.localScope(item, inherited, scope));
+                }
+                addWords(result, time, REHEARSAL, words, placement, base);
                 if (modern) {
                     placeLabels(result, start, LabelPlacement.nativeRehearsal(item, defaults.style, below(REHEARSAL, placement)));
                     return;
@@ -419,17 +450,20 @@ final class Directions {
         return savedModern ? "Leland" : "";
     }
 
+    private static String nativeTextPrefix(Mark mark) {
+        return switch (mark) {
+            case SYSTEM_TEXT -> "systemText";
+            case EXPRESSION -> "expression";
+            default -> "staffText";
+        };
+    }
+
     private static TextStyle nativeStaffTextStyle(Element item, Element styles, Mark mark) {
         TextStyle base = TextStyle.standard(mark);
         Element root = item.getOwnerDocument().getDocumentElement();
         if (root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty())
             base = base.withSize(2);
-        String prefix = switch (mark) {
-            case SYSTEM_TEXT -> "systemTextFont";
-            case EXPRESSION -> "expressionFont";
-            default -> "staffTextFont";
-        };
-        if (styles != null) base = NativeText.font(styles, prefix, base, false);
+        if (styles != null) base = NativeText.font(styles, nativeTextPrefix(mark) + "Font", base, false);
         base = NativeText.font(item, "", base, false);
         return Enclosure.nativeItem(item, base);
     }
@@ -576,7 +610,7 @@ final class Directions {
         if (words.value().isEmpty()) return;
         if (words.runs().size() == 1) {
             style = words.runs().get(0).style().withEnclosure(style.enclosure());
-            if (!style.hasExplicitAppearance()) words = new StyledText(words.value());
+            if (!style.hasExplicitAppearance()) words = words.withRuns(List.of());
         }
         if (mark == JUMP || mark == SIGN) style = style.withEnclosure(Enclosure.NONE);
         result.add(new Direction(time, mark, words, below(mark, placement), style, -1, null));

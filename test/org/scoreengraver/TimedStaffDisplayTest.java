@@ -21,6 +21,8 @@ final class TimedStaffDisplayTest {
         TimedCrossStaffTest.run();
         TimedStaffSpacingTest.run();
         TimedStaffFlagTest.run();
+        TimedCrossFlagTest.run();
+        ForwardExtentTest.run();
         TimedStaffInkTest.run();
     }
     private static void model() {

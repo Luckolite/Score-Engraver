@@ -6,6 +6,7 @@ import static org.scoreengraver.TestScores.*;
 /** Native page text has its own physical geometry, independent of music staff size. */
 final class NativeFrameTest {
     static void run() throws Exception {
+        nativeLocalFontScope();
         for (double space : new double[]{1.35, 1.75, 2.1}) {
             Score score = source(space, "", "", "");
             check(Math.abs(firstStaff(page(score, score.paper())) - score.paper().top()
@@ -44,6 +45,30 @@ final class NativeFrameTest {
         var fixed = source(1.35, "", "", "<boxAutoSize>0</boxAutoSize>").systemLayout().framesAt(0).get(0);
         check(!fixed.autoSize() && Math.abs(fixed.height() - 14.9269 * 1.75 / 1.35) < .01,
                 "fixed native title frame retains its author height");
+    }
+
+    private static void nativeLocalFontScope() throws Exception {
+        String source = """
+                <museScore version="%s"><Score><Style><Spatium>1.2</Spatium>
+                <titleFontSpatiumDependent>%d</titleFontSpatiumDependent><titleFontSize>24</titleFontSize></Style>
+                <Part><Staff id="1"><StaffType group="pitched"/></Staff></Part>
+                <Staff id="1"><VBox><height>15</height><Text><style>title</style>%s<text>Title sample</text></Text></VBox>
+                <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String version : java.util.List.of("3.6", "4.50", "4.70"))
+            for (int global : java.util.List.of(0, 1))
+                for (int local : java.util.List.of(0, 1)) {
+                    for (String field : java.util.List.of("sizeIsSpatiumDependent", "fontSpatiumDependent")) {
+                        String flag = "<" + field + ">" + local + "</" + field + ">";
+                        var score = nativeScore(source.formatted(version, global, flag));
+                        var title = caption(page(score, score.paper()), Credits.Role.TITLE);
+                        boolean dependent = (field.equals("sizeIsSpatiumDependent") ? local : global) == 1;
+                        double expected = 24 * 25.4 / (72 * (dependent ? 1.75 : score.paper().spaceMm()));
+                        check(Math.abs(title.size() - expected) < .01,
+                                "native frame local font dependence honors source field and vintage: " + version + " " + field);
+                    }
+                }
     }
 
     private static Scene page(Score score, Paper paper) { return Layout.pages(score, paper).get(0).scene(); }

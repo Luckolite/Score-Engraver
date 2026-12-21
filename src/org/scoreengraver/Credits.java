@@ -43,7 +43,7 @@ public final class Credits {
     /** Native title frames use physical offsets and separately authored alignment. */
     public record FramePosition(Scene.Align align, Vertical vertical, double xMm, double yMm, boolean staffDependent) {
         public enum Vertical { TOP, MIDDLE, BOTTOM, BASELINE }
-        static final double REFERENCE_SPACE_MM = 1.75;
+        static final double REFERENCE_SPACE_MM = TextMetrics.NATIVE_REFERENCE_SPACE_MM;
 
         public FramePosition {
             java.util.Objects.requireNonNull(align);
@@ -83,16 +83,14 @@ public final class Credits {
                     0, role == Role.SUBTITLE ? 10 : 0, false);
         }
 
-        static FramePosition read(Element label, Element styles, Role role, String key) {
+        static FramePosition read(Element label, Element styles, Role role, String key, boolean dependent) {
             FramePosition defaults = defaults(role);
             Scene.Align align = defaults.align;
             Vertical vertical = defaults.vertical;
-            boolean dependent = defaults.staffDependent;
             double x = defaults.xMm, y = defaults.yMm;
             for (Element style : children(styles, "Style")) {
                 align = horizontal(text(style, key + "Position"), align);
                 vertical = vertical(text(style, key + "Align"), vertical);
-                dependent = number(style, key + "FontSpatiumDependent", dependent ? 1 : 0) != 0;
                 for (Element offset : children(style, key + "Offset")) {
                     if (offset.hasAttribute("x")) x = Double.parseDouble(offset.getAttribute("x"));
                     if (offset.hasAttribute("y")) y = Double.parseDouble(offset.getAttribute("y"));
@@ -100,7 +98,6 @@ public final class Credits {
             }
             align = horizontal(text(label, "position"), align);
             vertical = vertical(text(label, "align"), vertical);
-            dependent = number(label, "fontSpatiumDependent", dependent ? 1 : 0) != 0;
             for (Element offset : children(label, "offset")) {
                 if (offset.hasAttribute("x")) x = Double.parseDouble(offset.getAttribute("x"));
                 if (offset.hasAttribute("y")) y = Double.parseDouble(offset.getAttribute("y"));
@@ -161,7 +158,7 @@ public final class Credits {
             var style = content.runs().get(0).style();
             points = style.size();
             if (!style.bold() && !style.italic() && !style.hasExplicitAppearance())
-                content = new StyledText(content.value());
+                content = content.withRuns(List.of());
         }
         var lines = entries.computeIfAbsent(role, key -> new ArrayList<>());
         var entry = new Entry(role, content, points, position, framePosition);
@@ -235,7 +232,7 @@ public final class Credits {
         String version = root.getAttribute("version");
         boolean positioned = version.startsWith("4.") && (!text(root, "programVersion").isEmpty()
                 || children(item, "Text").stream().anyMatch(label -> has(label, "position") || has(label, "offset")
-                        || has(label, "align") || has(label, "fontSpatiumDependent"))
+                        || has(label, "align") || has(label, "sizeIsSpatiumDependent"))
                 || children(styles, "Style").stream().anyMatch(style ->
                         List.of("title", "subTitle", "composer", "lyricist", "arranger", "rights").stream()
                                 .anyMatch(key -> has(style, key + "Position") || has(style, key + "Align")
@@ -246,12 +243,22 @@ public final class Credits {
             if (role == null) role = Role.SUBTITLE;
             String key = role == Role.SUBTITLE ? "subTitle" : role.name().toLowerCase(Locale.ROOT);
             var base = new TextStyle(false, false, points(role));
-            for (Element style : children(styles, "Style"))
+            var dependentScope = StyledText.NativeScale.Scope.SCORE;
+            var scope = StyledText.NativeScale.Scope.PHYSICAL;
+            for (Element style : children(styles, "Style")) {
                 base = NativeText.font(style, key + "Font", base, true);
+                if (has(style, key + "FontSpatiumDependent"))
+                    scope = NativeTextSizing.scope(style, key, dependentScope);
+            }
             base = NativeText.font(label, "", base, true);
-            var place = positioned ? FramePosition.read(label, styles, role, key) : null;
-            for (Element run : children(label, "text"))
-                printed.add(role, NativeText.credit(run, base), base.size(), null, place);
+            scope = NativeTextSizing.localScope(label, scope, dependentScope);
+            boolean dependent = scope == dependentScope;
+            var place = positioned ? FramePosition.read(label, styles, role, key, dependent) : null;
+            for (Element run : children(label, "text")) {
+                var content = NativeText.credit(run, base);
+                if (dependent) content = content.nativeScope(dependentScope);
+                printed.add(role, content, base.size(), null, place);
+            }
         }
         var images = new ArrayList<SystemLayout.FrameImage>();
         double nextY = 0;
@@ -292,7 +299,7 @@ public final class Credits {
             // Modern vertical text boxes save heights at the nominal page
             // scale. Their title text offsets and physical point sizes are
             // independent of the current music staff size.
-            double scale = FramePosition.REFERENCE_SPACE_MM / paper.spaceMm();
+            double scale = TextMetrics.nativePhysicalScale(paper.spaceMm(), 1);
             if (autoSize) {
                 boolean anchored = printed.lines().stream().anyMatch(entry ->
                         entry.framePosition().vertical() == FramePosition.Vertical.BOTTOM

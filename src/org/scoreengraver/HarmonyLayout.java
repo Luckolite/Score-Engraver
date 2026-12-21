@@ -108,17 +108,17 @@ final class HarmonyLayout {
         }
     }
 
-    // Ordinary native Roman and Nashville fonts use proportional text advances,
+    // Named native text fonts use proportional text advances,
     // unlike compact Roman figures and conservatively spaced generic chord runs.
-    private enum ChartFace {
+    private enum NativeFace {
         NONE(""), EDWIN("serif"), SANS("sans-serif"), SERIF("serif"), GEORGIA("serif"), MONO("monospace");
 
         final String fallback;
-        ChartFace(String fallback) { this.fallback = fallback; }
+        NativeFace(String fallback) { this.fallback = fallback; }
 
-        static ChartFace of(List<String> families) {
+        static NativeFace of(List<String> families) {
             if (families.isEmpty()) return NONE;
-            ChartFace face = switch (families.get(0).toLowerCase(java.util.Locale.ROOT)) {
+            NativeFace face = switch (families.get(0).toLowerCase(java.util.Locale.ROOT)) {
                 case "edwin" -> EDWIN;
                 case "arial", "helvetica", "liberation sans", "sans-serif", "system-ui" -> SANS;
                 case "times new roman", "times", "liberation serif", "serif" -> SERIF;
@@ -173,7 +173,7 @@ final class HarmonyLayout {
     }
 
     private record Profile(double weight, double slashAdvance, boolean fixed, boolean fixedFallback, boolean serif,
-                           boolean nativeDefault, ChartFace chart, boolean nativeRoman) {
+                           boolean nativeDefault, NativeFace namedFace, boolean nativeRoman) {
         static Profile of(TextStyle style, HarmonyStructure.Typography typography) {
             boolean fixed = !style.families().isEmpty() && style.families().get(0).equals("monospace");
             boolean serif = !fixed && !style.families().isEmpty() && !style.families().contains("sans-serif")
@@ -182,13 +182,15 @@ final class HarmonyLayout {
                     && !style.families().isEmpty() && style.families().get(0).equalsIgnoreCase("Edwin");
             double slash = nativeDefault ? .27 : style.families().isEmpty() ? .29 : serif ? .48 : .35;
             boolean fixedFallback = !fixed && !style.families().isEmpty() && fixedPitch(style.families());
-            ChartFace chart = typography == HarmonyStructure.Typography.NATIVE_CHART_TEXT ? ChartFace.of(style.families()) : ChartFace.NONE;
-            return new Profile(style.bold() ? 1.1 : 1, slash, fixed, fixedFallback, serif, nativeDefault, chart,
+            NativeFace namedFace = typography.baselineText() ? NativeFace.of(style.families()) : NativeFace.NONE;
+            if (typography == HarmonyStructure.Typography.NATIVE_STANDARD && namedFace == NativeFace.EDWIN)
+                namedFace = NativeFace.NONE;
+            return new Profile(style.bold() ? 1.1 : 1, slash, fixed, fixedFallback, serif, nativeDefault, namedFace,
                     typography == HarmonyStructure.Typography.NATIVE_ROMAN);
         }
 
         double ems(char c) {
-            if (chart != ChartFace.NONE) return chart.advance(c);
+            if (namedFace != NativeFace.NONE) return namedFace.advance(c);
             if (nativeRoman) return nativeRomanAdvance(c);
             if (fixed) return .65;
             if (c == '/') return fixedFallback ? .65 : slashAdvance;
@@ -197,7 +199,7 @@ final class HarmonyLayout {
         }
 
         double fallback(String text) {
-            if (chart != ChartFace.NONE) return text.chars().mapToDouble(c -> chart.advance((char) c)).sum();
+            if (namedFace != NativeFace.NONE) return text.chars().mapToDouble(c -> namedFace.advance((char) c)).sum();
             if (nativeRoman) return text.chars().mapToDouble(c -> nativeRomanAdvance((char) c)).sum();
             double ems = TextMetrics.ems(text);
             if (fixed || fixedFallback) {
@@ -1150,7 +1152,8 @@ final class HarmonyLayout {
                     range.symbol(), origin));
         }
         var resolved = new HarmonyStructure(structure.arrangement(), structure.groups(), styles, structure.typography(), structure.baselines(),
-                structure.musicalParentheses(), structure.capo(), structure.minimumSpacing(), structure.nativeBass(), structure.nativeDivider(), structure.jazzStyle());
+                structure.musicalParentheses(), structure.capo(), structure.minimumSpacing(), structure.nativeBass(), structure.nativeDivider(), structure.jazzStyle(),
+                structure.fixedFont());
         var placed = arranged(name, stacks, style, resolved, true);
         var bounds = new double[]{0, width, frame == null ? metrics.rise : frame.ascent(),
                 frame == null ? metrics.drop : frame.height() - frame.ascent()};
@@ -1320,9 +1323,9 @@ final class HarmonyLayout {
         for (Run run : line.runs) {
             Type type = run.type;
             TextStyle appearance = run.appearance == null ? style : run.appearance;
-            if (line.typography == HarmonyStructure.Typography.NATIVE_CHART_TEXT) {
-                ChartFace chart = run.appearance == null ? line.profile.chart : ChartFace.of(appearance.families());
-                appearance = chart.withFallback(appearance);
+            if (line.typography.baselineText()) {
+                NativeFace face = run.appearance == null ? line.profile.namedFace : NativeFace.of(appearance.families());
+                appearance = face.withFallback(appearance);
             }
             if (appearance.families().isEmpty() && appearance.decoration().visible()) appearance = appearance.withFamilies(List.of("sans-serif"));
             boolean ownColor = appearance.argb() != style.argb();

@@ -25,8 +25,11 @@ public final class SlurAudit {
                 var layout = Layout.prepare(score, score.paper());
                 int before = counts.total;
                 for (var page : layout.pages()) check(page.scene(), counts);
-                if (!counts.ties && counts.total - before != expectedSegments(score, layout))
-                    throw new AssertionError("Rendered slur count differs from imported endpoints");
+                if (!counts.ties) {
+                    int rendered = counts.total - before, expected = expectedSegments(score, layout);
+                    if (!segmentCountMatches(score, rendered, expected))
+                        throw new AssertionError("Rendered slur count differs from imported endpoints");
+                }
             } else check(Layout.engrave(score, Layout.DEFAULT_WIDTH), counts);
         }
         System.out.printf("%d %s, %d intersecting (%d heads, %d stems, %d beams)%n",
@@ -40,6 +43,13 @@ public final class SlurAudit {
         System.out.printf("%d duplicate curves%n", counts.duplicates);
         if (counts.duplicates + counts.reversals + counts.tall + counts.any + counts.dots + counts.signs + counts.rules > 0
                 || counts.total == 0) throw new AssertionError("Curve audit failed");
+    }
+
+    // A timed cutaway can suppress an entire imported segment before it reaches the scene.
+    // Keep source endpoint balance checks and detect excess fragments even on those scores.
+    static boolean segmentCountMatches(Score score, int rendered, int expected) {
+        if (rendered == expected) return true;
+        return rendered < expected && StaffSections.hasTimedGap(score, 0, score.staves().get(0).size());
     }
 
     // Count starts plus each active slur at a system boundary independently of curve fitting.

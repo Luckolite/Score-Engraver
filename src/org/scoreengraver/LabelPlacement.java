@@ -5,7 +5,11 @@ import static org.scoreengraver.Xml.*;
 
 /** Optional authored offsets for text labels, expressed in staff spaces. */
 public record LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
-                             boolean staffBottom, boolean automatic, Double minimumDistance) {
+                             boolean staffBottom, boolean automatic, Double minimumDistance, boolean scoreRelative) {
+    public LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
+                          boolean staffBottom, boolean automatic, Double minimumDistance) {
+        this(measureX, staffY, x, y, align, vertical, staffBottom, automatic, minimumDistance, false);
+    }
     public LabelPlacement(Double measureX, Double staffY, double x, double y, Scene.Align align, Vertical vertical,
                           boolean staffBottom, boolean automatic) {
         this(measureX, staffY, x, y, align, vertical, staffBottom, automatic, null);
@@ -30,6 +34,21 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
     }
 
     double minimumDistance(double fallback) { return minimumDistance == null ? fallback : minimumDistance; }
+
+    LabelPlacement withScoreCoordinates() {
+        return scoreRelative ? this : new LabelPlacement(measureX, staffY, x, y, align, vertical,
+                staffBottom, automatic, minimumDistance, true);
+    }
+
+    LabelPlacement toStaffCoordinates(double staffScale, boolean scaleClearance) {
+        if (staffScale == 1 && !scoreRelative) return this;
+        Double measure = measureX == null ? null : measureX / staffScale;
+        Double staff = staffY == null ? null : staffY / staffScale;
+        Double minimum = minimumDistance;
+        if (scaleClearance && minimum != null) minimum /= staffScale;
+        return new LabelPlacement(measure, staff, x / staffScale, y / staffScale, align, vertical,
+                staffBottom, automatic, minimum);
+    }
 
     static LabelPlacement musicXml(Element element) {
         Double measure = tenths(element, "default-x"), staff = tenths(element, "default-y");
@@ -109,9 +128,9 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         Element offset = children(item, "offset").stream().findFirst().orElse(null);
         if (offset == null && style != null)
             offset = children(style, prefix + (below ? "PosBelow" : "PosAbove")).stream().findFirst().orElse(null);
-        boolean system = prefix.equals("systemText");
+        boolean system = prefix.equals("systemText"), tempo = prefix.equals("tempo");
         double x = offset == null ? 0 : coordinate(offset, "x");
-        double y = offset == null ? (below ? (system ? 3.5 : 2.5) : (system ? -2 : -1))
+        double y = offset == null ? (below ? (system ? 3.5 : tempo ? 3 : 2.5) : (system || tempo ? -2 : -1))
                 : coordinate(offset, "y");
         double minimum = Math.max(0, decimal(item, "minDistance", style == null ? .5
                 : decimal(style, prefix + "MinDistance", .5)));

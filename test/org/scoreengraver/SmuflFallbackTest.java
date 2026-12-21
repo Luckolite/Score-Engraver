@@ -40,7 +40,8 @@ final class SmuflFallbackTest {
                 "legacy explicit spacer retains one metronome dot spacing");
         String svg = Svg.render(scene, new byte[0]);
         check(svg.contains("class='Symbol'"), "standalone semantic symbol group");
-        check(svg.contains("font:" + Metronome.SIZE + "px music'>&#59730;"), "inline literal music glyph is rendered in the music font");
+        check(svg.contains("font:1.616px music' baseline-shift='0.808'>&#59730;"),
+                "native musical text glyph uses its text optical scale and fallback baseline");
     }
 
     private static void musicXmlLiteralSymbols() throws Exception {

@@ -5,7 +5,7 @@ import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.InstrumentDirection.Symbol;
 
 /** A single music glyph printed as an authored native text annotation. */
-record NativeTextSymbol(Symbol metrics, double scale, double baselineShift, SymbolRole role, int color) {
+record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
     static int singleCode(StyledText text) {
         String value = text.value().strip();
         if (value.length() != 1) return -1;
@@ -26,36 +26,117 @@ record NativeTextSymbol(Symbol metrics, double scale, double baselineShift, Symb
         if (role == null) return null;
         int code = singleCode(d.content());
         if (code < 0) return null;
+        var geometry = inline(code, d.mark() == Mark.PLAY_TECHNIQUE, d.content().musicScale());
+        int color = d.content().runs().size() == 1 ? d.content().runs().get(0).style().argb() : d.style().argb();
+        return new NativeTextSymbol(geometry, role, color);
+    }
+
+    record Inline(Symbol metrics, double scale, double verticalScale, double baselineShift, double advance) {
+        double fontSize() { return 4 * verticalScale; }
+        double aspect() { return scale / verticalScale; }
+        double width() { return metrics.width() * scale; }
+        double rise() { return (metrics.height() - metrics.descent()) * verticalScale - baselineShift; }
+        double drop() { return metrics.descent() * verticalScale + baselineShift; }
+    }
+
+    static Inline inline(int code, boolean playTechnique) { return inline(code, playTechnique, 1); }
+
+    static Inline inline(int code, boolean playTechnique, double factor) {
+        if (code < 0xe000 || code > 0xf8ff) return null;
         var metrics = SmuflGlyphs.find(code);
         if (metrics == null) metrics = InstrumentDirection.glyph(code);
+        if (metrics == null) return null;
         String name = SmuflGlyphs.name(code);
-        double scale = nativeScale(name, code, d.mark());
-        int color = d.content().runs().size() == 1 ? d.content().runs().get(0).style().argb() : d.style().argb();
-        return new NativeTextSymbol(metrics, scale, baselineShift(name, scale, d.mark()), role, color);
+        Mark mark = playTechnique ? Mark.PLAY_TECHNIQUE : Mark.WORDS;
+        double scale = nativeScale(name, code, mark);
+        var optical = playTechnique ? null : aspect(name);
+        double x = optical == null ? scale : optical.horizontal();
+        double y = optical == null ? scale : optical.vertical();
+        double advance = optical == null ? metrics.width() : optical.advance();
+        return new Inline(metrics, x * factor, y * factor, baselineShift(name, scale, mark) * factor,
+                advance * x * factor);
+    }
+
+    /** Optical dimensions measured in text role against printed controls; advance is Bravura's font metric. */
+    private record Aspect(double horizontal, double vertical, double advance) {}
+    private static Aspect aspect(String name) {
+        if (name == null) return null;
+        return switch (name) {
+            case "dynamicPiano" -> new Aspect(.870, .981, 1.460);
+            case "dynamicForte" -> new Aspect(.901, .995, 1.456);
+            case "dynamicMezzo" -> new Aspect(.782, .852, 1.748);
+            case "dynamicRinforzando" -> new Aspect(.775, .881, 1.108);
+            case "dynamicSforzando" -> new Aspect(.869, .903, .916);
+            case "dynamicZ" -> new Aspect(.984, .894, .976);
+            case "dynamicPP" -> new Aspect(.861, .982, 2.908);
+            case "dynamicFF" -> new Aspect(.932, .995, 2.436);
+            case "dynamicMF" -> new Aspect(.820, .995, 3.188);
+            case "dynamicMP" -> new Aspect(.798, .981, 3.304);
+            case "dynamicForzando" -> new Aspect(.887, .995, 1.988);
+            case "dynamicFortePiano" -> new Aspect(.914, .995, 2.476);
+            case "keyboardPedalPed" -> new Aspect(.630, .647, 4.076);
+            case "keyboardPedalP" -> new Aspect(.591, .647, 1.972);
+            case "keyboardPedalE" -> new Aspect(.586, .662, .848);
+            case "keyboardPedalD" -> new Aspect(.574, .618, .988);
+            case "keyboardPedalDot" -> new Aspect(.634, .710, .344);
+            case "noteheadDiamondBlack" -> new Aspect(.412, .358, .980);
+            case "accidentalDoubleSharp" -> new Aspect(.450, .441, 1);
+            case "accidentalDoubleFlat" -> new Aspect(.365, .415, 1.652);
+            case "accidentalFlat" -> new Aspect(.364, .414, .904);
+            case "metNoteWhole" -> new Aspect(.314, .381, 1.836);
+            case "metNoteHalfUp" -> new Aspect(.378, .378, 1.364);
+            case "metNoteQuarterUp" -> new Aspect(.389, .379, 1.328);
+            case "metNote8thUp" -> new Aspect(.403, .389, 2.136);
+            case "metNote16thUp" -> new Aspect(.412, .395, 2.088);
+            case "metNote32ndUp" -> new Aspect(.400, .374, 2.152);
+            default -> null;
+        };
     }
 
     private static double nativeScale(String name, int code, Mark mark) {
         if (mark == Mark.PLAY_TECHNIQUE) return 1;
-        if (code == 0xe650) return .64;
-        if (name != null && name.startsWith("figbass")) return .934;
-        if ("keyboardPedalP".equals(name)) return .619;
-        if ("keyboardPedalUp".equals(name)) return .531;
-        return name != null && (name.startsWith("pict") || name.startsWith("accdn")) ? .505 : .404;
+        if (name == null) return code == 0xe650 ? .64 : .404;
+        if (name.startsWith("figbass")) return .934;
+        if (name.startsWith("pict") || name.startsWith("accdn")) return .505;
+        return switch (name) {
+            case "noteheadBlack", "noteheadHalf" -> .451;
+            case "noteheadWhole", "noteheadDoubleWhole" -> .44;
+            case "ornamentTrill", "ornamentTurn", "ornamentMordent" -> .733;
+            case "keyboardPedalUp" -> .531;
+            case "keyboardPedalHalf" -> .656;
+            case "dynamicCrescendoHairpin", "dynamicDiminuendoHairpin", "dynamicHairpinParenthesisLeft",
+                    "dynamicHairpinParenthesisRight", "dynamicHairpinBracketLeft", "dynamicHairpinBracketRight" -> .833;
+            case "metAugmentationDot" -> .515;
+            default -> .404;
+        };
     }
 
     private static double baselineShift(String name, double scale, Mark mark) {
         if (mark == Mark.PLAY_TECHNIQUE || name == null) return 0;
         // Specialty glyphs use the musical text fallback's baseline, two glyph spaces higher.
+        if (name.startsWith("fClef")) return -3 * scale;
+        if (name.equals("metNoteWhole")) return -.076;
+        if (name.equals("metNoteQuarterUp") || name.equals("metNoteHalfUp") || name.equals("metNote8thUp")
+                || name.equals("metNote16thUp") || name.equals("metNote32ndUp")) return -.1;
+        if (name.equals("metNote64thUp") || name.equals("metNote128thUp") || name.equals("metNote1024thUp")) return -.242;
+        if (name.equals("metAugmentationDot")) return -.093;
+        if (name.startsWith("notehead")) return switch (name) {
+            case "noteheadBlack", "noteheadHalf", "noteheadWhole", "noteheadDoubleWhole" -> 0;
+            default -> -2 * scale;
+        };
         return name.startsWith("chant") || name.startsWith("mensural") || name.startsWith("kievan")
-                || name.startsWith("accSagittal") || name.startsWith("noteheadCircled") ? -2 * scale : 0;
+                || name.startsWith("accSagittal") || name.startsWith("accidental") || name.startsWith("rest")
+                || name.startsWith("artic") || name.startsWith("fermata") || name.startsWith("cClef") ? -2 * scale : 0;
     }
 
-    double width() { return metrics.width() * scale; }
-    double rise() { return (metrics.height() - metrics.descent()) * scale - baselineShift; }
-    double drop() { return metrics.descent() * scale + baselineShift; }
+    double width() { return optical.width(); }
+    double rise() { return optical.rise(); }
+    double drop() { return optical.drop(); }
 
     SymbolMark mark(double left, double y) {
-        var glyph = new Glyph(metrics.code(), left - metrics.left() * scale, y + baselineShift, scale, color);
+        var metrics = optical.metrics();
+        var glyph = new Glyph(metrics.code(), left - metrics.left() * optical.scale(), y + optical.baselineShift(),
+                optical.scale(), false, optical.verticalScale(), color);
         return SmuflGlyphs.mark(glyph, metrics, role);
     }
 }

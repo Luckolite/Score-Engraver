@@ -72,6 +72,7 @@ final class HorizontalClipTest {
         var curve = curve();
         var source = new Scene(20, 12, List.of(curve), List.of());
         var scene = new Scene(20, 12, List.of(new Clipped(curve, WINDOWS),
+                new Clipped(curve, WINDOWS), new Scaled(3, 3, .5, List.of(new Clipped(curve, WINDOWS))),
                 new Line(0, 10, 20, 10, .1)), List.of());
         String raw = Svg.render(source, new byte[0]), clipped = Svg.render(scene, new byte[0]);
         int at = raw.indexOf("<path class='SLUR'"), end = raw.indexOf("/>", at);
@@ -79,7 +80,10 @@ final class HorizontalClipTest {
         check(clipped.contains("<clipPath id='clip-x-1' clipPathUnits='userSpaceOnUse'>")
                 && clipped.contains("<rect x='1.0' y='0.0' width='2.0' height='12.0'/>")
                 && clipped.contains("<rect x='7.0' y='0.0' width='2.0' height='12.0'/>")
-                && clipped.split("clip-path=", -1).length == 2, "one SVG clip path contains both visible rectangles");
+                && clipped.split(java.util.regex.Pattern.quote("clip-path='url(#clip-x-1)'"), -1).length == 3
+                && clipped.split("<clipPath ", -1).length == 3
+                && clipped.contains("<clipPath id='clip-x-2'"),
+                "identical clip rectangles share one SVG definition; scaled viewports use distinct definitions");
     }
 
     private static void tabRules() {

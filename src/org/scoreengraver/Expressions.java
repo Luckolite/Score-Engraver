@@ -234,6 +234,7 @@ final class Expressions {
                   double widthLimit, double tempoRight, double headerPadding, boolean lyricSkyline,
                   double nativeChordLeft, double nativeChordRight, boolean measuredHeader) {
         List<Range> ranges = new ArrayList<>();
+        double tempoClearanceTop = top - headerPadding, tempoClearanceBottom = top + height + headerPadding;
         boolean opticalHeads = items.stream().anyMatch(item -> (item.direction.mark() == DYNAMIC
                 || item.direction.mark() == INSTRUMENT_CHANGE || item.direction.mark() == REHEARSAL)
                 && item.direction.placement().minimumDistance() != null);
@@ -539,7 +540,8 @@ final class Expressions {
                     double textRight = d.mark() == INSTRUMENT_CHANGE ? Math.max(right, tempoRight) : right;
                     double frameInset = framed && d.mark() == INSTRUMENT_CHANGE
                             ? (frame.width() - TextFrame.proportionalWidth(d.content(), d.style())) / 2 : 0;
-                    double naturalLeft = item.x - .5 - frameInset;
+                    boolean nativeMusic = d.content().hasNativeMusic();
+                    double naturalLeft = item.x - (nativeMusic && d.mark() != TEMPO ? 0 : .5) - frameInset;
                     double requested = d.placement().left(naturalLeft, beat, item.measureStart, width, fallback);
                     double available = textRight - Math.max(left - 1, requested);
                     var rows = framed || lines.size() != 1 ? List.<StyledText>of()
@@ -602,8 +604,8 @@ final class Expressions {
                     }
                     if (d.mark() == HARMONY && d.harmonyStructure().baselines() != HarmonyStructure.Baselines.INDEPENDENT)
                         edge = d.below() ? Math.max(edge, harmonyBottom) : Math.min(edge, harmonyTop);
-                    double beatHeight = Metronome.ascent(d.value());
-                    double depth = InstrumentDirection.descent(d.value());
+                    double beatHeight = nativeMusic ? 0 : Metronome.ascent(d.value());
+                    double depth = nativeMusic ? 0 : InstrumentDirection.descent(d.value());
                     double leading = Math.max(Math.max(2.35, 1.25 * size), beatHeight + Math.max(.7, depth));
                     double span = (lines.size() - 1) * leading;
                     double chordScale = d.mark() == HARMONY ? HarmonyFonts.scale(d.style()) : 1;
@@ -615,9 +617,22 @@ final class Expressions {
                     double padding = DegreeStack.padding(d.stacks()) * chordScale;
                     double rise = padding + Math.max(ascent, beatHeight);
                     double drop = padding + span + Math.max(.65, Math.max(depth, .25 * size));
-                    boolean opticalText = (isStaffWords(d.mark()) || d.mark() == SYSTEM_TEXT)
+                    boolean nativeTempo = d.mark() == TEMPO && d.placement().minimumDistance() != null;
+                    boolean opticalText = (isStaffWords(d.mark()) || d.mark() == SYSTEM_TEXT || d.mark() == TEMPO || nativeMusic)
                             && d.placement().minimumDistance() != null;
+                    if (nativeTempo && d.placement().automatic()) {
+                        // Retain the established system clearance for tempo instructions independently of their
+                        // precise optical ink, so a change of music-text font does not pull a heading upward.
+                        double priorRise = Math.max(2.75, Metronome.ascent(d.value()));
+                        double priorDepth = InstrumentDirection.descent(d.value());
+                        if (d.below()) tempoClearanceBottom = Math.max(tempoClearanceBottom, edge
+                                + Math.max(2.05, priorRise + .4) + Math.max(.65, priorDepth));
+                        else tempoClearanceTop = Math.min(tempoClearanceTop, edge
+                                - Math.max(1, priorDepth + .35) - priorRise);
+                    }
                     if (opticalText) {
+                        if (nativeMusic)
+                            edge = d.below() ? Math.max(edge, top + height + .055) : Math.min(edge, top - .055);
                         rise = drop = 0;
                         for (int i = 0; i < lines.size(); i++) {
                             var bounds = d.mark() == INSTRUMENT_CHANGE
@@ -695,7 +710,7 @@ final class Expressions {
         if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
         items.clear();
         measureNumbers.clear();
-        double min = top - headerPadding, max = top + height + headerPadding;
+        double min = tempoClearanceTop, max = tempoClearanceBottom;
         Skyline lyrics = lyricSkyline ? new Skyline(widthLimit, top, top + height, .055, measuredHeader) : skyline;
         for (Range r : ranges) {
             if (lyrics != skyline) lyrics.include(r);
@@ -770,11 +785,13 @@ final class Expressions {
     private static double width(Direction d, StyledText line) {
         if (!line.runs().isEmpty()) {
             java.util.function.ToDoubleFunction<String> metrics = switch (d.mark()) {
+                case TEMPO -> d.placement().minimumDistance() == null ? TextMetrics::ems : TextMetrics::instrumentEms;
                 case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
                 default -> TextMetrics::ems;
             };
             double width = line.width(textSize(d), metrics);
-            for (var run : line.runs()) width += InstrumentDirection.extraWidth(run.text(), run.style().size());
+            if (!line.hasNativeMusic())
+                for (var run : line.runs()) width += InstrumentDirection.extraWidth(run.text(), run.style().size());
             return width;
         }
         int length = line.value().length();
@@ -782,7 +799,8 @@ final class Expressions {
             case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style(), d.harmonyStructure());
             case TEMPO -> 1.1 * length;
             case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
-                    line.width(textSize(d), TextMetrics::instrumentEms) + InstrumentDirection.extraWidth(line.value(), textSize(d));
+                    line.width(textSize(d), TextMetrics::instrumentEms)
+                            + (line.hasNativeMusic() ? 0 : InstrumentDirection.extraWidth(line.value(), textSize(d)));
             default -> .86 * length;
         };
     }

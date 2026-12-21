@@ -158,14 +158,19 @@ final class OutlineDrawing extends Drawing {
             PdfDrawing.assignFamilies(attributed, start, run);
             start += run.text().length();
         }
-        textRuns(content.value(), attributed, x, y, align);
+        if (content.hasNativeMusic())
+            addTextLayout(PdfDrawing.nativeLayout(content, attributed, music, CONTEXT, EM), x, y, align);
+        else textRuns(content.value(), attributed, x, y, align);
     }
 
     private void textRuns(String value, AttributedString attributed, double x, double y, Align align) {
         var runs = Metronome.MUSIC.matcher(value);
         while (runs.find())
             attributed.addAttribute(TextAttribute.FONT, music.deriveFont((float) (EM * Metronome.SIZE)), runs.start(), runs.end());
-        var layout = new TextLayout(attributed.getIterator(), CONTEXT);
+        addTextLayout(new TextLayout(attributed.getIterator(), CONTEXT), x, y, align);
+    }
+
+    private void addTextLayout(TextLayout layout, double x, double y, Align align) {
         var move = AffineTransform.getTranslateInstance(x - offset(align, layout.getAdvance() / EM), y);
         move.scale(1.0 / EM, 1.0 / EM);
         add(layout.getOutline(move));

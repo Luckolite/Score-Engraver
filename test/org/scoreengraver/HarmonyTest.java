@@ -41,6 +41,26 @@ public final class HarmonyTest {
         return value.length() == 1 && value.charAt(0) >= 0xe870 && value.charAt(0) <= 0xe874;
     }
 
+    private static void nativeLegacyLiteralText() throws Exception {
+        String template = """
+                <museScore version="%s"><Score><Staff><Measure><voice>
+                <Harmony>%s</Harmony><Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        record Control(String version, String body, String expected) {}
+        for (var control : List.of(new Control("3.6", "<text>N.C.</text>", "N.C."),
+                new Control("4.50", "<text>N.C.</text>", "N.C."),
+                new Control("4.50", "<root>14</root><text>7</text>", "C"),
+                new Control("4.50", "<name>Am</name><text>N.C.</text>", "Am"),
+                new Control("4.70", "<harmonyInfo><name>N.C.</name></harmonyInfo>", "N.C."),
+                new Control("4.70", "<harmonyInfo><root>14</root><text>7</text></harmonyInfo>", "C"))) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(template.formatted(control.version(), control.body())
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            String value = score.staves().get(0).get(0).directions().get(0).value();
+            if (!control.expected().equals(value)) throw new AssertionError("Native chord literal fallback: " + value);
+        }
+    }
+
     private static void nativeHarmonyClearance() throws Exception {
         String xml = """
                 <museScore version="4.70"><Score><Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile>
@@ -73,6 +93,49 @@ public final class HarmonyTest {
         var manualScene = Layout.engrave(manual, 100);
         if (Math.abs(chordLabel(manualScene).y() - manualScene.anchors().get(0).top() + 1) > .001)
             throw new AssertionError("Manual chord position remains independent of automatic clearance");
+    }
+
+    private static void nativeScoreOffsets() throws Exception {
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>%s</Style>
+                <Part><Staff id="1"><StaffType group="pitched"><mag>%s</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice>%s
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String chord = "<Harmony>%s<harmonyInfo><root>14</root><name>7</name></harmonyInfo></Harmony>";
+        for (double staff : new double[]{.5, .7, 1, 1.3}) {
+            for (double[] offset : new double[][]{{2, -4}, {2, 0}, {0, -4}}) {
+                String point = offset[0] == 0 ? "<offset y='-4'/>"
+                        : offset[1] == 0 ? "<offset x='2'/>" : "<offset x='2' y='-4'/>";
+                var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted("", staff, chord.formatted(
+                        "<autoplace>0</autoplace>" + point)).getBytes(StandardCharsets.UTF_8))), null);
+                var source = score.staves().get(0).get(0).directions().get(0);
+                var local = HarmonySizing.atStaff(source, staff, score.paper().spaceMm()).placement();
+                if (!source.placement().scoreRelative() || local.scoreRelative()
+                        || Math.abs(local.x() * staff - offset[0]) > .001
+                        || Math.abs(local.staffY() * staff - offset[1]) > .001
+                        || Math.abs(local.minimumDistance() - source.placement().minimumDistance()) > .001)
+                    throw new AssertionError("Native authored chord offsets use score units without scaling local clearance");
+            }
+            var styled = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(
+                    "<chordSymbolAPosAbove x='2' y='-4'/>", staff, chord.formatted("")).getBytes(StandardCharsets.UTF_8))), null);
+            var direction = styled.staves().get(0).get(0).directions().get(0);
+            if (direction.placement().scoreRelative() || HarmonySizing.atStaff(direction, staff, styled.paper().spaceMm()).placement().x() != 2)
+                throw new AssertionError("Native chord score-style defaults follow local staff spaces");
+            String board = "<FretDiagram><placement>below</placement><offset x='2' y='4'/>" + chord.formatted("")
+                    + "<fretDiagram><string no='3'><dot fret='2'>normal</dot></string></fretDiagram></FretDiagram>";
+            var split = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted("", staff, board)
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var scene = Layout.pages(split, split.paper()).get(0).scene();
+            var label = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
+            var diagram = Scene.leaves(scene.ink()).filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast)
+                    .findFirst().orElseThrow();
+            double width = HarmonyLayout.width(label.value(), label.stacks(), label.style(), label.harmonyStructure());
+            if (Math.abs(label.x() + width / 2 - diagram.x()) > .001)
+                throw new AssertionError("Separate chord legend follows native fretboard's score-space horizontal offset");
+        }
     }
 
     private static void nativeManualHarmony() throws Exception {
@@ -340,14 +403,154 @@ public final class HarmonyTest {
                 .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
     }
 
+    private static void nativeFixedHarmonyFonts() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Style><Spatium>%s</Spatium>
+                <chordSymbolAFontSpatiumDependent>%d</chordSymbolAFontSpatiumDependent>
+                <chordSymbolAFontSize>10</chordSymbolAFontSize></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><mag>%s</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice><Harmony>%s<harmonyInfo><root>14</root><name>7</name></harmonyInfo></Harmony>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var normal = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(1.75, 1, 1, "")
+                .getBytes(StandardCharsets.UTF_8))), null);
+        double width = physicalHarmonyWidth(normal, normal.paper());
+        for (double[] control : new double[][]{{1.2, 1}, {1.75, .7}, {1.75, 1}, {2.2, .7}, {2.2, 1}}) {
+            for (int dependent : List.of(0, 1)) {
+                var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(control[0], dependent, control[1], "")
+                        .getBytes(StandardCharsets.UTF_8))), null);
+                var source = score.staves().get(0).get(0).directions().get(0);
+                if (source.harmonyStructure().fixedFont() != (dependent == 0))
+                    throw new AssertionError("Native harmony physical font preference is preserved");
+                double scale = score.systemLayout().staffSize(0, 0);
+                if (Math.abs(scale - control[1]) > .001) throw new AssertionError("Staff magnification control: " + scale);
+                double expected = dependent == 0 ? width : width * scale * score.paper().spaceMm() / normal.paper().spaceMm();
+                double actual = physicalHarmonyWidth(score, score.paper());
+                if (Math.abs(actual - expected) > .001)
+                    throw new AssertionError("Native chord physical width: " + actual + " vs " + expected);
+                if (dependent == 0 && Math.abs(physicalHarmonyWidth(score, score.paper().withStaffHeightMm(8)) - width) > .001)
+                    throw new AssertionError("Native chord physical font stays fixed on reflowed paper");
+                if (!source.style().equals(score.staves().get(0).get(0).directions().get(0).style()))
+                    throw new AssertionError("Layout cannot change the source harmony size");
+            }
+        }
+        var local = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(2.2, 1, .7,
+                "<fontSpatiumDependent>0</fontSpatiumDependent>").getBytes(StandardCharsets.UTF_8))), null);
+        double localExpected = width * local.systemLayout().staffSize(0, 0) * local.paper().spaceMm() / normal.paper().spaceMm();
+        if (Math.abs(physicalHarmonyWidth(local, local.paper()) - localExpected) > .001)
+            throw new AssertionError("Native chord font dependence ignores unsupported local spelling");
+        for (int dependent : List.of(0, 1)) {
+            for (int localFlag : List.of(0, 1)) {
+                var scoped = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(2.2, dependent, .7,
+                        "<sizeIsSpatiumDependent>" + localFlag + "</sizeIsSpatiumDependent>").getBytes(StandardCharsets.UTF_8))), null);
+                if (Math.abs(physicalHarmonyWidth(scoped, scoped.paper()) - (localFlag == 0 ? width : localExpected)) > .001)
+                    throw new AssertionError("Native local chord font dependence overrides score style");
+            }
+        }
+        record FixedChart(String prefix, String type, String value) {}
+        for (var chart : List.of(new FixedChart("chordSymbolB", "<style>Chord Symbol (Alternate)</style>", "<root>14</root><name>7</name>"),
+                new FixedChart("romanNumeral", "<harmonyType>1</harmonyType>", "<name>V65</name>"),
+                new FixedChart("nashvilleNumber", "<harmonyType>2</harmonyType>", "<name>1m7</name>"),
+                new FixedChart("nashvilleNumber", "<harmonyType>2</harmonyType>", "<root>14</root><name>m7</name><bass>15</bass>"))) {
+            String chartSource = xml.replace("chordSymbolAFontSpatiumDependent", chart.prefix() + "FontSpatiumDependent")
+                    .replace("<root>14</root><name>7</name>", chart.value());
+            var baseline = MuseScore.read(Xml.parse(new ByteArrayInputStream(chartSource.formatted(1.75, 0, 1, chart.type())
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            double chartWidth = physicalHarmonyWidth(baseline, baseline.paper());
+            for (int dependent : List.of(0, 1)) {
+                var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(chartSource.formatted(2.2, dependent, .7, chart.type())
+                        .getBytes(StandardCharsets.UTF_8))), null);
+                double ratio = dependent == 0 ? 1 : score.systemLayout().staffSize(0, 0) * score.paper().spaceMm() / baseline.paper().spaceMm();
+                double actual = physicalHarmonyWidth(score, score.paper());
+                if (Math.abs(actual - chartWidth * ratio) > .001)
+                    throw new AssertionError(chart.prefix() + " physical width: " + actual + " vs " + chartWidth * ratio);
+            }
+        }
+        record ComplexChord(String style, String info) {}
+        for (var variant : List.of(
+                new ComplexChord("", "<root>14</root><name>m7</name><bass>15</bass>"),
+                new ComplexChord("<chordBassNoteScale>.6</chordBassNoteScale><chordBassNoteStagger>1</chordBassNoteStagger>",
+                        "<root>14</root><name>m7</name><bass>15</bass>"),
+                new ComplexChord("<verticallyStackModifiers>1</verticallyStackModifiers>", "<root>14</root><name>maj7#11b13</name>"),
+                new ComplexChord("<chordDescriptionFile>chords_jazz.xml</chordDescriptionFile><chordExtensionMag>.7</chordExtensionMag>"
+                        + "<chordExtensionAdjust>.3</chordExtensionAdjust><chordModifierMag>.8</chordModifierMag><chordModifierAdjust>.2</chordModifierAdjust>",
+                        "<root>14</root><name>maj7#11b13</name>"),
+                new ComplexChord("", "<root>14</root><name>7</name></harmonyInfo><harmonyInfo><root>15</root><name>m</name>"))) {
+            String source = xml.replace("</Style>", variant.style() + "</Style>").replace("<root>14</root><name>7</name>", variant.info());
+            var regular = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(1.75, 0, 1, "")
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var compact = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(2.2, 0, .7, "")
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            double regularWidth = physicalHarmonyWidth(regular, regular.paper());
+            double compactWidth = physicalHarmonyWidth(compact, compact.paper());
+            if (Math.abs(compactWidth - regularWidth) > .001)
+                throw new AssertionError("Fixed native composite chord size follows its text runs: " + variant + " " + regularWidth + " vs " + compactWidth);
+        }
+        var diagramSource = xml.replace("<Harmony>", "<FretDiagram><Harmony>").replace("</Harmony>",
+                "</Harmony><fretDiagram><string no='5'><marker>circle</marker></string></fretDiagram></FretDiagram>");
+        double diagramWidth = 0;
+        for (double[] control : new double[][]{{1.75, 1}, {2.2, .7}}) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(diagramSource.formatted(control[0], 0, control[1], "")
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var diagram = Scene.leaves(scene.ink()).filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast)
+                    .findFirst().orElseThrow();
+            var legend = diagram.frame().legend();
+            double physicalWidth = HarmonyLayout.width(diagram.name(), diagram.stacks(), legend.chordStyle(), legend.structure())
+                    * scene.anchors().get(0).staffScale() * score.paper().spaceMm();
+            if (diagramWidth == 0) diagramWidth = physicalWidth;
+            if (!legend.structure().fixedFont() || Math.abs(physicalWidth - diagramWidth) > .001)
+                throw new AssertionError("Nested fretboard chord legend follows fixed physical font size");
+        }
+    }
+
+    private static void nativeFixedHarmonySpacing() throws Exception {
+        String body = """
+                <Harmony><harmonyInfo><root>14</root><name>maj7#11b13</name></harmonyInfo></Harmony>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                """;
+        String xml = """
+                <museScore version="4.70"><Score><Style><Spatium>1.75</Spatium><lastSystemFillLimit>1</lastSystemFillLimit>
+                <chordSymbolAFontSpatiumDependent>%d</chordSymbolAFontSpatiumDependent></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><mag>%s</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice>%s</voice></Measure></Staff></Score></museScore>
+                """;
+        for (double mag : List.of(.5, 1.0, 1.3)) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(0, mag, body.repeat(4))
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(l -> l.mark() == HARMONY).sorted(java.util.Comparator.comparingDouble(Scene.Label::x)).toList();
+            if (labels.size() != 4 || scene.anchors().size() != 4) throw new AssertionError("Fixed native Harmony spacing control");
+            double width = HarmonyLayout.width(labels.get(0).value(), labels.get(0).stacks(), labels.get(0).style(),
+                    labels.get(0).harmonyStructure());
+            for (int i = 1; i < labels.size(); i++)
+                if (labels.get(i).x() - labels.get(i - 1).x() < width - .01)
+                    throw new AssertionError("Fixed native harmony text is reserved on both small and large staves");
+        }
+    }
+
+    private static double physicalHarmonyWidth(Score score, Paper paper) {
+        var scene = Layout.pages(score, paper).get(0).scene();
+        var label = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).findFirst().orElseThrow();
+        return HarmonyLayout.width(label.value(), label.stacks(), label.style(), label.harmonyStructure())
+                * scene.anchors().get(0).staffScale() * paper.spaceMm();
+    }
+
     public static void main(String[] args) throws Exception {
         authoredHarmonyPositions();
         nativeHarmonyVerticalAlignment();
+        nativeScoreOffsets();
+        nativeFixedHarmonyFonts();
+        nativeFixedHarmonySpacing();
         nativeManualHarmony();
         nativeHarmonyClearance();
         alternateHarmonyStyles();
         simultaneousNativeHarmonyRows();
         nativeLegacyChordDefaults();
+        nativeLegacyLiteralText();
         String c = "<root><root-step>C</root-step></root>";
         String sharp = "<root><root-step>C</root-step><root-alter>1</root-alter></root>";
         var split = check("C♯m7/G♭", sharp + """
@@ -441,6 +644,7 @@ public final class HarmonyTest {
         nativeRomanAliases();
         nativeRomanCompactGeometry();
         nativeChartNamedWidths();
+        nativeLetterNamedWidths();
         ChordSpellingTest.run();
         alteredDegrees();
         microtonalHarmony();
@@ -752,8 +956,8 @@ public final class HarmonyTest {
         String longChord = "Cmaj7♯11♭13";
         var authoredFace = style.withFamilies(List.of("Georgia"));
         double custom = HarmonyLayout.width(longChord, List.of(), authoredFace, HarmonyStructure.nativeTypography(longChord, typography));
-        if (Math.abs(custom - 15.05) > .001)
-            throw new AssertionError("Authored non-default serif faces retain their separate advance profile");
+        if (custom < 11.211 || custom > 14.211)
+            throw new AssertionError("Authored non-default serif faces use measured named advances");
     }
 
     private static void nativePolychords() throws Exception {
@@ -1712,6 +1916,36 @@ public final class HarmonyTest {
             double width = HarmonyLayout.metrics(control.value, List.of(), style, structure).width();
             if (width < control.measuredInk || width > control.measuredInk + control.allowance)
                 throw new AssertionError("Native chart font needs measured proportional clearance: " + control.family + " " + control.value);
+        }
+    }
+
+    private static void nativeLetterNamedWidths() throws Exception {
+        record Control(String family, String value, double measuredInk, double allowance) {}
+        for (var control : List.of(new Control("Arial", "C7", 2.447, .50),
+                new Control("Arial", "Dmaj7/F♯", 8.411, 1.80),
+                new Control("Courier New", "C7", 2.094, .75),
+                new Control("Courier New", "Dmaj7/F♯", 9.204, 1.70),
+                new Control("Georgia", "C7", 2.282, .65),
+                new Control("Georgia", "E6/9", 4.418, .70),
+                new Control("Times New Roman", "C7", 2.238, .60),
+                new Control("Times New Roman", "Dmaj7/F♯", 8.070, 1.90),
+                new Control("Edwin", "C7", 2.451, .20))) {
+            var style = HarmonyFonts.BASE.withFamilies(List.of(control.family()));
+            var structure = HarmonyStructure.nativeTypography(control.value(), HarmonyStructure.Typography.NATIVE_STANDARD);
+            double width = HarmonyLayout.metrics(control.value(), List.of(), style, structure).width();
+            if (width < control.measuredInk() || width > control.measuredInk() + control.allowance())
+                throw new AssertionError("Native letter chord font needs measured proportional spacing: " + control.family() + " " + control.value());
+        }
+        String xml = """
+                <museScore version="4.70"><Score><Style><chordSymbolAFontFace>%s</chordSymbolAFontFace></Style>
+                <Staff><Measure><voice><Harmony><harmonyInfo><root>14</root><name>7</name></harmonyInfo></Harmony>
+                <Rest><durationType>whole</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        for (String family : List.of("Arial", "Courier New")) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(family).getBytes(StandardCharsets.UTF_8))), null);
+            var svg = Svg.render(Layout.engrave(score, 100), new byte[0]);
+            if (!svg.contains(family) || !svg.contains(family.equals("Arial") ? "sans-serif" : "monospace"))
+                throw new AssertionError("Native named letter chord keeps metric-compatible portable fallback");
         }
     }
 

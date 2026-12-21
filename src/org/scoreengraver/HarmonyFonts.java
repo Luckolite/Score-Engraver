@@ -1,6 +1,8 @@
 package org.scoreengraver;
 
 import org.w3c.dom.Element;
+import java.util.HashSet;
+import java.util.Set;
 import org.scoreengraver.HarmonyStructure.Typography;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Xml.*;
@@ -8,7 +10,8 @@ import static org.scoreengraver.Xml.*;
 /** Relative sizing keeps letter, numeral and number-chart defaults independent. */
 record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville, Typography typography,
                     boolean musicalParentheses, boolean stackModifiers, double stackedModifierScale, double bassScale, boolean staggerBass,
-                    HarmonyStructure.Divider divider, HarmonyStructure.JazzStyle jazzStyle) {
+                    HarmonyStructure.Divider divider, HarmonyStructure.JazzStyle jazzStyle, Set<String> fixedFonts) {
+    HarmonyFonts { fixedFonts = Set.copyOf(fixedFonts); }
     static final TextStyle BASE = TextStyle.standard(Mark.HARMONY);
     // Native number and Roman chart defaults are 12pt on the same 10pt chord scale.
     private static final TextStyle ROMAN = BASE.withSize(BASE.size() * 1.2).withFamilies(java.util.List.of("Campania", "serif"));
@@ -22,7 +25,7 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
 
     private static HarmonyFonts defaults(TextStyle chord, Typography typography) {
         return new HarmonyFonts(chord, chord.withFlags(false, true), ROMAN, NASHVILLE, typography, false, false,
-                .75, 1, false, HarmonyStructure.Divider.NATIVE, HarmonyStructure.JazzStyle.STANDARD);
+                .75, 1, false, HarmonyStructure.Divider.NATIVE, HarmonyStructure.JazzStyle.STANDARD, Set.of());
     }
 
     static HarmonyFonts forVersion(String version) {
@@ -50,12 +53,15 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
         // The native standard preset fixes stacked modifiers at three-quarter size.
         if (typography == Typography.NATIVE_STANDARD && !"custom".equals(text(style, "chordStyle"))) stackedSize = .75;
         if (!(stackedSize > .1 && stackedSize <= 2 && Double.isFinite(stackedSize))) stackedSize = .75;
+        Set<String> fixed = new HashSet<>();
+        for (String prefix : java.util.List.of("chordSymbolA", "chordSymbolB", "romanNumeral", "nashvilleNumber"))
+            if (number(style, prefix + "FontSpatiumDependent", 1) == 0) fixed.add(prefix);
         return new HarmonyFonts(read(style, "chordSymbolA", chord), read(style, "chordSymbolB", chord.withFlags(false, true)),
                 read(style, "romanNumeral", ROMAN), read(style, "nashvilleNumber", NASHVILLE), typography,
                 number(style, "harmonyParenUseSmuflSym", 0) != 0, number(style, "verticallyStackModifiers", 0) != 0, stackedSize,
                 bassScale(decimal(style, "chordBassNoteScale", 1), 1), number(style, "chordBassNoteStagger", 0) != 0,
                 HarmonyStructure.Divider.nativeStyle(decimal(style, "polychordDividerThickness", .11),
-                        decimal(style, "polychordDividerSpacing", .4)), jazzStyle(style, typography));
+                        decimal(style, "polychordDividerSpacing", .4)), jazzStyle(style, typography), fixed);
     }
 
     private static TextStyle read(Element item, String prefix, TextStyle inherited) {
@@ -115,6 +121,12 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
         return prefix(item).startsWith("chordSymbol")
                 ? new HarmonyStructure.NativeBass(bassScale(decimal(item, "harmonyBassScale", bassScale), bassScale), staggerBass)
                 : HarmonyStructure.NativeBass.STANDARD;
+    }
+
+    boolean fixedFont(Element item) {
+        var staff = StyledText.NativeScale.Scope.STAFF;
+        var physical = StyledText.NativeScale.Scope.PHYSICAL;
+        return NativeTextSizing.localScope(item, fixedFonts.contains(prefix(item)) ? physical : staff, staff) == physical;
     }
 
     TextStyle forItem(Element item) {

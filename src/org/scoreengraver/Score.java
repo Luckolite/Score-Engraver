@@ -2,7 +2,9 @@ package org.scoreengraver;
 
 import java.math.BigInteger;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 import java.util.Set;
@@ -11,7 +13,15 @@ import java.util.Set;
 public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                     List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
                     double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout,
-                    Set<Integer> mensurstriche, HorizontalStyle horizontalStyle) {
+                    Set<Integer> mensurstriche, HorizontalStyle horizontalStyle, Map<Integer, Time> forwardExtents) {
+    public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
+                 List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
+                 double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout,
+                 Set<Integer> mensurstriche, HorizontalStyle horizontalStyle) {
+        this(staves, groups, joinedBarlines, paper, form, credits, numbering, names, visibility, spacingRatio,
+                lastSystemFillLimit, systemLayout, mensurstriche, horizontalStyle, Map.of());
+    }
+
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
                  List<Credits.Entry> credits, Numbering numbering, PartNames names, StaffVisibility visibility,
                  double spacingRatio, double lastSystemFillLimit, SystemLayout systemLayout, Set<Integer> mensurstriche) {
@@ -32,7 +42,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public Score withStaffVisibility(StaffVisibility policy) {
         if (policy == visibility) return this;
         return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
-                java.util.Objects.requireNonNull(policy), spacingRatio, lastSystemFillLimit, systemLayout, mensurstriche, horizontalStyle);
+                java.util.Objects.requireNonNull(policy), spacingRatio, lastSystemFillLimit, systemLayout, mensurstriche, horizontalStyle, forwardExtents);
     }
 
     /** Override the occupied fraction below which the last system keeps natural spacing.
@@ -40,7 +50,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public Score withLastSystemFillLimit(double fraction) {
         if (fraction == lastSystemFillLimit) return this;
         return new Score(staves, groups, joinedBarlines, paper, form, credits, numbering, names,
-                visibility, spacingRatio, fraction, systemLayout, mensurstriche, horizontalStyle);
+                visibility, spacingRatio, fraction, systemLayout, mensurstriche, horizontalStyle, forwardExtents);
     }
 
     public Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joinedBarlines, Paper paper, Form form,
@@ -133,6 +143,39 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         if (staves.isEmpty() || staves.get(0).isEmpty()
                 || staves.stream().mapToInt(List::size).distinct().count() != 1)
             throw new IllegalArgumentException("Expected aligned, nonempty staves");
+        var extensions = new HashMap<Integer, Time>();
+        for (var entry : forwardExtents.entrySet()) {
+            int measure = entry.getKey();
+            Time extent = entry.getValue();
+            if (measure < 0 || measure >= staves.get(0).size() || extent.compareTo(Time.ZERO) < 0)
+                throw new IllegalArgumentException("Invalid explicit forward extent");
+            if (extent.compareTo(eventExtent(staves, measure)) > 0) extensions.put(measure, extent);
+        }
+        forwardExtents = Map.copyOf(extensions);
+    }
+
+    Time forwardExtent(int measure) { return forwardExtents.getOrDefault(measure, Time.ZERO); }
+
+    /** Actual elapsed written time, including explicit forward cursor motion and pickup measures. */
+    public Time measureDuration(int measure) {
+        Time end = eventExtent(staves, measure);
+        Time forward = forwardExtent(measure);
+        if (forward.compareTo(end) > 0) end = forward;
+        return end.equals(Time.ZERO) ? staves.get(0).get(measure).opening().meter().duration() : end;
+    }
+
+    private static Time eventExtent(List<List<Bar>> staves, int measure) {
+        Time end = Time.ZERO;
+        for (var staff : staves) {
+            Bar bar = staff.get(measure);
+            if (bar.repeat() != null && bar.opening().meter().duration().compareTo(end) > 0)
+                end = bar.opening().meter().duration();
+            for (Event event : bar.events()) {
+                Time finish = event.onset().plus(event.duration());
+                if (finish.compareTo(end) > 0) end = finish;
+            }
+        }
+        return end;
     }
 
     public record Time(long numerator, long denominator) implements Comparable<Time> {
@@ -537,6 +580,15 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             return new Direction(time, mark, content, below, appearance, eventIndex, diagram, extension, modulation, stacks,
                     wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
         }
+        Direction withTextAppearance(StyledText text, TextStyle appearance) {
+            return new Direction(time, mark, text, below, appearance, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
+        }
+        Direction withHarmonyAppearance(TextStyle appearance, HarmonyStructure structure, FretDiagram frame) {
+            if (frame != null) frame = frame.withChordStyle(appearance);
+            return new Direction(time, mark, content, below, appearance, eventIndex, frame, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, structure, systemRelation, systemSource, tremoloBar);
+        }
         Direction positioned(LabelPlacement requested) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
                     wedge, harmonyAlign, requested, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
@@ -777,7 +829,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
     public record Bar(NavigableMap<Time, Signature> signatures, Break before,
                       int tabLines, List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
-                      double stretch, Courtesy courtesy, MeasureRepeat repeat, TabStyle tabStyle, double pitchedSpacing) {
+                      double stretch, Courtesy courtesy, MeasureRepeat repeat, TabStyle tabStyle, double pitchedSpacing,
+                      NavigableMap<Time, StaffLineProfile> lineProfiles) {
+        public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
+                   List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
+                   double stretch, Courtesy courtesy, MeasureRepeat repeat, TabStyle tabStyle, double pitchedSpacing) {
+            this(signatures, before, tabLines, events, directions, tuplets, lines, stretch, courtesy, repeat, tabStyle,
+                    pitchedSpacing, Collections.emptyNavigableMap());
+        }
         public Bar(NavigableMap<Time, Signature> signatures, Break before, int tabLines,
                    List<Event> events, List<Direction> directions, List<Tuplet> tuplets, int lines,
                    double stretch, Courtesy courtesy, MeasureRepeat repeat, TabStyle tabStyle) {
@@ -814,12 +873,20 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                 throw new IllegalArgumentException("Invalid tablature string count");
             if (!signatures.containsKey(Time.ZERO)) throw new IllegalArgumentException("No initial signature");
             signatures = Collections.unmodifiableNavigableMap(new TreeMap<>(signatures));
+            if (lineProfiles.isEmpty()) lineProfiles = Collections.emptyNavigableMap();
+            else {
+                if (!lineProfiles.firstKey().equals(Time.ZERO)) throw new IllegalArgumentException("No opening staff profile");
+                var normalized = new TreeMap<Time, StaffLineProfile>();
+                lineProfiles.forEach((time, profile) -> normalized.put(time, profile.resolved(tabLines > 0)));
+                if (normalized.get(Time.ZERO).lines() != lines) throw new IllegalArgumentException("Inconsistent opening staff profile");
+                lineProfiles = Collections.unmodifiableNavigableMap(normalized);
+            }
             directions = List.copyOf(directions);
             tuplets = List.copyOf(tuplets);
             events = tabLines > 0 ? List.copyOf(events) : Accidentals.resolve(events, signatures);
         }
         Bar withDirections(List<Direction> marks) {
-            return new Bar(signatures, before, tabLines, events, marks, tuplets, lines, stretch, courtesy, repeat, tabStyle, pitchedSpacing);
+            return new Bar(signatures, before, tabLines, events, marks, tuplets, lines, stretch, courtesy, repeat, tabStyle, pitchedSpacing, lineProfiles);
         }
         public Signature at(Time time) { return signatures.floorEntry(time).getValue(); }
         public Signature opening() { return signatures.firstEntry().getValue(); }
@@ -830,6 +897,39 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         double ruleSpacing() { return tab() ? tabStyle.distance() : pitchedSpacing; }
         int pitchedHeight() { return opening().clef().percussion() ? 4 : lines - 1; }
         public double height() { return tab() ? (tabLines - 1) * ruleSpacing() : pitchedHeight() * pitchedSpacing; }
+        boolean centeredRest(Event note) {
+            return note.step() == null && note.headValue() == 1 && note.onset().equals(Time.ZERO)
+                    && note.duration().equals(opening().meter().duration());
+        }
+        Time printTime(Event note) { return centeredRest(note) ? note.duration().scaled(1, 2) : note.onset(); }
+        boolean hasLineProfiles() { return !lineProfiles.isEmpty(); }
+        boolean hasLineChanges() { return lineProfiles.size() > 1; }
+        int linesAt(Time time) { return lineProfiles.isEmpty() ? lines : lineProfiles.floorEntry(time).getValue().lines(); }
+        int tabLinesAt(Time time) { return lineProfiles.isEmpty() ? tabLines : linesAt(time); }
+        StaffRules lineRulesAt(Time time, StaffRules fallback) {
+            return lineProfiles.isEmpty() ? fallback : lineProfiles.floorEntry(time).getValue().rules();
+        }
+        private boolean percussionAt(Time time) { return lineProfiles.isEmpty() ? opening().clef().percussion() : at(time).clef().percussion(); }
+        double ruleInsetAt(Time time) {
+            int count = linesAt(time);
+            return count != 5 && !tab() && percussionAt(time) ? (5 - count) * .5 * pitchedSpacing : 0;
+        }
+        double firstLowerLedgerAt(Time time) { return ruleInsetAt(time) + linesAt(time) * ruleSpacing(); }
+        int pitchedHeightAt(Time time) { return percussionAt(time) ? 4 : linesAt(time) - 1; }
+        double heightAt(Time time) { return tab() ? (tabLinesAt(time) - 1) * ruleSpacing() : pitchedHeightAt(time) * pitchedSpacing; }
+        Time priorTime(Time end) {
+            if (lineProfiles.isEmpty()) return Time.ZERO;
+            Time profile = lineProfiles.lowerKey(end), signature = signatures.lowerKey(end);
+            if (profile == null) return signature == null ? Time.ZERO : signature;
+            return signature == null || profile.compareTo(signature) >= 0 ? profile : signature;
+        }
+        double maxHeight(Time end) {
+            double height = height();
+            if (lineProfiles.isEmpty()) return height;
+            for (Time time : lineProfiles.headMap(end, false).keySet()) height = Math.max(height, heightAt(time));
+            for (Time time : signatures.headMap(end, false).keySet()) height = Math.max(height, heightAt(time));
+            return height;
+        }
     }
 
     public enum CurveKind {
@@ -986,7 +1086,14 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     public record Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                             HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
                             boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger, Double stemTip,
-                            boolean doubleStem, double stemWidth, DotStyle dotStyle, AccidentalSpacing accidentalSpacing) {
+                            boolean doubleStem, double stemWidth, DotStyle dotStyle, AccidentalSpacing accidentalSpacing, boolean hiddenSpacing) {
+        public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
+                        HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
+                        boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger, Double stemTip,
+                        boolean doubleStem, double stemWidth, DotStyle dotStyle, AccidentalSpacing accidentalSpacing) {
+            this(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing, true);
+        }
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
                         HeadSide headSide, DotSide dotSide, double stemExtension, Integer restStep,
                         boolean stemless, Integer fixedLine, NotePrint printDot, NotePrint printLedger, Double stemTip,
@@ -1030,7 +1137,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement withPrint(NotePrint dot, NotePrint ledger) {
             if (dot == printDot && ledger == printLedger) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, dot, ledger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
+                    stemless, fixedLine, dot, ledger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing, hiddenSpacing);
+        }
+
+        Placement withHiddenSpacing(boolean reserve) {
+            return reserve == hiddenSpacing ? this : new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension,
+                    restStep, stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing, reserve);
         }
 
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
@@ -1042,7 +1154,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         Placement withRhythm(boolean hideStem, Integer line) {
             if (hideStem == stemless && java.util.Objects.equals(line, fixedLine)) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    hideStem, line, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
+                    hideStem, line, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing, hiddenSpacing);
         }
 
         public Placement(Offset chord, Offset head, Offset stem, Offset roll, List<Offset> dots,
@@ -1070,41 +1182,41 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (head == Offset.ZERO && dots.isEmpty() && headSide == HeadSide.AUTO && dotSide == DotSide.AUTO)
                 return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing, hiddenSpacing);
         }
 
         Placement withRestStep(int step) {
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, step,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, accidentalSpacing, hiddenSpacing);
         }
 
         Placement withStemTip(Double y) {
             return y == null ? this : new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension,
-                    restStep, stemless, fixedLine, printDot, printLedger, y, doubleStem, stemWidth, dotStyle, accidentalSpacing);
+                    restStep, stemless, fixedLine, printDot, printLedger, y, doubleStem, stemWidth, dotStyle, accidentalSpacing, hiddenSpacing);
         }
 
         Placement withDoubleStem(boolean doubled) {
             if (doubleStem == doubled) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubled, stemWidth, dotStyle, accidentalSpacing);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubled, stemWidth, dotStyle, accidentalSpacing, hiddenSpacing);
         }
 
         Placement withStemWidth(double width) {
             if (width == stemWidth) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, width, dotStyle, accidentalSpacing);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, width, dotStyle, accidentalSpacing, hiddenSpacing);
         }
 
         Placement withDotStyle(DotStyle style) {
             if (style.equals(dotStyle)) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, style, accidentalSpacing);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, style, accidentalSpacing, hiddenSpacing);
         }
 
         Placement withAccidentalSpacing(AccidentalSpacing style) {
             if (style.equals(accidentalSpacing)) return this;
             return new Placement(chord, head, stem, roll, dots, headSide, dotSide, stemExtension, restStep,
-                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, style);
+                    stemless, fixedLine, printDot, printLedger, stemTip, doubleStem, stemWidth, dotStyle, style, hiddenSpacing);
         }
 
         Offset dot(int index) { return index < dots.size() ? dots.get(index) : Offset.ZERO; }
@@ -1249,6 +1361,9 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
         int printedDots() { return dots > 0 && style.placement.printDot.show(visible) ? dots : 0; }
         boolean printedLedger() { return step != null && style.placement.printLedger.show(visible); }
+        boolean reservesSpacing() {
+            return visible || style.placement.hiddenSpacing() || printedDots() > 0 || printedLedger() || !style.lyrics().isEmpty();
+        }
 
         public String accidental() { return sign.display() == Accidental.Display.HIDDEN ? "" : sign.name(); }
 
@@ -1266,6 +1381,16 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
                     style.beamShape, style.colors, style.headType, style.writtenType, null, style.afterGrace);
             return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, -1, grace,
                     graceIndex, visible && !inner, beams, marks, visual);
+        }
+
+        Event withFixedLine(int line) {
+            Placement placed = style.placement.withRhythm(style.placement.stemless(), line);
+            if (placed == style.placement) return this;
+            var visual = new Style(style.mode, style.slash, style.endpoints, style.fret, style.lyrics, style.roll,
+                    style.bridge, style.head, style.unpitched, placed, style.tremolo, style.bend, style.size, style.parentheses,
+                    style.beamShape, style.colors, style.headType, style.writtenType, style.headLabel, style.afterGrace);
+            return new Event(onset, duration, voice, step, writtenAlteration, sign, value, dots, stem, grace, graceIndex,
+                    visible, beams, marks, visual);
         }
 
         Event linked(BeamLink bridge, int side) {

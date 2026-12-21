@@ -30,6 +30,7 @@ final class StaffLayoutTest {
         verticalSpacing();
         authoredStaffVisibility();
         TimedStaffDisplayTest.run();
+        TimedStaffProfileTest.run();
         nativeEmptyStaffPolicies();
         nativeCutaway();
         staffSizes();

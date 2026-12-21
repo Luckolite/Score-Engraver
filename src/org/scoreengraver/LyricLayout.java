@@ -55,6 +55,11 @@ final class LyricLayout {
     }
 
     void measure(Bar bar, List<Anchor> notes, Time duration, java.util.function.Predicate<Time> visibility) {
+        measure(bar, notes, duration, visibility, 1, TextMetrics.NATIVE_REFERENCE_SPACE_MM);
+    }
+
+    void measure(Bar bar, List<Anchor> notes, Time duration, java.util.function.Predicate<Time> visibility,
+                 double staffScale, double spaceMm) {
         if (!active) return;
         for (var a : notes) {
             var event = bar.events().get(a.index());
@@ -63,7 +68,8 @@ final class LyricLayout {
             if (event.step() != null && !event.grace())
                 items.add(new Item(a.x(), time, event.voice(), null, visibility.test(event.onset())));
             for (var lyric : event.style().lyrics())
-                items.add(new Item(a.x(), time, event.voice(), lyric, visibility.test(event.onset())));
+                items.add(new Item(a.x(), time, event.voice(), lyric.atNativeStaff(staffScale, spaceMm),
+                        visibility.test(event.onset())));
         }
         start = start.plus(duration);
     }

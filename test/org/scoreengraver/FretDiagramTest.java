@@ -31,6 +31,7 @@ final class FretDiagramTest {
         nativeDiagramStyle();
         authoredDiagramPositions();
         nativeGridDefaults();
+        nativeBoardStaffScale();
         diagramColorsAndNumbers();
         nativeHorizontalControls();
         nativeFingerings();
@@ -90,6 +91,44 @@ final class FretDiagramTest {
                 - left.anchors().get(0).top() + 7.5) > .001
                 || Math.abs(firstDiagram(right).x() - leftDiagram.x() - 2) > .001)
             throw new AssertionError("MusicXML frame default and relative coordinates refer to its grid");
+    }
+
+    private static void nativeBoardStaffScale() throws Exception {
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score>
+                <Style><Spatium>1.75</Spatium><fretStringSpacing>.7</fretStringSpacing><fretFretSpacing>.7</fretFretSpacing>
+                <fretDotSpatiumSize>.5</fretDotSpatiumSize><fretNutThickness>.3</fretNutThickness></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><mag>%s</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice><FretDiagram><mag>%s</mag><fretShowFingering>1</fretShowFingering>
+                <fretFingering>1,0,2,0,3,0</fretFingering><fretDiagram><string no="2"><marker>circle</marker></string>
+                <string no="3"><dot fret="2">normal</dot></string></fretDiagram></FretDiagram>
+                <Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (double staff : new double[]{.5, .7, 1, 1.3})
+            for (double mag : new double[]{1, 1.25}) {
+                var score = MuseScore.read(parse(xml.formatted(staff, mag)), null);
+                var direction = score.staves().get(0).get(0).directions().get(0);
+                var source = direction.diagram();
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var board = Scene.leaves(scene.ink()).filter(Scene.Diagram.class::isInstance).map(Scene.Diagram.class::cast)
+                        .findFirst().orElseThrow();
+                var frame = board.frame();
+                double factor = scene.anchors().get(0).staffScale() * frame.scale();
+                if (Math.abs(frame.geometry().stringGap() * factor - .7 * mag) > .001
+                        || Math.abs(frame.geometry().fretGap() * factor - .7 * mag) > .001
+                        || Math.abs(frame.geometry().dotDiameter() * factor - .5 * mag) > .001
+                        || Math.abs(frame.markerRadius() * factor - .28 * mag) > .001
+                        || Math.abs(frame.topRule() * factor - .3 * mag) > .001)
+                    throw new AssertionError("Native grid, stops, markers and nut use score staff spaces, independently of staff magnification");
+                if (!frame.legend().numberStyle().equals(source.legend().numberStyle())
+                        || !frame.fingerings().style().equals(source.fingerings().style()))
+                    throw new AssertionError("Native fretboard fonts stay local to their printed staff");
+                if (Math.abs(frame.position().coordinates().staffY() * staff + 1) > .001)
+                    throw new AssertionError("Native authored board offset uses score spaces");
+                if (Math.abs(source.geometry().stringGap() - .7) > .001 || source.geometry().scoreFactor() != 1)
+                    throw new AssertionError("Native board geometry remains immutable across layout destinations");
+            }
     }
 
     private static void nativeGridDefaults() throws Exception {
