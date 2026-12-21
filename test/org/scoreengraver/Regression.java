@@ -13,10 +13,13 @@ public final class Regression {
         JavaCompatTest.run();
         PageLayoutTest.run();
         FinalEnsembleTurnTest.run();
+        NativeBraceSpreadTest.run();
         HorizontalFrameTest.run();
         NativeHorizontalTextTest.run();
         NativeHorizontalEnclosureTest.run();
         NativeItalicContourTest.run();
+        NativePlainExpressionTest.run();
+        NativeTempoAnchorTest.run();
         NativeFrameTest.run();
         NativeTitleEnclosureTest.run();
         StaffLayoutTest.run();

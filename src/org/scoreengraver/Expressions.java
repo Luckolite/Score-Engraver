@@ -71,7 +71,11 @@ final class Expressions {
             return new Pin(below, growing, left, true, null, style, vertical, Double.NaN, null, false, segmentIndex + 1);
         }
     }
-    record Located(Direction direction, double x, double minimumX, double incomingLimit, double measureStart) {}
+    record Located(Direction direction, double x, double minimumX, double incomingLimit, double measureStart, double labelX) {
+        Located(Direction direction, double x, double minimumX, double incomingLimit, double measureStart) {
+            this(direction, x, minimumX, incomingLimit, measureStart, x);
+        }
+    }
     private record VerticalContour(double top, double bottom) {}
 
     record Range(double left, double right, double top, double bottom, double slope,
@@ -225,10 +229,18 @@ final class Expressions {
     }
 
     void addAtMeasure(Direction direction, double x, double measureStart) {
-        add(direction, x, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, measureStart);
+        addAtMeasure(direction, x, measureStart, x);
+    }
+
+    void addAtMeasure(Direction direction, double x, double measureStart, double labelX) {
+        add(direction, x, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, measureStart, labelX);
     }
 
     private void add(Direction direction, double x, double minimumX, double incomingLimit, double measureStart) {
+        add(direction, x, minimumX, incomingLimit, measureStart, x);
+    }
+
+    private void add(Direction direction, double x, double minimumX, double incomingLimit, double measureStart, double labelX) {
         if (direction.mark() == FIGURED_BASS || FigureLines.isFigure(direction)) {
             if (figures == null) figures = new FigureLines();
         } else if (direction.extension() != null && extensions == null) extensions = new ExtensionLines();
@@ -238,7 +250,7 @@ final class Expressions {
                 if (old.x == x && old.direction.mark() == direction.mark() && old.direction.below() == direction.below()
                         && old.direction.value().equals(direction.value())) return;
         }
-        items.add(new Located(direction, x, minimumX, incomingLimit, measureStart));
+        items.add(new Located(direction, x, minimumX, incomingLimit, measureStart, labelX));
     }
 
     record Extent(double top, double bottom, Skyline skyline, Skyline lyricSkyline) {
@@ -531,7 +543,7 @@ final class Expressions {
                     var literal = NativeTextSymbol.of(d);
                     if (literal != null) {
                         double width = literal.width(), rise = literal.rise(), drop = literal.drop();
-                        double x = d.placement().left(item.x, item.x, item.measureStart, width, Align.LEFT);
+                        double x = d.placement().left(item.labelX, item.labelX, item.measureStart, width, Align.LEFT);
                         x = Math.max(1, Math.min(Math.max(right, tempoRight) - width, x));
                         boolean cue = isStaffWords(d.mark()) || d.mark() == EXPRESSION;
                         double edge = localEdge(ranges, x, x + width, d.below(), top, height, cueRows, true);
@@ -610,7 +622,7 @@ final class Expressions {
                     };
                     double size = d.content().height(d.style().size());
                     double width = framed ? frame.width() : width(d, lines);
-                    double beat = d.mark() == REHEARSAL ? item.x - REHEARSAL_NOTE_OFFSET : item.x;
+                    double beat = d.mark() == REHEARSAL ? item.x - REHEARSAL_NOTE_OFFSET : item.labelX;
                     Align fallback = switch (d.mark()) {
                         case REHEARSAL, STICKING -> Align.CENTER;
                         case HARMONY -> switch (d.harmonyAlign()) {
@@ -620,13 +632,16 @@ final class Expressions {
                         };
                         default -> Align.LEFT;
                     };
-                    double textRight = d.mark() == INSTRUMENT_CHANGE ? Math.max(right, tempoRight) : right;
+                    boolean nativeExpression = d.mark() == EXPRESSION && d.placement().minimumDistance() != null;
+                    boolean nativeTempo = d.mark() == TEMPO && d.placement().minimumDistance() != null;
+                    double textRight = d.mark() == INSTRUMENT_CHANGE || nativeExpression || nativeTempo ? Math.max(right, tempoRight) : right;
                     double frameInset = framed && d.mark() == INSTRUMENT_CHANGE
                             ? (frame.width() - TextFrame.proportionalWidth(d.content(), d.style())) / 2 : 0;
                     boolean nativeMusic = d.content().hasNativeMusic();
-                    double naturalLeft = item.x - (d.mark() == NAVIGATION_WORDS || nativeMusic && d.mark() != TEMPO ? 0 : .5) - frameInset;
+                    double naturalLeft = item.labelX - (d.mark() == NAVIGATION_WORDS || nativeExpression || nativeTempo || nativeMusic && d.mark() != TEMPO ? 0 : .5) - frameInset;
                     double requested = d.placement().left(naturalLeft, beat, item.measureStart, width, fallback);
-                    double available = textRight - Math.max(left - 1, requested);
+                    double textLeft = nativeTempo ? Math.max(1, Math.min(left - 1, item.labelX)) : left - 1;
+                    double available = textRight - Math.max(textLeft, requested);
                     var rows = framed || lines.size() != 1 ? List.<StyledText>of()
                             : wrapDirection(d, width, available, size);
                     if (!rows.isEmpty()) {
@@ -634,8 +649,8 @@ final class Expressions {
                         width = width(d, lines);
                     }
                     double x = d.mark() == HARMONY ? harmonyLeft(item, width, left, right, nativeChordLeft, nativeChordRight)
-                            : Math.max(left - 1, Math.min(naturalLeft, textRight - width));
-                    if (d.mark() != INSTRUMENT_CHANGE && (d.mark() == EXPRESSION || isStaffWords(d.mark())) && dynamic != null
+                            : Math.max(textLeft, Math.min(naturalLeft, textRight - width));
+                    if (!nativeExpression && d.mark() != INSTRUMENT_CHANGE && (d.mark() == EXPRESSION || isStaffWords(d.mark())) && dynamic != null
                             && dynamic.right + .9 + width <= textRight) x = dynamic.right + .9;
                     boolean nativeRehearsal = d.mark() == REHEARSAL && d.placement().minimumDistance() != null;
                     if (d.mark() == REHEARSAL) {
@@ -647,6 +662,8 @@ final class Expressions {
                     if (d.mark() != HARMONY && !d.placement().equals(LabelPlacement.AUTO))
                         x = Math.max(1, Math.min(d.placement().left(x, beat, item.measureStart, width, fallback),
                                 textRight - width));
+                    if (nativeExpression && dynamic != null && d.placement().automatic()
+                            && dynamic.right + .5 + width <= textRight) x = dynamic.right + .5;
                     boolean cue = !framed && (isStaffWords(d.mark()) || d.mark() == EXPRESSION);
                     boolean nativeInstrument = d.mark() == INSTRUMENT_CHANGE && d.placement().minimumDistance() != null;
                     boolean opticalLabel = nativeInstrument || nativeRehearsal || d.mark() == STICKING;
@@ -702,8 +719,7 @@ final class Expressions {
                     double padding = DegreeStack.padding(d.stacks()) * chordScale;
                     double rise = padding + Math.max(ascent, beatHeight);
                     double drop = padding + span + Math.max(.65, Math.max(depth, .25 * size));
-                    boolean nativeTempo = d.mark() == TEMPO && d.placement().minimumDistance() != null;
-                    boolean opticalText = (isStaffWords(d.mark()) || d.mark() == STICKING || d.mark() == SYSTEM_TEXT || d.mark() == TEMPO || nativeMusic)
+                    boolean opticalText = (isStaffWords(d.mark()) || d.mark() == EXPRESSION || d.mark() == STICKING || d.mark() == SYSTEM_TEXT || d.mark() == TEMPO || nativeMusic)
                             && d.placement().minimumDistance() != null;
                     if (nativeTempo && d.placement().automatic()) {
                         // Retain the established system clearance for tempo instructions independently of their
@@ -771,11 +787,14 @@ final class Expressions {
                     if (d.mark() == HARMONY) y = harmonyEdges.baseline(d, y, placementRise, placementDrop);
                     var structure = d.harmonyStructure();
                     Range bounds = new Range(x - .25, x + width + .25, y - rise, y + drop);
-                    if (measuredHeader && opticalText && d.mark() == WORDS && lines.size() == 1) {
+                    if (measuredHeader && d.placement().minimumDistance() != null && (d.mark() == WORDS || d.mark() == EXPRESSION)
+                            && lines.size() == 1) {
                         Double opticalWidth = NativeFrameMetrics.italicWidth(lines.get(0));
-                        if (opticalWidth != null)
+                        if (opticalWidth != null) {
+                            var vertical = TextMetrics.inkBounds(lines.get(0), d.style().size());
                             bounds = bounds.withPreciseParts(List.of(new Range(x - .1, x + opticalWidth + .1,
-                                    y - rise, y + drop).withPrecisePadding(.05)));
+                                    y - vertical.rise(), y + vertical.drop()).withPrecisePadding(.05)));
+                        }
                     }
                     if (d.mark() == HARMONY && structure.absoluteComponents()) {
                         var resolved = HarmonyLayout.resolveAbsolute(d.value(), d.stacks(), d.style(), structure, x, y, beat, top);

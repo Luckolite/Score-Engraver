@@ -396,7 +396,7 @@ final class Directions {
                         words = words.nativeMusic(mark == PLAY_TECHNIQUE);
                         if (mark != PLAY_TECHNIQUE)
                             words = NativeText.musicSize(words, defaults.style, prefix, named == null ? 10 : named.musicPoints(), 10);
-                        if (mark == EXPRESSION && placement.isBlank() && words.hasNativeMusic()) placement = "below";
+                        if (mark == EXPRESSION && (placement.isBlank() || placement.equals("auto"))) placement = "below";
                     }
                 }
                 addWords(result, time, mark, words, placement, base);
@@ -405,7 +405,7 @@ final class Directions {
                     return;
                 }
                 if (modern && result.size() > start && (mark == WORDS || mark == PLAY_TECHNIQUE || mark == SYSTEM_TEXT
-                        || mark == EXPRESSION && words.hasNativeMusic())) {
+                        || mark == EXPRESSION)) {
                     placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, prefix, below(mark, placement)));
                     return;
                 }

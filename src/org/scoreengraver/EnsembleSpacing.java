@@ -247,12 +247,25 @@ final class EnsembleSpacing {
     private static Double fit(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints, boolean requireSpareHeight) {
         var spacing = geometry(paper.spacing());
         double level = spacing.staves().minimum();
+        double braceCap = Math.max(spacing.staves().minimum(),
+                Math.min(spacing.staves().maximum(), spacing.groupSpread().braceMaximum()));
+        double firstBeyondCap = Double.POSITIVE_INFINITY;
+        boolean braced = false;
         int staves = 0;
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
             staves += row.ensemble().staves();
-            for (Gap gap : row.ensemble().gaps()) level = Math.max(level, gap.normalized());
-            if (i > 0) level = Math.max(level, systemMinimum(rows.get(i - 1), row, spacing, hints) / spacing.systemWeight());
+            for (Gap gap : row.ensemble().gaps()) {
+                braced |= gap.braced();
+                double normalized = gap.normalized();
+                level = Math.max(level, normalized);
+                if (normalized > braceCap) firstBeyondCap = Math.min(firstBeyondCap, normalized);
+            }
+            if (i > 0) {
+                double normalized = systemMinimum(rows.get(i - 1), row, spacing, hints) / spacing.systemWeight();
+                level = Math.max(level, normalized);
+                if (normalized > braceCap) firstBeyondCap = Math.min(firstBeyondCap, normalized);
+            }
         }
         var first = rows.get(0);
         var last = rows.get(rows.size() - 1);
@@ -261,6 +274,16 @@ final class EnsembleSpacing {
         double minimum = cost(rows, spacing, hints, spacing.staves().minimum());
         if (available < minimum - .25) return null;
         int shares = staves + (first.first() == 0 && first.above() > spacing.upper() ? 1 : 0);
+        // Once a brace reaches its cap, further shared spreading starts at the first
+        // normalized collision floor above that cap. Larger local gaps still retain
+        // their own ink clearance in cost(). Dense pages already constrained by the
+        // physical sheet keep the same fitting interval.
+        if (paper.spacing().groupSpread() != null && braced && Double.isFinite(firstBeyondCap)) {
+            double cappedBudget = cost(rows, spacing, hints, firstBeyondCap) + spacing.fill() * shares;
+            double cappedLevel = Math.min(firstBeyondCap + spacing.fill(), spacing.staves().maximum());
+            if (available > Math.min(cappedBudget, cost(rows, spacing, hints, cappedLevel)) + 1e-8)
+                level = firstBeyondCap;
+        }
         double sourceBudget = cost(rows, spacing, hints, level) + spacing.fill() * shares;
         if (requireSpareHeight && available <= sourceBudget + .25) return null;
         double budget = Math.min(available, sourceBudget);

@@ -10,6 +10,7 @@ import static org.scoreengraver.TestScores.*;
 final class VoiceLayoutTest {
     static void run() throws Exception {
         voices();
+        timedVoices();
         overlappingVoiceFlags();
         shaftsClearOtherVoiceHeads();
         adjacentFlagsAndSplitSigns();
@@ -27,6 +28,47 @@ final class VoiceLayoutTest {
         inferredNotation();
         multipleRests();
         repeatBoundaries();
+    }
+
+    private static void timedVoices() throws Exception {
+        String attributes = "<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+                + "<clef><sign>G</sign><line>2</line></clef></attributes>";
+        String quarter = "<note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration>"
+                + "<voice>1</voice><type>quarter</type></note>";
+        String lower = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration>"
+                + "<voice>2</voice><type>quarter</type></note>";
+        String backup = "<backup><duration>8</duration></backup>";
+        String gap = "<forward><duration>2</duration><voice>2</voice></forward>";
+        var score = parse("<measure>" + attributes + quarter.repeat(4) + backup + gap + lower + "</measure>");
+        check(voiceOneDirections(score).equals(List.of(-1, 1, -1, -1)),
+                "a sparse second voice changes stem direction only during its occupied interval");
+        String rest = "<note><rest/><duration>2</duration><voice>2</voice><type>quarter</type></note>";
+        score = parse("<measure>" + attributes + quarter.repeat(4) + backup + rest + lower + rest.repeat(2) + "</measure>");
+        check(voiceOneDirections(score).equals(List.of(1, 1, 1, 1)),
+                "visible rests retain the polyphonic stem side");
+        String hidden = rest.replace("<note>", "<note print-object='no'>");
+        score = parse("<measure>" + attributes + quarter.repeat(4) + backup + hidden + lower + hidden.repeat(2) + "</measure>");
+        check(voiceOneDirections(score).equals(List.of(-1, 1, -1, -1)),
+                "hidden rests do not force polyphonic stem direction");
+        String hiddenNote = lower.replace("<note>", "<note print-object='no'>");
+        score = parse("<measure>" + attributes + quarter.repeat(4) + backup + gap + hiddenNote + "</measure>");
+        check(voiceOneDirections(score).equals(List.of(-1, -1, -1, -1)),
+                "hidden notes do not force visible voices to adopt polyphonic stems");
+        String held = lower.replace("duration>2", "duration>4").replace("type>quarter", "type>half");
+        score = parse("<measure>" + attributes + quarter.repeat(4) + backup + gap + held + "</measure>");
+        check(voiceOneDirections(score).equals(List.of(-1, 1, 1, -1)),
+                "a sustained note forces voice stems throughout its occupied interval");
+        String eighth = quarter.replace("duration>2", "duration>1").replace("type>quarter", "type>eighth")
+                .replace("</note>", "<beam number='1'>%s</beam></note>");
+        String beam = eighth.formatted("begin") + eighth.formatted("continue").repeat(2) + eighth.formatted("end");
+        score = parse("<measure>" + attributes + beam.repeat(2) + backup + gap + lower + "</measure>");
+        check(voiceOneDirections(score).equals(List.of(1, 1, 1, 1, -1, -1, -1, -1)),
+                "a beam crossing the occupied interval retains the shared voice side");
+    }
+
+    private static List<Integer> voiceOneDirections(Score score) {
+        return Chord.plan(score.staves().get(0).get(0)).stream().filter(chord -> chord.event().voice().equals("1"))
+                .map(Chord::direction).toList();
     }
 
     private static void voices() throws Exception {

@@ -192,7 +192,69 @@ final class BeamShapeTest {
         }
     }
 
+    private static Beam ordinaryBeam(String duration, String direction, int[] pitches, int[] tonalNames) throws Exception {
+        StringBuilder xml = new StringBuilder("<museScore version='4.60'><Score><Staff id='1'><Measure><voice>");
+        for (int i = 0; i < pitches.length; i++) {
+            xml.append("<Chord><BeamMode>").append(i == 0 ? "begin" : "mid").append("</BeamMode><durationType>")
+                    .append(duration).append("</durationType>");
+            if (i == 0) xml.append("<StemDirection>").append(direction).append("</StemDirection>");
+            xml.append("<Note><pitch>").append(pitches[i]).append("</pitch><tpc>").append(tonalNames[i])
+                    .append("</tpc></Note></Chord>");
+        }
+        xml.append("</voice></Measure></Staff></Score></museScore>");
+        var root = Xml.parse(new ByteArrayInputStream(xml.toString().getBytes(StandardCharsets.UTF_8)));
+        Scene scene = Layout.engrave(MuseScore.read(root, null), 125);
+        var beam = strips(scene).get(0);
+        double top = scene.anchors().get(0).top();
+        return new Beam(beam.x(), beam.y() - top, beam.endX(), beam.endY() - top, beam.thickness());
+    }
+
+    private static void ordinaryBeamHeight(String duration, String direction, int pitch, int tonalName, double center) throws Exception {
+        int[] pitches = {pitch, pitch, pitch, pitch}, names = {tonalName, tonalName, tonalName, tonalName};
+        var beam = ordinaryBeam(duration, direction, pitches, names);
+        close(beam.y() + beam.thickness() / 2, center, "automatic primary beam center");
+        close(beam.endY(), beam.y(), "repeated notes form a level beam");
+    }
+
+    private static void ordinaryBeamGeometry() throws Exception {
+        ordinaryBeamHeight("eighth", "up", 48, 14, 2.25);
+        ordinaryBeamHeight("eighth", "up", 60, 14, 2.0);
+        ordinaryBeamHeight("eighth", "up", 62, 16, 1.25);
+        ordinaryBeamHeight("eighth", "up", 71, 19, -.75);
+        ordinaryBeamHeight("eighth", "down", 88, 18, 1.75);
+        ordinaryBeamHeight("16th", "up", 72, 14, -1.5);
+        ordinaryBeamHeight("32nd", "up", 48, 14, 1.25);
+        ordinaryBeamHeight("32nd", "down", 84, 14, 2.75);
+        var arch = ordinaryBeam("eighth", "up", new int[]{59, 65, 59, 64}, new int[]{19, 13, 19, 18});
+        close(arch.y() + arch.thickness() / 2, .25, "arch beam reaches the interior note");
+        close(arch.endY(), arch.y(), "interior note sets the level beam");
+        var ascending = ordinaryBeam("eighth", "up", new int[]{59, 60, 62, 64}, new int[]{19, 14, 16, 18});
+        if (!(ascending.endY() < ascending.y() - .1)) throw new AssertionError("Ascending notes retain their beam slope");
+
+        String note = "<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration>"
+                + "<type>16th</type><stem>up</stem><beam number='1'>%s</beam><beam number='2'>%s</beam></note>"
+                + "<note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>1</duration><type>16th</type><stem>up</stem></note>";
+        String notes = note.formatted("begin", "begin") + note.formatted("continue", "continue").repeat(2)
+                + note.formatted("end", "end");
+        var scene = Layout.engrave(TestScores.parse("<measure><attributes><divisions>4</divisions></attributes>"
+                + notes + "</measure>"), 90);
+        var beam = strips(scene).get(0);
+        close(beam.y() + beam.thickness() / 2 - scene.anchors().get(0).top(), 2.25,
+                "MusicXML inward chord beam reaches the middle rules");
+    }
+
+    private static void rhythmAuditTags() throws Exception {
+        var scene = nativeRhythm("", false, "16th", "16th", "16th", "16th");
+        String ordinary = Svg.render(scene, new byte[0]);
+        String diagnostic = Svg.renderRhythm(scene, new byte[0]);
+        if (!diagnostic.contains("class='Stem'") || !diagnostic.contains("class='Beam'")
+                || !ordinary.equals(diagnostic.replace("class='Stem' ", "").replace("class='Beam' ", "")))
+            throw new AssertionError("Rhythm diagnostic adds metadata without changing ordinary rendering");
+    }
+
     static void run() throws Exception {
+        rhythmAuditTags();
+        ordinaryBeamGeometry();
         authoredHooks();
         frenchStyle();
         authoredDimensions();

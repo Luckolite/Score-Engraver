@@ -24,7 +24,11 @@ final class TextLayoutTest {
         nativeFontSizing();
         nativeLyricHorizontal();
         musicXmlLyricRelativeX();
+        musicXmlLyricDefaultY();
         raggedLyricFootprint();
+        musicXmlCrossBarLyrics();
+        musicXmlUnforcedMelismas();
+        musicXmlChordLyrics();
         nativeMelismaAppearance();
         nativeLegacyLyricFonts();
         nativeLyricVerseGaps();
@@ -632,6 +636,54 @@ final class TextLayoutTest {
         }
     }
 
+    private static void musicXmlLyricDefaultY() throws Exception {
+        String source = """
+                <measure number="1"><attributes><divisions>4</divisions></attributes>
+                  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric %s default-y="%d"><text>music</text></lyric></note>
+                </measure>
+                """;
+        for (String placement : List.of("", "above", "below")) {
+            for (int vertical : new int[] {-80, -20, 10, 50}) {
+                var score = parse(source.formatted(placement.isEmpty() ? "" : "placement='" + placement + "'", vertical));
+                var lyric = score.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+                boolean above = placement.equals("above") || placement.isEmpty() && vertical > 0;
+                check(lyric.above() == above, "MusicXML lyric infers omitted side from a positive default-y");
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                        .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+                double top = scene.anchors().get(0).top();
+                check(above ? caption.y() < top : caption.y() > top + 4,
+                        "authored lyric side and automatic ink clearance agree");
+                if (placement.isEmpty() && Math.abs(vertical) >= 50)
+                    check(Math.abs(caption.y() - top + vertical / 10.0) < .01,
+                            "explicit lyric default-y retains its source tenths on the resolved side");
+            }
+        }
+        String withRelative = """
+                <measure number="1"><attributes><divisions>4</divisions></attributes>
+                  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric %s><text>music</text></lyric></note>
+                </measure>
+                """;
+        String[] positions = {"relative-y='20'", "relative-y='-20'", "default-y='-50' relative-y='100'",
+                "default-y='-50' relative-y='20'", "default-y='50' relative-y='-100'",
+                "default-y='50' relative-y='-20'", "default-y='50' relative-y='-50'",
+                "default-y='0' relative-y='20'", "placement='below' relative-y='100'"};
+        boolean[] sides = {true, false, true, false, false, true, false, true, false};
+        for (int i = 0; i < positions.length; i++) {
+            var score = parse(withRelative.formatted(positions[i]));
+            var lyric = score.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+            check(lyric.above() == sides[i], "omitted lyric placement follows the combined authored y coordinates");
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            double top = scene.anchors().get(0).top();
+            check(sides[i] ? caption.y() < top : caption.y() > top + 4,
+                    "combined source y and staff-side clearance agree");
+        }
+    }
+
     private static void raggedLyricFootprint() throws Exception {
         String xml = """
                 <score-partwise version="4.0">
@@ -668,6 +720,143 @@ final class TextLayoutTest {
                         "ragged score preserves optical word clearance");
             }
         }
+    }
+
+    private static void musicXmlCrossBarLyrics() throws Exception {
+        String source = """
+                <score-partwise version="4.0"><defaults><scaling><millimeters>7</millimeters><tenths>40</tenths></scaling>
+                  <lyric-font font-family="FreeSerif" font-size="10"/>
+                  <page-layout><page-height>1600</page-height><page-width>2000</page-width>
+                    <page-margins type="both"><left-margin>100</left-margin><right-margin>100</right-margin>
+                      <top-margin>100</top-margin><bottom-margin>100</bottom-margin></page-margins>
+                  </page-layout>
+                </defaults>
+                <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key>
+                  <time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+                  %s</measure><measure number="2">%s</measure></part></score-partwise>
+                """;
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type>%s</note>";
+        String bare = note.formatted("");
+        String first = bare.repeat(3) + note.formatted("<lyric><text>a long syllable</text></lyric>");
+        for (int beat : new int[] {0, 2, 3}) {
+            String second = bare.repeat(beat) + note.formatted("<lyric><text>voice</text></lyric>") + bare.repeat(3 - beat);
+            var score = MusicXml.read(new ByteArrayInputStream(source.formatted(first, second).getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            double gap = scene.anchors().get(4).x() - scene.anchors().get(3).x();
+            check(beat == 0 ? gap > 8 : gap > 4 && gap < 6.5,
+                    "ordinary XML syllables can overhang a barline when the following word has room");
+            var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(caption -> caption.role() == Credits.Role.LYRIC).toList();
+            check(captions.size() == 2 && captions.get(1).x() - captions.get(0).x()
+                            >= captions.get(0).halfWidth() + captions.get(1).halfWidth() + .8,
+                    "cross-bar spacing retains the full XML word clearance");
+        }
+    }
+
+    private static void musicXmlUnforcedMelismas() throws Exception {
+        String document = """
+                <score-partwise version="4.0"><defaults><scaling><millimeters>7</millimeters><tenths>40</tenths></scaling>
+                  <lyric-font font-family="FreeSerif" font-size="10"/>
+                  <page-layout><page-height>1600</page-height><page-width>2000</page-width>
+                    <page-margins type="both"><left-margin>100</left-margin><right-margin>100</right-margin>
+                      <top-margin>100</top-margin><bottom-margin>100</bottom-margin></page-margins>
+                  </page-layout>
+                </defaults><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+                <part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key>
+                  <time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+                  %s</measure><measure number="2">%s</measure></part></score-partwise>
+                """;
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type>%s</note>";
+        String bare = note.formatted("");
+        String later = note.formatted("<lyric><text>voice</text></lyric>");
+        for (String word : List.of("storms", "a long syllable")) {
+            for (boolean crossBar : new boolean[] {false, true}) {
+                double typedEnd = Double.NaN;
+                for (boolean typed : new boolean[] {true, false}) {
+                    String first = note.formatted("<lyric><text>" + word + "</text><extend"
+                            + (typed ? " type='start'" : "") + "/></lyric>");
+                    String middle = typed ? note.formatted("<lyric><extend type='continue'/></lyric>")
+                            + note.formatted("<lyric><extend type='stop'/></lyric>") : bare.repeat(2);
+                    String measureOne = crossBar ? bare.repeat(3) + first : first + middle + later;
+                    String measureTwo = crossBar ? middle + later + bare : bare.repeat(4);
+                    var score = MusicXml.read(new ByteArrayInputStream(document.formatted(measureOne, measureTwo)
+                            .getBytes(StandardCharsets.UTF_8)));
+                    var scene = Layout.pages(score, score.paper()).get(0).scene();
+                    var anchors = scene.anchors();
+                    double gap = crossBar ? anchors.get(4).x() - anchors.get(3).x()
+                            : anchors.get(1).x() - anchors.get(0).x();
+                    check(crossBar ? gap < 6.5 : gap > 3 && gap < 5,
+                            "an unforced XML melisma preserves the rhythmic gaps beneath its syllable");
+                    var line = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                            .filter(l -> l.role() == Scene.LineRole.PLAIN && l.x() < l.endX()).findFirst().orElseThrow();
+                    if (typed) typedEnd = line.endX();
+                    else check(Math.abs(line.endX() - typedEnd) < .02,
+                            "legacy untyped XML extend reaches the same preceding sounding note as explicit endpoints");
+                }
+            }
+        }
+        for (boolean typed : new boolean[] {true, false}) {
+            String first = note.formatted("<lyric><text>storms</text><extend"
+                    + (typed ? " type='start'" : "") + "/></lyric>");
+            for (int laterBeat : new int[] {0, 2}) {
+                String measureTwo = "<print new-system='yes'/>" + bare.repeat(laterBeat) + later + bare.repeat(3 - laterBeat);
+                var score = MusicXml.read(new ByteArrayInputStream(document.formatted(bare.repeat(3) + first, measureTwo)
+                        .getBytes(StandardCharsets.UTF_8)));
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var lines = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(l -> l.role() == Scene.LineRole.PLAIN && l.x() < l.endX()).toList();
+                if (laterBeat == 0) check(lines.isEmpty(), "an implicit XML extension does not run over a system turn with no intervening note");
+                else {
+                    double endpoint = scene.anchors().stream().filter(a -> a.bar() == 1 && a.index() == laterBeat - 1)
+                            .findFirst().orElseThrow().x() + .55;
+                    check(lines.size() == 2 && Math.abs(lines.get(1).endX() - endpoint) < .02,
+                            "a carried implicit XML extension finishes on the last sounding note before the next syllable");
+                }
+            }
+            var score = MusicXml.read(new ByteArrayInputStream(document.formatted(first + bare.repeat(3), bare.repeat(4))
+                    .getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            double endpoint = scene.anchors().get(scene.anchors().size() - 1).x() + .55;
+            check(Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                            .anyMatch(l -> l.role() == Scene.LineRole.PLAIN && Math.abs(l.endX() - endpoint) < .02),
+                    "an extension without a later lyric closes on the final sounding note");
+        }
+    }
+
+    private static void musicXmlChordLyrics() throws Exception {
+        String source = """
+                <measure number="1"><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice>
+                  <lyric number="1"><text>same</text></lyric></note>
+                <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice>
+                  <lyric number="%d"><text>%s</text></lyric></note>
+                <note><rest/><duration>12</duration><voice>1</voice></note>
+                </measure>
+                """;
+        for (String word : List.of("same", "other")) {
+            for (int verse : new int[] {1, 2}) {
+                var score = parse(source.formatted(verse, word));
+                check(score.staves().get(0).get(0).events().stream().mapToInt(e -> e.style().lyrics().size()).sum() == 2,
+                        "the source model retains lyrics on both chord members");
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance)
+                        .map(Scene.Caption.class::cast).filter(caption -> caption.role() == Credits.Role.LYRIC)
+                        .sorted(java.util.Comparator.comparingDouble(Scene.Caption::y)).toList();
+                boolean duplicate = word.equals("same") && verse == 1;
+                check(captions.size() == (duplicate ? 1 : 2), "only identical chord-member lyrics are merged for printing");
+                if (!duplicate)
+                    check(captions.get(0).text().equals("same") && captions.get(1).y() - captions.get(0).y() > 2,
+                            "different source words and numbered verses remain in readable authored row order");
+            }
+        }
+        var above = parse(source.formatted(1, "other").replace("<lyric ", "<lyric placement='above' "));
+        var page = Layout.pages(above, above.paper()).get(0).scene();
+        var captions = Scene.leaves(page.ink()).filter(Scene.Caption.class::isInstance)
+                .map(Scene.Caption.class::cast).filter(caption -> caption.role() == Credits.Role.LYRIC)
+                .sorted(java.util.Comparator.comparingDouble(Scene.Caption::y).reversed()).toList();
+        check(captions.get(0).text().equals("same") && captions.get(0).y() - captions.get(1).y() > 2,
+                "the primary above-staff chord word stays closest to its source note");
     }
 
     private static void nativeLyricHorizontal() throws Exception {

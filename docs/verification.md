@@ -207,18 +207,25 @@ Use `--matched` to pair curves on pages with equal staff note counts. The
 comparison uses staff-relative endpoints, curve side and endpoint tolerances.
 It reports paired and unpaired curves, median arch and span measurements, and
 absolute errors in staff spaces. Dense nested curves can produce ambiguous pairs.
+Add `--directions` to inspect the remaining curves separately using broader
+normalized tip tolerances and adjacent staff rows. This approximate comparison
+reports additional same-side and opposite-side pairs and remaining unpaired curves.
+It cannot establish the logical identity of two spans.
 A missing, unreadable or reversed output slur outline fails the shape check
 when encountered. Use SpanAudit to detect omitted segments.
 
-In the current 262-score run, all 6,845 slur outlines passed. Of the 4,362
+In the current 262-score run, all 6,845 slur outlines passed. Of the 4,361
 slurs at least four spaces wide, none exceeded a mean tip angle of 50°.
 The paired comparison against MuseScore measured a mean absolute arch-height error
-of 0.084 staff spaces across 6,352 slurs on 1,248 comparable pages. A high arch
+of 0.095 staff spaces across 6,523 slurs on 1,248 comparable pages. A high arch
 can be necessary to clear intervening notes.
 
 Use `python tools/slurs.py build/references.tsv --matched --ties` to compare paired tie
-outlines without let-ring marks. Across the same 1,248 pages, 13,221 paired
+outlines without let-ring marks. Across the same 1,248 pages, 13,226 paired
 ties have a mean absolute arch-height error of 0.046 staff spaces.
+The broader direction audit pairs a further 57 slurs and 46 ties on the same
+side. No opposite-side pairs or remaining unpaired curves were found on these
+comparable pages.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at
 dot and accidental centres and flags level tie crests within 0.15 staff spaces
@@ -266,6 +273,30 @@ reported separately, so a match does not establish rhythmic alignment or
 note order. The tool estimates notehead centres from path bounds, assigns
 ledger notes to nearby staff grids and flags close notehead pairs. These heuristics
 can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
+
+## Stem and beam geometry
+
+Run `python tools/stem_geometry.py build/references.tsv` with the same flattened
+MuseScore SVG manifest after compiling the Java tests. Pass `--classpath` if the
+classes are outside `build`. The checker streams an opt-in tagged SVG from Java;
+normal SVG, PDF and Android output are unchanged.
+
+It aligns comparable five-line staff rows and pairs vertical shafts through nearby
+noteheads, in horizontal order. It reports shaft directions, the raw shaft length
+and attachment base, isolated tips, and the centers of beam strips attached to
+shaft tips. All geometry errors use local staff spaces. Direction and beam geometry
+are measured only after matching the written pitch height. An attached strip can
+be an inner beam in French-style beaming.
+
+Rows with unequal shaft counts or substantially different horizontal positions,
+unpaired pages, unsupported or clipped shapes, unattached shafts, differing pitches,
+and close simultaneous neighbors are counted explicitly and excluded from the
+corresponding statistics. Scores with different page counts are excluded from row pairing.
+The raw shaft base is partly hidden in the printed head;
+visible isolated tips and beam-strip centers are better measures of the printed
+geometry. Voice identity, nonuniform staffs, and transformed reference primitives
+are outside the measurement. The diagnostic reports sampled geometry and
+returns failure when no pitch-matched pair can be measured.
 
 ## Notehead types and numeric tablature
 

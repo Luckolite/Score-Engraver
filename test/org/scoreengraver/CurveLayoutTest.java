@@ -15,12 +15,14 @@ final class CurveLayoutTest {
         manualPlacement();
         tieClearance();
         automaticTieSides();
+        partialChordTieSides();
         balancedStemDirections();
         tieStemSwitches();
         slurClearance();
         overlappingSlurs();
         graceSlurDirection();
         mixedStemSlurs();
+        voiceSlurSides();
         phraseHeight();
         tallHeadClearance();
     }
@@ -355,6 +357,29 @@ final class CurveLayoutTest {
         check(tie.leftLift() < 0, "stemless note on the middle rule has an upward automatic tie");
     }
 
+    private static void partialChordTieSides() throws Exception {
+        for (String subset : List.of("EG", "CEG", "E")) {
+            StringBuilder music = new StringBuilder("<measure>");
+            for (boolean start : new boolean[]{true, false}) for (String pitch : List.of("C", "E", "G")) {
+                music.append("<note>");
+                if (!pitch.equals("C")) music.append("<chord/>");
+                music.append("<pitch><step>").append(pitch).append("</step><octave>4</octave></pitch>")
+                        .append("<duration>2</duration><type>half</type><stem>")
+                        .append(start ? "up" : "down").append("</stem>");
+                if (subset.contains(pitch)) music.append("<notations><tied type='")
+                        .append(start ? "start" : "stop").append("'/></notations>");
+                music.append("</note>");
+            }
+            var scene = Layout.engrave(parse(music.append("</measure>").toString()), 90);
+            var ties = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                    .filter(c -> c.kind() == CurveKind.TIE).sorted(java.util.Comparator.comparingDouble(Scene.Curve::y)).toList();
+            check(ties.size() == subset.length(), "each tied chord member has a curve");
+            if (subset.length() > 1) check(ties.get(0).leftLift() < 0, "highest tied head curves above");
+            check(ties.get(ties.size() - 1).leftLift() > 0, "lowest tied head curves below even when lower chord heads are untied");
+            if (subset.length() == 3) check(ties.get(1).leftLift() > 0, "middle tie follows the outgoing chord stem");
+        }
+    }
+
     private static void balancedStemDirections() throws Exception {
         String attributes = "<attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time>"
                 + "<clef><sign>G</sign><line>2</line></clef></attributes>";
@@ -421,6 +446,21 @@ final class CurveLayoutTest {
                         "a descending grace slur retains its pitch slope and rounded arch");
             }
         }
+        String phrase = """
+                <measure>
+                  <note><grace slash='yes'/><pitch><step>B</step><octave>4</octave></pitch><type>eighth</type>
+                    <stem>up</stem><notations><slur type='start'/></notations></note>
+                  <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem></note>
+                  <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem><notations><slur type='stop'/></notations></note>
+                </measure>
+                """;
+        var continued = Layout.engrave(parse(phrase), 90);
+        var longSlur = Scene.leaves(continued.ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(longSlur.leftLift() < 0 && SlurAudit.clear(continued),
+                "a phrase starting on a grace note follows the stems of later principal attacks");
     }
 
     private static void mixedStemSlurs() throws Exception {
@@ -434,6 +474,46 @@ final class CurveLayoutTest {
                     .filter(c -> c.kind() == CurveKind.SLUR).toList();
             check(curves.size() == (split ? 2 : 1) && curves.stream().allMatch(c -> c.leftLift() < 0),
                     "automatic mixed-stem slurs prefer the upper side across systems");
+        }
+        String highPhrase = """
+                <measure>
+                  <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem><notations><slur type='start'/></notations></note>
+                  <note><pitch><step>A</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem></note>
+                  <note><pitch><step>G</step><octave>5</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>down</stem></note>
+                  <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration>
+                    <type>quarter</type><stem>up</stem><notations><slur type='stop'/></notations></note>
+                </measure>
+                """;
+        var scene = Layout.engrave(parse(highPhrase), 90);
+        var curve = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(curve.leftLift() < 0 && SlurAudit.clear(scene),
+                "mixed endpoint stems retain the upper phrase while clearing high intervening notes");
+        var internal = Layout.engrave(parse(highPhrase.replaceFirst("<stem>down</stem>", "<stem>up</stem>")), 90);
+        var mixedInterior = Scene.leaves(internal.ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(mixedInterior.leftLift() < 0 && SlurAudit.clear(internal),
+                "mixed stems inside a single voice establish the upper slur even with two up-stem endpoints");
+    }
+
+    private static void voiceSlurSides() throws Exception {
+        String note = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>"
+                + "<voice>1</voice><type>quarter</type><stem>%s</stem>%s</note>";
+        String lower = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<voice>2</voice><type>quarter</type><stem>down</stem></note>";
+        for (boolean overlap : new boolean[]{false, true}) for (String stem : List.of("up", "down")) {
+            String body = note.formatted(stem, "<notations><slur type='start'/></notations>")
+                    + note.formatted(stem, "<notations><slur type='stop'/></notations>") + note.formatted(stem, "").repeat(2)
+                    + "<backup><duration>4</duration></backup>" + (overlap ? lower.repeat(4)
+                    : "<forward><duration>2</duration><voice>2</voice></forward>" + lower.repeat(2));
+            var scene = Layout.engrave(parse("<measure>" + body + "</measure>"), 90);
+            var slur = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast)
+                    .filter(c -> c.kind() == CurveKind.SLUR).findFirst().orElseThrow();
+            check((slur.leftLift() < 0) == (overlap || stem.equals("down")),
+                    "automatic slurs follow overlapping voice side, otherwise the phrase stems");
         }
     }
 

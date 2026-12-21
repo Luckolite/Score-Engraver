@@ -441,6 +441,14 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         if (shape.flat()) slope = 0;
         boolean pair = TremoloLayout.alternating(group);
         if (pair) slope = TremoloLayout.slope(first, last, slope);
+        boolean standard = !pair && shape.heights() == null && conventionalBeam(group, measure, from);
+        if (standard && slope != 0) {
+            double outer = Math.min(sign * from.edge(sign), sign * to.edge(sign));
+            for (int i = a + 1; i < b; i++) {
+                Stem stem = group.get(i);
+                if (!stem.rest() && sign * stem.edge(sign) <= outer + 1e-8) { slope = 0; break; }
+            }
+        }
         double baseline = sign * Double.POSITIVE_INFINITY;
         double beamSize = first.size;
         int depth = 0;
@@ -470,6 +478,17 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         if (stemTips != null) {
             slope = stemTips.slope();
             baseline = stemTips.baseline();
+        }
+        if (stemTips == null && standard && group.size() > 1 && !shape.expanded() && !shape.wide()) {
+            double space = measure.pitchedSpacing() * from.staffScale();
+            double inwardLimit = top + (2 + sign * (.25 - (depth > 2 ? .5 * (depth - 1) : 0))) * space - inset;
+            double firstOffset = slope * (from.axis() - start), lastOffset = slope * (to.axis() - start);
+            double inwardOffset = sign > 0 ? Math.max(firstOffset, lastOffset) : Math.min(firstOffset, lastOffset);
+            baseline = sign > 0 ? Math.min(baseline, inwardLimit - inwardOffset) : Math.max(baseline, inwardLimit - inwardOffset);
+            if (Math.abs(slope) < 1e-9 && depth <= 3 && shape.width(1) == .5) {
+                Double center = flatBeamCenter(group, top, space, sign, depth);
+                if (center != null) baseline = center - inset;
+            }
         }
         if (group.size() == 1 && measure != null && stemTips == null)
             baseline = graceFlagTip(measure, first, top, baseline);
@@ -520,6 +539,42 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
         }
         group.clear();
+    }
+
+    private static Double flatBeamCenter(List<Stem> stems, double top, double space, int sign, int depth) {
+        // Measure in staff spaces facing the beam. Reflect downward stems around the middle line.
+        double note = Double.POSITIVE_INFINITY;
+        for (Stem stem : stems) {
+            if (stem.rest() || stem.note.style().tremolo() != null || !stem.attachments().isEmpty()
+                    || stem.note.style().placement().stemExtension() != 0) return null;
+            double position = 2 + sign * ((stem.edge(sign) - top) / space - 2);
+            double gridPosition = Math.rint(position * 2) / 2;
+            if (Math.abs(position - gridPosition) > 1e-7) return null;
+            note = Math.min(note, gridPosition);
+        }
+        double length;
+        if (depth == 1) {
+            if (note >= 3) length = 3 + (note == Math.floor(note) ? 0 : .25);
+            else length = note >= 1.5 ? 2.75 : 2.5;
+        } else if (depth == 2) {
+            length = 3 + (note >= 2.5 && note != Math.floor(note) ? .25 : 0);
+        } else {
+            length = note >= 1.5 ? 3.75 : 3.5;
+        }
+        double center = Math.min(note - length, depth == 3 ? 1.25 : 2.25);
+        return top + (2 + sign * (center - 2)) * space;
+    }
+
+    private static boolean conventionalBeam(List<Stem> stems, Bar measure, Stem first) {
+        if (measure == null || measure.tab() || first.note.grace()) return false;
+        for (Stem stem : stems) {
+            if (stem.rest()) continue;
+            if (stem.note.grace() || stem.note.style().head() == Notehead.SLASH
+                    || stem.size != stem.staffScale() || stem.staffScale() != first.staffScale()
+                    || stem.direction() != first.direction() || measure.linesAt(stem.note.onset()) != 5
+                    || measure.at(stem.note.onset()).clef().percussion()) return false;
+        }
+        return true;
     }
 
     private static double beamInwardLimit(List<Stem> stems, double baseline, double slope, double start,

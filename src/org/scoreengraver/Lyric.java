@@ -100,9 +100,8 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             return enclosure.withPadding(enclosure.padding() * frameScale).withStroke(enclosure.stroke() * frameScale);
         }
 
-        static Position musicXml(Element item, boolean above) {
+        static Position musicXml(LabelPlacement source, boolean above) {
             var normal = standard(above);
-            var source = LabelPlacement.musicXml(item);
             Double y = source.staffY() == null ? normal.coordinates.staffY() : source.staffY();
             var position = new LabelPlacement(null, y, source.x(), source.y(), null, LabelPlacement.Vertical.BASELINE,
                     source.staffY() == null && !above, true);
@@ -272,6 +271,10 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         return new Lyric(verse, above, content, hyphen, Extension.NONE, span, position, dash, melisma, lineColor);
     }
 
+    Lyric withRenderingSpan(Time extent) {
+        return new Lyric(verse, above, content, hyphen, Extension.TIMED, extent, position, dash, melisma, lineColor);
+    }
+
     Lyric withoutRenderingHyphen() {
         return new Lyric(verse, above, content, false, extension, span, position, dash, melisma, lineColor);
     }
@@ -322,16 +325,19 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
                             case "start" -> Extension.START;
                             case "continue" -> Extension.CONTINUE;
                             case "stop" -> Extension.STOP;
-                            default -> Extension.SINGLE;
+                            default -> Extension.START;
                         };
                         if (extension == Extension.START || extension == Extension.SINGLE)
                             connectionColor = NoteColors.color(item, connectionColor);
                     }
                 }
             }
-            boolean above = "above".equals(node.getAttribute("placement"));
+            String placement = node.getAttribute("placement");
+            var coordinates = LabelPlacement.musicXml(node);
+            double requestedY = (coordinates.staffY() == null ? 0 : coordinates.staffY()) + coordinates.y();
+            boolean above = "above".equals(placement) || placement.isBlank() && requestedY < 0;
             result.add(new Lyric(verse, above, words.build(PLAIN), joins(syllabic), extension, Time.ZERO,
-                    Position.musicXml(node, above), DashStyle.DEFAULT, MelismaStyle.DEFAULT, connectionColor));
+                    Position.musicXml(coordinates, above), DashStyle.DEFAULT, MelismaStyle.DEFAULT, connectionColor));
         }
         return result;
     }

@@ -14,6 +14,7 @@ abstract class Drawing {
     void raster(Raster image) {}
     void beginSemanticGroup(String tag) {}
     void endSemanticGroup() {}
+    String rhythmTag(String diagnostic, String ordinary) { return ordinary; }
     abstract void rotate(double x, double y, double angle);
     abstract void scale(double x, double y, double factor);
     abstract void clip(java.util.List<HorizontalClip> ranges, double top, double bottom);
@@ -168,7 +169,8 @@ abstract class Drawing {
                 if (l.role() == LineRole.STAFF && l.x() < l.endX() && l.y() == l.endY()) {
                     if (gaps == null) gaps = TabRules.gaps(items);
                     TabRules.draw(this, l, gaps);
-                } else segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness(), l.stroke(), l.role().tag);
+                } else segment(l.x(), l.y(), l.endX(), l.endY(), l.thickness(), l.stroke(),
+                        l.stem() ? rhythmTag("Stem", l.role().tag) : l.role().tag);
                 if (l.argb() != NoteColors.BLACK) restore();
             } else if (op instanceof Curve c) {
                 boolean colored = c.argb() != NoteColors.BLACK;
@@ -195,7 +197,7 @@ abstract class Drawing {
             } else if (op instanceof Beam b) {
                 if (b.argb() != NoteColors.BLACK) color(b.argb());
                 begin(switch (b.stroke()) {
-                    case BEAM -> "";
+                    case BEAM -> rhythmTag("Beam", "");
                     case TREMOLO -> "TremoloSingleChord";
                     case ALTERNATING -> "TremoloTwoChord";
                     case TAB_HALF -> "Stem";

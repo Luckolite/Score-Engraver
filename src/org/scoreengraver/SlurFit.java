@@ -10,7 +10,7 @@ final class SlurFit {
     private final double x, endX, natural, limit, armRatio;
     private boolean fixedTips;
     private final boolean nearNested;
-    private double start, end, left, right, cost;
+    private double start, end, left, right;
 
     static Curve fit(SystemLine line, Anchor from, Anchor to, int direction, boolean automatic, boolean grace) {
         return fit(line, from, to, direction, automatic, grace, automatic);
@@ -22,10 +22,6 @@ final class SlurFit {
         // A phrase with opposing endpoint stems prefers an upper arc, unless that side is obstructed.
         if (mixed) direction = 1;
         SlurFit fit = new SlurFit(line, from, to, direction, grace);
-        if (automatic && !grace && fit.cost > .5) {
-            SlurFit other = new SlurFit(line, from, to, -direction, grace);
-            if (other.cost + (mixed ? 1 : 0) < fit.cost) fit = other;
-        }
         if (fit.x >= fit.endX) return null;
         Curve curve = fit.settle(line, from, to, grace);
         if (automaticPlacement && !grace && CurveGeometry.overlaps(line.obstacles(), curve)) {
@@ -37,8 +33,12 @@ final class SlurFit {
             var alternate = new SlurFit(line, from, to, fit.sign, false);
             if (alternate.x < alternate.endX) {
                 candidate = alternate.settle(line, from, to, false);
-                if (!CurveGeometry.overlaps(line.obstacles(), candidate)) curve = candidate;
+                if (!CurveGeometry.overlaps(line.obstacles(), candidate)) return candidate;
             }
+            // If phrases occupy both sides, separate the preferred arc by
+            // moving its free tips while keeping its control geometry.
+            Curve separated = SlurTieClearance.fit(curve, line.obstacles(), from.staffScale());
+            if (separated != null) return separated;
         }
         return curve;
     }
@@ -93,18 +93,12 @@ final class SlurFit {
         double graceRise = grace && direction < 0 ? Math.max(0, Math.min(1, (2 - length) * 2)) : 0;
         natural = Math.min((.38 + .2 * graceRise) * length, Math.min(3, rise + .2 * graceRise));
         limit = Math.min(.64 * length, 2.5 * natural);
-        if (length <= 0) {
-            cost = Double.POSITIVE_INFINITY;
-            return;
-        }
+        if (length <= 0) return;
         double halfHeight = line.height() / 2;
         double outside = sign * (line.top() + halfHeight) + (halfHeight + .8);
         start = from == null ? outside : attachment(line, from, grace ? .63 : .83);
         double endGap = grace && direction < 0 && to != null && to.stem() < 0 ? 1.15 : .83;
         end = to == null ? outside : attachment(line, to, endGap);
-        if (from != null && from.stem() == direction) cost += .85;
-        if (to != null && to.stem() == direction) cost += .65;
-        double original = start + end;
         shape(line);
         if (grace && direction > 0) {
             double shift = Math.min(.45, Math.max(0, Math.abs(start - end) - .72 * length));
@@ -112,7 +106,6 @@ final class SlurFit {
             else start += shift;
         }
         clearStaffRule(line, false);
-        cost += 2 * (start + end - original) + left + right - 2 * natural;
     }
 
     // Fit obstacles and the slur side first. A broad phrase can then gain

@@ -84,6 +84,20 @@ def merge_collinear_rules(lines):
     return rows
 
 
+def staff_grids(lines):
+    """Return left, top, right, space for merged, uniformly spaced five-line rules."""
+    if not lines or len(lines) % 5:
+        raise ValueError("Expected five-line staves with notes")
+    staves = []
+    for i in range(0, len(lines), 5):
+        left, top, right, _ = lines[i]
+        space = (lines[i + 4][1] - top) / 4
+        if space <= 0 or any(abs(lines[i + k][1] - top - k * space) > .02 * space for k in range(1, 4)):
+            raise ValueError("Expected evenly spaced five-line staves")
+        staves.append((left, top, right, space))
+    return staves
+
+
 def extract(path, reference, allow_empty=False, *, tops=None):
     musescore = False
     lines, heads, stems, ledgers = [], [], [], []
@@ -123,17 +137,11 @@ def extract(path, reference, allow_empty=False, *, tops=None):
     lines = merge_collinear_rules(lines)
     if allow_empty and not lines and not heads:
         return [], []
-    if not lines or len(lines) % 5 or (not heads and not allow_empty):
+    if not heads and not allow_empty:
         raise ValueError("Expected five-line staves with notes")
-    staves = []
-    for i in range(0, len(lines), 5):
-        left, top, right, _ = lines[i]
-        space = (lines[i + 4][1] - top) / 4
-        if space <= 0 or any(abs(lines[i + k][1] - top - k * space) > .02 * space for k in range(1, 4)):
-            raise ValueError("Expected evenly spaced five-line staves")
-        staves.append((left, top, right, space))
-        if tops is not None:
-            tops.append(top / space)
+    staves = staff_grids(lines)
+    if tops is not None:
+        tops.extend(top / space for _, top, _, space in staves)
     rows = [[] for _ in staves]
     staff_count = max((h.staff for h in heads), default=0)
     if staff_count and len(rows) % staff_count:
@@ -349,10 +357,12 @@ def manifest_entries(manifest):
     return entries
 
 
-def render_batch(manifest, entries, classpath, trace_staves=None, fill=None, last_system=None):
+def render_batch(manifest, entries, classpath, trace_staves=None, fill=None, last_system=None, *, rhythm=False):
     """Yield one score at a time, keeping the renderer and page buffers local."""
     auto = trace_staves == "auto"
-    mode = "--stream-roster" if auto else "--stream"
+    if auto and rhythm:
+        raise ValueError("Rhythm streaming does not include a fixed staff roster")
+    mode = "--stream-rhythm" if rhythm else "--stream-roster" if auto else "--stream"
     command = ["java", "-cp", classpath, "org.scoreengraver.Reference", mode, manifest]
     if fill or last_system:
         command.append((fill or "source").upper().replace("-", "_"))

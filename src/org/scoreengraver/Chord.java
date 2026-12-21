@@ -297,9 +297,11 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 : !middleNote && balance >= 0);
         int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
-        if (!bar.tab() && (conventional || drumStem != 0) && !voices.active() && !first.grace() && first.value() >= 8
-                && first.style().bridge() == null && first.style().tremolo() == null && Double.isFinite(pitchHigh))
-            member.include(pitchHigh, pitchLow, positions, authored, drumStem, conventional);
+        var tremolo = first.style().tremolo();
+        boolean pairedTremolo = tremolo != null && (tremolo.paired() || tremolo.kind() == Tremolo.Kind.STOP);
+        if (!bar.tab() && (conventional || drumStem != 0) && !first.grace() && first.value() >= 8
+                && first.style().bridge() == null && !pairedTremolo && Double.isFinite(pitchHigh))
+            member.include(pitchHigh, pitchLow, positions, authored, drumStem, conventional, voices.side(first));
         if (size == 0) size = first.chordScale();
         return new AttackPlan(indices, first, member, size, high, low, contourChord);
     }

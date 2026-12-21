@@ -178,10 +178,40 @@ def match_curves(output, reference):
     return matches, len(output) - len(used_output), len(reference) - len(used_reference)
 
 
-def paired_report(manifest, classpath, ties=False):
+def direction_pairs(output, reference, matched):
+    """Pair leftover curves approximately, including neighboring staff rows."""
+    used_output = {id(a) for a, _ in matched}
+    used_reference = {id(b) for _, b in matched}
+    candidates = []
+    for i, a in enumerate(output):
+        if id(a) in used_output:
+            continue
+        for j, b in enumerate(reference):
+            if id(b) in used_reference or abs(a.staff - b.staff) > 1:
+                continue
+            x = abs(a.left - b.left), abs(a.right - b.right)
+            y = abs(a.start - b.start), abs(a.end - b.end)
+            if max(x) <= .07 and (a.staff != b.staff or max(y) <= 8):
+                candidates.append((sum(x) + .006 * sum(y) + .025 * abs(a.staff - b.staff), i, j))
+    additional = opposite = 0
+    for _, i, j in sorted(candidates):
+        a, b = output[i], reference[j]
+        if id(a) in used_output or id(b) in used_reference:
+            continue
+        used_output.add(id(a))
+        used_reference.add(id(b))
+        if a.arch * b.arch < 0:
+            opposite += 1
+        else:
+            additional += 1
+    return additional, opposite, len(output) - len(used_output), len(reference) - len(used_reference)
+
+
+def paired_report(manifest, classpath, ties=False, directions=False):
     """Compare approximate corresponding curves on pages with matching staff note counts."""
     pairs = []
     unpaired_output = unpaired_reference = comparable_pages = skipped_pages = 0
+    aligned = opposite = remaining_output = remaining_reference = 0
     for _, pages, refs, _ in render_batch(manifest, manifest_entries(manifest), classpath):
         skipped_pages += abs(len(pages) - len(refs))
         for page, reference in zip(pages, refs):
@@ -199,8 +229,18 @@ def paired_report(manifest, classpath, ties=False):
             pairs.extend(matched)
             unpaired_output += missing
             unpaired_reference += extra
+            if directions:
+                same, different, left, right = direction_pairs(output, other, matched)
+                aligned += same
+                opposite += different
+                remaining_output += left
+                remaining_reference += right
     print(f"{comparable_pages} comparable pages, {skipped_pages} skipped; {len(pairs)} paired curves, "
           f"{unpaired_output} output and {unpaired_reference} reference curves unpaired")
+    if directions:
+        print(f"Curve side audit: {len(pairs)} strict same-side pairs, {aligned} broader same-side pairs, "
+              f"{opposite} broader opposite-side pairs; {remaining_output} output and "
+              f"{remaining_reference} reference still unpaired")
     if not pairs:
         return True
     print("Quantity                Output median Reference median Mean absolute error Median absolute error")
@@ -217,7 +257,7 @@ def paired_report(manifest, classpath, ties=False):
             error = mean(abs(abs(a.arch) - abs(b.arch)) for a, b in group)
             print(f"{low:2} to {high!s:4} {len(group):8} {median(abs(a.arch) for a, _ in group):19.3f} "
                   f"{median(abs(b.arch) for _, b in group):22.3f} {error:24.3f}")
-    return False
+    return directions and opposite > 0
 
 
 def report(name, items):
@@ -246,9 +286,10 @@ def main():
     parser.add_argument("--classpath", default="build")
     parser.add_argument("--ties", action="store_true", help="Compare tie outlines, excluding let-ring marks")
     parser.add_argument("--matched", action="store_true", help="Pair curves on comparable pages using staff-relative tips")
+    parser.add_argument("--directions", action="store_true", help="Also compare curve sides using broader tip matches")
     args = parser.parse_args()
-    if args.matched:
-        return int(paired_report(args.manifest, args.classpath, args.ties))
+    if args.matched or args.directions:
+        return int(paired_report(args.manifest, args.classpath, args.ties, args.directions))
     generated, reference = [], []
     entries = manifest_entries(args.manifest)
     for _, pages, refs, _ in render_batch(args.manifest, entries, args.classpath):

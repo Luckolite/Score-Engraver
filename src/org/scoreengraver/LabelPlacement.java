@@ -191,9 +191,10 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         if (offset == null && style != null)
             offset = children(style, prefix + (below ? "PosBelow" : "PosAbove")).stream().findFirst().orElse(null);
         boolean system = prefix.equals("systemText"), tempo = prefix.equals("tempo");
+        double defaultY = below ? (system ? 3.5 : tempo ? 3 : 2.5) : (system || tempo ? -2 : -1);
+        if (!below && prefix.equals("expression")) defaultY = -1.5;
         double x = offset == null ? 0 : coordinate(offset, "x");
-        double y = offset == null ? (below ? (system ? 3.5 : tempo ? 3 : 2.5) : (system || tempo ? -2 : -1))
-                : coordinate(offset, "y");
+        double y = offset == null ? defaultY : coordinate(offset, "y");
         double minimum = Math.max(0, decimal(item, "minDistance", style == null ? .5
                 : decimal(style, prefix + "MinDistance", .5)));
         var position = nativeItem(item, style == null ? "" : text(style, prefix + "Align"));

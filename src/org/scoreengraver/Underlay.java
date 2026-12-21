@@ -23,6 +23,10 @@ final class Underlay {
         }
         Mark(double left, double right, boolean extend) { this(left, right, extend, 0, GAP, false); }
 
+        boolean canOverhang(Row row) {
+            return nativeLyric || row.lyric != null && !immediate;
+        }
+
         private static Time earlier(Time a, Time b) {
             if (a == null) return b;
             if (b == null) return a;
@@ -97,7 +101,8 @@ final class Underlay {
             boolean forcedTimed = extend && lyric.melisma().nativeStyle() && lyric.melisma().force()
                     && lyric.extension() == Lyric.Extension.TIMED;
             Time forcedUntil = forcedTimed ? column.onset().plus(lyric.span()) : null;
-            boolean immediate = extend && (!lyric.melisma().nativeStyle() || lyric.melisma().force() && !forcedTimed);
+            boolean immediate = extend && (lyric.melisma().nativeStyle()
+                    ? lyric.melisma().force() && !forcedTimed : lyric.extension() == Lyric.Extension.SINGLE);
             add(column, new Row(staff, lane, false),
                     new Mark(Math.max(0, half - x), Math.max(0, half + x) + extra, extend, 0, gap, false, immediate,
                             lyric.position().wordGap() != null, forcedUntil));
@@ -322,8 +327,8 @@ final class Underlay {
                 for (var row : rows.entrySet()) {
                     Mark mark = row.getValue();
                     double end = x + extra + mark.right;
-                    if (permitCrossBar && mark.nativeLyric) {
-                        // Native lyrics may overhang a barline beneath the next notes.
+                    if (permitCrossBar && mark.canOverhang(row.getKey())) {
+                        // Syllables can overhang a barline beneath the next notes.
                         // Its row edge remains live, and the system end still protects the text.
                         cursor.deferredLyricEnd = Math.max(cursor.deferredLyricEnd, cursor.origin + end);
                     } else {
@@ -357,7 +362,7 @@ final class Underlay {
         // A final extender needs the barline clear for its continuation.
         if (extension > 0) {
             for (var row : marks.get(raw.lastKey()).entrySet())
-                if (row.getValue().extend && !(permitCrossBar && row.getValue().nativeLyric))
+                if (row.getValue().extend && !(permitCrossBar && row.getValue().canOverhang(row.getKey())))
                     cursor.ends.put(row.getKey(), cursor.origin);
         }
         return extra;

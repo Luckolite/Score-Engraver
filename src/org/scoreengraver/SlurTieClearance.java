@@ -3,7 +3,7 @@ package org.scoreengraver;
 import java.util.List;
 import static org.scoreengraver.Scene.*;
 
-/** Keep written slur handles while separating freely attached tips from nearby ties. */
+/** Keep slur handles while separating freely attached tips from neighboring curves. */
 final class SlurTieClearance {
     private SlurTieClearance() {}
 

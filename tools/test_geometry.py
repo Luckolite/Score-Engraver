@@ -7,6 +7,7 @@ import geometry
 import reference_notes
 import slurs
 import tablature
+import stem_geometry
 
 
 def page(notes=(), staves=(0,), stem=None):
@@ -291,6 +292,14 @@ class SlurTest(unittest.TestCase):
         self.assertAlmostEqual(pairs[0][1].arch, -.9)
         self.assertAlmostEqual(pairs[0][0].span, pairs[0][1].span)
 
+    def test_broader_curve_directions(self):
+        a = slurs.Positioned(0, .2, .3, 1, 1, 10, -1, .25)
+        b = slurs.Positioned(0, .65, .8, 2, 2, 15, -1, .25)
+        same = slurs.Positioned(1, .21, .31, 4, 4, 10, -1, .25)
+        opposite = slurs.Positioned(0, .66, .81, 2, 2, 15, 1, .25)
+        self.assertEqual(slurs.direction_pairs([a, b], [same, opposite], []), (1, 1, 0, 0))
+        self.assertEqual(slurs.direction_pairs([a], [opposite], []), (0, 0, 1, 1))
+
     def test_bad_outline_and_empty_path(self):
         svg = b"""<svg>
           <path class="SLUR" d="M0 0C1 -2 3 1 4 0C3 .8 1 -1.8 0 0Z"/>
@@ -300,6 +309,67 @@ class SlurTest(unittest.TestCase):
         self.assertTrue(bad.reversal)
         self.assertIsNone(empty)
 
+
+
+class StemGeometryTest(unittest.TestCase):
+    @staticmethod
+    def rhythm_page(reference=False, clipped=False):
+        space = geometry.MUSESCORE_SPACE if reference else 1
+        tag, attr = ("StaffLines", "points") if reference else ("StaffRule", "d")
+        items = []
+        for line in range(5):
+            y = line * space
+            body = f"0 {y} {100 * space} {y}" if reference else f"M0 {y}L{100 * space} {y}"
+            items.append(f'<path class="{tag}" {attr}="{body}"/>')
+        x, y, tip = 20 * space, 2 * space, 0
+        if reference:
+            items.append(f'<path class="Note" transform="matrix(1,0,0,1,{x},{y})" d="M-40,-30 L40,30"/>')
+        else:
+            items.append(f'<text x="{x - .6}" y="{y}" font-size="4" data-head-radius="0.6">\ue0a4</text>')
+        shaft_x = x + .5 * space
+        stem = f'<polyline class="Stem" points="{shaft_x},{y} {shaft_x},{tip}"/>' if reference else f'<path class="Stem" d="M{shaft_x} {y}L{shaft_x} {tip}"/>'
+        items.append(stem)
+        if clipped:
+            items.append(f'<g clip-path="url(#clip)">{stem}</g>')
+        left, right, top, bottom = shaft_x - .08 * space, shaft_x + 4 * space, -.25 * space, .25 * space
+        items.append(f'<path class="Beam" d="M{left} {top}L{right} {top}L{right} {bottom}L{left} {bottom}Z"/>')
+        return io.StringIO('<svg xmlns="http://www.w3.org/2000/svg">' + ''.join(items) + '</svg>')
+
+    def test_beam_pair_and_clipped_shape(self):
+        output = stem_geometry.read_page(self.rhythm_page(clipped=True), False)
+        reference = stem_geometry.read_page(self.rhythm_page(reference=True), True)
+        self.assertEqual(output.counts['clipped_stem'], 1)
+        self.assertEqual(len(output.rows[0]), 1)
+        report = stem_geometry.Report()
+        stem_geometry.compare_pages(output, reference, report)
+        self.assertEqual(report.counts['paired_direction'], 1)
+        self.assertAlmostEqual(report.errors['Attached beam center'][0], 0)
+        self.assertAlmostEqual(report.errors['Attached beam tip'][0], 0)
+
+    def test_different_page_counts_exclude_the_score(self):
+        report, _ = stem_geometry.compare_score([self.rhythm_page(), self.rhythm_page()],
+                                                [self.rhythm_page(reference=True)])
+        self.assertEqual(report.counts['page_count_mismatch_score'], 1)
+        self.assertEqual(report.counts['paired_pitch'], 0)
+        self.assertEqual(report.counts['unpaired_page'], 3)
+        self.assertEqual(report.counts['unpaired_output_stem'], 2)
+        self.assertEqual(report.counts['unpaired_reference_stem'], 1)
+    def test_excluded_pairs_are_counted(self):
+        def shaft(x, pitch, sign=-1):
+            return stem_geometry.Shaft(x, pitch, 100, sign, pitch, pitch + 3 * sign, None)
+        report = stem_geometry.Report()
+        stem_geometry.compare_row([shaft(.1, 2), shaft(.11, 3)], [shaft(.1, 2), shaft(.11, 3)], report)
+        stem_geometry.compare_row([shaft(.2, 2)], [shaft(.2, 3)], report)
+        stem_geometry.compare_row([shaft(.3, 2)], [shaft(.3, 2, 1)], report)
+        stem_geometry.compare_row([shaft(.4, 2)], [], report)
+        stem_geometry.compare_row([shaft(.5, 2)], [shaft(.6, 2)], report)
+        self.assertEqual(report.counts['ambiguous_pair'], 2)
+        self.assertEqual(report.counts['pitch_mismatch'], 1)
+        self.assertEqual(report.counts['direction_mismatch'], 1)
+        self.assertEqual(report.counts['row_count_mismatch'], 1)
+        self.assertEqual(report.counts['row_order_mismatch'], 1)
+        self.assertEqual(report.counts['unpaired_output_stem'], 2)
+        self.assertEqual(report.counts['unpaired_reference_stem'], 1)
 
 if __name__ == "__main__":
     unittest.main()

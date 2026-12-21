@@ -15,11 +15,12 @@ final class MeterLayout {
         return 1.4 + width * meter.style().width();
     }
 
-    static void draw(List<Ink> ink, Meter meter, double x, double middle) {
+    static double draw(List<Ink> ink, Meter meter, double x, double middle) {
         x += .6;
         int first = ink.size();
         notation(ink, meter, x, middle);
         if (meter.style() != MeterStyle.DEFAULT) meter.style().apply(ink, first, x, middle);
+        return x;
     }
 
     private static void notation(List<Ink> ink, Meter meter, double x, double middle) {

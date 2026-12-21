@@ -36,7 +36,7 @@ final class BeamPlan {
     static final class Member {
         private final int group, fallback;
         private double above, below;
-        private int authored, count, drumStem;
+        private int authored, count, drumStem, voiceStem;
         private StaffPositions positions;
 
         Member(int group, int fallback) {
@@ -46,9 +46,10 @@ final class BeamPlan {
 
         int group() { return group; }
 
-        void include(double high, double low, StaffPositions positions, int authored, int drumStem, boolean balance) {
+        void include(double high, double low, StaffPositions positions, int authored, int drumStem, boolean balance, int voiceStem) {
             if (count++ == 0) this.drumStem = drumStem;
             if (this.authored == 0) this.authored = authored;
+            if (this.voiceStem == 0) this.voiceStem = voiceStem;
             if (!balance) return;
             above = Math.max(above, -high);
             below = Math.max(below, low);
@@ -58,6 +59,8 @@ final class BeamPlan {
 
         int direction() {
             if (authored != 0) return authored;
+            // Any overlapping voice attack determines the single shared beam side.
+            if (voiceStem != 0) return voiceStem;
             if (count > 1 && drumStem != 0) return drumStem;
             if (positions == null) return fallback;
             if (Math.abs(below - above) > 1e-8) return below > above ? 1 : -1;

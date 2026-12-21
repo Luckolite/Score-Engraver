@@ -17,7 +17,11 @@ import static org.scoreengraver.Score.*;
 
 /** One state machine per staff. An open word or melisma survives system and page turns. */
 final class LyricLayout {
-    record Lane(String verse, String voice, boolean above, boolean shared) {
+    record Lane(String verse, String voice, boolean above, boolean shared, int variant) {
+        Lane(String verse, String voice, boolean above, boolean shared) {
+            this(verse, voice, above, shared, 0);
+        }
+
         Lane(String voice, Lyric lyric) { this(lyric.verse(), voice, lyric.above(), false); }
 
         int number() {
@@ -25,6 +29,27 @@ final class LyricLayout {
             catch (NumberFormatException e) { return Integer.MAX_VALUE; }
         }
     }
+    /** Chord members may redundantly carry the same lyric in MusicXML.
+     * Keep exact duplicates as one printed syllable and give conflicting words independent rows. */
+    private static final class ChordLyrics {
+        private record Position(Time onset, int graceIndex, boolean grace, String voice, String verse, boolean above) {}
+        private record Occurrence(int event, int lyric) {}
+        private final Map<Position, Map<Lyric, Integer>> words = new LinkedHashMap<>();
+        private final Map<Occurrence, Integer> variants = new LinkedHashMap<>();
+
+        int add(int eventIndex, int lyricIndex, Event event, Lyric lyric) {
+            var key = new Position(event.onset(), event.graceIndex(), event.grace(), event.voice(), lyric.verse(), lyric.above());
+            var row = words.computeIfAbsent(key, ignored -> new LinkedHashMap<>());
+            int next = row.size();
+            int variant = row.putIfAbsent(lyric, next) == null ? next : -1;
+            if (variant != 0) variants.put(new Occurrence(eventIndex, lyricIndex), variant);
+            return variant;
+        }
+
+        boolean empty() { return variants.isEmpty(); }
+        int variant(int event, int lyric) { return empty() ? 0 : variants.getOrDefault(new Occurrence(event, lyric), 0); }
+    }
+
     /** Source verse grouping and timing are shared by horizontal fitting and lyric painting.
      * Distinct voices can share a verse when syllables and voice-specific melismas do not overlap. */
     private static final class SourceRows {
@@ -39,33 +64,46 @@ final class LyricLayout {
         }
         private record TimedSyllable(Verse verse, String voice, Attack onset, Attack end) {}
 
-        private static final SourceRows EMPTY = new SourceRows(List.of(), false, false, ignored -> Time.ZERO);
+        private static final SourceRows EMPTY = new SourceRows(List.of(), false, false, false, ignored -> Time.ZERO);
         private final Set<Verse> shared;
+        private final Map<Integer, ChordLyrics> chordVariants = new LinkedHashMap<>();
         private final Map<String, Attack> lastAttacks = new LinkedHashMap<>();
         private final Map<String, NavigableMap<Attack, Set<Verse>>> voiceAttacks = new LinkedHashMap<>();
         private final Map<Verse, NavigableMap<Attack, String>> sharedSyllables = new LinkedHashMap<>();
 
-        SourceRows(List<Bar> staff, boolean timed, boolean hyphens, IntFunction<Time> duration) {
+        private final Map<Lane, NavigableMap<Attack, Time>> implicitXml = new LinkedHashMap<>();
+
+        SourceRows(List<Bar> staff, boolean timed, boolean hyphens, boolean xml, IntFunction<Time> duration) {
             Map<Verse, Set<String>> voices = new LinkedHashMap<>();
             Set<Verse> separate = new HashSet<>();
             Map<Verse, NavigableMap<Attack, String>> attacks = new LinkedHashMap<>();
             Map<String, NavigableSet<Attack>> pitched = new LinkedHashMap<>();
+            Map<Lane, NavigableMap<Attack, Lyric>> xmlEvents = new LinkedHashMap<>();
             var timedSyllables = new ArrayList<TimedSyllable>();
             for (int measure = 0; measure < staff.size(); measure++) {
                 var events = staff.get(measure).events();
-                for (Event event : events) {
+                var chordLyrics = new ChordLyrics();
+                for (int eventIndex = 0; eventIndex < events.size(); eventIndex++) {
+                    Event event = events.get(eventIndex);
                     var attack = new Attack(measure, event.onset());
                     Set<Verse> verses = null;
-                    if (!event.grace() && (timed || hyphens)) {
-                        if (timed && event.visible()) {
-                            lastAttacks.merge(event.voice(), attack, (a, b) -> a.compareTo(b) >= 0 ? a : b);
+                    if (!event.grace() && (timed || hyphens || xml)) {
+                        if ((timed || xml) && event.visible()) {
+                            if (timed) lastAttacks.merge(event.voice(), attack, (a, b) -> a.compareTo(b) >= 0 ? a : b);
                             if (event.step() != null) pitched.computeIfAbsent(event.voice(), ignored -> new TreeSet<>()).add(attack);
                         }
                         if (hyphens) verses = voiceAttacks.computeIfAbsent(event.voice(), ignored -> new TreeMap<>())
                                 .computeIfAbsent(attack, ignored -> new HashSet<>());
                     }
-                    for (Lyric lyric : event.style().lyrics()) {
+                    var lyrics = event.style().lyrics();
+                    for (int lyricIndex = 0; lyricIndex < lyrics.size(); lyricIndex++) {
+                        Lyric lyric = lyrics.get(lyricIndex);
+                        if (chordLyrics.add(eventIndex, lyricIndex, event, lyric) < 0) continue;
                         var verse = new Verse(lyric);
+                        if (xml && !event.grace() && !lyric.melisma().nativeStyle()
+                                && (!lyric.text().isEmpty() || lyric.extension() == Lyric.Extension.STOP))
+                            xmlEvents.computeIfAbsent(new Lane(event.voice(), lyric), ignored -> new TreeMap<>())
+                                    .putIfAbsent(attack, lyric);
                         if (verses != null && !lyric.text().isEmpty()) verses.add(verse);
                         var row = attacks.computeIfAbsent(verse, ignored -> new TreeMap<>());
                         boolean coincident = row.putIfAbsent(attack, event.voice()) != null;
@@ -82,6 +120,7 @@ final class LyricLayout {
                         voices.computeIfAbsent(verse, ignored -> new HashSet<>()).add(event.voice());
                     }
                 }
+                if (!chordLyrics.empty()) chordVariants.put(measure, chordLyrics);
             }
             for (var syllable : timedSyllables) {
                 // Before another voice uses a shared row, resolve the line endpoint
@@ -91,6 +130,21 @@ final class LyricLayout {
                 if (stop == null || attacks.get(syllable.verse).subMap(syllable.onset, false, stop, true)
                         .values().stream().anyMatch(voice -> !voice.equals(syllable.voice)))
                     separate.add(syllable.verse);
+            }
+            for (var row : xmlEvents.entrySet()) {
+                var notes = pitched.get(row.getKey().voice);
+                for (var entry : row.getValue().entrySet()) {
+                    if (entry.getValue().extension() != Lyric.Extension.START || entry.getValue().text().isEmpty()) continue;
+                    var next = row.getValue().higherEntry(entry.getKey());
+                    if (next != null && next.getValue().extension() == Lyric.Extension.STOP) continue;
+                    // Older and incomplete MusicXML can omit a stop. Its extent
+                    // ends at the last sounding attack before the next syllable.
+                    Attack end = notes == null || notes.isEmpty() ? null
+                            : next == null ? notes.last() : notes.lower(next.getKey());
+                    Time span = end == null || end.compareTo(entry.getKey()) <= 0 ? Time.ZERO
+                            : distance(entry.getKey(), end, duration);
+                    implicitXml.computeIfAbsent(row.getKey(), ignored -> new TreeMap<>()).put(entry.getKey(), span);
+                }
             }
             shared = new HashSet<>();
             voices.forEach((verse, sources) -> {
@@ -112,6 +166,17 @@ final class LyricLayout {
                 bar++;
             }
             return null;
+        }
+
+        private static Time distance(Attack first, Attack last, IntFunction<Time> duration) {
+            Time result = last.onset.plus(first.onset.scaled(-1, 1));
+            for (int bar = first.bar; bar < last.bar; bar++) result = result.plus(duration.apply(bar));
+            return result;
+        }
+
+        int variant(int bar, int event, int lyric) {
+            var chords = chordVariants.get(bar);
+            return chords == null ? 0 : chords.variant(event, lyric);
         }
 
         Lane lane(String voice, Lyric lyric) {
@@ -139,6 +204,11 @@ final class LyricLayout {
                 // A shared verse passes to another source voice without a word-connection stroke.
                 if (next != null && !next.getValue().equals(event.voice())) return lyric.withoutRenderingHyphen();
             }
+            if (lyric.extension() == Lyric.Extension.START && !lyric.melisma().nativeStyle()) {
+                var spans = implicitXml.get(new Lane(event.voice(), lyric));
+                Time span = spans == null ? null : spans.get(new Attack(bar, event.onset()));
+                if (span != null) return span.equals(Time.ZERO) ? lyric.withoutRenderingExtension() : lyric.withRenderingSpan(span);
+            }
             if (lyric.extension() != Lyric.Extension.TIMED || !lyric.melisma().nativeStyle()) return lyric;
             var last = lastAttacks.get(event.voice());
             boolean later = last != null && last.compareTo(new Attack(bar, event.onset())) > 0;
@@ -148,7 +218,7 @@ final class LyricLayout {
         }
     }
 
-    private record Item(double x, Time time, String voice, Lyric lyric, boolean printed, double headOffset, double headRadius, boolean implicitMelisma) {}
+    private record Item(double x, Time time, String voice, Lyric lyric, boolean printed, double headOffset, double headRadius, boolean implicitMelisma, Lane lane) {}
     private record Link(double x, boolean hyphen, Time until, boolean single, Lyric.Position position,
                         Lyric.DashStyle dash, double height, Lyric.MelismaStyle melisma, int color, double size, String voice) {
         Link(double x, boolean hyphen, Time until, boolean single, Lyric lyric, String voice) {
@@ -173,7 +243,9 @@ final class LyricLayout {
         active = !syllables.isEmpty();
         sourceRows = active ? new SourceRows(staff, syllables.stream().anyMatch(lyric ->
                 lyric.extension() == Lyric.Extension.TIMED && lyric.melisma().nativeStyle()),
-                syllables.stream().anyMatch(lyric -> lyric.hyphen() && lyric.melisma().nativeStyle()), duration) : SourceRows.EMPTY;
+                syllables.stream().anyMatch(lyric -> lyric.hyphen() && lyric.melisma().nativeStyle()),
+                syllables.stream().anyMatch(lyric -> lyric.extension() == Lyric.Extension.START && !lyric.melisma().nativeStyle()),
+                duration) : SourceRows.EMPTY;
         below = syllables.stream().anyMatch(lyric -> !lyric.above());
     }
 
@@ -211,10 +283,23 @@ final class LyricLayout {
             double headOffset = a.headX() - axis;
             double radius = event.inkHeadRadius() * event.headScale() * a.staffScale();
             if (event.step() != null && !event.grace())
-                items.add(new Item(a.x(), time, event.voice(), null, visibility.test(event.onset()), headOffset, radius, false));
-            for (var lyric : event.style().lyrics())
-                items.add(new Item(axis, time, event.voice(), rendered(a.bar(), event, lyric).atRowStaff(staffScale, staffScale * a.staffScale(), spaceMm),
-                        visibility.test(event.onset()), headOffset, radius, implicitMelisma(a.bar(), event, lyric)));
+                items.add(new Item(a.x(), time, event.voice(), null, visibility.test(event.onset()), headOffset, radius, false, null));
+            var lyrics = event.style().lyrics();
+            for (int lyricIndex = 0; lyricIndex < lyrics.size(); lyricIndex++) {
+                Lyric lyric = lyrics.get(lyricIndex);
+                int variant = sourceRows.variant(a.bar(), a.index(), lyricIndex);
+                if (variant < 0) continue;
+                Lyric local = rendered(a.bar(), event, lyric);
+                var row = lane(event.voice(), local);
+                if (variant > 0) {
+                    row = new Lane(row.verse(), event.voice(), row.above(), false, variant);
+                    // A conflicting lyric on one chord has no uniquely assigned
+                    // next word. Avoid joining it to an unrelated primary syllable.
+                    local = local.withoutRenderingExtension().withoutRenderingHyphen();
+                }
+                items.add(new Item(axis, time, event.voice(), local.atRowStaff(staffScale, staffScale * a.staffScale(), spaceMm),
+                        visibility.test(event.onset()), headOffset, radius, variant == 0 && implicitMelisma(a.bar(), event, lyric), row));
+            }
         }
         start = start.plus(duration);
     }
@@ -230,7 +315,7 @@ final class LyricLayout {
         Map<Lane, Double> lanes = new LinkedHashMap<>();
         links.forEach((lane, link) -> lanes.put(lane, link.size));
         for (var item : items)
-            if (item.lyric != null) lanes.merge(lane(item.voice, item.lyric),
+            if (item.lyric != null) lanes.merge(item.lane,
                     item.lyric.size(), Math::max);
         if (lanes.isEmpty()) {
             items.clear();
@@ -245,9 +330,11 @@ final class LyricLayout {
         var aboveRows = new VerseSpacing(true, mixedSizes(lanes, true));
         var belowRows = new VerseSpacing(false, mixedSizes(lanes, false));
         var order = Comparator.comparingInt(Lane::number).thenComparing(Lane::verse).thenComparing(Lane::voice);
+        var belowOrder = order.thenComparingInt(Lane::variant);
+        var aboveOrder = order.reversed().thenComparingInt(Lane::variant);
         for (Lane lane : lanes.keySet().stream().sorted((a, b) -> {
             if (a.above != b.above) return Boolean.compare(a.above, b.above);
-            return a.above ? order.compare(b, a) : order.compare(a, b);
+            return a.above ? aboveOrder.compare(a, b) : belowOrder.compare(a, b);
         }).collect(JavaCompat.immutableList())) {
             double size = lanes.get(lane);
             int first = ink.size();
@@ -434,10 +521,16 @@ final class LyricLayout {
                     } else if (relative >= 0) stop = edge;
                 } else if (link != null && link.single && item.x > link.x) {
                     stop = item.x - .65;
+                } else if (link != null && !link.hyphen && !link.melisma.nativeStyle()) {
+                    // MusicXML can omit the stop before the next syllable.
+                    // Keep the previous sounding attack available as its endpoint.
+                    if (!item.time.equals(lastSungTime)) beforeSungEdge = lastSungEdge;
+                    lastSungTime = item.time;
+                    lastSungEdge = item.x + .55;
                 }
                 continue;
             }
-            if (!lyric.verse().equals(lane.verse) || lyric.above() != lane.above) continue;
+            if (!item.lane.equals(lane)) continue;
             if (lyric.text().isEmpty()) {
                 if (!Double.isFinite(stop) && link != null && !link.hyphen && lyric.extension() == Lyric.Extension.STOP) {
                     stop = item.x + (link.melisma.nativeStyle() ? item.headOffset + item.headRadius : .55);
@@ -450,6 +543,10 @@ final class LyricLayout {
                 if (link.until != null && link.melisma.nativeStyle() && link.until.compareTo(item.time) > 0) {
                     double prior = item.time.equals(lastSungTime) ? beforeSungEdge : lastSungEdge;
                     stop = Double.isFinite(prior) ? Math.min(stop, prior) : link.x;
+                }
+                if (!Double.isFinite(stop) && !link.hyphen && !link.melisma.nativeStyle() && !link.single && link.until == null) {
+                    double prior = item.time.equals(lastSungTime) ? beforeSungEdge : lastSungEdge;
+                    stop = Double.isFinite(prior) ? prior : link.x;
                 }
                 double limit = center - half - (link.hyphen ? link.dash.padding() : link.melisma.padding());
                 double end = Math.min(stop, limit);

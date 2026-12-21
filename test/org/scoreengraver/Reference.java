@@ -90,7 +90,7 @@ public final class Reference {
     }
 
     /** Send one score at a time to geometry.py without keeping a second SVG library on disk. */
-    private static void streamPages(Path manifest, boolean roster, Pagination.Fill fill,
+    private static void streamPages(Path manifest, boolean roster, boolean rhythm, Pagination.Fill fill,
                                     Main.LastSystem ending) throws Exception {
         var out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(System.out));
         for (String row : Files.readAllLines(manifest)) {
@@ -105,7 +105,8 @@ public final class Reference {
             var pages = layout.pages(fill);
             out.writeInt(pages.size());
             for (var page : pages) {
-                byte[] svg = Svg.render(page.scene(), new byte[0]).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                String rendered = rhythm ? Svg.renderRhythm(page.scene(), new byte[0]) : Svg.render(page.scene(), new byte[0]);
+                byte[] svg = rendered.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 out.writeInt(svg.length);
                 out.write(svg);
             }
@@ -114,10 +115,11 @@ public final class Reference {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length >= 2 && args.length <= 4 && (args[0].equals("--stream") || args[0].equals("--stream-roster"))) {
+        if (args.length >= 2 && args.length <= 4 && (args[0].equals("--stream")
+                || args[0].equals("--stream-roster") || args[0].equals("--stream-rhythm"))) {
             var fill = args.length >= 3 ? Pagination.Fill.valueOf(args[2]) : Pagination.Fill.SOURCE;
             var ending = args.length == 4 ? Main.LastSystem.valueOf(args[3]) : Main.LastSystem.SOURCE;
-            streamPages(Path.of(args[1]), args[0].equals("--stream-roster"), fill, ending);
+            streamPages(Path.of(args[1]), args[0].equals("--stream-roster"), args[0].equals("--stream-rhythm"), fill, ending);
             return;
         }
         if (args.length == 2 && args[0].equals("--batch")) {

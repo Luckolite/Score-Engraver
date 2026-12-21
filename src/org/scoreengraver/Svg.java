@@ -6,14 +6,26 @@ import static org.scoreengraver.Scene.*;
 public final class Svg extends Drawing {
     private final StringBuilder out = new StringBuilder();
 
-    private Svg() {}
+    private final boolean rhythmTags;
+    private Svg(boolean rhythmTags) { this.rhythmTags = rhythmTags; }
+
+    @Override String rhythmTag(String diagnostic, String ordinary) { return rhythmTags ? diagnostic : ordinary; }
 
     public static String render(Scene scene, byte[] font) {
         return render(scene, font, 0);
     }
 
     public static String render(Scene scene, byte[] font, double spaceMm) {
-        Svg svg = new Svg();
+        return render(scene, font, spaceMm, false);
+    }
+
+    /** Audit-only SVG metadata; ordinary SVG output is unaffected. */
+    static String renderRhythm(Scene scene, byte[] font) {
+        return render(scene, font, 0, true);
+    }
+
+    private static String render(Scene scene, byte[] font, double spaceMm, boolean rhythmTags) {
+        Svg svg = new Svg(rhythmTags);
         StringBuilder out = svg.out;
         out.append("<svg xmlns='http://www.w3.org/2000/svg'");
         if (spaceMm > 0)

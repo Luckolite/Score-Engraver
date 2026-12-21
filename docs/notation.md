@@ -88,8 +88,8 @@ directions, so its playback transposition does not shift those notes again.
 whole through 1024th. [Short values](../examples/short-values.musicxml) shows both flag
 directions beside their matching rests. Additional flag strokes extend away from the head.
 Beamed stems make room for the stacked beams toward the head. Automatic beam direction follows
-the extremal pitch, then the majority of pitches in a balanced group. Written stem directions
-take priority.
+the extremal pitch, then the signed distances of distinct staff positions in a balanced group.
+Repeated notes do not add weight. Written stem directions take priority.
 
 ## Time signatures
 
@@ -168,9 +168,10 @@ octave until the next key change.
 [`LyricLayout`](../src/org/scoreengraver/LyricLayout.java) carries syllables, word hyphens and
 sustained syllables across systems. A verse can override the note’s print-lyric setting,
 including on an invisible note. Underlay tracks staff, verse and side. Alternating native voices
-can share a verse row when untimed syllables occur at different onsets. A hyphen connects its
-own voice, and a syllable from another voice on the shared row can terminate that connection.
-Coincident and independently timed voice streams retain separate rows. Missing native verse
+can share a verse row when their sung intervals do not overlap, including timed extenders
+through a barline or system break. A hyphen connects its own voice, and a syllable from another
+voice on the shared row can terminate that connection. Coincident voice streams retain separate
+rows. Missing native verse
 ordinals reserve their row space. Lyrics on centered measure rests follow the printed rest.
 Chord diagrams have their own rows.
 
@@ -179,13 +180,19 @@ to clear one another. The [two-verse example](../examples/verses.musicxml) shows
 share note positions. A centered syllable can extend below the staff header or into unused space
 before a barline. A hyphen carried across a break can share that margin with its syllable.
 Native syllables with internal line breaks form a centered block with a single enclosing frame.
+Long syllables may use the free space at the beginning of the next bar on the same system.
+Identical chord-member lyrics share one printed caption. Distinct words on the same chord
+retain their source order and receive separate rows.
 
 **Extenders.** Sustained syllables and chord diagrams retain their clearance. Native integer
 and fractional melisma durations end on the last applicable sung attack, with connection colors
 inherited from the originating syllable. A native hyphenated syllable can use melisma alignment
 when an intervening sung attack has no syllable. Native unforced extenders reserve space at the
 lyric endpoints and preserve intermediate attacks. Forced extenders retain their minimum line
-length. TextMetrics estimates Latin lyric advances by letter width, positions hyphens and
+length. MusicXML explicit and legacy untyped extenders can end at the last applicable sung
+attack before a new syllable without padding the following bare attack. Explicit extender colors
+are kept independently of lyric text color. TextMetrics estimates Latin lyric advances by
+letter width, positions hyphens and
 reserves vertical clearance for the staff below.
 
 [`StyledText`](../src/org/scoreengraver/StyledText.java) keeps changes of weight, italics and
@@ -197,6 +204,8 @@ even verse styles, including legacy named odd/even text styles. Font family, siz
 italics and text decorations follow the run
 styles. MusicXML lyric and text colors and native per-item colors are retained in SVG and PDF,
 including alpha and inline color changes.
+A MusicXML lyric without explicit placement uses a positive sum of default and relative vertical coordinates to
+select the above-staff row. Explicit placement continues to select its authored side.
 
 ## Counted rests and staff moves
 
@@ -277,6 +286,9 @@ staves use angled lines between noteheads. [Bend and release example](../example
 then separates conflicting heads. VoiceMarks puts accidentals from simultaneous voices into
 common columns, prints matching signs once and aligns automatic dots beyond the rightmost head.
 Shared unisons retain a playback anchor for each voice.
+Voice sides apply to overlapping sounding notes or visible rests. A beam that passes through
+an occupied second voice carries that direction over the whole group. Hidden notes and rests
+leave the ordinary stem direction available.
 
 **Unisons and accidentals.** When two voices play different alterations of one written note, the
 second sign sits between the heads. Both notes use the accidental state from before that beat.
@@ -311,9 +323,13 @@ even when a MusicXML importer discards those endpoint instructions.
 places heads and marks. In 4/4, an attack sustained across beat three can complete a group of
 eighth notes on either side. Notation collects articulations across the visible notes of a chord
 and prints shared marks once.
+Single-note tremolo strokes can sit on an ordinary beam without taking that attack out of the group.
 
-Free stems shorten near the middle line. Inward stems from distant ledger notes reach at least
-the middle line. Downward flags fit the space between the stem tip and the lowest head. Upward
+Free stems shorten near the middle line. Conventional pitched beams flatten when an interior
+head reaches their beamward extreme. Inward beams from distant ledger notes extend toward the
+middle line, with room for stacked beam strips. Flat beams use a staff-relative grid; authored
+fragment heights and nonstandard spacing retain their own geometry. Downward flags fit the
+space between the stem tip and the lowest head. Upward
 flags reserve horizontal space before the next attack. Mixed percussion heads align their edges
 to the shaft attached to the outermost head. MuseScore `userLen` moves a free tip and its flag
 together. A shared beam determines its own stem tips. A beam group moves as a unit to clear
@@ -389,9 +405,11 @@ space. Outer arcs fan away from a chord and inner arcs clear the dots. A visible
 the final MusicXML attack also produces a release arc when there is no following attack or
 repeat instruction.
 
-**Slur direction.** Automatic grace slurs curve below the notes, preserving the source-to-target
-pitch slope and a rounded arch. Phrases with opposing stem directions prefer an upper arc,
-including across systems. Authored placements override the default.
+**Slur direction.** Automatic connections from a grace group to its principal note curve below
+the notes, preserving the pitch slope and a rounded arch. A phrase extending beyond that principal
+note follows the phrase's stems. An automatic upper arc can follow a down-stem attack anywhere
+within the same voice, including across systems. Simultaneous voices retain their outward phrase
+direction even when an individual stem has its own written direction. Authored placements override the default.
 
 ### Tie endpoints
 
@@ -400,7 +418,9 @@ above or below them. At a system break an incoming tie can use the empty part of
 after the clef and key. Stems constrain each attachment separately. Other tips move beyond wide
 heads, dots and accidentals.
 
-**Tie direction.** Automatic ties fan outward from the median pitch of the chord. Automatic ties
+**Tie direction.** Simultaneous ties fan outward from the median pitch of the tied chord members.
+A single tied chord member also considers the other heads of its chord. An unassigned middle
+tie follows the outgoing stem direction, with the curve opposite that stem. Automatic ties
 between single notes curve above if either stem points down, including across system boundaries.
 Written endpoint direction and voice placement take priority.
 
@@ -577,7 +597,10 @@ voices, with line positions relative to each staff. Clefs follow explicit clef c
 file. MusicXML unpitched display steps use the same centered grid. A native drumset without an
 instrument map uses standard positions for MIDI pitches 27 through 87. Explicit maps can select
 separate whole, half and filled symbols. They take precedence, with unspecified hits on the
-center line. The display step on an unpitched event does not identify its MIDI sound.
+center line. Kit stem preferences apply to automatic beam groups; isolated hits use their
+printed positions and explicit stem directions. For MusicXML with a declared multi-instrument MIDI drum kit,
+the displayed hit at the start of the beam determines its default side. The display step on an
+unpitched event does not identify its MIDI sound.
 
 [`Notehead`](../src/org/scoreengraver/Notehead.java) selects duration-specific normal, X,
 circled X, plus, diamond, square, triangle, inverted triangle, rounded ti, slash and slashed
@@ -675,10 +698,14 @@ page turn stay with the last system. Stacked frames keep their order.
 **Margins and title placement.** Frame margins use millimetres and ordinary frame gaps use staff
 spaces. Modern native title text keeps physical offsets, independent alignment, fixed or
 staff-dependent font sizes, and its nominal page frame height when music staff size changes.
+Title captions retain authored rectangular or circular enclosures, with padding and stroke size
+scaled according to the text style. A circle can expand its frame to keep the entire border on the page.
 
 **Horizontal frames.** Native horizontal frames interrupt the staff without adding a measure.
 Their fixed widths and gaps participate in system breaking, optional headers restart the clef
 and key, and text or images occupy the frame. Zero and negative widths retain authored overlays.
+Rich music glyphs, scripts and rectangular or circular text enclosures share the title-caption
+optical measurements.
 Horizontal frames nested inside a vertical frame share its bounds and preserve the
 frame-to-system clearance. Leading, trailing, break-ending and mixed frame sequences retain
 source order and page breaks.
@@ -835,8 +862,9 @@ notes on a separate staff. When a line is tight, neighboring notes that share a 
 a larger share of the available space without forcing an extra system. Grace notes use part of
 the preceding beat so that the main notes stay aligned with the pulse.
 
-**Grace notes and barlines.** Tight lines preserve the gap into the grace group. The minimum
-space for symbols stays reserved. A single barline also receives room for the half of its stroke
+**Grace notes and barlines.** Tight lines preserve the gap into the grace group. Consecutive
+beamed grace notes use a smaller internal gap, while independent flags and the principal note
+retain their own space. The minimum space for symbols stays reserved. A single barline also receives room for the half of its stroke
 inside the measure. Where a warning time signature is visible, automatic breaks favor starting a
 line in the new meter.
 
@@ -926,6 +954,12 @@ a row once the preceding label clears. Staff words, expressions, plain tempo lab
 marks and system text honor MusicXML measure-relative horizontal anchors, staff-relative
 vertical anchors, relative offsets and alignment, as well as native per-item offsets and
 alignment. Placement still clears the notation.
+Native plain expressions default below the staff, anchored to the left edge of the note. An
+automatic expression at the same beat as a dynamic can sit beside that sign while retaining
+its musical onset. Manually placed expressions preserve their authored offsets.
+Native tempo text uses the printed meter's left edge when both share a beat, including opening
+and inline meters. Otherwise it follows the left edge of the note. Authored tempo offsets
+retain their spacing and the musical beat remains unchanged.
 
 **Rehearsal marks and labels.** A rehearsal mark at an opening repeat is centered over the
 repeat sign. Instrument symbols use the same spacing rule in a separate set of rows. Long,

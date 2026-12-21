@@ -12,7 +12,9 @@ import static org.scoreengraver.Score.*;
 /** Assign stem sides and rest positions before beaming. Displace heads after beam sides are fixed. */
 final class VoicePlan {
     private record AttackTime(Time onset, int grace) {}
+    private record VoiceRange(String voice, Time start, Time end) {}
     private final Map<String, Integer> sides = new HashMap<>();
+    private final List<VoiceRange> occupancy = new ArrayList<>();
 
     VoicePlan(Bar bar) {
         if (bar.tab()) return;
@@ -20,7 +22,16 @@ final class VoicePlan {
             if (note.visible() && !note.grace())
                 sides.computeIfAbsent(note.voice(), voice -> voiceSide(voice, sides.size()));
         }
-        if (sides.size() < 2) sides.clear();
+        if (sides.size() < 2) {
+            sides.clear();
+            return;
+        }
+        // A second voice can enter or leave mid-measure without visible rests.
+        for (Event note : bar.events()) {
+            if (!note.visible() || note.grace() || note.duration().compareTo(Time.ZERO) <= 0) continue;
+            var range = new VoiceRange(note.voice(), note.onset(), note.onset().plus(note.duration()));
+            if (occupancy.isEmpty() || !occupancy.get(occupancy.size() - 1).equals(range)) occupancy.add(range);
+        }
     }
 
     boolean active() { return !sides.isEmpty(); }
@@ -35,9 +46,20 @@ final class VoicePlan {
         return index % 2 == 0 ? 1 : -1;
     }
 
+    int side(Event event) {
+        if (!active() || event.grace()) return 0;
+        Time end = event.onset().plus(event.duration());
+        for (VoiceRange other : occupancy)
+            if (!other.voice().equals(event.voice()) && other.start().compareTo(end) < 0
+                    && event.onset().compareTo(other.end()) < 0)
+                return sides.getOrDefault(event.voice(), 0);
+        return 0;
+    }
+
     int direction(Event event, int fallback) {
         if (event.stem() != 0) return event.stem();
-        return event.grace() ? fallback : sides.getOrDefault(event.voice(), fallback);
+        int activeSide = side(event);
+        return activeSide == 0 ? fallback : activeSide;
     }
 
     void resolve(Bar bar, List<Chord> chords, List<TimedStaffDisplay.Run> runs,
@@ -51,7 +73,7 @@ final class VoicePlan {
             if (!event.visible()) continue;
             if (event.step() == null) {
                 if (event.grace()) continue;
-                chords.set(i, rest(chord, chords, bar.pitchedSpacing()));
+                if (side(event) != 0) chords.set(i, rest(chord, chords, bar.pitchedSpacing()));
                 rests.computeIfAbsent(event.onset(), t -> new ArrayList<>()).add(i);
             } else simultaneous.computeIfAbsent(new AttackTime(event.onset(), event.graceIndex()), t -> new ArrayList<>()).add(i);
         }

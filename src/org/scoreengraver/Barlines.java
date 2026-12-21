@@ -119,6 +119,11 @@ final class Barlines {
 
     void direction(Expressions marks, Score.Direction d, double at, double measureStart,
                    int bar, int staff, Score score, double factor) {
+        direction(marks, d, at, measureStart, bar, staff, score, factor, Double.NaN);
+    }
+
+    void direction(Expressions marks, Score.Direction d, double at, double measureStart,
+                   int bar, int staff, Score score, double factor, double labelX) {
         if (d.mark() != Score.Mark.DYNAMIC) {
             if (Fermata.isHold(d.mark()) && d.eventIndex() < 0) {
                 Double middle = inlineCenter(bar, staff, d.time());
@@ -130,7 +135,7 @@ final class Barlines {
                     at = measureStart / factor + Expressions.REHEARSAL_NOTE_OFFSET;
             }
             if (d.tremoloBar() != null) d = d.withTremoloBar(d.tremoloBar().staffCoordinates(factor));
-            marks.addAtMeasure(d, at, measureStart / factor);
+            marks.addAtMeasure(d, at, measureStart / factor, Double.isFinite(labelX) ? labelX : at);
             return;
         }
         double start = dynamicStart(bar, staff, d.below(), score);

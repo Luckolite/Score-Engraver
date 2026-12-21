@@ -102,6 +102,10 @@ public final class DrumMapTest {
         requireStems(read(5, kit, high.replaceFirst("<Chord>", "<Chord><StemDirection>down</StemDirection>")),
                 List.of(false, false, false, false));
         requireStems(read(5, kit, chord.formatted(hat) + "<Rest><durationType>eighth</durationType></Rest>"), List.of(false));
+        String roll = hatChord.replace("</Chord>", "<TremoloSingleChord><subtype>r32</subtype></TremoloSingleChord></Chord>");
+        requireStems(read(5, kit, hatChord + roll), List.of(true, true));
+        requireStems(read(5, kit, roll + hatChord), List.of(true, true));
+        requireStems(read(5, kit, roll + "<Rest><durationType>eighth</durationType></Rest>"), List.of(false));
 
         String template = """
                 <score-partwise><part-list><score-part id='P1'><part-name>Drums</part-name>

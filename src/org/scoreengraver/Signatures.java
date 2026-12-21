@@ -133,7 +133,11 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         double width() { return beforeRepeat() + afterClef; }
 
         void reentry(List<Ink> ink, List<Bar> bars, int bar, double left, double top, double factor) {
-            Signatures.entry(bars, bar).draw(ink, (left + before + keys + ambitus + time + GAP) / factor, top);
+            reentryWithMeter(ink, bars, bar, left, top, factor);
+        }
+
+        Double reentryWithMeter(List<Ink> ink, List<Bar> bars, int bar, double left, double top, double factor) {
+            return Signatures.entry(bars, bar).drawWithMeter(ink, (left + before + keys + ambitus + time + GAP) / factor, top);
         }
 
         void warning(List<Ink> ink, List<Bar> bars, int end, double right, double closing, double top, double factor) {
@@ -143,11 +147,15 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         }
 
         void interior(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top, double factor) {
-            draw(ink, opening(bars, bar, false), left - closing, left + before + GAP,
+            interiorWithMeter(ink, bars, bar, left, closing, top, factor);
+        }
+
+        Double interiorWithMeter(List<Ink> ink, List<Bar> bars, int bar, double left, double closing, double top, double factor) {
+            return draw(ink, opening(bars, bar, false), left - closing, left + before + GAP,
                     top, factor, left + beforeRepeat() + repeat, closing);
         }
 
-        private void draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor,
+        private Double draw(List<Ink> ink, Signatures s, double clef, double key, double top, double factor,
                           double late, double closing) {
             if (s.clef()) {
                 // Balance compact clefs against the following barline while
@@ -173,8 +181,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 s.drawFifths(ink, key / factor, top);
             } else s.drawKey(ink, key / factor, top);
             s.drawAmbitus(ink, (key + keys) / factor, top);
-            s.drawMeter(ink, (key + keys + ambitus) / factor, top);
+            Double anchor = s.drawMeter(ink, (key + keys + ambitus) / factor, top);
             s.drawLateClef(ink, late / factor, top, true);
+            return anchor;
         }
     }
 
@@ -274,9 +283,14 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         }
 
         void draw(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
+            drawWithMeter(staff, ink, left, top, rule, multiple, late);
+        }
+
+        Double drawWithMeter(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
             Signatures s = at(staff);
-            s.drawHeader(ink, left, top, rule, multiple, hasClef, trebleOnly, clefExtra, ambitusColumn, spacing);
+            Double anchor = s.drawHeader(ink, left, top, rule, multiple, hasClef, trebleOnly, clefExtra, ambitusColumn, spacing);
             s.drawLateClef(ink, late, top, false);
+            return anchor;
         }
     }
 
@@ -351,7 +365,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
-    private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef,
+    private Double drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef,
                             boolean trebleOnly, double clefExtra, double ambitusColumn, SystemLayout.HeaderSpacing spacing) {
         double edge = left + (rule ? .18 : 0);
         double origin = edge + .75;
@@ -363,7 +377,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                     : hasClef ? origin + 3.06 + clefExtra + spacing.clefShift() : edge + .5;
             drawAmbitus(ink, x, top);
         }
-        if (!meter()) return;
+        if (!meter()) return null;
         double meterLeft;
         if (keyWidth() == 0) {
             if (!hasClef) meterLeft = edge + .6;
@@ -385,16 +399,21 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                     + distances.meterDistance(sharp, current.meter().symbol());
         } else meterLeft = keyLeft + keyWidth() + .75;
         meterLeft += ambitusColumn + spacing.timeShift(hasClef, keyWidth() > 0);
-        MeterLayout.draw(ink, current.meter(), meterLeft - .6, top + height / 2);
+        return MeterLayout.draw(ink, current.meter(), meterLeft - .6, top + height / 2);
     }
 
     void draw(List<Ink> ink, double left, double top) {
+        drawWithMeter(ink, left, top);
+    }
+
+    Double drawWithMeter(List<Ink> ink, double left, double top) {
         drawClef(ink, left, top);
         double x = left + clefWidth();
         drawKey(ink, system && clef() ? x - .16 : x, top);
         drawAmbitus(ink, x + keyWidth(), top);
-        drawMeter(ink, x + keyWidth() + ambitusWidth(), top);
+        Double anchor = drawMeter(ink, x + keyWidth() + ambitusWidth(), top);
         if (!current.additional().isEmpty()) drawLateClef(ink, x + keyWidth() + ambitusWidth() + meterWidth(), top, false);
+        return anchor;
     }
 
     private void drawClef(List<Ink> ink, double left, double top) {
@@ -514,8 +533,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         return system && previous == null && keyWidth() == 0 ? CLEF_TO_METER_INSET : 0;
     }
 
-    private void drawMeter(List<Ink> ink, double x, double top) {
-        if (meter()) MeterLayout.draw(ink, current.meter(), x - meterInset(), top + height / 2);
+    private Double drawMeter(List<Ink> ink, double x, double top) {
+        return meter() ? MeterLayout.draw(ink, current.meter(), x - meterInset(), top + height / 2) : null;
     }
 
     private double keyHeight(int degree, boolean sharp) {

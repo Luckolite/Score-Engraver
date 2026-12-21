@@ -2,7 +2,9 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import static org.scoreengraver.HorizontalLayout.*;
 import static org.scoreengraver.Score.*;
@@ -156,7 +158,8 @@ public final class Layout {
 
     private void measure(Bar bar, Grid grid, double scale, double origin, double span, double measureStart,
                          int staff, int i, double top, LyricLayout lyrics, Expressions marks, TupletLayout tuplets,
-                         Barlines barlines, Curves curves, double factor, BarlineGroups joins, boolean first, List<Direction> directions, StaffSections sections) {
+                         Barlines barlines, Curves curves, double factor, BarlineGroups joins, boolean first, List<Direction> directions, StaffSections sections,
+                         Map<Time, Double> meterAnchors) {
         boolean timed = sections.timed(staff);
         boolean timedSize = score.systemLayout().timedStaffSize().hasStaff(staff);
         Time writtenDuration = timedSize ? score.measureDuration(i) : grid.duration();
@@ -218,8 +221,13 @@ public final class Layout {
                 continue;
             }
             double at = (origin + grid.position(d.time(), scale, span)) / factor;
-            boolean literalText = d.mark() == Mark.NAVIGATION_WORDS || d.mark() != Mark.TEMPO
-                    && (d.content().hasNativeMusic() || NativeTextSymbol.of(d) != null);
+            double beatAt = at;
+            double labelAnchor = Double.NaN;
+            boolean nativeExpression = d.mark() == Mark.EXPRESSION && d.placement().minimumDistance() != null;
+            boolean nativeTempo = d.mark() == Mark.TEMPO && d.placement().minimumDistance() != null;
+            Double tempoMeter = nativeTempo ? meterAnchors.get(d.time()) : null;
+            boolean noteAnchoredText = d.mark() == Mark.NAVIGATION_WORDS || nativeExpression || nativeTempo
+                    || d.mark() != Mark.TEMPO && (d.content().hasNativeMusic() || NativeTextSymbol.of(d) != null);
             if (d.mark() == Mark.OCTAVE_END && d.time().equals(Time.ZERO)) {
                 // Stop inside the previous bar, before any courtesy clef or repeat sign.
                 double previous = origin - Barlines.opening(score.form(), i) - grid.prefix().width()
@@ -243,25 +251,31 @@ public final class Layout {
                 if (note == null) continue;
                 at = NativeSymbol.noteLeft(bar, bar.events().get(note.index()), note);
                 d = NativeSymbol.atNote(d, note, top);
-            } else if (d.mark() == Mark.FREE_SYMBOL || literalText || !bar.tab() && (d.mark() == Mark.INSTRUMENT_CHANGE
+            } else if (tempoMeter != null) {
+                labelAnchor = tempoMeter;
+            } else if (d.mark() == Mark.FREE_SYMBOL || noteAnchoredText || !bar.tab() && (d.mark() == Mark.INSTRUMENT_CHANGE
                     || d.mark() == Mark.REHEARSAL && d.placement().minimumDistance() != null
                     && !d.time().equals(Time.ZERO))) {
                 double firstHead = Double.POSITIVE_INFINITY;
                 for (Anchor anchor : notes) {
                     Event note = bar.events().get(anchor.index());
                     if (note.visible() && !note.grace() && note.onset().equals(d.time())) {
-                        if ((d.mark() == Mark.FREE_SYMBOL || literalText) && (note.step() != null || !bar.tab()))
+                        if ((d.mark() == Mark.FREE_SYMBOL || noteAnchoredText) && (note.step() != null || !bar.tab()))
                             firstHead = Math.min(firstHead, NativeSymbol.noteLeft(bar, note, anchor));
                         else if (note.step() != null)
                             firstHead = Math.min(firstHead, anchor.headX() - note.printedHeadRadius() * note.headScale());
                     }
                 }
                 if (Double.isFinite(firstHead))
-                    at = firstHead + (literalText ? 0 : switch (d.mark()) {
+                    at = firstHead + (noteAnchoredText ? 0 : switch (d.mark()) {
                         case FREE_SYMBOL -> 0;
                         case REHEARSAL -> Expressions.REHEARSAL_NOTE_OFFSET;
                         default -> .5;
                     });
+                if (nativeExpression || nativeTempo) {
+                    labelAnchor = at;
+                    at = beatAt;
+                }
             } else if (d.mark() == Mark.STICKING && d.eventIndex() < 0) {
                 for (Anchor anchor : notes) {
                     Event event = bar.events().get(anchor.index());
@@ -296,7 +310,7 @@ public final class Layout {
                     break;
                 }
             }
-            barlines.direction(marks, directionAtStaff(d, staff, i, factor, writtenDuration), at, measureStart, i, staff, score, factor);
+            barlines.direction(marks, directionAtStaff(d, staff, i, factor, writtenDuration), at, measureStart, i, staff, score, factor, labelAnchor);
         }
     }
 
@@ -662,7 +676,8 @@ public final class Layout {
                     if (!segmented) appendRules(ruleInk, profile, pattern, lineStart / factor, staffEnd / factor,
                             top, score.systemLayout().lines().staff());
                     int lastRuleRun = 0;
-                    if (section == first && (!partial || sections.prints(staff, first, Time.ZERO))) signs.draw(staff, ink, left / factor, top, openingRule,
+                    Double openingMeter = null;
+                    if (section == first && (!partial || sections.prints(staff, first, Time.ZERO))) openingMeter = signs.drawWithMeter(staff, ink, left / factor, top, openingRule,
                             openingCount > 1, lateClef / factor);
                     int inkStart = ink.size();
                     if (stop == end && (!partial || sections.printsBeforeEnd(staff, end - 1))) {
@@ -702,6 +717,7 @@ public final class Layout {
                         }
                         Grid grid = grids.get(i);
                         double measureStart = i == first ? left : x;
+                        Double meterAnchor = i == first ? openingMeter : null;
                         if (i != first && horizontal.frameHeader(i)) {
                             var renewed = new Signatures.Header(score, i, visible);
                             double renewedWidth = horizontal.frameHeaderWidth(i);
@@ -710,7 +726,8 @@ public final class Layout {
                                 double effective = timedSize ? score.systemLayout().staffSize(staff, i) : factor;
                                 double relative = effective / factor;
                                 int priorInk = ink.size();
-                                renewed.draw(staff, ink, x / effective, top / relative, false, openingCount > 1, late / effective);
+                                meterAnchor = renewed.drawWithMeter(staff, ink, x / effective, top / relative, false, openingCount > 1, late / effective);
+                                if (meterAnchor != null) meterAnchor *= relative;
                                 scaleLocalInk(priorInk, relative);
                             }
                             x += renewedWidth;
@@ -721,12 +738,18 @@ public final class Layout {
                                 double relative = effective / factor;
                                 int priorInk = ink.size();
                                 if (StaffSections.reentry(score, staff, i) && !sections.printsBeforeEnd(staff, i - 1))
-                                    grid.prefix().reentry(ink, bars, i, x, top / relative, effective);
-                                else grid.prefix().interior(ink, bars, i, x, framed ? 0 : barlines.closingWidthAfterClef(i), top / relative, effective);
+                                    meterAnchor = grid.prefix().reentryWithMeter(ink, bars, i, x, top / relative, effective);
+                                else meterAnchor = grid.prefix().interiorWithMeter(ink, bars, i, x, framed ? 0 : barlines.closingWidthAfterClef(i), top / relative, effective);
+                                if (meterAnchor != null) meterAnchor *= relative;
                                 scaleLocalInk(priorInk, relative);
                             }
                             x += grid.prefix().width();
                             if (i == section) sectionLeft = x;
+                        }
+                        Map<Time, Double> meterAnchors = null;
+                        if (meterAnchor != null) {
+                            meterAnchors = new HashMap<>();
+                            meterAnchors.put(Time.ZERO, meterAnchor);
                         }
                         if (framed && staff == leading) barlines.frameAt(i, x);
                         x += Barlines.opening(score.form(), i);
@@ -741,10 +764,16 @@ public final class Layout {
                             if (!partial || sections.prints(staff, i, time)) {
                                 double at = (x + grid.changes().get(time).at(scale) + ruleWidth) / factor;
                                 int signStart = ink.size();
-                                inline(bars.get(i), time).draw(ink, at, top);
+                                Double inlineMeter = inline(bars.get(i), time).drawWithMeter(ink, at, top);
                                 if (timedSize) {
-                                    var coordinates = new StaffCoordinates(at, top, score.systemLayout().staffSize(staff, i, time) / factor);
+                                    double relative = score.systemLayout().staffSize(staff, i, time) / factor;
+                                    var coordinates = new StaffCoordinates(at, top, relative);
                                     for (int index = signStart; index < ink.size(); index++) ink.set(index, coordinates.ink(ink.get(index)));
+                                    if (inlineMeter != null) inlineMeter = at + (inlineMeter - at) * relative;
+                                }
+                                if (inlineMeter != null) {
+                                    if (meterAnchors == null) meterAnchors = new HashMap<>();
+                                    meterAnchors.put(time, inlineMeter);
                                 }
                             }
                         }
@@ -830,14 +859,16 @@ public final class Layout {
                                 double at = d.mark() == Mark.REPEAT_OPEN_MARKER
                                         ? (i == first ? measureStart : barlines.center(i, true, staff)) / factor
                                         : origin / factor + rests.margin() * relative;
+                                Double meter = d.mark() == Mark.TEMPO && d.placement().minimumDistance() != null && meterAnchors != null
+                                        ? meterAnchors.get(d.time()) : null;
                                 barlines.direction(marks, directionAtStaff(d, staff, i, factor, grid.duration()),
-                                        at, measureStart, i, staff, score, factor);
+                                        at, measureStart, i, staff, score, factor, meter == null ? Double.NaN : meter);
                             }
                             i += restCount - 1;
                         } else {
                             measure(bars.get(i), grid, scale, origin, span, measureStart, staff, i, top, lyrics.get(staff), marks,
                                     tuplets, barlines, curves.get(staff), factor, joins, i == first,
-                                    systemDirections.at(staff, i, sections), sections);
+                                    systemDirections.at(staff, i, sections), sections, meterAnchors == null ? Map.of() : meterAnchors);
                         }
                     }
                     if (segmented) StaffLineRuns.joinAdjacent(ruleInk);

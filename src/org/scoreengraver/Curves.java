@@ -106,7 +106,7 @@ final class Curves {
                         int direction = end.direction();
                         if (direction == 0 && end.kind().legato() && bars.get(bar).tab()) direction = 1;
                         if (direction == 0 && voices.active())
-                            direction = voices.direction(event, 0);
+                            direction = end.kind() == CurveKind.SLUR ? voices.side(event) : voices.direction(event, 0);
                         if (direction == 0 && end.kind() == CurveKind.TIE && !bars.get(bar).tab())
                             direction = TieFit.chordSide(event, events);
                         starts.push(new Start(point, direction, end));
@@ -189,6 +189,26 @@ final class Curves {
         return 0;
     }
 
+    // Automatic phrases with a down-stem attack can arch above the entire melody.
+    // Inspect the source voice even when a later system has not been laid out yet.
+    private boolean hasDownStem(Span span, Map<Point, Anchor> notes, Map<Integer, List<Chord>> future) {
+        Event opening = bars.get(span.from.bar).events().get(span.from.event);
+        Event closing = bars.get(span.to.bar).events().get(span.to.event);
+        if (!opening.voice().equals(closing.voice())) return false;
+        for (int bar = span.from.bar; bar <= span.to.bar; bar++) {
+            var events = bars.get(bar).events();
+            for (int index = 0; index < events.size(); index++) {
+                Event event = events.get(index);
+                if (event.step() == null || !event.visible() || event.grace() || !event.stemmedValue()
+                        || !opening.voice().equals(event.voice())) continue;
+                if (bar == span.from.bar && event.onset().compareTo(opening.onset()) < 0
+                        || bar == span.to.bar && event.onset().compareTo(closing.onset()) > 0) continue;
+                if (arrivalStem(new Point(bar, index), notes, future) < 0) return true;
+            }
+        }
+        return false;
+    }
+
     void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks) {
         draw(line, first, end, ink, marks, null, 1, TextMetrics.NATIVE_REFERENCE_SPACE_MM);
     }
@@ -203,13 +223,21 @@ final class Curves {
             Span span = pending.remove();
             Anchor a = notes.get(span.from);
             int direction = span.direction == 0 ? -a.stem() : span.direction;
-            if (span.direction == 0 && span.mark.kind() == CurveKind.SLUR
-                    && bars.get(span.from.bar).events().get(span.from.event).grace()) direction = -1;
-            boolean ordinarySlur = span.mark.kind() == CurveKind.SLUR
-                    && !bars.get(span.from.bar).events().get(span.from.event).grace();
-            if (span.direction == 0 && direction < 0 && (span.mark.kind() == CurveKind.TIE || ordinarySlur)
-                    && !bars.get(span.from.bar).tab() && arrivalStem(span.to, notes, future) < 0)
-                direction = 1;
+            boolean graceConnection = span.mark.kind() == CurveKind.SLUR && span.from.bar == span.to.bar
+                    && bars.get(span.from.bar).events().get(span.from.event).grace()
+                    && bars.get(span.from.bar).events().get(span.from.event).onset()
+                            .equals(bars.get(span.to.bar).events().get(span.to.event).onset());
+            // A grace-to-principal connection defaults below. A phrase that
+            // continues beyond that principal note follows the phrase stems.
+            if (span.direction == 0 && graceConnection) direction = -1;
+            boolean ordinarySlur = span.mark.kind() == CurveKind.SLUR && !graceConnection;
+            if (span.direction == 0 && direction < 0 && !bars.get(span.from.bar).tab()) {
+                var opening = bars.get(span.from.bar).events();
+                boolean singleTie = span.mark.kind() == CurveKind.TIE
+                        && !TieFit.partOfChord(opening.get(span.from.event), opening);
+                if ((singleTie || ordinarySlur) && arrivalStem(span.to, notes, future) < 0
+                        || ordinarySlur && hasDownStem(span, notes, future)) direction = 1;
+            }
             active.add(new Continuation(span, direction, a.y() - line.top, 0));
         }
         List<DeferredSlur> deferred = null;

@@ -67,17 +67,31 @@ record TieFit(double top, double spacing, int lines) {
                 arc.leftLift(), arc.rightLift(), arc.thickness());
     }
 
-    // Split a stack at its median pitch. An odd middle note keeps the
-    // ordinary stem-based side. Written directions and voice sides win.
+    // Fan simultaneous ties around their own median pitch, including a
+    // partially tied chord. A single tie still uses the chord's other heads.
     static int chordSide(Score.Event note, java.util.List<Score.Event> events) {
         if (note.step() == null) return 0;
-        int balance = 0;
+        int balance = 0, tiedBalance = 0, tiedOthers = 0;
         for (var other : events) {
-            if (other == note || !other.visible() || other.step() == null || !other.onset().equals(note.onset())
-                    || other.graceIndex() != note.graceIndex() || !other.voice().equals(note.voice())) continue;
-            balance += Integer.compare(note.step(), other.step());
+            if (!sameChord(note, other)) continue;
+            int side = Integer.compare(note.step(), other.step());
+            balance += side;
+            if (other.style().endpoints().stream().anyMatch(endpoint -> endpoint.kind() == Score.CurveKind.TIE
+                    && endpoint.start() && endpoint.appearance().visible())) {
+                tiedBalance += side;
+                tiedOthers++;
+            }
         }
-        return Integer.signum(balance);
+        return Integer.signum(tiedOthers > 0 ? tiedBalance : balance);
+    }
+
+    static boolean partOfChord(Score.Event note, java.util.List<Score.Event> events) {
+        return events.stream().anyMatch(other -> sameChord(note, other));
+    }
+
+    private static boolean sameChord(Score.Event note, Score.Event other) {
+        return other != note && other.visible() && other.step() != null && other.onset().equals(note.onset())
+                && other.graceIndex() == note.graceIndex() && other.voice().equals(note.voice());
     }
 
     // Use the unprinted part of the header gap for the incoming fragment.
