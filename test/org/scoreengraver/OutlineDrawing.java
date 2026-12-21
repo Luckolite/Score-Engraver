@@ -9,6 +9,8 @@ import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.geom.NoninvertibleTransformException;
 import java.text.AttributedString;
 import java.util.ArrayDeque;
 import java.util.List;
@@ -19,8 +21,23 @@ final class OutlineDrawing extends Drawing {
     private static final int EM = 1000;
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
     private final Font music;
-    private final ArrayDeque<AffineTransform> saved = new ArrayDeque<>();
+    private record Clip(List<HorizontalClip> ranges, AffineTransform forward, AffineTransform inverse) {
+        Area apply(Area shape) {
+            Area local = new Area(inverse.createTransformedShape(shape));
+            var bounds = local.getBounds2D();
+            Area region = new Area();
+            for (HorizontalClip range : ranges)
+                region.add(new Area(new Rectangle2D.Double(range.left(), bounds.getMinY(),
+                        range.right() - range.left(), bounds.getHeight())));
+            local.intersect(region);
+            return new Area(forward.createTransformedShape(local));
+        }
+    }
+
+    private record State(AffineTransform transform, List<Clip> clips) {}
+    private final ArrayDeque<State> saved = new ArrayDeque<>();
     private AffineTransform transform = new AffineTransform();
+    private List<Clip> clips = List.of();
     private Area result;
     private Path2D.Double path;
     private boolean filled;
@@ -32,13 +49,21 @@ final class OutlineDrawing extends Drawing {
     Shape outline(Ink item) {
         result = new Area();
         transform = new AffineTransform();
+        clips = List.of();
         saved.clear();
         draw(new Scene(1, 1, List.of(item), List.of()));
         if (!saved.isEmpty()) throw new AssertionError("Unbalanced outline transforms");
         return result;
     }
 
-    private void add(Shape shape) { result.add(new Area(transform.createTransformedShape(shape))); }
+    private void add(Shape shape) {
+        Area placed = new Area(transform.createTransformedShape(shape));
+        for (Clip clip : clips) {
+            if (placed.isEmpty()) break;
+            placed = clip.apply(placed);
+        }
+        result.add(placed);
+    }
 
     @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {
         path = new Path2D.Double(Path2D.WIND_EVEN_ODD);
@@ -68,18 +93,35 @@ final class OutlineDrawing extends Drawing {
         }
     }
 
-    private void save() { saved.push(new AffineTransform(transform)); }
+    private void save() { saved.push(new State(new AffineTransform(transform), clips)); }
 
     @Override void color(int argb) { save(); }
-    @Override void restore() { transform = saved.pop(); }
+    @Override void restore() {
+        State state = saved.pop();
+        transform = state.transform();
+        clips = state.clips();
+    }
     @Override void rotate(double x, double y, double angle) {
         save();
-        transform.rotate(Math.toRadians(angle), x, y);
+        transform.translate(x, y);
+        transform.rotate(angle);
     }
     @Override void scale(double x, double y, double factor) {
         save();
         transform.translate(x, y);
         transform.scale(factor, factor);
+    }
+
+    @Override void clip(List<HorizontalClip> ranges, double top, double bottom) {
+        save();
+        // An outline audit has no page viewport. Clip only the x dimensions of the ink itself.
+        try {
+            var next = new java.util.ArrayList<>(clips);
+            next.add(new Clip(ranges, new AffineTransform(transform), transform.createInverse()));
+            clips = List.copyOf(next);
+        } catch (NoninvertibleTransformException e) {
+            throw new IllegalStateException("Cannot clip a singular outline transform", e);
+        }
     }
 
     private static double offset(Align align, double width) {

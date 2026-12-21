@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.ToDoubleFunction;
+import org.scoreengraver.BarlineGroups.Group;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
 
@@ -37,10 +38,15 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     private record AutomaticRest(Chord chord, int first, int end, int anchor, double origin, double y, Glyph glyph) {}
 
     void draw(Bar measure, List<Chord> chords, double center, double measureEnd, ToDoubleFunction<Event> position) {
-        if (joins != null) chords = joins.align(bar, measure, chords);
+        draw(measure, chords, center, measureEnd, position, List.of());
+    }
+
+    void draw(Bar measure, List<Chord> chords, double center, double measureEnd, ToDoubleFunction<Event> position,
+              List<TimedStaffDisplay.Run> runs) {
+        if (joins != null) chords = joins.align(bar, measure, chords, runs);
         int first = ink.size();
         List<Articulations> pending = new ArrayList<>();
-        Map<Integer, List<Stem>> groups = new LinkedHashMap<>();
+        Map<Group, List<Stem>> groups = new LinkedHashMap<>();
         List<Stem> secondaryStems = null;
         // MusicXML can interleave voices or store them in separate blocks.
         Map<Time, List<Integer>> simultaneous = null;
@@ -53,10 +59,24 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         List<AutomaticRest> automaticRests = null;
         List<Stem> bridging = List.of();
         var ledgers = new LedgerLines();
-        var tabPairs = measure.tab() ? TabRhythm.pairs(chords) : java.util.Set.<Integer>of();
-        var pairStarts = tabPairs.isEmpty() ? null : new java.util.HashMap<Integer, TabRhythm.Attack>();
+        java.util.Set<Group> tabPairs = measure.tab() ? new java.util.HashSet<>() : java.util.Set.of();
+        if (measure.tab()) {
+            if (runs.isEmpty()) for (int group : TabRhythm.pairs(chords)) tabPairs.add(new Group(group, 0));
+            else for (int i = 0; i < runs.size(); i++) {
+                if (runs.get(i).display() != SystemLayout.StaffDisplay.SHOW) continue;
+                final int run = i;
+                var attacks = chords.stream().filter(c -> StaffSections.printedRun(runs, c.event().onset()) == run)
+                        .collect(JavaCompat.immutableList());
+                for (int group : TabRhythm.pairs(attacks)) tabPairs.add(new Group(group, run));
+            }
+        }
+        var pairStarts = tabPairs.isEmpty() ? null : new java.util.HashMap<Group, TabRhythm.Attack>();
         for (Chord chord : chords) {
             Event e = chord.event();
+            Time printTime = !runs.isEmpty() && fullRest(e, measure) ? e.duration().scaled(1, 2) : e.onset();
+            int run = StaffSections.printedRun(runs, printTime);
+            boolean printed = run >= 0;
+            var key = new Group(chord.group(), run);
             List<Integer> stack = null;
             if (e.step() != null && !e.grace() && !measure.tab()) {
                 if (simultaneous != null) stack = simultaneous.computeIfAbsent(e.onset(), k -> new ArrayList<>());
@@ -76,18 +96,19 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             Double authoredTip = placement.stemTip();
             LinkedHashSet<String> marks = null;
             HeadParentheses.Layout parentheses = null;
-            boolean durationRest = tabDurations != null && tabDurations.draw(ink, e, x, center, top);
+            if (!printed && tabDurations != null) tabDurations.restart();
+            boolean durationRest = printed && tabDurations != null && tabDurations.draw(ink, e, x, center, top);
             for (Chord.Head h : chord.heads()) {
                 Event note = measure.events().get(h.index());
                 Offset head = note.style().placement().head();
                 double y = baseY + h.y() + head.y();
                 // Keep the onset on the shared grid while centering the printed measure rest.
-                boolean fullRest = note.step() == null && note.headValue() == 1 && note.onset().equals(Time.ZERO)
-                        && note.duration().equals(measure.opening().meter().duration());
+                boolean fullRest = fullRest(note, measure);
                 double origin = (fullRest ? center : x) + head.x();
                 double headX = origin + h.offset();
                 anchors.add(hasShaft ? new Anchor(staff, bar, h.index(), column, y, top, headX, chord.direction(),
                         1, shaft, shaftWidth) : new Anchor(staff, bar, h.index(), column, y, top, headX, chord.direction()));
+                if (!printed) continue;
                 // Only heads beyond a given ledger contribute to its span.
                 // A displaced second on the staff must not extend the outer ledgers.
                 if (printLedgers && !measure.tab() && note.printedLedger()
@@ -143,22 +164,23 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (note.style().bend() != null)
                     BendLayout.place(ink, note, measure.tab(), origin + h.offset(), y, top);
             }
+            if (!printed) continue;
             if (parentheses != null) parentheses.draw(ink, measure, chord, x, baseY);
             if (BeamPlan.markedRest(e) && !measure.tab()) {
                 // A rest can bound a strip and reserve clearance without printing a shaft.
                 var offset = placement.head();
-                groups.computeIfAbsent(chord.group(), k -> new ArrayList<>()).add(new Stem(x + offset.x(),
+                groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Stem(x + offset.x(),
                         high + offset.y(), low + offset.y(), chord.direction(), size, e, false, e, size, false));
             }
             if (e.step() == null || !Double.isFinite(high)) continue;
-            var group = groups.computeIfAbsent(chord.group(), k -> new ArrayList<>());
+            var group = groups.computeIfAbsent(key, k -> new ArrayList<>());
             if (marks != null) pending.add(new Articulations(marks, chord, x, high, low, measure.tab(), measure.ruleSpacing()));
             if (measure.tab()) {
                 TabStyle tab = measure.tabStyle();
                 var attachments = StemAttachment.from(marks);
-                if (tabPairs.contains(chord.group())) {
+                if (tabPairs.contains(key)) {
                     var attack = new TabRhythm.Attack(e, x, high, low, attachments);
-                    var start = pairStarts.putIfAbsent(chord.group(), attack);
+                    var start = pairStarts.putIfAbsent(key, attack);
                     if (start != null) TabRhythm.pair(ink, tab, start, attack, top, top + measure.height());
                     continue;
                 }
@@ -177,7 +199,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             int direction = chord.direction();
             if (placement.stemless()) continue;
             if (!e.stemmedValue() && e.style().tremolo() == null && e.style().bridge() == null && group.isEmpty()
-                    && (joins == null || !joins.includes(bar, chord.group()))) continue;
+                    && (joins == null || !joins.includes(bar, key))) continue;
             Offset stemOffset = placement.stem();
             Stem stem = new Stem(x + stemOffset.x(), high + stemOffset.y(), low + stemOffset.y(),
                     direction, size, e, Tuplets.division(measure, e), shaftNote, shaftNote.headScale(), chord.right() > 0,
@@ -268,6 +290,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         for (var marks : pending)
             marks.draw(ink, first, chords, top, measure.height(), position, measureEnd, bridging, recorder);
         tuplets.collect(measure, chords, position);
+    }
+
+    private static boolean fullRest(Event note, Bar measure) {
+        return note.step() == null && note.headValue() == 1 && note.onset().equals(Time.ZERO)
+                && note.duration().equals(measure.opening().meter().duration());
     }
 
     private void head(Event note, Chord chord, Chord.Head h, double origin, double y, List<Integer> stack, Bar measure) {

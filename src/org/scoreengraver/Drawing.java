@@ -16,6 +16,7 @@ abstract class Drawing {
     void endSemanticGroup() {}
     abstract void rotate(double x, double y, double angle);
     abstract void scale(double x, double y, double factor);
+    abstract void clip(java.util.List<HorizontalClip> ranges, double top, double bottom);
     abstract void color(int argb);
     abstract void restore();
     final void begin(String tag, double stroke, boolean filled, boolean dashed) {
@@ -48,30 +49,41 @@ abstract class Drawing {
     }
 
     final void draw(Scene scene) {
-        drawItems(scene.ink());
+        drawItems(scene.ink(), 0, scene.height());
     }
 
-    private void drawItems(java.util.List<Ink> items) {
-        java.util.List<TabRules.Gap> gaps = null;
+    private void drawItems(java.util.List<Ink> items, double pageTop, double pageBottom) {
+        drawItems(items, pageTop, pageBottom, null);
+    }
+
+    private void drawItems(java.util.List<Ink> items, double pageTop, double pageBottom, java.util.List<TabRules.Gap> inheritedGaps) {
+        java.util.List<TabRules.Gap> gaps = inheritedGaps;
         java.util.List<Glyph> headLabels = null;
         for (Ink op : items) {
             if (op instanceof Scaled scaled) {
                 scale(scaled.x(), scaled.y(), scaled.factor());
-                drawItems(scaled.parts());
+                drawItems(scaled.parts(), (pageTop - scaled.y()) / scaled.factor(), (pageBottom - scaled.y()) / scaled.factor());
+                restore();
+            } else if (op instanceof Clipped clipped) {
+                clip(clipped.ranges(), pageTop, pageBottom);
+                if (unclipped(clipped) instanceof Line rule && rule.role() == LineRole.STAFF) {
+                    if (gaps == null) gaps = TabRules.gaps(items);
+                    drawItems(java.util.List.of(clipped.item()), pageTop, pageBottom, gaps);
+                } else drawItems(java.util.List.of(clipped.item()), pageTop, pageBottom);
                 restore();
             } else if (op instanceof ExtensionFragment span) {
-                drawItems(span.parts());
+                drawItems(span.parts(), pageTop, pageBottom);
             } else if (op instanceof SymbolMark symbol) {
-                beginSemanticGroup("Symbol");
-                drawItems(java.util.List.of(symbol.glyph()));
+                beginSemanticGroup(symbol.role().tag);
+                drawItems(java.util.List.of(symbol.glyph()), pageTop, pageBottom);
                 endSemanticGroup();
             } else if (op instanceof AmbitusMark a) {
                 beginSemanticGroup("Ambitus");
-                drawItems(a.parts());
+                drawItems(a.parts(), pageTop, pageBottom);
                 endSemanticGroup();
             } else if (op instanceof Modulation m) {
                 rotate(m.x(), m.y(), 0);
-                drawItems(m.parts());
+                drawItems(m.parts(), pageTop - m.y(), pageBottom - m.y());
                 restore();
             } else if (op instanceof Glyph g) {
                 if (g.argb() != NoteColors.BLACK) color(g.argb());

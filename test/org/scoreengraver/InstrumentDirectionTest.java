@@ -16,6 +16,42 @@ final class InstrumentDirectionTest {
         }).toList();
     }
 
+    private static void nativeTextGlyphs() throws Exception {
+        var score = TestScores.nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Part><Staff id="1"/><Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                  <StaffText><text><sym>miscEyeglasses</sym></text></StaffText>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <SystemText><text><sym>pictXyl</sym></text></SystemText>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <PlayTechAnnotation><text><sym>pictXyl</sym></text></PlayTechAnnotation>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                  <Expression><text><sym>miscEyeglasses</sym></text></Expression>
+                  <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var scene = Layout.engrave(score, 105);
+        var marks = Scene.leaves(scene.ink()).filter(SymbolMark.class::isInstance).map(SymbolMark.class::cast).toList();
+        var roles = List.of(SymbolRole.STAFF_TEXT, SymbolRole.SYSTEM_TEXT, SymbolRole.PLAY_TECHNIQUE, SymbolRole.EXPRESSION);
+        TestScores.check(marks.size() == 4 && marks.stream().map(SymbolMark::role).toList().equals(roles),
+                "native text glyphs retain the authored annotation classes");
+        double[] scales = {.404, .505, 1, .404};
+        for (int i = 0; i < marks.size(); i++) {
+            var mark = marks.get(i);
+            var anchor = scene.anchors().get(i);
+            var event = score.staves().get(0).get(0).events().get(anchor.index());
+            double left = NativeSymbol.noteLeft(score.staves().get(0).get(0), event, anchor);
+            TestScores.check(Math.abs(mark.left() - left) < .08 && mark.glyph().scale() == scales[i],
+                    "native text glyph uses logical note-left anchor and text-specific optical scale");
+            TestScores.check(i == 3 ? mark.top() > anchor.top() + 4 : mark.bottom() < anchor.top(), "native glyph annotation side");
+        }
+        var inventory = new java.util.TreeMap<String, Integer>();
+        Reference.count(scene, inventory);
+        for (String role : List.of("StaffText", "SystemText", "PlayTechAnnotation", "Expression"))
+            TestScores.check(inventory.getOrDefault(role, 0) == 1, "native annotation semantic inventory");
+    }
+
     private static void freeSymbols() throws Exception {
         var score = TestScores.nativeScore("""
                 <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
@@ -149,6 +185,7 @@ final class InstrumentDirectionTest {
     }
 
     static void run() throws Exception {
+        nativeTextGlyphs();
         freeSymbols();
         attachedFreeSymbols();
         denseSymbols();

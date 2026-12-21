@@ -211,7 +211,7 @@ final class Directions {
                         case "other-technical" -> {
                             if (StemAttachment.recognized(mark.getAttribute("smufl"))
                                     || Articulations.beside(mark.getAttribute("smufl")) != null) continue;
-                            if (InstrumentDirection.find(mark.getAttribute("smufl")) != null) symbols.add(mark);
+                            if (InstrumentDirection.literal(mark.getAttribute("smufl")) != null) symbols.add(mark);
                             else StringTechnique.musicXml(mark, time, result, start);
                         }
                         case "fingering", "pluck" -> Fingering.musicXml(mark, time, result, start);
@@ -355,7 +355,9 @@ final class Directions {
             case "Symbol" -> NativeSymbol.read(item, time, result);
             case "HarpPedalDiagram" -> InstrumentDirection.nativeItem(item, time, result, placement);
             case "Expression", "StaffText", "PlayTechAnnotation", "SystemText" -> {
-                if (InstrumentDirection.nativeItem(item, time, result, placement)) return;
+                var root = item.getOwnerDocument().getDocumentElement();
+                boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
+                if (!modern && InstrumentDirection.nativeItem(item, time, result, placement)) return;
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
                         : item.getTagName().equals("PlayTechAnnotation") ? PLAY_TECHNIQUE
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
@@ -366,14 +368,14 @@ final class Directions {
                     if (Navigation.hasSign(words.value())) mark = SIGN;
                     else if (Navigation.instruction(time, words.value())) mark = JUMP;
                 }
+                if (modern && mark == EXPRESSION && placement.isBlank() && NativeTextSymbol.singleCode(words) >= 0)
+                    placement = "below";
                 addWords(result, time, mark, words, placement, base);
-                if (result.size() > start && (mark == WORDS || mark == PLAY_TECHNIQUE || mark == SYSTEM_TEXT)) {
-                    var root = item.getOwnerDocument().getDocumentElement();
-                    if (root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty()) {
-                        placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style,
-                                mark == SYSTEM_TEXT ? "systemText" : "staffText", below(mark, placement)));
-                        return;
-                    }
+                if (modern && result.size() > start && (mark == WORDS || mark == PLAY_TECHNIQUE || mark == SYSTEM_TEXT
+                        || mark == EXPRESSION && NativeTextSymbol.singleCode(words) >= 0)) {
+                    String prefix = mark == SYSTEM_TEXT ? "systemText" : mark == EXPRESSION ? "expression" : "staffText";
+                    placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, prefix, below(mark, placement)));
+                    return;
                 }
             }
             case "Tempo" -> {

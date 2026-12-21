@@ -81,13 +81,16 @@ final class InstrumentDirection {
     }
 
     static Symbol glyph(int code) {
-        return code >= 0xe000 && code <= 0xf8ff ? GLYPHS.get(code) : null;
+        if (code < 0xe000 || code > 0xf8ff) return null;
+        var symbol = GLYPHS.get(code);
+        // Beat units keep Metronome's dedicated layout and copied-text semantics.
+        return symbol != null || code >= 0xeca0 && code <= 0xecb7 ? symbol : SmuflGlyphs.find(code);
     }
 
-    static String characters() {
+    static String characterClass() {
         var codes = new StringBuilder();
         GLYPHS.keySet().forEach(codes::appendCodePoint);
-        return codes.toString();
+        return codes.append(SmuflGlyphData.CHARACTER_CLASS).toString();
     }
 
     static String inline(String name) {
@@ -103,7 +106,10 @@ final class InstrumentDirection {
         if (finger != null) return finger;
         String component = NotationComponents.caption(code);
         if (component != null) return component;
-        return switch (NAMES.get(code)) {
+        String name = NAMES.get(code);
+        if (name == null) name = SmuflGlyphs.name(code);
+        if (name == null) return Character.toString(code);
+        return switch (name) {
             case "dynamicCrescendoHairpin" -> "<";
             case "dynamicDiminuendoHairpin" -> ">";
             case "dynamicMessaDiVoce" -> "<>";
@@ -118,7 +124,7 @@ final class InstrumentDirection {
             case "dynamicCombinedSeparatorSlash" -> "/";
             case "pictXyl" -> "xylophone";
             case "pictMar" -> "marimba";
-            default -> NAMES.get(code).replaceFirst("^(pict|misc|strings|plucked)", "")
+            default -> name.replaceFirst("^(pict|misc|strings|plucked)", "")
                     .replaceFirst("^accdn", "accordion ")
                     .replaceAll("(?<=[a-z])(?=[A-Z])", " ").toLowerCase(java.util.Locale.ROOT);
         };
@@ -145,6 +151,12 @@ final class InstrumentDirection {
 
     static Symbol find(String name) {
         return SYMBOLS.get(name);
+    }
+
+    static Symbol literal(String name) {
+        if (name.isEmpty()) return null;
+        var specialized = find(name);
+        return specialized == null ? SmuflGlyphs.find(name) : specialized;
     }
 
     static void musicXml(Element item, Time time, List<Direction> out, String placement) {
@@ -176,7 +188,7 @@ final class InstrumentDirection {
             default -> "";
         };
         String override = item.getAttribute("smufl");
-        if (find(override) != null) symbol = override;
+        if (literal(override) != null) symbol = override;
         if (!symbol.isEmpty()) {
             double normal = symbol.startsWith("pict") ? .78 : 1;
             out.add(MarkAppearance.symbolDirection(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below"), item, normal, false));
@@ -276,6 +288,8 @@ final class InstrumentDirection {
         var symbol = find(key);
         boolean harp = key.startsWith("harp:") && key.length() == 12;
         boolean accordion = key.startsWith("accordion:") && key.length() == 13;
+        boolean literal = symbol == null && !harp && !accordion;
+        if (literal) symbol = SmuflGlyphs.find(key);
         if (symbol == null && !harp && !accordion) return;
         double scale = (key.startsWith("pict") ? .78 : 1) * MarkAppearance.symbolScale(direction);
         int color = direction.style().argb();
@@ -300,6 +314,13 @@ final class InstrumentDirection {
                     ink.add(new Glyph(0xe8ca, x + (1.316 + dx) * scale, y + (-1.316 + (row - 1) * .97) * scale, scale, false, scale, color));
                 }
             }
-        } else ink.add(new Glyph(symbol.code, x - symbol.left * scale, y - symbol.descent * scale, scale, false, scale, color));
+        } else {
+            var glyph = new Glyph(symbol.code, x - symbol.left * scale, y - symbol.descent * scale, scale, false, scale, color);
+            if (literal) {
+                var role = direction.mark() == Mark.LITERAL_ORNAMENT ? SymbolRole.ORNAMENT
+                        : direction.eventIndex() >= 0 ? SymbolRole.ARTICULATION : SymbolRole.SYMBOL;
+                ink.add(SmuflGlyphs.mark(glyph, symbol, role));
+            } else ink.add(glyph);
+        }
     }
 }

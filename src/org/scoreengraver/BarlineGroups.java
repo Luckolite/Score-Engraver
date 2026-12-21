@@ -19,7 +19,9 @@ final class BarlineGroups {
         Run(int direction) { this.direction = direction; }
     }
 
-    private final Map<Integer, Map<Integer, Run>> groups = new HashMap<>();
+    record Group(int beam, int segment) {}
+
+    private final Map<Integer, Map<Group, Run>> groups = new HashMap<>();
 
     private record Link(int staff, Chord from, Chord to) {}
 
@@ -34,7 +36,7 @@ final class BarlineGroups {
 
         boolean crosses(int bar) { return links.containsKey(bar); }
 
-        BarlineGroups section(int staff, int first, int end) {
+        BarlineGroups section(int staff, int first, int end, StaffSections sections) {
             if (links.isEmpty()) return null;
             BarlineGroups result = null;
             for (int i = first + 1; i < end; i++) {
@@ -42,8 +44,16 @@ final class BarlineGroups {
                 if (row == null) continue;
                 for (var link : row) {
                     if (link.staff != staff) continue;
+                    int previous = 0, next = 0;
+                    if (sections.timed(staff)) {
+                        var priorRuns = sections.runs(staff, i - 1);
+                        var nextRuns = sections.runs(staff, i);
+                        previous = StaffSections.printedRun(priorRuns, link.from.event().onset());
+                        next = StaffSections.printedRun(nextRuns, link.to.event().onset());
+                        if (previous < 0 || previous != priorRuns.size() - 1 || next != 0) continue;
+                    }
                     if (result == null) result = new BarlineGroups();
-                    result.join(i, link.from, link.to);
+                    result.join(i, link.from, link.to, previous, next);
                 }
             }
             return result;
@@ -116,32 +126,42 @@ final class BarlineGroups {
         };
     }
 
-    private void join(int bar, Chord from, Chord to) {
+    private void join(int bar, Chord from, Chord to, int previous, int next) {
         Run run = groups.computeIfAbsent(bar - 1, k -> new HashMap<>())
-                .computeIfAbsent(from.group(), k -> new Run(from.direction()));
+                .computeIfAbsent(new Group(from.group(), previous), k -> new Run(from.direction()));
         run.last = bar;
-        groups.computeIfAbsent(bar, k -> new HashMap<>()).put(to.group(), run);
+        groups.computeIfAbsent(bar, k -> new HashMap<>()).put(new Group(to.group(), next), run);
     }
 
-    boolean includes(int bar, int id) {
+    boolean includes(int bar, Group id) {
         var row = groups.get(bar);
         return row != null && row.containsKey(id);
     }
 
-    List<Chord> align(int bar, Bar measure, List<Chord> chords) {
+    List<Chord> align(int bar, Bar measure, List<Chord> chords, List<TimedStaffDisplay.Run> runs) {
         var row = groups.get(bar);
         if (row == null) return chords;
-        Map<Integer, Integer> sides = null;
+        Map<Integer, Map<Integer, Integer>> segments = null;
         for (Chord chord : chords) {
-            Run run = row.get(chord.group());
+            int segment = StaffSections.printedRun(runs, chord.event().onset());
+            Run run = row.get(new Group(chord.group(), segment));
             if (run == null || chord.direction() == run.direction) continue;
-            if (sides == null) sides = new HashMap<>();
-            sides.put(chord.group(), run.direction);
+            if (segments == null) segments = new HashMap<>();
+            segments.computeIfAbsent(segment, key -> new HashMap<>()).put(chord.group(), run.direction);
         }
-        return sides == null ? chords : Chord.plan(measure, null, sides);
+        if (segments == null) return chords;
+        if (runs.size() <= 1) return Chord.plan(measure, null, segments.get(0), runs);
+        var adjusted = new ArrayList<>(chords);
+        for (var segment : segments.entrySet()) {
+            var planned = Chord.plan(measure, null, segment.getValue(), runs);
+            for (int i = 0; i < chords.size(); i++)
+                if (StaffSections.printedRun(runs, chords.get(i).event().onset()) == segment.getKey())
+                    adjusted.set(i, planned.get(i));
+        }
+        return adjusted;
     }
 
-    boolean collect(int bar, int id, List<Stem> stems, List<BeamClearance> signs,
+    boolean collect(int bar, Group id, List<Stem> stems, List<BeamClearance> signs,
                     List<Scene.Ink> ink, double top, Bar measure) {
         var row = groups.get(bar);
         Run run = row == null ? null : row.get(id);

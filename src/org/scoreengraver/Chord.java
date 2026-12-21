@@ -96,6 +96,11 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
     static List<Chord> plan(Bar bar, Set<Time> upFlags) { return plan(bar, upFlags, null); }
 
     static List<Chord> plan(Bar bar, Set<Time> upFlags, Map<Integer, Integer> sides) {
+        return plan(bar, upFlags, sides, List.of());
+    }
+
+    static List<Chord> plan(Bar bar, Set<Time> upFlags, Map<Integer, Integer> sides,
+                            List<TimedStaffDisplay.Run> runs) {
         Map<Attack, List<Integer>> groups = new LinkedHashMap<>();
         for (int i = 0; i < bar.events().size(); i++) {
             Event e = bar.events().get(i);
@@ -112,13 +117,40 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             if (sides != null) direction = sides.getOrDefault(attack.member.group(), direction);
             result.add(place(bar, attack, direction));
         }
-        if (!bar.tab()) clearFlags(bar, result, upFlags);
+        if (!bar.tab()) clearFlags(bar, result, upFlags, runs);
         voices.resolve(bar, result);
         if (bar.tab()) TabRhythm.reserveDots(bar.tabStyle(), result);
         return result;
     }
 
-    private static void clearFlags(Bar bar, List<Chord> chords, Set<Time> upFlags) {
+    private record PrintedGroup(int beam, int run) {}
+
+    /** Group size for each attack, with beam segments split at authored visibility transitions. */
+    static int[] groupMembers(List<Chord> chords, List<TimedStaffDisplay.Run> runs) {
+        int[] original = new int[chords.size()], members = new int[chords.size()];
+        for (Chord chord : chords) original[chord.group]++;
+        if (runs.isEmpty()) {
+            for (int i = 0; i < chords.size(); i++) members[i] = original[chords.get(i).group];
+            return members;
+        }
+        var printed = new LinkedHashMap<PrintedGroup, Integer>();
+        int[] segments = new int[chords.size()];
+        for (int i = 0; i < chords.size(); i++) {
+            Chord chord = chords.get(i);
+            int run = StaffSections.printedRun(runs, chord.event.onset());
+            segments[i] = run;
+            if (run >= 0) printed.merge(new PrintedGroup(chord.group, run), 1, Integer::sum);
+        }
+        for (int i = 0; i < chords.size(); i++) {
+            int group = chords.get(i).group;
+            // A hidden attack can still reserve its original space for print-spacing="yes".
+            members[i] = segments[i] < 0 ? original[group] : printed.get(new PrintedGroup(group, segments[i]));
+        }
+        return members;
+    }
+
+    private static void clearFlags(Bar bar, List<Chord> chords, Set<Time> upFlags,
+                                   List<TimedStaffDisplay.Run> runs) {
         int[] members = null;
         for (int i = 0; i < chords.size(); i++) {
             Chord chord = chords.get(i);
@@ -128,11 +160,8 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
             boolean secondaryUp = chord.direction < 0 && chord.doubleStem(bar);
             if (chord.direction < 0 && !secondaryUp) continue;
             // The next attack can complete a beam even when this note has no beam tags.
-            if (members == null) {
-                members = new int[chords.size()];
-                for (Chord other : chords) members[other.group]++;
-            }
-            if (members[chord.group] != 1 && !secondaryUp) continue;
+            if (members == null) members = groupMembers(chords, runs);
+            if (members[i] != 1 && !secondaryUp) continue;
             if (upFlags != null && !e.grace()) upFlags.add(e.onset());
             if (chord.after > chord.right) chords.set(i, chord.clearFlag(bar));
         }

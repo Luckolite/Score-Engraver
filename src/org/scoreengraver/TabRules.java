@@ -14,10 +14,13 @@ final class TabRules {
     static List<Gap> gaps(List<Ink> items) {
         List<Gap> result = null;
         for (var item : items) {
-            if (!(item instanceof TabNumber tab) || tab.style().linesThrough()) continue;
+            if (!(unclipped(item) instanceof TabNumber tab) || tab.style().linesThrough()) continue;
+            double half = tab.halfWidth(), left = tab.x() - half, right = tab.x() + half;
             if (result == null) result = new ArrayList<>();
-            double half = tab.halfWidth();
-            result.add(new Gap(tab.x() - half, tab.x() + half, tab.centerY(), tab.halfHeight()));
+            if (item instanceof Clipped) {
+                for (HorizontalClip range : visibleRanges(item, left, right))
+                    result.add(new Gap(range.left(), range.right(), tab.centerY(), tab.halfHeight()));
+            } else result.add(new Gap(left, right, tab.centerY(), tab.halfHeight()));
         }
         if (result == null) return List.of();
         result.sort(Comparator.comparingDouble(Gap::left));

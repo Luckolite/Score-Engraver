@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.BitSet;
 import java.util.List;
+import java.util.function.IntFunction;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Xml.*;
 
@@ -19,6 +20,11 @@ public enum StaffVisibility {
 
     BitSet select(Score score, int first, int end, List<Curves> curves,
                   List<Expressions> marks, List<LyricLayout> lyrics) {
+        return select(score, first, end, curves, marks, lyrics, bar -> TimedStaffDisplay.measureDuration(score, bar));
+    }
+
+    BitSet select(Score score, int first, int end, List<Curves> curves,
+                  List<Expressions> marks, List<LyricLayout> lyrics, IntFunction<Score.Time> duration) {
         int count = score.staves().size();
         BitSet visible = new BitSet(count);
         visible.set(0, count);
@@ -30,7 +36,7 @@ public enum StaffVisibility {
         }
         if (this == AUTHORED || this == FIT) {
             for (int staff = 0; staff < count; staff++)
-                if (score.systemLayout().display(staff, first, end) != SystemLayout.StaffDisplay.SHOW)
+                if (score.systemLayout().display(staff, first, end, duration) != SystemLayout.StaffDisplay.SHOW)
                     visible.clear(staff);
             return visible;
         }
@@ -47,6 +53,7 @@ public enum StaffVisibility {
             if (!visible.get(staff)) continue;
             // Automatic fitting protects grand staves and explicit display changes.
             if (this == FIT && (score.systemLayout().staffDisplay().containsKey(staff)
+                    || score.systemLayout().timedStaffDisplay().hasStaff(staff)
                     || staff > 0 && score.braced(staff - 1, staff)
                     || staff + 1 < count && score.braced(staff, staff + 1))) continue;
             if (silentStaff(score, first, end, curves, marks, lyrics, staff)) visible.clear(staff);

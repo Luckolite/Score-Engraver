@@ -237,6 +237,10 @@ final class Percussion {
             boolean stick = item.getTagName().equals("stick");
             if (item.getTagName().equals("timpani")) value = "timpani";
             String name = item.getAttribute("smufl");
+            if (symbol(name) == null && name.startsWith("pict") && InstrumentDirection.literal(name) != null) {
+                out.add(MarkAppearance.symbolDirection(time, Mark.INSTRUMENT_SYMBOL, name, placement.equals("below"), item, .78, false));
+                continue;
+            }
             if (symbol(name) == null) name = stick ? stick(item) : XML.getOrDefault(value, "");
             if (name.endsWith("Up")) {
                 String tip = switch (item.getAttribute("tip")) {

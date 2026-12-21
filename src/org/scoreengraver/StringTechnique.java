@@ -157,7 +157,7 @@ final class StringTechnique {
 
     static void noteSymbol(String name, String side, Time time, List<Direction> out, int first,
                            Element item, boolean nativeFormat) {
-        if (InstrumentDirection.find(name) == null) return;
+        if ((nativeFormat ? InstrumentDirection.find(name) : InstrumentDirection.literal(name)) == null) return;
         boolean lower = below(name, side);
         for (int i = first; i < out.size(); i++) {
             var existing = out.get(i);
@@ -165,12 +165,14 @@ final class StringTechnique {
             String prior = switch (existing.mark()) {
                 case OPEN_STRING -> "stringsHarmonic";
                 case BOW -> existing.value().equals("up-bow") ? "stringsUpBow" : "stringsDownBow";
-                case STRING_TECHNIQUE, INSTRUMENT_SYMBOL -> existing.value();
+                case STRING_TECHNIQUE, INSTRUMENT_SYMBOL, LITERAL_ORNAMENT -> existing.value();
                 default -> "";
             };
             if (prior.equals(name)) return;
         }
         Mark mark = SIGNS.containsKey(name) ? Mark.STRING_TECHNIQUE : Mark.INSTRUMENT_SYMBOL;
+        if (!nativeFormat && InstrumentDirection.find(name) == null && item.getTagName().equals("other-ornament"))
+            mark = Mark.LITERAL_ORNAMENT;
         double normal = mark == Mark.INSTRUMENT_SYMBOL && name.startsWith("pict") ? .78 : 1;
         out.add(MarkAppearance.symbolDirection(time, mark, name, lower, item, normal, nativeFormat));
     }

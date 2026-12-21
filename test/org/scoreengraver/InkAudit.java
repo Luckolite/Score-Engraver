@@ -92,6 +92,12 @@ public final class InkAudit {
     }
 
     private Symbol symbol(Ink ink) {
+        if (ink instanceof Clipped) {
+            Symbol semantic = symbol(unclipped(ink));
+            if (semantic == null) return null;
+            Shape shape = drawing.outline(ink);
+            return shape.getBounds2D().isEmpty() ? null : new Symbol(semantic.kind(), semantic.source(), shape);
+        }
         if (ink instanceof TupletMark t) return new Symbol("tuplet", t, drawing.outline(t));
         if (ink instanceof Curve c) return new Symbol("curve", c, drawing.outline(c));
         if (ink instanceof Glyph g) {

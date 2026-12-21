@@ -19,6 +19,8 @@ final class StaffShift {
 
     static Ink shift(Ink op, double dx, double dy) {
         if (op instanceof Scaled s) return new Scaled(s.x() + dx, s.y() + dy, s.factor(), s.parts());
+        if (op instanceof Clipped c) return new Clipped(shift(c.item(), dx, dy), c.ranges().stream()
+                .map(range -> range.transform(dx, 1)).collect(JavaCompat.immutableList()));
         if (op instanceof ExtensionFragment span)
             return new ExtensionFragment(span.kind(), span.number(), span.lineVisible(), span.parts().stream().map(part -> shift(part, dx, dy))
                     .collect(JavaCompat.immutableList()));
@@ -26,7 +28,7 @@ final class StaffShift {
         if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx,
                 r.centerY() + dy, r.numberY() + dy, r.wholeY() + dy, r.style(), r.symbols());
         if (op instanceof SymbolMark s) return new SymbolMark(s.glyph().placed(s.glyph().x() + dx, s.glyph().y() + dy, 1),
-                s.left() + dx, s.right() + dx, s.top() + dy, s.bottom() + dy);
+                s.left() + dx, s.right() + dx, s.top() + dy, s.bottom() + dy, s.role());
         if (op instanceof AmbitusMark a) return new AmbitusMark(
                 a.parts().stream().map(part -> shift(part, dx, dy)).collect(JavaCompat.immutableList()),
                 a.left() + dx, a.right() + dx, a.top() + dy, a.bottom() + dy);

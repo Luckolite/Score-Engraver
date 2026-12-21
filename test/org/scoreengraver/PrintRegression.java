@@ -53,6 +53,10 @@ public final class PrintRegression {
             var drawing = new PdfDrawing(java.awt.Font.createFont(java.awt.Font.TRUETYPE_FONT,
                     new java.io.ByteArrayInputStream(font)));
             String operators = drawing.page(colorScene, 1);
+            var clipScene = new Scene(20, 12, List.of(new Clipped(new Line(0, 4, 10, 4, .5),
+                    List.of(new HorizontalClip(1, 3), new HorizontalClip(7, 9)))), List.of());
+            String clip = drawing.page(clipScene, 1);
+            check(clip.contains("q 1 0 2 12 re 7 0 2 12 re W n") && clip.split("W n", -1).length == 2);
             check(operators.contains("1 0 0 rg") && operators.contains("0 0 1 rg")
                     && operators.contains("0 0.53333 0 rg") && drawing.colors().contains("/A128"));
         } catch (java.awt.FontFormatException e) {

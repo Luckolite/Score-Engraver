@@ -133,7 +133,7 @@ final class SystemDirections {
 
     void beginSystem(List<Expressions> marks, StaffSections sections, int first, int end) {
         if (!scopedSpans) return;
-        int top = -1;
+        int top = sections.hasTimed() ? sections.topAt(first, Time.ZERO) : -1;
         for (int bar = first; bar < end && top < 0; bar++) top = sections.topAt(bar);
         if (top < 0 || top == systemTop) return;
         if (systemTop >= 0) marks.get(systemTop).moveSystemSpansTo(marks.get(top), systemTop, top);
@@ -148,21 +148,24 @@ final class SystemDirections {
         var own = staves.get(staff).get(bar).directions();
         if (!scopedBars.get(bar)) return own;
         int top = sections.topAt(bar);
+        boolean timed = sections.hasTimed();
         List<Direction> result = new ArrayList<>();
-        Set<Direction> topMarks = staff == top ? new HashSet<>() : Set.of();
+        Set<Direction> topMarks = staff == top || timed ? new HashSet<>() : Set.of();
         for (Direction direction : own) {
             if (routed(direction) && span(direction) && staff == systemTop)
                 result.add(direction.systemCopy(staff));
-            else if (routed(direction) && staff == top && !span(direction))
+            else if (routed(direction) && !span(direction)
+                    && staff == (timed ? sections.topAtEvent(bar, direction.time()) : top))
                 addTopMark(result, topMarks, direction);
             else if (local(direction)) result.add(direction);
         }
-        if (staff == top || staff == systemTop) for (int source = 0; source < staves.size(); source++) {
+        if (staff == top || staff == systemTop || timed) for (int source = 0; source < staves.size(); source++) {
             if (source == staff) continue;
             for (Direction direction : staves.get(source).get(bar).directions()) {
                 if (!routed(direction)) continue;
                 if (span(direction) && staff == systemTop) result.add(direction.systemCopy(source));
-                else if (!span(direction) && staff == top) addTopMark(result, topMarks, direction.attached(-1));
+                else if (!span(direction) && staff == (timed ? sections.topAtEvent(bar, direction.time()) : top))
+                    addTopMark(result, topMarks, direction.attached(-1));
             }
         }
         return result;

@@ -71,7 +71,13 @@ final class NativeText {
                     default -> Metronome.symbol(name);
                 };
                 if (sign.isEmpty()) sign = InstrumentDirection.inline(name);
-                words.append(sign.isEmpty() ? Navigation.symbol(name) : sign, style);
+                if (sign.isEmpty()) sign = Navigation.symbol(name);
+                // The explicit legacy spacer in dotted metronome text is already supplied by Metronome.
+                if (sign.isEmpty() && !name.equals("space")) {
+                    var literal = SmuflGlyphs.find(name);
+                    if (literal != null) sign = Character.toString(literal.code());
+                }
+                words.append(sign, style);
             } else if (n.getNodeName().equals("br")) words.append("\n", style);
             else if (n instanceof Element child) {
                 if (child.getTagName().equals("font")) {

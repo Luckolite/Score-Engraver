@@ -88,15 +88,16 @@ public final class SlurAudit {
         // reduced staff that may meet a beam or shaft from another row.
         List<Ink> flattened = ScaledObstacles.collect(scene.ink());
         for (Ink op : flattened) {
-            if (op instanceof Glyph g && (Notehead.radius(g.code()) > 0
+            Ink semantic = Scene.unclipped(op);
+            if (semantic instanceof Glyph g && (Notehead.radius(g.code()) > 0
                     || counts.ties && (g.code() == 0xe1e7 || g.accidental()))
-                    || op instanceof Line l && (l.x() == l.endX() && (l.stem() || l.thickness() <= .12)
+                    || semantic instanceof Line l && (l.x() == l.endX() && (l.stem() || l.thickness() <= .12)
                     || counts.ties && l.role() == Scene.LineRole.STAFF)
-                    || op instanceof Beam) obstacles.add(op);
+                    || semantic instanceof Beam) obstacles.add(op);
         }
         var seen = new java.util.HashSet<Curve>();
         for (Ink op : flattened) {
-            if (!(op instanceof Curve c)) continue;
+            if (!(Scene.unclipped(op) instanceof Curve c)) continue;
             if (counts.ties ? c.kind() != Score.CurveKind.TIE && c.kind() != Score.CurveKind.LET_RING
                     : c.kind() != Score.CurveKind.SLUR) continue;
             if (!seen.add(c)) counts.duplicates++;
@@ -122,21 +123,23 @@ public final class SlurAudit {
             boolean dot = false, sign = false, rule = false;
             boolean head = false, stem = false, beam = false;
             for (Ink obstacle : obstacles) {
-                if (obstacle instanceof Line l) {
+                Ink semantic = Scene.unclipped(obstacle);
+                if (semantic instanceof Line l) {
                     if (l.x() != l.endX()) {
-                        if (l.x() < c.x() && l.endX() > c.endX() && Math.abs(c.y() - c.endY()) < .1
-                                && Math.abs(c.yAt(.5) - l.y()) < .15) rule = true;
+                        double middleX = c.xAt(.5);
+                        if (l.x() < c.x() && l.endX() > c.endX() && visibleAt(op, obstacle, middleX)
+                                && Math.abs(c.y() - c.endY()) < .1 && Math.abs(c.yAt(.5) - l.y()) < .15) rule = true;
                         continue;
                     }
-                    if (l.x() <= c.x() || l.x() >= c.endX()) continue;
+                    if (l.x() <= c.x() || l.x() >= c.endX() || !visibleAt(op, obstacle, l.x())) continue;
                     double y = c.yAt(parameter(c, l.x()));
                     if (y >= Math.min(l.y(), l.endY()) && y <= Math.max(l.y(), l.endY())) stem = true;
-                } else if (obstacle instanceof Glyph g) {
+                } else if (semantic instanceof Glyph g) {
                     double radius = Notehead.radius(g.code()) * g.scale();
                     if (radius == 0) {
                         boolean isDot = g.code() == 0xe1e7;
                         double x = g.x() + (isDot ? .2 : Accidental.advance(g.code()) / 2) * g.scale();
-                        if (x < c.x() || x > c.endX()) continue;
+                        if (x < c.x() || x > c.endX() || !visibleAt(op, obstacle, x)) continue;
                         double dy = Math.abs(g.y() - c.yAt(parameter(c, x)));
                         if (isDot && dy < .25 * g.scale()) dot = true;
                         if (!isDot && dy < 1.3 * g.scale()) sign = true;
@@ -146,15 +149,16 @@ public final class SlurAudit {
                     for (int i = -4; i <= 4; i++) {
                         double u = i * .2;
                         double x = g.x() + radius * (1 + u);
-                        if (x < c.x() || x > c.endX()) continue;
+                        if (x < c.x() || x > c.endX() || !visibleAt(op, obstacle, x)) continue;
                         double dy = (c.yAt(parameter(c, x)) - g.y()) / (.48 * g.scale());
                         if (u * u + dy * dy < 1) head = true;
                     }
-                } else if (obstacle instanceof Beam b) {
+                } else if (semantic instanceof Beam b) {
                     double first = Math.max(c.x(), Math.min(b.x(), b.endX()));
                     double last = Math.min(c.endX(), Math.max(b.x(), b.endX()));
                     if (last < first || b.endX() == b.x()) continue;
                     for (double x = first; x <= last; x += .1) {
+                        if (!visibleAt(op, obstacle, x)) continue;
                         double edge = b.y() + (x - b.x()) * (b.endY() - b.y()) / (b.endX() - b.x());
                         double distance = (c.yAt(parameter(c, x)) - edge) / b.thickness();
                         if (distance >= 0 && distance <= 1) beam = true;
@@ -169,6 +173,10 @@ public final class SlurAudit {
             if (beam) counts.beams++;
             if (head || stem || beam) counts.any++;
         }
+    }
+
+    private static boolean visibleAt(Ink curve, Ink obstacle, double x) {
+        return Scene.visibleAt(curve, x) && Scene.visibleAt(obstacle, x);
     }
 
     private static double parameter(Curve c, double x) {

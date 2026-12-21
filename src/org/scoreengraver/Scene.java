@@ -9,7 +9,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits SymbolMark, AmbitusMark, TremoloBarStroke, Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
+    public sealed interface Ink permits Clipped, SymbolMark, AmbitusMark, TremoloBarStroke, Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
     /** Image rectangle in staff spaces. The source pixels are immutable. */
     public record Raster(double x, double y, double width, double height, RasterAsset asset, boolean pageCredit) implements Ink {
         public Raster(double x, double y, double width, double height, RasterAsset asset) {
@@ -29,9 +29,86 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     static java.util.stream.Stream<Ink> leaves(List<Ink> items, boolean flattenExtensions) {
         return items.stream().flatMap(op -> {
             if (op instanceof Scaled row) return leaves(row.parts(), flattenExtensions);
+            if (op instanceof Clipped clipped) return leaves(List.of(clipped.item()), flattenExtensions);
             if (flattenExtensions && op instanceof ExtensionFragment span) return leaves(span.parts(), true);
             return java.util.stream.Stream.of(op);
         });
+    }
+
+    /** A visible horizontal interval in the coordinate space of the native drawing operation. */
+    public record HorizontalClip(double left, double right) {
+        public HorizontalClip {
+            if (!Double.isFinite(left) || !Double.isFinite(right) || !Double.isFinite(right - left) || !(right > left))
+                throw new IllegalArgumentException("Invalid horizontal clip interval");
+        }
+
+        HorizontalClip transform(double x, double factor) {
+            return new HorizontalClip(x + factor * left, x + factor * right);
+        }
+    }
+
+    /** Draw one logical item through the union of its visible horizontal intervals. */
+    public record Clipped(Ink item, List<HorizontalClip> ranges) implements Ink {
+        public Clipped(Ink item, double left, double right) {
+            this(item, List.of(new HorizontalClip(left, right)));
+        }
+
+        public Clipped {
+            java.util.Objects.requireNonNull(item);
+            ranges = normalize(ranges);
+        }
+
+        private static List<HorizontalClip> normalize(List<HorizontalClip> ranges) {
+            if (ranges.isEmpty()) throw new IllegalArgumentException("A clip requires a visible interval");
+            if (ranges.size() == 1) return List.copyOf(ranges);
+            var sorted = new java.util.ArrayList<>(ranges);
+            sorted.sort(java.util.Comparator.comparingDouble(HorizontalClip::left));
+            var merged = new java.util.ArrayList<HorizontalClip>();
+            HorizontalClip current = sorted.get(0);
+            for (int i = 1; i < sorted.size(); i++) {
+                var next = sorted.get(i);
+                if (next.left() <= current.right())
+                    current = new HorizontalClip(current.left(), Math.max(current.right(), next.right()));
+                else {
+                    merged.add(current);
+                    current = next;
+                }
+            }
+            merged.add(current);
+            return List.copyOf(merged);
+        }
+    }
+
+    static Ink unclipped(Ink ink) {
+        while (ink instanceof Clipped clipped) ink = clipped.item();
+        return ink;
+    }
+
+    static boolean visibleAt(Ink ink, double x) {
+        while (ink instanceof Clipped clipped) {
+            boolean inside = false;
+            for (HorizontalClip range : clipped.ranges())
+                if (x >= range.left() && x <= range.right()) { inside = true; break; }
+            if (!inside) return false;
+            ink = clipped.item();
+        }
+        return true;
+    }
+
+    static List<HorizontalClip> visibleRanges(Ink ink, double left, double right) {
+        if (!(right > left)) return List.of();
+        List<HorizontalClip> visible = List.of(new HorizontalClip(left, right));
+        while (ink instanceof Clipped clipped) {
+            var intersection = new java.util.ArrayList<HorizontalClip>();
+            for (HorizontalClip a : visible) for (HorizontalClip b : clipped.ranges()) {
+                double start = Math.max(a.left(), b.left()), end = Math.min(a.right(), b.right());
+                if (end > start) intersection.add(new HorizontalClip(start, end));
+            }
+            if (intersection.isEmpty()) return List.of();
+            visible = intersection;
+            ink = clipped.item();
+        }
+        return List.copyOf(visible);
     }
 
     /** Keep an extension fragment identifiable even when its ink is only text or repeated glyphs. */
@@ -61,8 +138,19 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         public AmbitusMark { parts = List.copyOf(parts); }
     }
 
-    /** Independently placed glyph; its shape is not a played note or articulation. */
-    public record SymbolMark(Glyph glyph, double left, double right, double top, double bottom) implements Ink {}
+    public enum SymbolRole {
+        SYMBOL("Symbol"), ARTICULATION("Articulation"), ORNAMENT("Ornament"),
+        STAFF_TEXT("StaffText"), SYSTEM_TEXT("SystemText"), EXPRESSION("Expression"), PLAY_TECHNIQUE("PlayTechAnnotation");
+        final String tag;
+        SymbolRole(String tag) { this.tag = tag; }
+    }
+
+    /** Literal glyph with a source role independent of its optical shape. */
+    public record SymbolMark(Glyph glyph, double left, double right, double top, double bottom, SymbolRole role) implements Ink {
+        public SymbolMark(Glyph glyph, double left, double right, double top, double bottom) {
+            this(glyph, left, right, top, bottom, SymbolRole.SYMBOL);
+        }
+    }
 
     public record TremoloBarStroke(double x, double y, TremoloBar graph) implements Ink {
         double left() { return x + graph.left(); }

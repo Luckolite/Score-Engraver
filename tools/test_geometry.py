@@ -104,7 +104,11 @@ class GeometryTest(unittest.TestCase):
                    '</g>')
         symbol = ('<g class="Symbol">'
                   '<text x="7" y="2" font-size="4" data-head-radius=".59">&#xE0A4;</text></g>')
-        svg = '<svg xmlns="http://www.w3.org/2000/svg">' + rules + note + ambitus + symbol + '</svg>'
+        articulation = symbol.replace('class="Symbol"', 'class="Articulation"')
+        ornament = symbol.replace('class="Symbol"', 'class="Ornament"')
+        staff_text = symbol.replace('class="Symbol"', 'class="StaffText"')
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg">' + rules + note + ambitus
+               + symbol + articulation + ornament + staff_text + '</svg>')
         rows, _ = geometry.extract(io.StringIO(svg), False)
         self.assertEqual([geometry.head_key(h) for row in rows for h in row], [(4, False)])
 

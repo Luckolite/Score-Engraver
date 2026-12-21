@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -107,18 +108,53 @@ final class CrossBeams {
         return new Limits(above, below);
     }
 
-    private static List<Placed> visibleGroup(List<Placed> source, StaffSections sections, int bar) {
-        if (source.stream().allMatch(p -> sections.prints(p.staff, bar))) return source;
-        return source.stream().filter(p -> sections.prints(p.staff, bar)).collect(JavaCompat.immutableList());
+    private record PrintedInterval(Score.Time from, Score.Time to) {}
+
+    private static List<List<Placed>> visibleGroups(List<Placed> source, StaffSections sections, int bar) {
+        var visible = source;
+        if (!source.stream().allMatch(p -> sections.printsAtEvent(p.staff, bar, p.stem.note().onset())))
+            visible = source.stream().filter(p -> sections.printsAtEvent(p.staff, bar, p.stem.note().onset()))
+                    .collect(JavaCompat.immutableList());
+        if (visible.isEmpty()) return List.of();
+        if (visible.stream().anyMatch(p -> !sections.timed(p.staff))) return List.of(visible);
+        // A cross-staff beam can traverse a cutaway while another participating
+        // staff still prints. Split only when none of its staves prints the interval.
+        var staffs = new BitSet();
+        for (Placed p : visible) staffs.set(p.staff);
+        var runs = new ArrayList<PrintedInterval>();
+        for (int staff = staffs.nextSetBit(0); staff >= 0; staff = staffs.nextSetBit(staff + 1))
+            for (var run : sections.runs(staff, bar))
+                if (run.display() == SystemLayout.StaffDisplay.SHOW) runs.add(new PrintedInterval(run.from(), run.to()));
+        runs.sort(Comparator.comparing(PrintedInterval::from));
+        var merged = new ArrayList<PrintedInterval>();
+        for (var run : runs) {
+            int last = merged.size() - 1;
+            if (last < 0 || merged.get(last).to.compareTo(run.from) < 0) merged.add(run);
+            else if (merged.get(last).to.compareTo(run.to) < 0)
+                merged.set(last, new PrintedInterval(merged.get(last).from, run.to));
+        }
+        if (merged.size() <= 1) return List.of(visible);
+        var groups = new java.util.TreeMap<Integer, List<Placed>>();
+        for (Placed p : visible) {
+            Score.Time time = p.stem.note().onset();
+            for (int i = 0; i < merged.size(); i++) {
+                var run = merged.get(i);
+                if (time.compareTo(run.from) < 0 || time.compareTo(run.to) > 0) continue;
+                groups.computeIfAbsent(i, key -> new ArrayList<>()).add(p);
+                break;
+            }
+        }
+        return List.copyOf(groups.values());
     }
 
     double clearance(int staff, double[] tops, StaffSections sections) {
         double extra = 0;
         for (var source : groups.entrySet()) {
-            var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
-            if (group.isEmpty() || group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff) continue;
-            Fit fit = fit(group, tops, staff);
-            extra = Math.max(extra, fit.above - fit.below);
+            for (var group : visibleGroups(source.getValue(), sections, source.getKey().bar)) {
+                if (group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff) continue;
+                Fit fit = fit(group, tops, staff);
+                extra = Math.max(extra, fit.above - fit.below);
+            }
         }
         return extra;
     }
@@ -127,10 +163,11 @@ final class CrossBeams {
                              List<Ink> ink, int first, int rowStart) {
         List<List<Placed>> relevant = new ArrayList<>();
         for (var source : groups.entrySet()) {
-            var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
-            if (group.isEmpty() || group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff
-                    || group.stream().anyMatch(p -> p.stem.authoredTip() != null)) continue;
-            relevant.add(group);
+            for (var group : visibleGroups(source.getValue(), sections, source.getKey().bar)) {
+                if (group.get(0).staff >= staff || group.get(group.size() - 1).staff != staff
+                        || group.stream().anyMatch(p -> p.stem.authoredTip() != null)) continue;
+                relevant.add(group);
+            }
         }
         if (relevant.isEmpty()) return needed;
         List<BeamClearance> previous = obstacles(ink.subList(first, rowStart));
@@ -248,44 +285,8 @@ final class CrossBeams {
         }
         List<BeamClearance> obstacles = obstacles(ink);
         for (var source : groups.entrySet()) {
-            var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
-            if (group.isEmpty()) continue;
-            Fit fit = fit(group, tops, tops.length);
-            List<Stem> stems = fit.stems;
-            double start = stems.get(0).axis();
-            double slope = fit.slope;
-            // A TAB staff can render its own rhythm or suppress stems entirely.
-            if (!Double.isFinite(fit.above) || !Double.isFinite(fit.below)) {
-                Notation.flush(ink, stems, tops[group.get(0).staff]);
-                continue;
-            }
-            double center = fit.requested == null ? (fit.above + fit.below) / 2 : fit.requested;
-            if (TremoloLayout.alternating(stems)) {
-                TremoloLayout.betweenStaves(ink, stems, center, slope);
-                continue;
-            }
-            int first = ink.size();
-            double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
-            BeamShape shape = stems.get(0).note().style().beamShape();
-            Notation.drawBeams(ink, stems, 1, start, slope, center - shape.width(beamSize) / 2, beamSize);
-            int end = ink.size();
-            if (fit.requested == null)
-                center += BeamClearance.fitWithin(ink, obstacles, first, fit.above - center, fit.below - center);
-            for (int i = first; i < end; i++)
-                if (ink.get(i) instanceof Beam beam && beam.stroke() == Stroke.BEAM) obstacles.add(BeamClearance.beam(beam));
-            for (Stem s : stems) {
-                double x = s.axis(), tip = center + slope * (x - start);
-                // Secondary beams may run past the primary on the opposite
-                // side of a stem. Extend to the last strip crossing this axis.
-                for (int i = first; i < end; i++) {
-                    if (!(ink.get(i) instanceof Beam beam) || x < Math.min(beam.x(), beam.endX())
-                            || x > Math.max(beam.x(), beam.endX())) continue;
-                    double mid = beam.yAt(x) + beam.thickness() / 2;
-                    tip = s.direction() > 0 ? Math.min(tip, mid) : Math.max(tip, mid);
-                }
-                double shaftTip = shape.french() ? FrenchBeams.tip(ink, first, end, s, tip) : tip;
-                ink.add(Line.stem(x, s.base(), shaftTip, s.width(), s.note()));
-                StemAttachment.draw(ink, s, tip, true);
+            for (var group : visibleGroups(source.getValue(), sections, source.getKey().bar)) {
+                drawGroup(ink, tops, obstacles, group);
             }
         }
         groups.clear();
@@ -293,6 +294,46 @@ final class CrossBeams {
         var markExtent = marks.place(ink, crossStart, tops, sections);
         return new CrossMarks.Extent(Math.min(curveExtent.top(), markExtent.top()),
                 Math.max(curveExtent.bottom(), markExtent.bottom()));
+    }
+
+    private static void drawGroup(List<Ink> ink, double[] tops, List<BeamClearance> obstacles, List<Placed> group) {
+        Fit fit = fit(group, tops, tops.length);
+        List<Stem> stems = fit.stems;
+        double start = stems.get(0).axis();
+        double slope = fit.slope;
+        // A TAB staff can render its own rhythm or suppress stems entirely.
+        if (!Double.isFinite(fit.above) || !Double.isFinite(fit.below)) {
+            Notation.flush(ink, stems, tops[group.get(0).staff]);
+            return;
+        }
+        double center = fit.requested == null ? (fit.above + fit.below) / 2 : fit.requested;
+        if (TremoloLayout.alternating(stems)) {
+            TremoloLayout.betweenStaves(ink, stems, center, slope);
+            return;
+        }
+        int first = ink.size();
+        double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
+        BeamShape shape = stems.get(0).note().style().beamShape();
+        Notation.drawBeams(ink, stems, 1, start, slope, center - shape.width(beamSize) / 2, beamSize);
+        int end = ink.size();
+        if (fit.requested == null)
+            center += BeamClearance.fitWithin(ink, obstacles, first, fit.above - center, fit.below - center);
+        for (int i = first; i < end; i++)
+            if (ink.get(i) instanceof Beam beam && beam.stroke() == Stroke.BEAM) obstacles.add(BeamClearance.beam(beam));
+        for (Stem s : stems) {
+            double x = s.axis(), tip = center + slope * (x - start);
+            // Secondary beams may run past the primary on the opposite
+            // side of a stem. Extend to the last strip crossing this axis.
+            for (int i = first; i < end; i++) {
+                if (!(ink.get(i) instanceof Beam beam) || x < Math.min(beam.x(), beam.endX())
+                        || x > Math.max(beam.x(), beam.endX())) continue;
+                double mid = beam.yAt(x) + beam.thickness() / 2;
+                tip = s.direction() > 0 ? Math.min(tip, mid) : Math.max(tip, mid);
+            }
+            double shaftTip = shape.french() ? FrenchBeams.tip(ink, first, end, s, tip) : tip;
+            ink.add(Line.stem(x, s.base(), shaftTip, s.width(), s.note()));
+            StemAttachment.draw(ink, s, tip, true);
+        }
     }
 
     private static double fitSlope(List<Stem> stems) {

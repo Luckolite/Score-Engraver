@@ -70,10 +70,10 @@ final class Harmony {
                 return new Defaults(diagrams, number(style, "automaticCapitalization", 1) != 0,
                         number(style, "lowerCaseMinorChords", 0) != 0, number(style, "lowerCaseBassNotes", 0) != 0,
                         placement(style, "harmonyPlacement", false), placement(style, "romanNumeralPlacement", true),
-                        placement(style, "nashvilleNumberPlacement", false), HarmonyFonts.read(style),
+                        placement(style, "nashvilleNumberPlacement", false), HarmonyFonts.read(style, version),
                         alignment(text(style, "chordSymPosition"), HarmonyAlign.CENTER), ChordSpelling.read(style),
                         number(style, "allCapsNoteNames", 0) != 0, HarmonyPositions.read(style), capoFret(style, version));
-            return new Defaults(diagrams, true, false, false, false, true, false, HarmonyFonts.DEFAULT,
+            return new Defaults(diagrams, true, false, false, false, true, false, HarmonyFonts.forVersion(version),
                     HarmonyAlign.CENTER, ChordSpelling.STANDARD, false, HarmonyPositions.DEFAULT, 0);
         }
     }

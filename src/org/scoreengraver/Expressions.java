@@ -319,7 +319,7 @@ final class Expressions {
         MarkRows instruments = null, techniques = null;
         for (Located item : items) {
             Mark mark = item.direction.mark();
-            if (mark == INSTRUMENT_SYMBOL) {
+            if (mark == INSTRUMENT_SYMBOL || mark == LITERAL_ORNAMENT) {
                 if (instruments == null) instruments = new MarkRows(ranges, top, height, .55);
                 InstrumentDirection.draw(item, ink, instruments, left, right);
             } else if (mark == FREE_SYMBOL) {
@@ -408,7 +408,7 @@ final class Expressions {
                     else above = sign;
                 }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FREE_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
+                case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(WedgeKey.of(d), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge(),
                             d.placement(), item.measureStart, null, false, 0));
@@ -444,6 +444,28 @@ final class Expressions {
                     }
                 }
                 default -> {
+                    var literal = NativeTextSymbol.of(d);
+                    if (literal != null) {
+                        double width = literal.width(), rise = literal.rise(), drop = literal.drop();
+                        double x = d.placement().left(item.x, item.x, item.measureStart, width, Align.LEFT);
+                        x = Math.max(1, Math.min(Math.max(right, tempoRight) - width, x));
+                        boolean cue = isStaffWords(d.mark()) || d.mark() == EXPRESSION;
+                        double edge = localEdge(ranges, x, x + width, d.below(), top, height, cueRows, true);
+                        edge = d.below() ? Math.max(edge, top + height + .055) : Math.min(edge, top - .055);
+                        double gap = d.placement().minimumDistance(.5);
+                        if (cue && cueRows != null)
+                            edge = cueEdge(ranges, cueRows, x, x + width, d.below(), edge, rise + drop, gap);
+                        double y = d.below() ? edge + rise + gap : edge - drop - gap;
+                        y = d.placement().baseline(y, top, height, d.below(), rise, drop);
+                        var mark = literal.mark(x, y);
+                        ink.add(mark);
+                        if (cue) {
+                            if (cueRows == null) cueRows = new BitSet();
+                            cueRows.set(ranges.size());
+                        }
+                        ranges.add(new Range(mark.left(), mark.right(), mark.top(), mark.bottom()));
+                        continue;
+                    }
                     if (d.modulation() != null) {
                         MetricLayout.place(d.modulation(), item.x, d.below(), ink, ranges, left, tempoRight, top, height);
                         continue;
@@ -563,7 +585,7 @@ final class Expressions {
                                 frame.ascent(), frame.height() - frame.ascent()) - frame.ascent();
                         double baseline = start + frame.ascent();
                         if (d.mark() == HARMONY) {
-                            baseline = harmonyEdges.baseline(d, baseline);
+                            baseline = harmonyEdges.baseline(d, baseline, frame.ascent(), frame.height() - frame.ascent());
                             start = baseline - frame.ascent();
                         }
                         var structure = d.harmonyStructure();
@@ -628,14 +650,23 @@ final class Expressions {
                         }
                         y = d.below() ? edge + belowRise + .1 : edge - aboveDrop - .35;
                     }
+                    double placementRise = rise, placementDrop = drop;
+                    if (d.mark() == HARMONY && nativeHarmonyVertical(d)) {
+                        var nominal = new HarmonyLayout.Metrics(width, rise, drop);
+                        var vertical = harmonyVertical(d, nominal);
+                        placementRise = vertical.rise();
+                        placementDrop = vertical.drop();
+                        // The bare staff keeps a one-space optical gap above its outer rule.
+                        y = d.below() ? edge + vertical.belowClearance() : Math.min(edge, top - .75) - vertical.aboveClearance();
+                    }
                     if (opticalText) {
                         double gap = d.placement().minimumDistance(.5);
                         y = d.below() ? edge + rise + gap : edge - drop - gap;
                         if (!d.below() && d.placement().vertical() == LabelPlacement.Vertical.BASELINE)
                             y = d.placement().baseline(y + span, top, height, false, rise, drop) - span;
                         else y = d.placement().baseline(y, top, height, d.below(), rise, drop);
-                    } else y = d.placement().baseline(y, top, height, d.below(), rise, drop);
-                    if (d.mark() == HARMONY) y = harmonyEdges.baseline(d, y);
+                    } else y = d.placement().baseline(y, top, height, d.below(), placementRise, placementDrop);
+                    if (d.mark() == HARMONY) y = harmonyEdges.baseline(d, y, placementRise, placementDrop);
                     var structure = d.harmonyStructure();
                     Range bounds = new Range(x - .25, x + width + .25, y - rise, y + drop);
                     if (d.mark() == HARMONY && structure.absoluteComponents()) {
@@ -757,31 +788,73 @@ final class Expressions {
     }
 
     private record HarmonyEdges(double top, double bottom, double aboveDrop, double belowRise,
-                                double upperBaseline, double lowerBaseline) {
-        double baseline(Direction d, double natural) {
+                                double upperAnchor, double lowerAnchor) {
+        double baseline(Direction d, double natural, double rise, double drop) {
             if (!d.placement().automatic() || d.harmonyStructure().baselines() != HarmonyStructure.Baselines.ALIGNED) return natural;
-            return d.below() ? Math.max(natural, lowerBaseline) : Math.min(natural, upperBaseline);
+            double inset = d.placement().verticalInset(rise, drop);
+            return d.below() ? Math.max(natural, lowerAnchor + inset) : Math.min(natural, upperAnchor + inset);
         }
+    }
+
+    private record HarmonyVertical(double rise, double drop, double aboveClearance, double belowClearance) {}
+
+    private static boolean nativeHarmonyVertical(Direction d) {
+        return d.harmonyStructure().baselines() != HarmonyStructure.Baselines.DEFAULT
+                && d.placement().vertical() != LabelPlacement.Vertical.BASELINE;
+    }
+
+    private static HarmonyVertical harmonyVertical(Direction d, HarmonyLayout.Metrics nominal) {
+        if (d.style().enclosure().visible()) {
+            var frame = HarmonyLayout.frame(d.value(), d.stacks(), d.style(), d.harmonyStructure());
+            double gap = .35 + d.style().enclosure().stroke() / 2;
+            double drop = frame.height() - frame.ascent();
+            return new HarmonyVertical(frame.ascent(), drop, drop + gap, frame.ascent() + gap);
+        }
+        var optical = d.harmonyStructure().typography().baselineText()
+                ? HarmonyLayout.opticalMetrics(d.value(), d.stacks(), d.style(), d.harmonyStructure()) : nominal;
+        double clearanceDrop = HarmonyLayout.opticalDropForClearance(nominal, optical, HarmonyFonts.scale(d.style()));
+        return new HarmonyVertical(optical.rise(), clearanceDrop, clearanceDrop + .25, optical.rise() + .1);
     }
 
     private static HarmonyEdges harmonyEdges(List<Located> items, List<Range> ranges, double left, double right,
                                               double top, double height, double nativeChordLeft, double nativeChordRight) {
         double above = top, below = top + height, aboveDrop = 0, belowRise = 0;
-        double upperBaseline = top, lowerBaseline = top + height;
+        double upperAnchor = top, lowerAnchor = top + height;
+        double upperNeed = 0, lowerNeed = 0;
+        double previousUpperBeat = Double.NaN, previousLowerBeat = Double.NaN;
         for (Located item : items) {
             Direction d = item.direction();
             if (d.mark() != HARMONY || d.harmonyStructure().baselines() == HarmonyStructure.Baselines.INDEPENDENT) continue;
             double x, end;
             if (d.diagram() == null) {
                 if (!d.placement().automatic()) continue;
-                if (d.harmonyStructure().baselines() == HarmonyStructure.Baselines.ALIGNED && d.placement().staffY() != null) {
-                    double requested = top + (d.placement().staffBottom() ? height : 0)
-                            + d.placement().staffY() + d.placement().y();
-                    if (d.below()) lowerBaseline = Math.max(lowerBaseline, requested);
-                    else upperBaseline = Math.min(upperBaseline, requested);
+                if (d.harmonyStructure().baselines() == HarmonyStructure.Baselines.ALIGNED) {
+                    // The first chord on a side of a beat defines the aligned row.
+                    // Further chords at that beat are positioned from their own
+                    // offsets and the preceding chord's local ink.
+                    if (d.below()) {
+                        if (item.x() == previousLowerBeat) continue;
+                        previousLowerBeat = item.x();
+                    } else {
+                        if (item.x() == previousUpperBeat) continue;
+                        previousUpperBeat = item.x();
+                    }
+                    if (d.placement().staffY() != null) {
+                        double requested = top + (d.placement().staffBottom() ? height : 0)
+                                + d.placement().staffY() + d.placement().y();
+                        if (d.below()) lowerAnchor = Math.max(lowerAnchor, requested);
+                        else upperAnchor = Math.min(upperAnchor, requested);
+                    }
+                    if (nativeHarmonyVertical(d)) {
+                        var nominal = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
+                        var vertical = harmonyVertical(d, nominal);
+                        double inset = d.placement().verticalInset(vertical.rise(), vertical.drop());
+                        if (d.below()) lowerNeed = Math.max(lowerNeed, vertical.belowClearance() - inset);
+                        else upperNeed = Math.max(upperNeed, vertical.aboveClearance() + inset);
+                    }
                 }
                 double width = HarmonyLayout.width(d.value(), d.stacks(), d.style(), d.harmonyStructure());
-                if (d.harmonyStructure().typography().baselineText()) {
+                if (d.harmonyStructure().typography().baselineText() && !nativeHarmonyVertical(d)) {
                     var metrics = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
                     if (d.below()) belowRise = Math.max(belowRise, metrics.rise());
                     else aboveDrop = Math.max(aboveDrop, metrics.drop());
@@ -806,7 +879,15 @@ final class Expressions {
             if (d.below()) below = Math.max(below, edge);
             else above = Math.min(above, edge);
         }
-        return new HarmonyEdges(above, below, aboveDrop, belowRise, upperBaseline, lowerBaseline);
+        if (upperNeed > 0) {
+            double clearance = aboveDrop > 0 ? Math.max(upperNeed, aboveDrop + .35) : upperNeed;
+            upperAnchor = Math.min(upperAnchor, Math.min(above, top - .75) - clearance);
+        }
+        if (lowerNeed > 0) {
+            double clearance = belowRise > 0 ? Math.max(lowerNeed, belowRise + .1) : lowerNeed;
+            lowerAnchor = Math.max(lowerAnchor, below + clearance);
+        }
+        return new HarmonyEdges(above, below, aboveDrop, belowRise, upperAnchor, lowerAnchor);
     }
 
     private static double harmonyClearance(Direction d, double edge) {

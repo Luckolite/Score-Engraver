@@ -47,6 +47,8 @@ final class RestGroups {
             if (score.form().inlineRules().containsKey(i) || !eligible(score.staves(), i, false)) return false;
             if (i > first && (!joins(score.staves(), score.form(), i) || score.systemLayout().sizeChange(i)
                     || score.systemLayout().horizontalFrames().containsKey(i))) return false;
+            if (StaffSections.authored(score) && score.systemLayout().timedStaffDisplay().hasChange(i))
+                return false;
             if (i > first && StaffSections.authored(score)) {
                 for (var changes : score.systemLayout().staffDisplay().values())
                     if (changes.containsKey(i)) return false;

@@ -17,15 +17,19 @@ public final class CurvePairAudit {
     private final OutlineDrawing drawing = new OutlineDrawing(null);
     private int curves, sharedTips, collisions;
 
-    private Outline outline(Curve curve) {
-        Shape shape = drawing.outline(curve);
+    private Outline outline(Curve curve, Ink visible) {
+        Shape shape = drawing.outline(visible);
         return new Outline(curve, shape, shape.getBounds2D());
     }
 
     private void page(Scene scene, int score, int page) {
         var outlines = new ArrayList<Outline>();
-        for (Ink item : ScaledObstacles.collect(scene.ink()))
-            if (item instanceof Curve curve) outlines.add(outline(curve));
+        for (Ink item : ScaledObstacles.collect(scene.ink())) {
+            if (unclipped(item) instanceof Curve curve) {
+                var visible = outline(curve, item);
+                if (!visible.bounds.isEmpty()) outlines.add(visible);
+            }
+        }
         curves += outlines.size();
         outlines.sort(Comparator.comparingDouble(o -> o.bounds.getMinX()));
         for (int i = 0; i < outlines.size(); i++) {

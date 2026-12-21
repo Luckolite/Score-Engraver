@@ -104,11 +104,10 @@ final class Arpeggios {
     void draw(Score score, List<Anchor> anchors, int first, int end, List<Ink> ink, StaffSections sections) {
         if (bars.isEmpty()) return;
         for (Anchor a : anchors) {
-            if (!sections.prints(a.staff(), a.bar())) continue;
             var attacks = bars.get(a.bar());
             if (attacks == null) continue;
             Event event = score.staves().get(a.staff()).get(a.bar()).events().get(a.index());
-            if (!event.visible() || event.step() == null) continue;
+            if (!sections.printsAtEvent(a.staff(), a.bar(), event.onset()) || !event.visible() || event.step() == null) continue;
             Column column = attacks.get(new Attack(event.onset(), event.graceIndex()));
             if (column == null) continue;
             column.notes.add(a);

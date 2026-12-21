@@ -57,8 +57,7 @@ final class NativeSymbol {
         var position = d.placement();
         double x = item.x() + position.x(), y = staffTop + (position.staffY() == null ? 0 : position.staffY()) + position.y();
         var glyph = new Glyph(symbol.code(), x, y, 1, d.style().argb());
-        return new SymbolMark(glyph, x + symbol.left(), x + symbol.left() + symbol.width(),
-                y + symbol.descent() - symbol.height(), y + symbol.descent());
+        return SmuflGlyphs.mark(glyph, symbol);
     }
 
     private static Symbol bounds(int code, double left, double right, double top, double bottom) {
@@ -107,6 +106,7 @@ final class NativeSymbol {
         var instrument = InstrumentDirection.find(name);
         if (instrument != null) return instrument;
         var mark = Articulations.nativeGlyph(name);
-        return mark == null ? null : new Symbol(mark.code(), mark.width(), mark.ascent() + mark.descent(), mark.descent());
+        return mark == null ? SmuflGlyphs.find(name)
+                : new Symbol(mark.code(), mark.width(), mark.ascent() + mark.descent(), mark.descent());
     }
 }

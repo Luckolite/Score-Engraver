@@ -48,7 +48,8 @@ final class CrossTuplets {
             var measures = score.staves().get(entry.getKey());
             if (bar >= measures.size()) continue;
             for (Event event : measures.get(bar).events()) {
-                if (member(tuplet, entry.getValue(), event)) {
+                if (member(tuplet, entry.getValue(), event)
+                        && StaffSections.sourceAttack(score, entry.getKey(), bar, event.onset())) {
                     visible.set(entry.getKey());
                     break;
                 }
@@ -67,20 +68,26 @@ final class CrossTuplets {
         Tuplet last;
         final List<Member> notes = new ArrayList<>();
         Span(Tuplet first) { this.first = first; }
-        void include(Fragment fragment, List<Anchor> anchors) {
+        void include(Fragment fragment, List<Anchor> anchors, StaffSections sections) {
             last = fragment.tuplet;
             var route = last.route();
             for (Anchor anchor : anchors) {
                 String voice = route.voices().get(anchor.staff());
                 if (voice == null) continue;
                 Event event = score.staves().get(anchor.staff()).get(fragment.bar).events().get(anchor.index());
-                if (member(last, voice, event)) notes.add(new Member(anchor, event));
+                if (member(last, voice, event) && (sections == null || !sections.timed(anchor.staff())
+                        || sections.printsAtEvent(anchor.staff(), anchor.bar(), event.onset()))) notes.add(new Member(anchor, event));
             }
         }
     }
 
     void draw(int first, int end, double systemLeft, double systemRight, double[] tops,
               List<Anchor> anchors, List<Ink> ink, CrossSlurs rows) {
+        draw(first, end, systemLeft, systemRight, tops, anchors, ink, rows, null);
+    }
+
+    void draw(int first, int end, double systemLeft, double systemRight, double[] tops,
+              List<Anchor> anchors, List<Ink> ink, CrossSlurs rows, StaffSections sections) {
         if (bars.isEmpty()) return;
         Map<Integer, List<Anchor>> byBar = new HashMap<>();
         for (Anchor anchor : anchors) byBar.computeIfAbsent(anchor.bar(), ignored -> new ArrayList<>()).add(anchor);
@@ -91,7 +98,7 @@ final class CrossTuplets {
             for (var fragment : fragments) {
                 var t = fragment.tuplet;
                 Span span = groups.computeIfAbsent(new Key(t.route().origin(), t.group()), ignored -> new Span(t));
-                span.include(fragment, byBar.getOrDefault(bar, List.of()));
+                span.include(fragment, byBar.getOrDefault(bar, List.of()), sections);
             }
         }
         List<Span> ordered = new ArrayList<>(groups.values());

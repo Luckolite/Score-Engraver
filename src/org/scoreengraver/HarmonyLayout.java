@@ -1210,6 +1210,18 @@ final class HarmonyLayout {
         return new Metrics(block.width * scale, block.rise * scale, block.drop * scale);
     }
 
+    // Reserve the slightly deeper descenders of metric-compatible fallback serif faces.
+    static double opticalDropForClearance(Metrics nominal, Metrics optical, double scale) {
+        return Math.max(optical.drop(), Math.min(optical.drop() + .08, nominal.drop() - .05 * scale));
+    }
+
+    static Metrics opticalMetrics(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure) {
+        if (!structure.arranged()) return metrics(name, stacks, style, structure);
+        double scale = HarmonyFonts.scale(style);
+        Block block = arranged(name, stacks, style, structure, false, true);
+        return new Metrics(block.width * scale, block.opticalRise() * scale, block.opticalDrop() * scale);
+    }
+
     static double width(String name, List<DegreeStack> stacks) {
         return width(name, stacks, HarmonyFonts.BASE);
     }

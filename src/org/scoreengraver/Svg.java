@@ -166,6 +166,19 @@ public final class Svg extends Drawing {
                 .append(x).append(' ').append(y).append(") scale(").append(factor).append(")'>");
     }
 
+    private int clips;
+
+    @Override void clip(java.util.List<HorizontalClip> ranges, double top, double bottom) {
+        colorStates.push(colored);
+        String id = "clip-x-" + ++clips;
+        out.append("<defs><clipPath id='").append(id).append("' clipPathUnits='userSpaceOnUse'>");
+        for (HorizontalClip range : ranges)
+            out.append("<rect x='").append(range.left()).append("' y='").append(top)
+                    .append("' width='").append(range.right() - range.left()).append("' height='").append(bottom - top)
+                    .append("'/>");
+        out.append("</clipPath></defs><g clip-path='url(#").append(id).append(")'>");
+    }
+
     private boolean colored;
     private final java.util.ArrayDeque<Boolean> colorStates = new java.util.ArrayDeque<>();
 

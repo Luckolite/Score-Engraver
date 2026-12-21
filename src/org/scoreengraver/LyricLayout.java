@@ -18,7 +18,7 @@ final class LyricLayout {
             catch (NumberFormatException e) { return Integer.MAX_VALUE; }
         }
     }
-    private record Item(double x, Time time, String voice, Lyric lyric) {}
+    private record Item(double x, Time time, String voice, Lyric lyric, boolean printed) {}
     private record Link(double x, boolean hyphen, Time until, boolean single, Lyric.Position position,
                         Lyric.DashStyle dash, double height) {
         Link(double x, boolean hyphen, Time until, boolean single, Lyric lyric) {
@@ -51,15 +51,19 @@ final class LyricLayout {
     }
 
     void measure(Bar bar, List<Anchor> notes, Time duration) {
+        measure(bar, notes, duration, time -> true);
+    }
+
+    void measure(Bar bar, List<Anchor> notes, Time duration, java.util.function.Predicate<Time> visibility) {
         if (!active) return;
         for (var a : notes) {
             var event = bar.events().get(a.index());
             if (!event.visible() && event.style().lyrics().isEmpty()) continue;
             var time = start.plus(event.onset());
             if (event.step() != null && !event.grace())
-                items.add(new Item(a.x(), time, event.voice(), null));
+                items.add(new Item(a.x(), time, event.voice(), null, visibility.test(event.onset())));
             for (var lyric : event.style().lyrics())
-                items.add(new Item(a.x(), time, event.voice(), lyric));
+                items.add(new Item(a.x(), time, event.voice(), lyric, visibility.test(event.onset())));
         }
         start = start.plus(duration);
     }
@@ -183,8 +187,10 @@ final class LyricLayout {
             }
             incomingHyphen = false;
             stop = Double.POSITIVE_INFINITY;
-            ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
-            placements.add(lyric.position());
+            if (item.printed) {
+                ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
+                placements.add(lyric.position());
+            }
             double from = item.x + half;
             link = switch (lyric.extension()) {
                 case TIMED -> new Link(from + .25, false, item.time.plus(lyric.span()), false, lyric);

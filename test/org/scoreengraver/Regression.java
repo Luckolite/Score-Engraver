@@ -17,6 +17,7 @@ public final class Regression {
         StaffLayoutTest.run();
         SystemSpacingTest.run();
         CurveLayoutTest.run();
+        HorizontalClipTest.run();
         VoiceLayoutTest.run();
         NotationMarksTest.run();
         RhythmLayoutTest.run();
@@ -45,6 +46,7 @@ public final class Regression {
         OrnamentTest.run();
         ChordLineTest.run();
         InstrumentDirectionTest.run();
+        SmuflFallbackTest.run();
         PercussionTest.run();
         basicEngraving();
         for (String file : files) {

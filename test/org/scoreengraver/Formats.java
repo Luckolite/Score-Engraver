@@ -296,7 +296,15 @@ final class Formats {
         require(chord.value().equals("Am") && nativeFrame.firstFret() == frame.firstFret()
                 && nativeFrame.rows() == frame.rows() && nativeFrame.markers().equals(frame.markers())
                 && nativeFrame.dots().equals(frame.dots()) && nativeFrame.barres().equals(frame.barres())
-                && nativeFrame.geometry().equals(frame.geometry()) && nativeFrame.legend().equals(frame.legend()));
+                && nativeFrame.geometry().equals(frame.geometry()));
+        var nativeLegend = nativeFrame.legend();
+        var xmlLegend = frame.legend();
+        require(nativeLegend.position().equals(xmlLegend.position()) && nativeLegend.right() == xmlLegend.right()
+                && nativeLegend.unplayed().equals(xmlLegend.unplayed()) && nativeLegend.chordAlign() == xmlLegend.chordAlign()
+                && nativeLegend.below() == xmlLegend.below() && nativeLegend.numberStyle().equals(xmlLegend.numberStyle())
+                && nativeLegend.chordStyle().withFamilies(xmlLegend.chordStyle().families()).equals(xmlLegend.chordStyle())
+                && nativeLegend.chordStyle().families().equals(java.util.List.of("Edwin", "serif"))
+                && nativeLegend.structure().typography() == HarmonyStructure.Typography.NATIVE_STANDARD);
 
         String nativeGrid = Files.readString(file);
         String horizontal = nativeGrid.replace("</Style>", "<fretOrientation>1</fretOrientation></Style>");

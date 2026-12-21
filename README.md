@@ -114,7 +114,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section below o
 <details>
 <summary>Piano, violin &amp; ensembles</summary>
 
-- **Parts and staves** — Read partwise and [timewise MusicXML](examples/timewise.musicxml). Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts, including [reduced-size staves](examples/small-staff.musicxml). Follow MuseScore’s setting, preserve MusicXML [cutaway staves](examples/cutaway.musicxml) or [hide silent staves](examples/relay.musicxml) to save space.
+- **Parts and staves** — Read partwise and [timewise MusicXML](examples/timewise.musicxml). Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts, including [reduced-size staves](examples/small-staff.musicxml). Follow MuseScore’s setting, preserve MusicXML [cutaway staves](examples/cutaway.musicxml) with [changes inside measures](examples/timed-cutaway.musicxml) or [hide silent staves](examples/relay.musicxml) to save space.
 - **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks, including [unequal staff sizes](examples/mixed-cross.musicxml), independent cross-staff beam groups, tuplets and intervening rests.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
@@ -137,7 +137,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section below o
 - **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, nested tuplet brackets, ties and arrows without adding playback events. Long equations wrap between independent beats.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
 - **[Instrument techniques](examples/techniques.musicxml)** — Read tonguing, brass mutes, wind fingerings, handbell signs and organ pedal marks.
-- **[Instrument directions](examples/instrument-directions.musicxml)** — Draw harp pedal diagrams, accordion registers, damping signs and string mutes.
+- **[Instrument directions](examples/instrument-directions.musicxml)** — Draw harp pedal diagrams, accordion registers, damping signs, string mutes and literal SMuFL glyphs.
 - **[Percussion](examples/percussion.musicxml)** — Show instrument, mallet and playing position symbols. Spell out combinations without a matching glyph.
 - **[Jazz inflections](examples/inflections.musicxml)** — Shape scoops, plops, doits and falloffs with straight, curved or wavy lines.
 - **Playing technique** — Show fingerings, [ornament accidentals](examples/ornament-accidentals.musicxml), bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
@@ -211,13 +211,14 @@ At default settings, all 497 written page turns were preserved and additional tu
 | MuseScore tie shape | **4,319 paired curves**<br>Mean absolute arch-height error 0.045 staff spaces across comparable curves on 699 pages. 31 curves in each output are unpaired |
 | Polyphonic clearance | **940 generated scores and 184 library scores**<br>No detected collisions in measured rhythmic, articulation, tuplet or slur outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
 | Curve-to-curve clearance | **9,047 original and 9,063 reflow curves**<br>Zero detected outline intersections |
+| Timed cutaway staves | **80 targeted controls**<br>16 scaled/paginated cases, 60 newly isolated flag cases and 4 cross-staff beam visibility cases passed. Written attack anchors remain available for playback |
 
 #### PDF and Android
 
 | Check | Result and scope |
 | --- | --- |
 | Vector PDF | **184/184 parsed**<br>Page count and paper dimensions across 736 pages |
-| Android renderer | **68/68 fixtures matched**<br>66 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 71 pages and 1,080 anchors on Android API 26 and 35 |
+| Android renderer | **69/69 fixtures matched**<br>67 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 72 pages and 1,094 anchors on Android API 26 and 35 |
 
 #### Symbol counts and lyrics
 

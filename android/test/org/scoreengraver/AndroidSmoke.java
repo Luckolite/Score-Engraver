@@ -84,8 +84,43 @@ public final class AndroidSmoke extends Activity {
                 bitmap.recycle();
             }
         }
+        verifyHorizontalClip(renderer, directory);
         verifyEntities(directory);
         Files.write(directory.resolve("fingerprints.txt"), fingerprints.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void verifyHorizontalClip(AndroidRenderer renderer, Path directory) throws Exception {
+        var line = new Scene.Line(0, 4, 10, 4, .5);
+        var local = new Scene.Clipped(line, java.util.List.of(new Scene.HorizontalClip(1, 3), new Scene.HorizontalClip(7, 9)));
+        var scaled = new Scene.Scaled(2, 1, 1.5, java.util.List.of(local));
+        var scene = new Scene(20, 12, java.util.List.of(new Scene.Clipped(scaled, 4, 15),
+                new Scene.Line(1, 10, 19, 10, .5)), java.util.List.of());
+        var bitmap = Bitmap.createBitmap(200, 120, Bitmap.Config.ARGB_8888);
+        try {
+            var canvas = new Canvas(bitmap);
+            canvas.drawColor(Color.WHITE);
+            renderer.draw(canvas, scene, 10);
+            verifyClipBitmap(bitmap);
+            Path pdf = directory.resolve("horizontal-clip.pdf");
+            try (var output = Files.newOutputStream(pdf)) {
+                renderer.pdf(java.util.List.of(new Pagination.Page(0, 0, scene)), 25.4 * 10 / 72, output);
+            }
+            bitmap.eraseColor(Color.WHITE);
+            try (var descriptor = ParcelFileDescriptor.open(pdf.toFile(), ParcelFileDescriptor.MODE_READ_ONLY);
+                 var reader = new PdfRenderer(descriptor); var page = reader.openPage(0)) {
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                verifyClipBitmap(bitmap);
+            }
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyClipBitmap(Bitmap bitmap) {
+        if (Color.red(bitmap.getPixel(50, 70)) > 30 || Color.red(bitmap.getPixel(140, 70)) > 30
+                || Color.red(bitmap.getPixel(100, 70)) < 230 || Color.red(bitmap.getPixel(25, 70)) < 230
+                || Color.red(bitmap.getPixel(100, 100)) > 30)
+            throw new AssertionError("Disjoint horizontal clip or graphics-state restoration failed");
     }
 
     private static void verifyEntities(Path directory) throws Exception {

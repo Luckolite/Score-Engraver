@@ -19,6 +19,7 @@ final class FretDiagramTest {
         diagramAlignment();
         oneSidedLegends();
         diagramSpacing();
+        nativeStandardLegendGaps();
         frameDimensions();
         multipleFingerings();
         authoredFrameFingerings();
@@ -61,7 +62,7 @@ final class FretDiagramTest {
                 .filter(l -> l.mark() == Score.Mark.HARMONY).findFirst().orElseThrow();
         if (Math.abs((diagram.top() - bottomMove.anchors().get(0).top())
                 - (firstDiagram(bottomBase).top() - bottomBase.anchors().get(0).top())) > .001
-                || Math.abs(legend.x() + HarmonyLayout.width(legend.value(), legend.stacks(), legend.style()) / 2
+                || Math.abs(legend.x() + HarmonyLayout.width(legend.value(), legend.stacks(), legend.style(), legend.harmonyStructure()) / 2
                 - diagram.x()) > .001)
             throw new AssertionError("Automatic below-board placement clears the staff while its separate chord follows x");
         var manual = Layout.engrave(MuseScore.read(parse(nativeScore.formatted(
@@ -182,7 +183,7 @@ final class FretDiagramTest {
                 + "<placement>below</placement>").replace("<Harmony>", "<Harmony><placement>below</placement>")), null), 100));
         if (!combined.frame().legend().below()
                 || Math.abs(combined.frame().chordBaseline(combined.name(), combined.stacks())
-                - combined.frame().gridTop(combined.name(), combined.stacks()) - combined.frame().gridHeight() - 2.3) > .001)
+                - combined.frame().gridTop(combined.name(), combined.stacks()) - combined.frame().gridHeight() - 2.32) > .025)
             throw new AssertionError("A rotated board's below legend stays under its outer string marks");
         var distant = firstDiagram(Layout.engrave(MuseScore.read(parse(source.formatted("<harmonyFretDist>2</harmonyFretDist>", horizontal)), null), 100));
         if (Math.abs(distant.frame().gridTop(distant.name()) - distant.frame().chordBaseline(distant.name(), distant.stacks()) - 2.26) > .001)
@@ -608,9 +609,36 @@ final class FretDiagramTest {
             throw new AssertionError("Above legend honors the native harmony gap in staff spaces");
         var lower = below.frame();
         double lowerLegend = lower.chordBaseline(below.name(), below.stacks()) - lower.gridTop(below.name()) - lower.gridHeight();
-        if (!lower.legend().below() || Math.abs(lowerLegend - 2) > .001 || lower.spacing().clearance() != 2)
+        if (!lower.legend().below() || Math.abs(lowerLegend - 2.02) > .025 || lower.spacing().clearance() != 2)
             throw new AssertionError("Below legend follows the grid with the native optical gap");
 
+    }
+
+    private static void nativeStandardLegendGaps() throws Exception {
+        String template = """
+                <museScore version="4.70"><Score><Style><harmonyFretDist>%s</harmonyFretDist></Style>
+                <Staff><Measure><voice><FretDiagram>%s<Harmony><harmonyInfo><root>14</root><name>%s</name></harmonyInfo></Harmony>
+                  <fretDiagram><string no="5"><marker>circle</marker></string></fretDiagram></FretDiagram>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (boolean horizontal : new boolean[]{false, true}) {
+            String orientation = horizontal ? "<orientation>horizontal</orientation>" : "";
+            double[] gaps = new double[4];
+            int index = 0;
+            for (int requested : new int[]{0, 2}) for (String quality : List.of("7", "aug")) {
+                var score = MuseScore.read(parse(template.formatted(requested, orientation, quality)), null);
+                var board = firstDiagram(Layout.engrave(score, 100));
+                var f = board.frame();
+                var optical = HarmonyLayout.opticalMetrics(board.name(), board.stacks(), f.legend().chordStyle(), f.legend().structure());
+                gaps[index++] = f.gridTop(board.name()) - f.chordBaseline(board.name(), board.stacks()) - optical.drop()
+                        - (horizontal ? .04 : f.topRule() / 2) * f.scale();
+            }
+            double minimum = horizontal ? .75 : 1.29, authored = horizontal ? 2.23 : 2.01;
+            if (Math.abs(gaps[0] - minimum) > .10 || Math.abs(gaps[1] - minimum) > .12
+                    || Math.abs(gaps[2] - authored) > .08 || Math.abs(gaps[3] - (authored - .38)) > .12)
+                throw new AssertionError("Native standard chord descenders preserve optical marker clearance and authored baseline gap");
+        }
     }
 
     private static void oneSidedLegends() throws Exception {

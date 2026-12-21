@@ -237,6 +237,8 @@ keyboard, vocal and accordion symbols. Note-attached symbols keep the event they
 two voices share an onset. Technical and instrument glyphs retain authored colors and sizes,
 including composite signs.
 
+[`NativeSymbol`](../src/org/scoreengraver/NativeSymbol.java) preserves literal staff and note-attached glyphs without creating rhythmic events. Explicit MusicXML notation symbols and native mixed text use a lazy fallback for the 2,899 visible SMuFL v1.4 glyphs in Bravura 1.482. Specialized signs retain their own engraving rules. See [SMuFL data provenance](smufl-provenance.md) for the pinned sources and generation method.
+
 [`SystemLayout`](../src/org/scoreengraver/SystemLayout.java) applies the opening rule settings
 to the visible staves on each system. A single staff defaults to an open left edge.
 
@@ -711,6 +713,11 @@ retaining clearance for the last note.
 and first-system settings. Staff labels and brackets follow the visible staves. A hidden rest
 keeps its event coordinates on a visible staff for playback. Open slurs, hairpins, octave lines
 and lyric continuations keep their staff visible.
+[`TimedStaffDisplay`](../src/org/scoreengraver/TimedStaffDisplay.java) preserves MusicXML
+staff-details visibility and spacing changes at their written rhythmic positions. A partially
+printed staff retains the allocated row, its full musical timing and playback anchors, with
+separate staff-rule runs and visible attack groups. Local slurs, hairpins, octave and other
+line fragments retain their shapes with ink clipped across the hidden intervals. See [Between the Lines](../examples/timed-cutaway.musicxml).
 
 [`Skyline`](../src/org/scoreengraver/Skyline.java) compares overlapping columns of notation to
 determine staff and system clearance. The page planner can reduce whitespace before moving a

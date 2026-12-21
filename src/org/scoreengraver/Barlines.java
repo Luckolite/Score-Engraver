@@ -296,7 +296,7 @@ final class Barlines {
     }
 
     private static int boundaryMeasure(Score score, StaffSections sections, int staff, int boundary) {
-        int bar = sections.prints(staff, boundary - 1) ? boundary - 1 : boundary;
+        int bar = sections.printsBeforeEnd(staff, boundary - 1) ? boundary - 1 : boundary;
         return Math.min(bar, score.staves().get(staff).size() - 1);
     }
 
@@ -342,14 +342,14 @@ final class Barlines {
             for (var mark : authored) if (mark.time().equals(position.time)) rules.put(mark.staff(), mark);
             for (var entry : rules.entrySet()) {
                 int staff = entry.getKey();
-                if (!occupied.get(staff) || !sections.prints(staff, position.bar) || hidden(score, staff, position.bar))
+                if (!occupied.get(staff) || !sections.prints(staff, position.bar, position.time) || hidden(score, staff, position.bar))
                     continue;
                 var mark = entry.getValue();
                 Rule rule = mark.rule();
                 double top = tops[staff], bottom = top + score.staves().get(staff).get(position.bar).height()
                         * score.systemLayout().staffSize(staff, position.bar), center = (top + bottom) / 2;
                 int below = occupied.nextSetBit(staff + 1);
-                if (below >= 0 && mark.sameRule(rules.get(below)) && sections.prints(below, position.bar)
+                if (below >= 0 && mark.sameRule(rules.get(below)) && sections.prints(below, position.bar, position.time)
                         && !hidden(score, below, position.bar) && connected(score.joinedBarlines(), staff, below)
                         && rule != Rule.SHORT && rule != Rule.TICK) bottom = tops[below];
                 double unit = score.systemLayout().staffSize(staff, position.bar);
@@ -424,11 +424,24 @@ final class Barlines {
     double endings(List<Ink> ink, Skyline skyline, double upperEdge) { return endings(ink, skyline, upperEdge, 0, 0, 0); }
 
     double endings(List<Ink> ink, Skyline skyline, double upperEdge, int staff, int leading, int visibleTop) {
+        return endings(ink, skyline, upperEdge, staff, leading, visibleTop, null);
+    }
+
+    double endings(List<Ink> ink, Skyline skyline, double upperEdge, int staff, int leading, int visibleTop,
+                   StaffSections sections) {
         if (form.endings().isEmpty()) return upperEdge;
         int end = first + positions.length - 1;
         List<Form.Ending> spans = new java.util.ArrayList<>();
         for (var span : form.endings()) {
-            if (span.first() >= end || span.end() <= first || !span.route().prints(staff, leading, visibleTop)) continue;
+            if (span.first() >= end || span.end() <= first) continue;
+            int top = visibleTop;
+            if (sections != null && sections.hasTimed()) {
+                int bar = Math.max(first, span.first());
+                int candidate = sections.topAt(bar, Score.Time.ZERO);
+                if (candidate < 0) candidate = sections.topAt(bar);
+                if (candidate >= 0) top = candidate;
+            }
+            if (!span.route().prints(staff, leading, top)) continue;
             if (spans.stream().noneMatch(span::sameSpan)) spans.add(span);
         }
         // Adjacent brackets share a level. Reserve room over just the music

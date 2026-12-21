@@ -10,7 +10,7 @@ final class Metronome {
     // Beat units and instrument cues share the music font in mixed text runs.
     // Use its narrow space before a centered augmentation dot.
     private static final String DOT = " \uecb7";
-    static final Pattern MUSIC = Pattern.compile("(?:[\ueca0-\uecb6" + InstrumentDirection.characters() + "]| ?\uecb7)+");
+    static final Pattern MUSIC = Pattern.compile("(?:[\ueca0-\uecb6" + InstrumentDirection.characterClass() + "]| ?\uecb7)+");
 
     private static final String[] UNITS = {"breve", "whole", "half", "quarter", "eighth",
             "16th", "32nd", "64th", "128th", "256th", "512th", "1024th"};

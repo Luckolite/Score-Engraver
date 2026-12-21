@@ -29,6 +29,7 @@ final class StaffLayoutTest {
         legacyXmlStaffSpacing();
         verticalSpacing();
         authoredStaffVisibility();
+        TimedStaffDisplayTest.run();
         nativeEmptyStaffPolicies();
         nativeCutaway();
         staffSizes();

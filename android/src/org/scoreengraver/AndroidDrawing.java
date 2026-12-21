@@ -18,6 +18,7 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import static org.scoreengraver.Scene.Align;
+import static org.scoreengraver.Scene.HorizontalClip;
 
 /** Canvas implementation of shared notation paths and text. */
 final class AndroidDrawing extends Drawing {
@@ -51,6 +52,18 @@ final class AndroidDrawing extends Drawing {
         save();
         canvas.translate((float) x, (float) y);
         canvas.scale((float) factor, (float) factor);
+    }
+    @Override void clip(java.util.List<HorizontalClip> ranges, double top, double bottom) {
+        save();
+        if (ranges.size() == 1) {
+            var range = ranges.get(0);
+            canvas.clipRect((float) range.left(), (float) top, (float) range.right(), (float) bottom);
+        } else {
+            var union = new Path();
+            for (HorizontalClip range : ranges)
+                union.addRect((float) range.left(), (float) top, (float) range.right(), (float) bottom, Path.Direction.CW);
+            canvas.clipPath(union);
+        }
     }
     @Override void restore() { canvas.restore(); currentColor = colors.pop(); }
 

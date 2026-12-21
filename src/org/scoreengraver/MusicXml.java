@@ -66,7 +66,7 @@ public final class MusicXml {
                             int count = number(e, "staves", group.size());
                             if (count < 1 || count > 128) throw new SAXException("Invalid staff count");
                             while (group.size() < count) group.add(new Staff());
-                            if (cursor.equals(Time.ZERO)) layout.staffDetails(e, group.get(0).bars.size(), result.size(), group.size());
+                            layout.staffDetails(e, group.get(0).bars.size(), result.size(), group.size(), cursor);
                             for (int i = 0; i < group.size(); i++) group.get(i).attributes(e, i + 1, cursor, appearance, keySpacing);
                         }
                         case "backup", "forward" -> {

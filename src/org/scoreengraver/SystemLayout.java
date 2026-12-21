@@ -16,7 +16,19 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                            StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
                            Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
                            NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles,
-                           Map<Integer, List<HorizontalFrame>> horizontalFrames, SystemDividers dividers, SectionBreaks sections) {
+                           Map<Integer, List<HorizontalFrame>> horizontalFrames, SystemDividers dividers, SectionBreaks sections,
+                           TimedStaffDisplay timedStaffDisplay) {
+    public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
+                        Map<Integer, List<Frame>> frames,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
+                        Map<Integer, java.util.NavigableMap<Integer, Double>> staffSizes,
+                        StaffSpacers spacers, OpeningRules openingRules, StaffLines lines, SlurStyle slurs,
+                        Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules, SlurStyle ties,
+                        NativeStaffVisibility nativeVisibility, Map<Integer, java.util.NavigableMap<Integer, Boolean>> nativeProfiles,
+                        Map<Integer, List<HorizontalFrame>> horizontalFrames, SystemDividers dividers, SectionBreaks sections) {
+        this(systems, gaps, frames, staffDisplay, staffSizes, spacers, openingRules, lines, slurs, rules, ties,
+                nativeVisibility, nativeProfiles, horizontalFrames, dividers, sections, TimedStaffDisplay.EMPTY);
+    }
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps,
                         Map<Integer, List<Frame>> frames,
                         Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> staffDisplay,
@@ -325,7 +337,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         }
         if (!changed) return this;
         return new SystemLayout(systems, gaps, scaled, staffDisplay, staffSizes, spacers, openingRules,
-                lines, slurs, rules, ties, nativeVisibility, nativeProfiles, horizontalFrames, dividers, sections);
+                lines, slurs, rules, ties, nativeVisibility, nativeProfiles, horizontalFrames, dividers, sections, timedStaffDisplay);
     }
 
     public List<Frame> framesAt(int measure) { return frames.getOrDefault(measure, List.of()); }
@@ -461,6 +473,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         var horizontal = new HashMap<Integer, List<HorizontalFrame>>();
         horizontalFrames.forEach((bar, items) -> horizontal.put(bar, List.copyOf(items)));
         horizontalFrames = Map.copyOf(horizontal);
+        java.util.Objects.requireNonNull(timedStaffDisplay);
         java.util.Objects.requireNonNull(lines);
         java.util.Objects.requireNonNull(slurs);
         java.util.Objects.requireNonNull(ties);
@@ -542,6 +555,24 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         return false;
     }
 
+    StaffDisplay displayAt(int staff, int bar, Score.Time time) {
+        return timedStaffDisplay.at(staff, bar, time, staffDisplay.get(staff));
+    }
+
+    StaffDisplay displayBeforeEnd(int staff, int bar, Score.Time duration) {
+        return timedStaffDisplay.beforeEnd(staff, bar, duration, staffDisplay.get(staff));
+    }
+
+    List<TimedStaffDisplay.Run> displayRuns(int staff, int bar, Score.Time duration) {
+        return timedStaffDisplay.runs(staff, bar, duration, staffDisplay.get(staff));
+    }
+
+    StaffDisplay display(int staff, int first, int end, java.util.function.IntFunction<Score.Time> duration) {
+        return timedStaffDisplay.hasStaff(staff)
+                ? timedStaffDisplay.coverage(staff, first, end, staffDisplay.get(staff), duration)
+                : display(staff, first, end);
+    }
+
     StaffDisplay display(int staff, int first, int end) {
         var changes = staffDisplay.get(staff);
         if (changes == null) return StaffDisplay.SHOW;
@@ -560,6 +591,7 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         private final Map<Position, Double> gaps = new HashMap<>();
         private final Map<Integer, Double> legacyGaps = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> displays = new HashMap<>();
+        private final Map<Integer, java.util.NavigableMap<TimedStaffDisplay.Position, StaffDisplay>> timedDisplays = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, Double>> sizes = new HashMap<>();
 
         private final Map<Integer, java.util.NavigableMap<Integer, StaffRules>> rules = new HashMap<>();
@@ -567,7 +599,8 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         private SystemDividers.Pair defaultDividers = SystemDividers.Pair.NONE;
         private final Map<Integer, SystemDividers.Pair> dividerOverrides = new HashMap<>();
 
-        void staffDetails(Element attributes, int measure, int firstStaff, int count) {
+        void staffDetails(Element attributes, int measure, int firstStaff, int count, Score.Time time) {
+            boolean opening = time.equals(Score.Time.ZERO);
             for (Element detail : children(attributes, "staff-details")) {
                 // An explicit percentage overrides the staff type. Other
                 // details, such as tuning, leave the current scale alone.
@@ -583,11 +616,14 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                 StaffRules pattern = has(detail, "staff-lines") ? StaffRules.musicXml(detail) : null;
                 for (int staff = 0; staff < count; staff++) {
                     if (number != 0 && number != staff + 1) continue;
-                    if (pattern != null && (pattern != StaffRules.DEFAULT || rules.containsKey(firstStaff + staff)))
+                    if (opening && pattern != null && (pattern != StaffRules.DEFAULT || rules.containsKey(firstStaff + staff)))
                         rules.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, pattern);
-                    if (detail.hasAttribute("print-object"))
-                        displays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, display);
-                    if (size > 0 && Double.isFinite(size))
+                    if (detail.hasAttribute("print-object")) {
+                        if (opening) displays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, display);
+                        else timedDisplays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>())
+                                .put(new TimedStaffDisplay.Position(measure, time), display);
+                    }
+                    if (opening && size > 0 && Double.isFinite(size))
                         sizes.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, size);
                 }
             }
@@ -697,11 +733,12 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         }
 
         SystemLayout finish() {
-            return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty() && sizes.isEmpty()
+            return systems.isEmpty() && gaps.isEmpty() && displays.isEmpty() && timedDisplays.isEmpty() && sizes.isEmpty()
                     && lines.equals(StaffLines.DEFAULT) && slurs.equals(SlurStyle.DEFAULT)
                     && ties.equals(SlurStyle.DEFAULT) && rules.isEmpty() && measureDistances.isEmpty() && !defaultDividers.visible() && dividerOverrides.isEmpty()
                     ? EMPTY : new SystemLayout(systems, gaps, Map.of(), displays, sizes, StaffSpacers.EMPTY, OpeningRules.DEFAULT,
-                            lines, slurs, rules, ties, NativeStaffVisibility.EMPTY, Map.of(), measureDistances, new SystemDividers(defaultDividers, dividerOverrides));
+                            lines, slurs, rules, ties, NativeStaffVisibility.EMPTY, Map.of(), measureDistances, new SystemDividers(defaultDividers, dividerOverrides),
+                            SectionBreaks.NONE, new TimedStaffDisplay(timedDisplays));
         }
     }
 }

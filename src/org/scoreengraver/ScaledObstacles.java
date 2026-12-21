@@ -10,15 +10,25 @@ final class ScaledObstacles {
 
     static List<Ink> collect(List<Ink> input) {
         var result = new ArrayList<Ink>();
-        for (Ink item : input) {
-            if (item instanceof Scaled row) {
-                for (Ink op : row.parts()) add(result, op, row);
-            } else add(result, item, null);
-        }
+        for (Ink item : input) add(result, item, null);
         return result;
     }
 
     private static void add(List<Ink> result, Ink item, Scaled row) {
+        if (item instanceof Scaled nested) {
+            var combined = row == null ? nested : new Scaled(row.x() + row.factor() * nested.x(),
+                    row.y() + row.factor() * nested.y(), row.factor() * nested.factor(), nested.parts());
+            for (Ink part : nested.parts()) add(result, part, combined);
+            return;
+        }
+        if (item instanceof Clipped clipped) {
+            var parts = new ArrayList<Ink>();
+            add(parts, clipped.item(), row);
+            var ranges = row == null ? clipped.ranges() : clipped.ranges().stream()
+                    .map(range -> range.transform(row.x(), row.factor())).collect(JavaCompat.immutableList());
+            for (Ink part : parts) result.add(new Clipped(part, ranges));
+            return;
+        }
         if (item instanceof ExtensionFragment fragment) {
             for (Ink part : fragment.parts()) add(result, part, row);
             return;
@@ -29,6 +39,12 @@ final class ScaledObstacles {
 
     static Ink place(Ink op, Scaled row) {
         double x = row.x(), y = row.y(), f = row.factor();
+        if (op instanceof Clipped clipped) {
+            Ink placed = place(clipped.item(), row);
+            if (placed == null) return null;
+            return new Clipped(placed, clipped.ranges().stream().map(range -> range.transform(x, f))
+                    .collect(JavaCompat.immutableList()));
+        }
         if (op instanceof Line l)
             return new Line(x + f * l.x(), y + f * l.y(), x + f * l.endX(), y + f * l.endY(), f * l.thickness(), l.role(),
                     l.stroke().solid() ? l.stroke() : new StrokePattern(l.stroke().ink() * f, l.stroke().gap() * f, l.stroke().cap()));

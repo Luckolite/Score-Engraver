@@ -31,6 +31,8 @@ final class TabDurations {
 
     private static boolean primary(Event e) { return !e.grace() && e.voice().equals("1"); }
 
+    void restart() { previous = null; }
+
     // A displayed rest takes the same sign two spaces lower, in place of its rest glyph.
     boolean draw(List<Ink> ink, Event e, double x, double center, double top) {
         if (!primary(e)) return false;

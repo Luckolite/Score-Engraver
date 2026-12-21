@@ -118,9 +118,16 @@ public record SystemDividers(Pair defaults, Map<Integer, Pair> overrides) {
         double left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
         double top = Double.POSITIVE_INFINITY, bottom = Double.NEGATIVE_INFINITY;
         for (Ink item : ScaledObstacles.collect(ink)) {
-            if (!(item instanceof Line line) || line.role() != LineRole.STAFF) continue;
-            left = Math.min(left, Math.min(line.x(), line.endX()));
-            right = Math.max(right, Math.max(line.x(), line.endX()));
+            if (!(unclipped(item) instanceof Line line) || line.role() != LineRole.STAFF) continue;
+            double a = Math.min(line.x(), line.endX()), b = Math.max(line.x(), line.endX());
+            if (item instanceof Clipped) {
+                var ranges = visibleRanges(item, a, b);
+                if (ranges.isEmpty()) continue;
+                a = ranges.get(0).left();
+                b = ranges.get(ranges.size() - 1).right();
+            }
+            left = Math.min(left, a);
+            right = Math.max(right, b);
             top = Math.min(top, line.y());
             bottom = Math.max(bottom, line.y());
         }

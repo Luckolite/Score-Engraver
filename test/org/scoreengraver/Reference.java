@@ -19,7 +19,7 @@ public final class Reference {
         if (ink instanceof Raster) return "Image";
         if (ink instanceof Diagram d) return d.name().isBlank() ? "" : "Harmony";
         if (ink instanceof TremoloBarStroke) return "TremoloBar";
-        if (ink instanceof SymbolMark) return "Symbol";
+        if (ink instanceof SymbolMark symbol) return symbol.role().tag;
         if (ink instanceof Arpeggio) return "Arpeggio";
         if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) return "GuitarBendSegment";
         if (ink instanceof Slide s) return s.style().shape() == Score.SlideStyle.Shape.GLISSANDO ? "GlissandoSegment" : "ChordLine";

@@ -33,6 +33,7 @@ final class CrossSlurs {
         return tip.mark.slurPlacement().musicXml().waypoint() && tip.event.onset().equals(Time.ZERO);
     }
 
+    private final Score score;
     private final Set<Endpoint> routed = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<Span> spans = new ArrayList<>();
     private final Map<Span, Integer> directions = new IdentityHashMap<>();
@@ -43,6 +44,7 @@ final class CrossSlurs {
     void startRow(int staff, int index) { rowStart[staff] = index; }
 
     CrossSlurs(Score score) {
+        this.score = score;
         var staves = score.staves();
         rowStart = new int[staves.size() + 1];
         if (staves.size() > 1) {
@@ -129,9 +131,17 @@ final class CrossSlurs {
 
     void show(BitSet visible, int first, int end) {
         for (var span : spans) if (span.intersects(first, end)) {
-            if (span.from.bar >= first || span.to.bar >= end) visible.set(span.from.staff);
-            if (span.to.bar < end) visible.set(span.to.staff);
+            if ((span.from.bar >= first || span.to.bar >= end) && showTip(span.from, first, end)) visible.set(span.from.staff);
+            if (span.to.bar < end && showTip(span.to, first, end)) visible.set(span.to.staff);
         }
+    }
+
+    private boolean showTip(Tip tip, int first, int end) {
+        if (!StaffSections.timed(score, tip.staff)) return true;
+        if (tip.bar >= first && tip.bar < end)
+            return StaffSections.sourceAttack(score, tip.staff, tip.bar, tip.event.onset());
+        return score.systemLayout().display(tip.staff, first, end,
+                bar -> TimedStaffDisplay.measureDuration(score, bar)) == SystemLayout.StaffDisplay.SHOW;
     }
 
     private static SlurPlacement.Tip xmlTip(Score score, Anchor anchor, SlurPlacement placement,
@@ -177,10 +187,23 @@ final class CrossSlurs {
 
     void draw(Score score, int first, int end, double left, double right, double[] tops,
               List<Anchor> notes, List<Ink> ink) {
+        draw(score, first, end, left, right, tops, notes, ink, null);
+    }
+
+    void draw(Score score, int first, int end, double left, double right, double[] tops,
+              List<Anchor> notes, List<Ink> ink, StaffSections sections) {
         List<PlacedCurve> placed = new ArrayList<>();
         for (var span : spans) {
             if (!span.intersects(first, end)) continue;
             Anchor a = span.from.find(notes), b = span.to.find(notes);
+            if (sections != null && (hiddenTip(span.from, sections, first, end)
+                    || hiddenTip(span.to, sections, first, end)
+                    || a == null && b == null && sections.timed(span.from.staff)
+                    && sections.coverage(span.from.staff) != SystemLayout.StaffDisplay.SHOW)) {
+                advance(span, end, !span.from.mark.slurPlacement().segments().isEmpty()
+                        || span.from.mark.kind().connectsHeads() && !span.from.mark.slide().placement().segments().isEmpty());
+                continue;
+            }
             boolean opening = a != null && first > 0 && span.from.bar == first && waypoint(span.from);
             boolean closing = b == null && span.to.bar == end && waypoint(span.to);
             int staff = a == null && b != null ? span.to.staff : span.from.staff;
@@ -206,10 +229,7 @@ final class CrossSlurs {
                 int fragment = fragments.getOrDefault(span, 0);
                 if (slide != null) ink.add(placement.apply(slide, fragment, score.systemLayout().staffSize(span.from.staff, first))
                         .withColor(span.from.mark.appearance().argb()));
-                if (!placement.segments().isEmpty()) {
-                    if (span.to.bar >= end) fragments.put(span, fragment + 1);
-                    else fragments.remove(span);
-                }
+                advance(span, end, !placement.segments().isEmpty());
                 continue;
             }
             boolean tie = span.from.mark.kind() == CurveKind.TIE;
@@ -252,10 +272,17 @@ final class CrossSlurs {
                 ink.add(curve);
                 placed.add(new PlacedCurve(low, high, curve));
             }
-            if (!span.from.mark.slurPlacement().segments().isEmpty()) {
-                if (span.to.bar >= end) fragments.put(span, fragment + 1);
-                else fragments.remove(span);
-            }
+            advance(span, end, !span.from.mark.slurPlacement().segments().isEmpty());
         }
+    }
+    private static boolean hiddenTip(Tip tip, StaffSections sections, int first, int end) {
+        return tip.bar >= first && tip.bar < end && sections.timed(tip.staff)
+                && !sections.printsAtEvent(tip.staff, tip.bar, tip.event.onset());
+    }
+
+    private void advance(Span span, int end, boolean authoredSegments) {
+        if (!authoredSegments) return;
+        if (span.to.bar >= end) fragments.merge(span, 1, Integer::sum);
+        else fragments.remove(span);
     }
 }

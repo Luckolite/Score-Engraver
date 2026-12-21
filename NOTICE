@@ -1,0 +1,23 @@
+Score Engraver third-party notices
+
+Standard Music Font Layout (SMuFL) v1.4
+Copyright © 2021 the Contributors to the Standard Music Font Layout Specification.
+Published by the W3C Music Notation Community Group under the W3C Community
+Final Specification Agreement (FSA).
+https://www.w3.org/2021/03/smufl14/preamble/license.html
+https://www.w3.org/community/about/agreements/final/
+
+The generated src/org/scoreengraver/SmuflGlyphData.java contains canonical
+SMuFL glyph names and their assigned code points from the v1.4 registry.
+Source: https://github.com/w3c-cg/smufl/blob/753f551ca6f96bf24ba38aa2d8a317e706238c51/metadata/glyphnames.json
+The extent columns are independently computed numeric outline bounds in
+staff spaces from Bravura version 1.482 using FontTools. They do not contain
+font outlines, font programs, or third-party engraving code.
+
+Bravura is copyright © 2026 Steinberg Media Technologies GmbH and distributed
+under the SIL Open Font License 1.1. The font is supplied independently and is
+not distributed in this repository. https://github.com/steinbergmedia/bravura/tree/37b194378b710cc40e406ab6c4b07608bb9548ae
+
+Score Engraver's Java implementation and generation script are licensed under
+Apache License 2.0. The factual SMuFL name/codepoint data retains its source
+attribution under the W3C FSA, and the font's separate license is unchanged.

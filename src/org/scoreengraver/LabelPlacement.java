@@ -153,14 +153,17 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         return baseline(natural, top, 0, below, rise, drop);
     }
 
-    double baseline(double natural, double top, double height, boolean below, double rise, double drop) {
-        double inset = switch (vertical) {
+    double verticalInset(double rise, double drop) {
+        return switch (vertical) {
             case TOP -> rise;
             case MIDDLE -> (rise - drop) / 2;
             case BOTTOM -> -drop;
             case BASELINE -> 0;
         };
-        double requested = (staffY == null ? natural : top + (staffBottom ? height : 0) + staffY + inset) + y;
+    }
+
+    double baseline(double natural, double top, double height, boolean below, double rise, double drop) {
+        double requested = (staffY == null ? natural : top + (staffBottom ? height : 0) + staffY + verticalInset(rise, drop)) + y;
         // Respect the authored position wherever the notation leaves space.
         return automatic ? (below ? Math.max(natural, requested) : Math.min(natural, requested)) : requested;
     }

@@ -587,6 +587,21 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         if (name.isBlank() || legend.below) return above * scale;
         double edge = Math.max(horizontal ? .04 : topRule() / 2, fingerTop);
         double label = HarmonyFonts.scale(legend.chordStyle);
+        if (nativeBaselineLegend(stacks)) {
+            var optical = HarmonyLayout.opticalMetrics(name, stacks, legend.chordStyle, legend.structure);
+            var nominal = HarmonyLayout.metrics(name, stacks, legend.chordStyle, legend.structure);
+            double markerDrop = HarmonyLayout.opticalDropForClearance(nominal, optical, label);
+            double gap;
+            if (horizontal) {
+                double rim = (topRule() - .04) * scale;
+                if (legend.right && !legend.position.isBlank() && position.automatic) rim += numberInkHeight() * scale;
+                gap = Math.max(spacing.chord, .55 + markerDrop) + rim;
+            } else {
+                double markerGap = Math.max(markerOffset() + markerRadius(), numberAbove()) * scale + .57;
+                gap = Math.max(markerDrop + Math.max(markerGap, above * scale), spacing.chord + edge * scale);
+            }
+            return nominal.rise() + gap;
+        }
         if (legend.structure.arranged() && !legend.chordStyle.enclosure().visible()) {
             var metrics = HarmonyLayout.metrics(name, stacks, legend.chordStyle, legend.structure);
             return metrics.height() + Math.max(above * scale, spacing.chord + edge * scale);
@@ -630,6 +645,13 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         return gap;
     }
 
+    private boolean nativeBaselineLegend(List<DegreeStack> stacks) {
+        return position.gridBottom && legend.structure.typography().baselineText()
+                && legend.structure.arrangement() == HarmonyStructure.Arrangement.DEFAULT && legend.structure.groups().size() == 1
+                && legend.structure.capo().isBlank() && !legend.structure.nativeBass().stagger() && stacks.isEmpty()
+                && !legend.chordStyle.enclosure().visible();
+    }
+
     private double chordAscent(String name, List<DegreeStack> stacks) {
         var style = legend.chordStyle;
         if (style.enclosure().visible()) return HarmonyLayout.frame(name, stacks, style, legend.structure).ascent() + style.enclosure().stroke() / 2;
@@ -648,7 +670,9 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
         double ascent = chordAscent(name, stacks);
         if (!legend.below) return ascent;
         // Native below legends clear the printed capital height, not the nominal collision box.
-        if (position.gridBottom && !legend.structure.arranged() && !legend.chordStyle.enclosure().visible())
+        if (nativeBaselineLegend(stacks))
+            ascent = HarmonyLayout.opticalMetrics(name, stacks, legend.chordStyle, legend.structure).rise();
+        else if (position.gridBottom && !legend.structure.arranged() && !legend.chordStyle.enclosure().visible())
             ascent = 1.5 * HarmonyFonts.scale(legend.chordStyle) + degreePadding(stacks);
         return gridTop(name, stacks) + gridHeight() + chordBelowGap() + ascent;
     }

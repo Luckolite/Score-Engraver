@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import static org.scoreengraver.Scene.Align;
+import static org.scoreengraver.Scene.HorizontalClip;
 
 /** PDF page operators. Music outlines are reusable forms shared by every page. */
 final class PdfDrawing extends Drawing {
@@ -94,6 +95,16 @@ final class PdfDrawing extends Drawing {
         point(0, factor);
         point(x, y);
         out.append("cm\n");
+    }
+
+    @Override void clip(java.util.List<HorizontalClip> ranges, double top, double bottom) {
+        out.append("q ");
+        for (HorizontalClip range : ranges) {
+            point(range.left(), top);
+            point(range.right() - range.left(), bottom - top);
+            out.append("re ");
+        }
+        out.append("W n\n");
     }
 
     @Override void restore() { out.append("Q\n"); }
