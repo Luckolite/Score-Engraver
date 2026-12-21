@@ -476,7 +476,7 @@ public final class Layout {
     private Scene systems(double sourceWidth, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments,
                           BitSet compact) {
         if (!Double.isFinite(sourceWidth) || sourceWidth < 30) throw new StaffFit.NoRoom("Page too narrow");
-        var lyrics = score.staves().stream().map(LyricLayout::new).collect(JavaCompat.immutableList());
+        var lyrics = LyricLayout.forScore(score);
         var horizontal = new HorizontalLayout(score, pageAreas, rests, arpeggios, groups, lyrics);
         var grids = horizontal.measure();
         // With written turns, give spare height to the space between systems.
@@ -1022,8 +1022,30 @@ public final class Layout {
             }
             var closingFrames = score.systemLayout().horizontalAfter(end, grids.size());
             if (!closingFrames.isEmpty()) horizontalPlacements.add(new HorizontalFrame.Placement(closingFrames, staffEnd));
+            int horizontalInk = ink.size();
             for (var placement : horizontalPlacements)
-                placement.draw(ink, tops[leading], bottoms[occupied.length() - 1], paper, paper.left(), width - paper.right());
+                placement.draw(ink, tops[leading], bottoms[occupied.length() - 1], paper, paper.left(), width - paper.right(), true);
+            for (int i = horizontalInk; i < ink.size(); i++) {
+                if (ink.get(i) instanceof PageFrame frame) {
+                    inkTop = Math.min(inkTop, frame.top());
+                    previousBottom = Math.max(previousBottom, frame.bottom());
+                    if (previous != null) previous.include(frame.left(), frame.right(), frame.top(), frame.bottom());
+                    continue;
+                }
+                if (!(ink.get(i) instanceof Caption c)) continue;
+                var optical = NativeFrameMetrics.richBounds(c.content(), c.size());
+                if (optical == null) continue;
+                double wide = c.content().width(c.size());
+                double x = switch (c.align()) {
+                    case LEFT -> c.x();
+                    case CENTER -> c.x() - wide / 2;
+                    case RIGHT -> c.x() - wide;
+                };
+                double top = c.y() - optical.rise(), bottom = c.y() + optical.drop();
+                inkTop = Math.min(inkTop, top);
+                previousBottom = Math.max(previousBottom, bottom);
+                if (previous != null) previous.include(x, x + wide, top, bottom);
+            }
             double labelEdge = left - groups.labelShift(score.names().hasLabel(first));
             score.names().draw(ink, first, labelEdge, labelEdge - paper.left(), openingTops, openingBottoms, opening, paper);
             groups.draw(ink, left, openingTops, openingBottoms, opening);

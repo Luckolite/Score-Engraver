@@ -24,15 +24,19 @@ final class TextLayoutTest {
         nativeFontSizing();
         nativeLyricHorizontal();
         musicXmlLyricRelativeX();
+        raggedLyricFootprint();
         nativeMelismaAppearance();
         nativeLegacyLyricFonts();
         nativeLyricVerseGaps();
         nativeMixedLyricVerseFonts();
         nativeSharedLyricVoices();
+        nativeSharedTimedVerses();
+        nativeCrossMeasureSharedTimedVerses();
         nativeSharedLyricHyphens();
         nativeLyricConnectionColors();
         nativeRestLyricsAndTimedAlignment();
         nativeUnforcedMelismaSpacing();
+        nativeCrossBarMelismaSpacing();
         nativeMultilineLyrics();
         nativeImplicitHyphenAlignment();
         nativeLegacyMelisma();
@@ -628,6 +632,44 @@ final class TextLayoutTest {
         }
     }
 
+    private static void raggedLyricFootprint() throws Exception {
+        String xml = """
+                <score-partwise version="4.0">
+                  <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
+                  <part id="P1"><measure number="1"><attributes><divisions>4</divisions>
+                    <key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>
+                    <clef><sign>G</sign><line>2</line></clef></attributes>%s%s%s%s
+                  </measure></part>
+                </score-partwise>
+                """;
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>"
+                + "<type>quarter</type>%s</note>";
+        String longWord = note.formatted("<lyric><text>a long syllable</text></lyric>");
+        String shortWord = note.formatted("<lyric><text>word</text></lyric>");
+        String bare = note.formatted("");
+        for (boolean dense : new boolean[] {false, true}) {
+            String music = xml.formatted(longWord, dense ? longWord : bare, dense ? longWord : bare,
+                    dense ? longWord : shortWord);
+            var score = MusicXml.read(new ByteArrayInputStream(music.getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var anchors = scene.anchors();
+            for (int i = 1; i < anchors.size(); i++) {
+                double gap = anchors.get(i).x() - anchors.get(i - 1).x();
+                check(dense ? gap > 15 : gap > 3 && gap < 5,
+                        "the final ragged score uses lyric clearance at the natural rhythmic scale");
+            }
+            var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance)
+                    .map(Scene.Caption.class::cast).filter(caption -> caption.role() == Credits.Role.LYRIC).toList();
+            check(captions.size() == (dense ? 4 : 2), "ragged decision preserves every lyric");
+            for (int i = 1; i < captions.size(); i++) {
+                var a = captions.get(i - 1);
+                var b = captions.get(i);
+                check(b.x() - a.x() >= a.halfWidth() + b.halfWidth(),
+                        "ragged score preserves optical word clearance");
+            }
+        }
+    }
+
     private static void nativeLyricHorizontal() throws Exception {
         String measure = """
                 <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
@@ -769,7 +811,7 @@ final class TextLayoutTest {
         }
         String otherVoice = "<voice>" + bare + end + bare + bare + "</voice>";
         var poly = nativeScore(source.formatted("left", start, bare, end, bare, otherVoice));
-        var rows = new LyricLayout(poly.staves().get(0));
+        var rows = LyricLayout.forScore(poly).get(0);
         var first = poly.staves().get(0).get(0).events().get(0);
         check(!rows.implicitMelisma(0, first, first.style().lyrics().get(0)),
                 "the matching next verse in another voice prevents a false implicit melisma alignment");
@@ -820,6 +862,51 @@ final class TextLayoutTest {
             check(single.y() - inkSingle.rise() > block.y() + Lyric.lineStep(block.size()) + inkLast.drop() + .25,
                     "adjacent verses remain separated even beside a multiline lyric block");
         }
+    }
+
+    private static void nativeCrossBarMelismaSpacing() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>%s</Chord>";
+        String bare = chord.formatted("");
+        String sung = chord.formatted("<Lyrics><ticks_f>1/4</ticks_f><text>a long syllable</text></Lyrics>");
+        String next = chord.formatted("<Lyrics><text>will</text></Lyrics>");
+        String source = """
+                <museScore version="4.70"><Score><Style><lyricsMelismaForce>%d</lyricsMelismaForce><lastSystemFillLimit>1</lastSystemFillLimit></Style>
+                  <Staff id="1"><Measure><voice>%s</voice>%s</Measure>
+                  <Measure><voice>%s</voice></Measure></Staff></Score></museScore>
+                """;
+        for (int force : new int[] {0, 1}) {
+            var score = nativeScore(source.formatted(force, bare.repeat(3) + sung, "", bare.repeat(3) + next));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var notes = scene.anchors();
+            check(notes.get(4).x() - notes.get(3).x() < 6,
+                    "a native sustained lyric may extend beneath notes in the next bar without forcing a large barline gap");
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            check(labels.get(1).x() - labels.get(0).x() >= labels.get(1).halfWidth() + labels.get(0).halfWidth() + .24,
+                    "cross-bar melismas retain their following lyric clearance");
+            var broken = nativeScore(source.formatted(force, bare.repeat(3) + sung,
+                    "<LayoutBreak><subtype>line</subtype></LayoutBreak>", bare.repeat(3) + next));
+            var page = Layout.pages(broken, broken.paper()).get(0).scene();
+            var first = Scene.leaves(page.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            check(first.x() + first.halfWidth() <= page.width() - broken.paper().right() + .01,
+                    "a native cross-bar lyric stays within its own system at an authored line break");
+        }
+        String word = chord.formatted("<Lyrics><syllabic>single</syllabic><text>a long syllable</text></Lyrics>");
+        double[] barGaps = new double[2];
+        for (int i = 0; i < barGaps.length; i++) {
+            var score = nativeScore(source.formatted(0, bare.repeat(3) + word, "",
+                    i == 0 ? next + bare.repeat(3) : bare.repeat(3) + next));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var notes = scene.anchors();
+            barGaps[i] = notes.get(4).x() - notes.get(3).x();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            check(labels.get(1).x() - labels.get(0).x() >= labels.get(1).halfWidth() + labels.get(0).halfWidth() + .24,
+                    "ordinary native words crossing a barline protect the next syllable without artificial barline clearance");
+        }
+        check(barGaps[0] > barGaps[1] + 2 && barGaps[1] < 6,
+                "native barline spacing depends on the next lyric rather than the previous word's entire width");
     }
 
     private static void nativeUnforcedMelismaSpacing() throws Exception {
@@ -982,6 +1069,27 @@ final class TextLayoutTest {
         check(Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
                         .anyMatch(line -> line.argb() == expected),
                 "MusicXML lyric connections inherit the originating lyric object color");
+        String melisma = """
+                <measure number="1"><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric color="#CD191E"><text>one</text><extend %s color="#143CC8"/></lyric></note>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration></note>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric><extend type="stop"/></lyric></note>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric><text>two</text></lyric></note>
+                </measure>
+                """;
+        for (String type : List.of("type=\"start\"", "")) {
+            var authored = parse(melisma.formatted(type));
+            var page = Layout.pages(authored, authored.paper()).get(0).scene();
+            check(Scene.leaves(page.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                            .anyMatch(line -> line.argb() == 0xff143cc8),
+                    "MusicXML extend color overrides the lyric color for the melisma stroke");
+            check(Scene.leaves(page.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                            .anyMatch(caption -> caption.text().equals("one") && caption.content().runs().get(0).style().argb() == expected),
+                    "MusicXML extend color leaves the originating lyric text color intact");
+        }
     }
 
     private static void nativeSharedLyricHyphens() throws Exception {
@@ -1003,7 +1111,7 @@ final class TextLayoutTest {
             double y = labels.get(0).y();
             check(labels.stream().allMatch(c -> Math.abs(c.y() - y) < .001),
                     "untimed native hyphenated lyrics in alternating voices share a readable verse row");
-            var rows = new LyricLayout(score.staves().get(0));
+            var rows = LyricLayout.forScore(score).get(0);
             var sung = score.staves().get(0).get(0).events().stream().filter(e -> !e.style().lyrics().isEmpty()).findFirst().orElseThrow();
             var raw = sung.style().lyrics().get(0);
             check(raw.hyphen() && rows.rendered(0, sung, raw).hyphen() == sameVoiceFirst,
@@ -1050,6 +1158,91 @@ final class TextLayoutTest {
                                     >= current.halfWidth() + previous.halfWidth() + .24,
                             "alternating native voices share the verse baseline and preserve the word gap");
                 }
+            }
+        }
+    }
+
+    private static void nativeSharedTimedVerses() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Staff><Measure><voice>%s</voice><voice>%s</voice>
+                </Measure></Staff></Score></museScore>
+                """;
+        String upper = "<Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>%s</Chord>";
+        String lower = "<Chord><durationType>quarter</durationType><Note><pitch>55</pitch></Note>%s</Chord>";
+        for (int span : new int[] {1, 2}) {
+            for (int otherBeat : new int[] {1, 2, 3}) {
+                String first = upper.formatted("<Lyrics><text>Sing</text><ticks_f>" + span + "/4</ticks_f></Lyrics>")
+                        + upper.formatted("").repeat(3);
+                StringBuilder second = new StringBuilder();
+                for (int beat = 0; beat < 4; beat++)
+                    second.append(lower.formatted(beat == otherBeat ? "<Lyrics><text>word</text></Lyrics>" : ""));
+                var score = nativeScore(source.formatted(first, second));
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance)
+                        .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC)
+                        .sorted(java.util.Comparator.comparingDouble(Scene.Caption::x)).toList();
+                check(captions.size() == 2, "timed alternating voices preserve both syllables");
+                boolean shared = otherBeat > span;
+                double difference = Math.abs(captions.get(0).y() - captions.get(1).y());
+                check(shared ? difference < .01 : difference > 2,
+                        "completed same-bar melismas share the verse row without colliding with another voice");
+                if (shared && span == 2) {
+                    var bar = score.staves().get(0).get(0);
+                    String voice = bar.events().stream().filter(e -> e.style().lyrics().stream()
+                            .anyMatch(l -> l.text().equals("Sing"))).findFirst().orElseThrow().voice();
+                    double end = scene.anchors().stream().filter(a -> {
+                        var event = bar.events().get(a.index());
+                        return event.voice().equals(voice) && Math.abs(event.onset().quarters() - span) < .001;
+                    }).mapToDouble(a -> a.headX() + bar.events().get(a.index()).inkHeadRadius()).max().orElseThrow();
+                    check(Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                                    .anyMatch(l -> l.role() == Scene.LineRole.PLAIN && Math.abs(l.endX() - end) < .05
+                                            && Math.abs(l.y() - captions.get(0).y()) < .2),
+                            "shared lyric row terminates the melisma on its actual source voice");
+                }
+            }
+        }
+    }
+
+    private static void nativeCrossMeasureSharedTimedVerses() throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>%d</pitch></Note>%s</Chord>";
+        String high = note.formatted(67, ""), low = note.formatted(55, "");
+        String first = "<Measure><voice>" + high.repeat(3)
+                + note.formatted(67, "<Lyrics><text>Sing</text><ticks_f>1/2</ticks_f></Lyrics>")
+                + "</voice><voice>" + low.repeat(4) + "</voice>%s</Measure>";
+        String second = "<Measure><voice>" + high.repeat(4) + "</voice><voice>%s</voice></Measure>";
+        String source = "<museScore version='4.70'><Score><Staff>%s%s</Staff></Score></museScore>";
+        for (boolean writtenBreak : new boolean[] {false, true}) {
+            for (boolean overlap : new boolean[] {false, true}) {
+                int beat = overlap ? 1 : 2;
+                String lower = low.repeat(beat) + note.formatted(55, "<Lyrics><text>word</text></Lyrics>")
+                        + low.repeat(3 - beat);
+                var score = nativeScore(source.formatted(first.formatted(writtenBreak
+                        ? "<LayoutBreak><subtype>line</subtype></LayoutBreak>" : ""), second.formatted(lower)));
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance)
+                        .map(Scene.Caption.class::cast).filter(c -> c.role() == Credits.Role.LYRIC).toList();
+                var sung = captions.stream().filter(c -> c.text().equals("Sing")).findFirst().orElseThrow();
+                var later = captions.stream().filter(c -> c.text().equals("word")).findFirst().orElseThrow();
+                if (!writtenBreak)
+                    check(overlap ? Math.abs(sung.y() - later.y()) > 2 : Math.abs(sung.y() - later.y()) < .01,
+                            "a timed lyric may share a verse across bars only after its source span resolves");
+                String voice = score.staves().get(0).get(0).events().stream()
+                        .filter(event -> !event.style().lyrics().isEmpty()).findFirst().orElseThrow().voice();
+                var bar = score.staves().get(0).get(1);
+                double endpoint = scene.anchors().stream().filter(a -> {
+                            if (a.bar() != 1) return false;
+                            var event = bar.events().get(a.index());
+                            return event.voice().equals(voice) && Math.abs(event.onset().quarters() - 1) < .001;
+                        }).mapToDouble(a -> a.headX() + bar.events().get(a.index()).inkHeadRadius()).max().orElseThrow();
+                var line = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(l -> l.role() == Scene.LineRole.PLAIN && Math.abs(l.endX() - endpoint) < .05)
+                        .findFirst().orElseThrow();
+                if (!overlap)
+                    check(Math.abs(line.y() - later.y()) < .2,
+                            "the carried melisma and later source voice share their printed baseline");
+                else
+                    check(Math.abs(line.y() - later.y()) > 2,
+                            "overlapping timed source voices remain independent through a system turn");
             }
         }
     }

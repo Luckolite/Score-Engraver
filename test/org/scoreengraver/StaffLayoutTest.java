@@ -18,6 +18,7 @@ final class StaffLayoutTest {
         staffSpacing();
         slopedSkylineContours();
         dynamicSkylineContours();
+        measuredHeadSkyline();
         staffGroups();
         partNameGeometry();
         partNameDisplays();
@@ -338,6 +339,20 @@ final class StaffLayoutTest {
         double right = last.right();
         check(precise.lower(right + .15, right + .2) < broad.lower(right + .15, right + .2),
                 "measured skyline leaves room at curved glyph edge");
+    }
+
+    private static void measuredHeadSkyline() {
+        var guitar = new Scene.Glyph(0xe0a4, 20, 6.5, 1.08, false);
+        var percussion = new Scene.Glyph(0xe0a9, 20, 7, 1, false);
+        var upper = new Expressions().finish(new java.util.ArrayList<>(List.of(guitar)), 0, 0, 100,
+                0, 4, 100, 100, 2, false, 0, true).skyline();
+        var lower = new Expressions().finish(new java.util.ArrayList<>(List.of(percussion)), 0, 0, 100,
+                7.5, 4, 100, 100, 2, false, 0, true).skyline();
+        check(Math.abs(upper.lower(20, 21) - 7.04) < .001
+                        && Math.abs(lower.upper(20, 21) - 6.5) < .001,
+                "measured staff clearance follows the engraved filled and cross head outlines");
+        check(Math.abs(upper.separation(lower) + .54) < .001,
+                "independent staff clearance does not include artificial head margin");
     }
 
     private static void staffSpacing() throws Exception {

@@ -8,6 +8,9 @@ import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.NavigableSet;
+import java.util.TreeSet;
+import java.util.function.IntFunction;
 import java.util.TreeMap;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
@@ -23,7 +26,7 @@ final class LyricLayout {
         }
     }
     /** Source verse grouping and timing are shared by horizontal fitting and lyric painting.
-     * Distinct voices can share a verse when no syllables coincide and no melismas require voice-specific routing. */
+     * Distinct voices can share a verse when syllables and voice-specific melismas do not overlap. */
     private static final class SourceRows {
         private record Verse(String number, boolean above) {
             Verse(Lyric lyric) { this(lyric.verse(), lyric.above()); }
@@ -34,37 +37,60 @@ final class LyricLayout {
                 return byBar != 0 ? byBar : onset.compareTo(other.onset);
             }
         }
-        private static final SourceRows EMPTY = new SourceRows(List.of(), false, false);
+        private record TimedSyllable(Verse verse, String voice, Attack onset, Attack end) {}
+
+        private static final SourceRows EMPTY = new SourceRows(List.of(), false, false, ignored -> Time.ZERO);
         private final Set<Verse> shared;
         private final Map<String, Attack> lastAttacks = new LinkedHashMap<>();
         private final Map<String, NavigableMap<Attack, Set<Verse>>> voiceAttacks = new LinkedHashMap<>();
         private final Map<Verse, NavigableMap<Attack, String>> sharedSyllables = new LinkedHashMap<>();
 
-        SourceRows(List<Bar> staff, boolean timed, boolean hyphens) {
+        SourceRows(List<Bar> staff, boolean timed, boolean hyphens, IntFunction<Time> duration) {
             Map<Verse, Set<String>> voices = new LinkedHashMap<>();
             Set<Verse> separate = new HashSet<>();
-            Map<Verse, Set<Time>> attacks = new LinkedHashMap<>();
+            Map<Verse, NavigableMap<Attack, String>> attacks = new LinkedHashMap<>();
+            Map<String, NavigableSet<Attack>> pitched = new LinkedHashMap<>();
+            var timedSyllables = new ArrayList<TimedSyllable>();
             for (int measure = 0; measure < staff.size(); measure++) {
-                attacks.clear();
-                for (Event event : staff.get(measure).events()) {
+                var events = staff.get(measure).events();
+                for (Event event : events) {
+                    var attack = new Attack(measure, event.onset());
                     Set<Verse> verses = null;
                     if (!event.grace() && (timed || hyphens)) {
-                        var attack = new Attack(measure, event.onset());
-                        if (timed && event.visible())
+                        if (timed && event.visible()) {
                             lastAttacks.merge(event.voice(), attack, (a, b) -> a.compareTo(b) >= 0 ? a : b);
+                            if (event.step() != null) pitched.computeIfAbsent(event.voice(), ignored -> new TreeSet<>()).add(attack);
+                        }
                         if (hyphens) verses = voiceAttacks.computeIfAbsent(event.voice(), ignored -> new TreeMap<>())
                                 .computeIfAbsent(attack, ignored -> new HashSet<>());
                     }
                     for (Lyric lyric : event.style().lyrics()) {
                         var verse = new Verse(lyric);
                         if (verses != null && !lyric.text().isEmpty()) verses.add(verse);
-                        if (lyric.position().wordGap() == null || lyric.extension() != Lyric.Extension.NONE
-                                || !attacks.computeIfAbsent(verse, ignored -> new HashSet<>()).add(event.onset())) {
+                        var row = attacks.computeIfAbsent(verse, ignored -> new TreeMap<>());
+                        boolean coincident = row.putIfAbsent(attack, event.voice()) != null;
+                        boolean nativeTimed = !event.grace() && lyric.extension() == Lyric.Extension.TIMED && lyric.melisma().nativeStyle()
+                                && !lyric.text().isEmpty() && lyric.span().compareTo(Time.ZERO) > 0;
+                        if (lyric.position().wordGap() == null || lyric.extension() != Lyric.Extension.NONE && !nativeTimed
+                                || coincident) {
                             separate.add(verse);
+                        } else if (nativeTimed) {
+                            Attack end = endpoint(attack, lyric.span(), staff.size(), duration);
+                            if (end == null) separate.add(verse);
+                            else timedSyllables.add(new TimedSyllable(verse, event.voice(), attack, end));
                         }
                         voices.computeIfAbsent(verse, ignored -> new HashSet<>()).add(event.voice());
                     }
                 }
+            }
+            for (var syllable : timedSyllables) {
+                // Before another voice uses a shared row, resolve the line endpoint
+                // at a real attack of the originating voice, even across measures.
+                var notes = pitched.get(syllable.voice);
+                Attack stop = notes == null ? null : notes.ceiling(syllable.end);
+                if (stop == null || attacks.get(syllable.verse).subMap(syllable.onset, false, stop, true)
+                        .values().stream().anyMatch(voice -> !voice.equals(syllable.voice)))
+                    separate.add(syllable.verse);
             }
             shared = new HashSet<>();
             voices.forEach((verse, sources) -> {
@@ -74,6 +100,18 @@ final class LyricLayout {
                 for (var verse : verses) if (shared.contains(verse))
                     sharedSyllables.computeIfAbsent(verse, ignored -> new TreeMap<>()).put(attack, voice);
             }));
+        }
+
+        private static Attack endpoint(Attack onset, Time span, int measures, IntFunction<Time> duration) {
+            int bar = onset.bar;
+            Time remaining = onset.onset.plus(span);
+            while (bar < measures) {
+                Time length = duration.apply(bar);
+                if (remaining.compareTo(length) < 0) return new Attack(bar, remaining);
+                remaining = remaining.plus(length.scaled(-1, 1));
+                bar++;
+            }
+            return null;
         }
 
         Lane lane(String voice, Lyric lyric) {
@@ -112,25 +150,30 @@ final class LyricLayout {
 
     private record Item(double x, Time time, String voice, Lyric lyric, boolean printed, double headOffset, double headRadius, boolean implicitMelisma) {}
     private record Link(double x, boolean hyphen, Time until, boolean single, Lyric.Position position,
-                        Lyric.DashStyle dash, double height, Lyric.MelismaStyle melisma, int color, double size) {
-        Link(double x, boolean hyphen, Time until, boolean single, Lyric lyric) {
-            this(x, hyphen, until, single, lyric.position(), lyric.dash(), lyric.dash().height(lyric.size()), lyric.melisma(), lyric.lineColor(), lyric.size());
+                        Lyric.DashStyle dash, double height, Lyric.MelismaStyle melisma, int color, double size, String voice) {
+        Link(double x, boolean hyphen, Time until, boolean single, Lyric lyric, String voice) {
+            this(x, hyphen, until, single, lyric.position(), lyric.dash(), lyric.dash().height(lyric.size()), lyric.melisma(), lyric.lineColor(), lyric.size(), voice);
         }
 
-        Link moved(double x) { return new Link(x, hyphen, until, single, position, dash, height, melisma, color, size); }
+        Link moved(double x) { return new Link(x, hyphen, until, single, position, dash, height, melisma, color, size, voice); }
     }
     private final Map<Lane, Link> links = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
     private final boolean active, below;
     private final SourceRows sourceRows;
 
-    LyricLayout(List<Bar> staff) {
+    static List<LyricLayout> forScore(Score score) {
+        return score.staves().stream().map(staff -> new LyricLayout(staff, score::measureDuration))
+                .collect(JavaCompat.immutableList());
+    }
+
+    private LyricLayout(List<Bar> staff, IntFunction<Time> duration) {
         var syllables = staff.stream().flatMap(bar -> bar.events().stream()).flatMap(e -> e.style().lyrics().stream())
                 .collect(JavaCompat.immutableList());
         active = !syllables.isEmpty();
         sourceRows = active ? new SourceRows(staff, syllables.stream().anyMatch(lyric ->
                 lyric.extension() == Lyric.Extension.TIMED && lyric.melisma().nativeStyle()),
-                syllables.stream().anyMatch(lyric -> lyric.hyphen() && lyric.melisma().nativeStyle())) : SourceRows.EMPTY;
+                syllables.stream().anyMatch(lyric -> lyric.hyphen() && lyric.melisma().nativeStyle()), duration) : SourceRows.EMPTY;
         below = syllables.stream().anyMatch(lyric -> !lyric.above());
     }
 
@@ -376,7 +419,8 @@ final class LyricLayout {
             if (!lane.shared && !item.voice.equals(lane.voice)) continue;
             var lyric = item.lyric;
             if (lyric == null) {
-                if (Double.isFinite(stop)) continue;
+                if (Double.isFinite(stop) || lane.shared && link != null && link.until != null
+                        && !item.voice.equals(link.voice)) continue;
                 if (link != null && link.until != null) {
                     int relative = item.time.compareTo(link.until);
                     double edge = item.x + (link.melisma.nativeStyle() ? item.headOffset + item.headRadius : .55);
@@ -427,10 +471,10 @@ final class LyricLayout {
             beforeSungEdge = Double.NaN;
             lastSungEdge = item.x + item.headOffset + item.headRadius;
             link = switch (lyric.extension()) {
-                case TIMED -> new Link(from + lyric.melisma().padding(), false, item.time.plus(lyric.span()), false, lyric);
-                case START -> new Link(from + lyric.melisma().padding(), false, null, false, lyric);
-                case SINGLE -> new Link(from + lyric.melisma().padding(), false, null, true, lyric);
-                default -> lyric.hyphen() ? new Link(from + lyric.dash().padding(), true, null, false, lyric) : null;
+                case TIMED -> new Link(from + lyric.melisma().padding(), false, item.time.plus(lyric.span()), false, lyric, item.voice);
+                case START -> new Link(from + lyric.melisma().padding(), false, null, false, lyric, item.voice);
+                case SINGLE -> new Link(from + lyric.melisma().padding(), false, null, true, lyric, item.voice);
+                default -> lyric.hyphen() ? new Link(from + lyric.dash().padding(), true, null, false, lyric, item.voice) : null;
             };
         }
         if (link != null) {

@@ -4,6 +4,7 @@ import io
 import unittest
 
 import geometry
+import reference_notes
 import slurs
 import tablature
 
@@ -26,6 +27,16 @@ def page(notes=(), staves=(0,), stem=None):
 
 
 class GeometryTest(unittest.TestCase):
+    def test_reference_outline_signature(self):
+        shape = reference_notes.signature("M0,0 C2,-3 8,-3 10,0 L0,0")
+        equivalent = reference_notes.signature("M20,40 C24,34 36,34 40,40 L20,40")
+        tall = reference_notes.signature("M20,40 C24,28 36,28 40,40 L20,40")
+        mirrored = reference_notes.signature("M10,0 C8,-3 2,-3 0,0 L10,0")
+        self.assertTrue(reference_notes.similar(shape, equivalent))
+        self.assertFalse(reference_notes.similar(shape, tall))
+        self.assertFalse(reference_notes.similar(shape, mirrored))
+        self.assertIsNone(reference_notes.signature("m0,0 l1,1"))
+
     def test_named_note_masks(self):
         svg = page([(1, 1), (1, 1), (2, 1)]).getvalue().replace('class="Note"', 'class="Note" fill="#FFFFFF"', 1)
         rows, _ = geometry.extract(io.StringIO(svg), True)
@@ -159,6 +170,24 @@ class GeometryTest(unittest.TestCase):
         self.assertNotEqual(split, geometry.staff_sequences([[b], [c], [a], []], [], 2))
         with self.assertRaises(ValueError):
             geometry.staff_sequences([[a], [], [b], [c]], [1], 2)
+
+    def test_interrupted_staff_rules_are_joined(self):
+        rules = "".join(f'<path class="StaffRule" d="M0 {i} L4 {i} M6 {i} L20 {i}"/>'
+                        for i in range(5))
+        note = '<text x="4.41" y="1" font-size="4">&#xE0A4;</text>'
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg">{rules}{note}</svg>'
+        rows, widths = geometry.extract(io.StringIO(svg), False)
+        self.assertEqual(widths, [20])
+        self.assertEqual(len(rows[0]), 1)
+
+    def test_visible_rows_cluster_nearby_chord_centres(self):
+        a, b = geometry.Head(4.98, 4, 1), geometry.Head(5.04, 0, 1)
+        c, d = geometry.Head(5, 0, 1), geometry.Head(5, 4, 1)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(geometry.trace_visible_rows([[a, b]], [[c, d]]), (True, 2))
+            self.assertEqual(geometry.trace_visible_rows([[a, b]], [[c], [d]]), None)
+            independent = geometry.Head(5.3, 0, 1)
+            self.assertEqual(geometry.trace_visible_rows([[a, independent]], [[c, d]]), (False, 2))
 
     def test_horizontal_sample_requires_matching_heads(self):
         rules = "".join(f'<path stroke-width="0.11" d="M0 {i} L20 {i}"/>' for i in range(5))

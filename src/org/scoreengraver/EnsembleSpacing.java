@@ -9,14 +9,13 @@ final class EnsembleSpacing {
     record Gap(double weight, boolean braced, double measured) {
         double desired(Paper.VerticalSpacing spacing, double level) {
             var staff = spacing.staves();
-            double limit = braced ? Math.max(staff.minimum(), Math.min(staff.maximum(), spacing.groupSpread().braceMaximum())) : staff.maximum();
+            double limit = braced ? Math.max(staff.minimum(), Math.min(staff.maximum(), spacing.groupSpread().braceMaximum())) : staff.maximum() * weight;
             return Math.max(staff.minimum(), Math.min(limit, level * weight));
         }
 
-        double normalized(Paper.VerticalSpacing spacing) {
-            // A collision may require more space than an ordinary capped brace.
-            double reach = braced ? Math.min(measured, Math.max(spacing.staves().minimum(), spacing.groupSpread().braceMaximum())) : measured;
-            return reach / weight;
+        double normalized() {
+            // A measured collision can exceed a brace's preferred spread maximum.
+            return measured / weight;
         }
     }
 
@@ -252,7 +251,7 @@ final class EnsembleSpacing {
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
             staves += row.ensemble().staves();
-            for (Gap gap : row.ensemble().gaps()) level = Math.max(level, gap.normalized(spacing));
+            for (Gap gap : row.ensemble().gaps()) level = Math.max(level, gap.normalized());
             if (i > 0) level = Math.max(level, systemMinimum(rows.get(i - 1), row, spacing, hints) / spacing.systemWeight());
         }
         var first = rows.get(0);
@@ -265,7 +264,7 @@ final class EnsembleSpacing {
         double sourceBudget = cost(rows, spacing, hints, level) + spacing.fill() * shares;
         if (requireSpareHeight && available <= sourceBudget + .25) return null;
         double budget = Math.min(available, sourceBudget);
-        double low = spacing.staves().minimum(), high = Math.max(level + spacing.fill(), spacing.staves().maximum());
+        double low = spacing.staves().minimum(), high = Math.min(level + spacing.fill(), spacing.staves().maximum());
         // A single generated system gets one page-fill increment per staff
         // boundary, with the native brace cap and group boundary weights.
         if (rows.size() == 1 && first.automaticBreak()) high = spacing.staves().minimum() + spacing.fill();

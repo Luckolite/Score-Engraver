@@ -12,8 +12,13 @@ public final class Regression {
     public static void main(String[] files) throws Exception {
         JavaCompatTest.run();
         PageLayoutTest.run();
+        FinalEnsembleTurnTest.run();
         HorizontalFrameTest.run();
+        NativeHorizontalTextTest.run();
+        NativeHorizontalEnclosureTest.run();
+        NativeItalicContourTest.run();
         NativeFrameTest.run();
+        NativeTitleEnclosureTest.run();
         StaffLayoutTest.run();
         ReducedStaffBarlineTest.run();
         SystemSpacingTest.run();
@@ -101,6 +106,24 @@ public final class Regression {
                 + "<measure><print new-system='yes'/>" + stop + "</measure>"), 100);
         check(split.ink().stream().filter(Scene.Curve.class::isInstance).count() == 4, "split spans");
         String grace = "<note><grace slash='yes'/>" + pitch + "<type>eighth</type></note>";
+        var ornament = Layout.engrave(parse("<measure>" + attributes + grace + grace + note + "</measure>"), 90);
+        var graceAnchors = ornament.anchors();
+        check(Math.abs(graceAnchors.get(1).x() - graceAnchors.get(0).x() - 1.25) < .001,
+                "consecutive beamed grace notes share a compact spacing");
+        check(graceAnchors.get(2).x() - graceAnchors.get(1).x() >= 2,
+                "last grace note clears the main attack");
+        String sharpGrace = grace.replace("<octave>", "<alter>1</alter><octave>")
+                .replace("</note>", "<accidental>sharp</accidental></note>");
+        var chromaticGrace = Layout.engrave(parse("<measure>" + attributes + grace + sharpGrace + note + "</measure>"), 90).anchors();
+        check(chromaticGrace.get(1).x() - chromaticGrace.get(0).x() > 1.5,
+                "internal grace spacing retains accidentals");
+        String isolatedGrace = "<score-partwise><identification><encoding><supports element='beam' type='yes'/>"
+                + "</encoding></identification><part><measure>" + attributes + grace + grace + note
+                + "</measure></part></score-partwise>";
+        var separateGraces = Layout.engrave(MusicXml.read(new ByteArrayInputStream(
+                isolatedGrace.getBytes(StandardCharsets.UTF_8))), 90).anchors();
+        check(separateGraces.get(1).x() - separateGraces.get(0).x() >= 2,
+                "isolated grace flags keep their spacing");
         for (String lyric : List.of("", "<lyric><text>ah</text></lyric>")) {
             String beat = "<note>" + pitch + "<duration>1</duration><type>quarter</type></note>";
             var pickup = parse("<measure>" + beat + grace + beat.repeat(2)
@@ -197,11 +220,15 @@ public final class Regression {
             var lyricEnds = new java.util.HashMap<Double, Double>();
             for (var op : scene.ink()) {
                 if (op instanceof Scene.PageFrame frame) {
-                    boolean footer = frame.role() == Credits.Role.FOOTER;
-                    Double clearance = footer ? running.footer() : running.header();
-                    check(clearance != null, "running frame requires native band");
-                    verifyNativeBounds(frame.left(), frame.right(), frame.top(), frame.bottom(), sheet, clearance, footer, scene, score);
-                    continue;
+                    if (frame.role() == Credits.Role.PAGE || frame.role() == Credits.Role.FOOTER) {
+                        boolean footer = frame.role() == Credits.Role.FOOTER;
+                        Double clearance = footer ? running.footer() : running.header();
+                        check(clearance != null, "running frame requires native band");
+                        verifyNativeBounds(frame.left(), frame.right(), frame.top(), frame.bottom(), sheet, clearance, footer, scene, score);
+                        continue;
+                    }
+                    check(frame.left() >= -1e-7 && frame.right() <= scene.width() + 1e-7
+                            && frame.top() >= -1e-7 && frame.bottom() <= scene.height() + 1e-7, "title text frame outside page");
                 }
                 if (op instanceof Scene.Caption c) {
                     if (c.role() == Credits.Role.LYRIC) {

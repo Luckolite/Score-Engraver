@@ -31,7 +31,7 @@ final class HorizontalLayout {
 
     HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets) {
         this(score, pages, rests, arpeggios, brackets,
-                score.staves().stream().map(LyricLayout::new).collect(JavaCompat.immutableList()));
+                LyricLayout.forScore(score));
     }
 
     HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets,
@@ -252,7 +252,8 @@ final class HorizontalLayout {
         boolean pitchEligible = true;
         int sideMarkBeforeSides, sideMarkAfterSides, stemSides;
         Time release;
-        boolean dotted, accidental, dotRelaxed;
+        boolean dotted, accidental, dotRelaxed, separateGrace;
+        double graceRadius;
         private double ordinaryAfter;
         private List<ConditionalAfter> conditionalAfter;
         private BitSet ledgers;
@@ -576,6 +577,11 @@ final class HorizontalLayout {
                 }
                 boolean bridgeFlag = !bridgeFlags.isEmpty() && chord.event().style().bridge() != null
                         && bridgeFlags.contains(CrossBeamVisibility.Attack.of(chord.event()));
+                if (chord.event().grace()) {
+                    metrics.separateGrace |= measure.tab() || groupMembers[i] == 1
+                            && Notation.isolatedFlag(measure, chord, bridgeFlag) != null;
+                    metrics.graceRadius = Math.max(metrics.graceRadius, Chord.STANDARD_RADIUS * chord.size() * size);
+                }
                 if (!measure.tab() && !chord.event().grace() && chord.direction() > 0
                         && chord.event().value() >= 8 && (groupMembers[i] == 1 || bridgeFlag)) {
                     var flag = Notation.isolatedFlag(measure, chord, bridgeFlag);
@@ -685,7 +691,13 @@ final class HorizontalLayout {
             if (current.equals(finalColumn)) metrics.reserveAfter(Math.max(0, metrics.sideMarkAfter - Chord.STANDARD_RADIUS));
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
-                if (last.grace > 0) fixed += Math.max(GRACE_GAP, metrics.sideMarkGap(previous));
+                if (last.grace > 0) {
+                    boolean consecutive = current.grace > 0 && current.onset.equals(last.onset)
+                            && !previous.separateGrace && !metrics.separateGrace;
+                    double minimum = consecutive ? Math.max(GRACE_INTERNAL_GAP,
+                            previous.graceRadius + metrics.graceRadius + style.noteDistance()) : GRACE_GAP;
+                    fixed += Math.max(minimum, metrics.sideMarkGap(previous));
+                }
                 else {
                     double pulse = pulse(span);
                     fixed += style.noteClearance(pulse);
@@ -871,7 +883,9 @@ final class HorizontalLayout {
 
     private UnderlayFit fitUnderlay(List<Grid> grids, int first, int end, double scale,
                                       double header, List<LyricLayout> lanes, boolean apply, double share) {
-        var cursor = new Underlay.Cursor(header, lanes);
+        // Planning later systems has no live continuation state. Reserve the header there.
+        var cursor = lanes.isEmpty() && first != 0
+                ? new Underlay.Cursor(0, lanes, header) : new Underlay.Cursor(header, lanes);
         double padding = 0;
         for (int i = first; i < end; i++) {
             Grid grid = grids.get(i);
@@ -881,7 +895,9 @@ final class HorizontalLayout {
                 continue;
             }
             var offsets = apply ? new TreeMap<Column, Space>() : null;
-            double extra = grid.words.fit(scale, cursor, offsets, apply ? grid.changes : null, i + 1 == end ? share : 0);
+            boolean permitOverhang = i + 1 < end && frameWidth(i + 1) == 0 && frameHeaderWidth(i + 1) == 0;
+            double extra = grid.words.fit(scale, cursor, offsets, apply ? grid.changes : null,
+                    i + 1 == end ? share : 0, permitOverhang);
             padding += extra;
             if (apply) {
                 Space width = grid.width.shift(extra);
@@ -889,7 +905,20 @@ final class HorizontalLayout {
                         grid.duration, grid.before, null, 0, grid.spacingCredit, grid.hiddenAttacks));
             }
         }
-        return new UnderlayFit(padding, cursor.terminalChordExtra(), cursor.terminalChordAllowance());
+        double trailingLyrics = cursor.trailingLyricPadding(share);
+        if (trailingLyrics > 0) {
+            padding += trailingLyrics;
+            if (apply) {
+                int last = end - 1;
+                while (rests.interior(last)) last--;
+                Grid grid = grids.get(last);
+                grids.set(last, new Grid(grid.spacingOffsets, grid.chords, grid.changes, grid.pauseInsets, grid.prefix,
+                        grid.width.shift(trailingLyrics), grid.duration, grid.before, grid.words, grid.minimumScale,
+                        grid.spacingCredit, grid.hiddenAttacks, grid.durationSprings));
+            }
+        }
+        return new UnderlayFit(padding, trailingLyrics > 0 ? 0 : cursor.terminalChordExtra(),
+                trailingLyrics > 0 ? 0 : cursor.terminalChordAllowance());
     }
 
     record Justification(double scale, double terminalChordTrim, double raggedTrim) {
@@ -950,7 +979,7 @@ final class HorizontalLayout {
             return new Justification((target - fixed - graceReserve) / (rhythmic - graceReserve), 0);
         }
         Space line = new Space(fixed, rhythmic, 0, graceReserve, ledgerWeight);
-        if (raggedEnd && clefs.isEmpty() && fitColumns && nativeLyricsOnly(first, end)) {
+        if (raggedEnd && clefs.isEmpty() && fitColumns && lyricsOnly(first, end)) {
             double used = line.at(scaleHint) + fitUnderlay(grids, first, end, scaleHint, header, lanes, false, 0).padding();
             if (used <= target + .001) {
                 fitUnderlay(grids, first, end, scaleHint, header, lanes, true, 0);
@@ -979,7 +1008,7 @@ final class HorizontalLayout {
         return new Justification(low, Math.min(fit.terminalChordAllowance(), fit.terminalChordExtra() + spareTail));
     }
 
-    private boolean nativeLyricsOnly(int first, int end) {
+    private boolean lyricsOnly(int first, int end) {
         boolean found = false;
         for (var staff : score.staves()) {
             for (int bar = first; bar < end; bar++) {
@@ -988,7 +1017,6 @@ final class HorizontalLayout {
                     return false;
                 for (var event : measure.events()) for (var lyric : event.style().lyrics()) {
                     if (lyric.text().isEmpty()) continue;
-                    if (!lyric.melisma().nativeStyle()) return false;
                     found = true;
                 }
             }
@@ -1015,7 +1043,7 @@ final class HorizontalLayout {
     private static final double MIN_WRITTEN_SCALE = .68;
     private static final double MIN_ATTACK_SPACE = 2;
     private static final double LEDGER_BIAS = 3;
-    private static final double GRACE_GAP = 2.05;
+    private static final double GRACE_GAP = 2.05, GRACE_INTERNAL_GAP = 1.25;
     private static final double FIRST_ATTACK = 1.6;
     private static final double BAR_PADDING = 1;
     private static final double QUARTER_SPACE = 4.8;
@@ -1351,6 +1379,10 @@ final class HorizontalLayout {
                     if (framedLine || !score.systemLayout().horizontalAfter(end, count).isEmpty())
                         occupied = left - paper.left() + header + fixed + rhythmic * raggedScale - raggedTrim
                                 + trailer.before() + trailer.after() + frameAfter(end, count);
+                    // The compressed break-planning pad can disappear at natural rhythmic spacing.
+                    double raggedPadding = underlay == null || !lyricsOnly(first, end) ? padding
+                            : fitUnderlay(grids, first, end, raggedScale, header, List.of(), false, 0).padding();
+                    occupied += raggedPadding - padding;
                     if (occupied < printable * score.lastSystemFillLimit()) {
                         scale = raggedScale;
                         trim = raggedTrim;

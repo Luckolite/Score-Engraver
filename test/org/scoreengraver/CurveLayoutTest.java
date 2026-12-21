@@ -15,6 +15,7 @@ final class CurveLayoutTest {
         manualPlacement();
         tieClearance();
         automaticTieSides();
+        balancedStemDirections();
         tieStemSwitches();
         slurClearance();
         overlappingSlurs();
@@ -352,6 +353,39 @@ final class CurveLayoutTest {
         var tie = Scene.leaves(Layout.engrave(score, 90).ink()).filter(Scene.Curve.class::isInstance)
                 .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).findFirst().orElseThrow();
         check(tie.leftLift() < 0, "stemless note on the middle rule has an upward automatic tie");
+    }
+
+    private static void balancedStemDirections() throws Exception {
+        String attributes = "<attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time>"
+                + "<clef><sign>G</sign><line>2</line></clef></attributes>";
+        String note = "<note><pitch><step>%s</step><octave>%d</octave></pitch><duration>1</duration>"
+                + "<type>eighth</type><beam number='1'>%s</beam></note>";
+        String beam = note.formatted("G", 4, "begin") + note.formatted("G", 4, "continue")
+                + note.formatted("G", 4, "continue") + note.formatted("D", 5, "end");
+        var score = parse("<measure>" + attributes + beam + "</measure>");
+        check(Chord.plan(score.staves().get(0).get(0)).stream().allMatch(c -> c.direction() == -1),
+                "repeated staff positions do not multiply the weight of balanced extrema");
+        String distinct = note.formatted("E", 4, "begin") + note.formatted("G", 4, "continue")
+                + note.formatted("F", 5, "continue") + note.formatted("C", 5, "end");
+        score = parse("<measure>" + attributes + distinct + "</measure>");
+        check(Chord.plan(score.staves().get(0).get(0)).stream().allMatch(c -> c.direction() == 1),
+                "equal extrema use the signed distances of distinct staff positions");
+        String member = "<note>%s<pitch><step>%s</step><octave>%d</octave></pitch>"
+                + "<duration>%d</duration><type>%s</type></note>";
+        for (String value : List.of("quarter", "eighth")) {
+            int duration = value.equals("quarter") ? 2 : 1;
+            String chord = member.formatted("", "E", 4, duration, value)
+                    + member.formatted("<chord/>", "G", 4, duration, value)
+                    + member.formatted("<chord/>", "A", 4, duration, value)
+                    + member.formatted("<chord/>", "F", 5, duration, value);
+            score = parse("<measure>" + attributes + chord + "</measure>");
+            check(Chord.plan(score.staves().get(0).get(0)).get(0).direction() == 1,
+                    "isolated balanced chords use the signed distances of staff positions");
+            String equalCounts = chord.replace("<step>A</step><octave>4</octave>", "<step>C</step><octave>5</octave>");
+            score = parse("<measure>" + attributes + equalCounts + "</measure>");
+            check(Chord.plan(score.staves().get(0).get(0)).get(0).direction() == 1,
+                    "equal counts can still have different distances from the middle line");
+        }
     }
 
     private static void tieStemSwitches() throws Exception {

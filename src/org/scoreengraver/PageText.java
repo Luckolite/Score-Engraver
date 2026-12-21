@@ -435,28 +435,9 @@ public final class PageText {
     }
 
     private static NativePlacement nativeFrame(List<NativePlacement> group, Band band, Paper paper, boolean below) {
-        double left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
-        double top = Double.POSITIVE_INFINITY, bottom = Double.NEGATIVE_INFINITY;
-        for (var placement : group) {
-            var caption = (Caption) placement.ink;
-            var optical = NativeFrameMetrics.measure(caption.content(), caption.size());
-            double x = caption.x() - switch (caption.align()) {
-                case LEFT -> 0;
-                case CENTER -> optical.width() / 2;
-                case RIGHT -> optical.width();
-            };
-            left = Math.min(left, x);
-            right = Math.max(right, x + optical.width());
-            top = Math.min(top, caption.y() - optical.rise());
-            bottom = Math.max(bottom, caption.y() + optical.drop());
-        }
-        var enclosure = band.enclosure;
-        var padded = enclosure.withPadding(enclosure.padding() + enclosure.stroke() / 2);
-        var box = TextFrame.fit(padded, right - left, bottom - top, 0, 0, List.of());
+        var captions = group.stream().map(placement -> (Caption) placement.ink).collect(JavaCompat.immutableList());
         double strokeScale = band.fixedFont ? TextMetrics.NATIVE_REFERENCE_SPACE_MM / paper.spaceMm() : 1;
-        var frame = new PageFrame(below ? Credits.Role.FOOTER : Credits.Role.PAGE,
-                (left + right - box.width()) / 2, (top + bottom - box.height()) / 2,
-                box.width(), box.height(), enclosure.withStroke(enclosure.stroke() * strokeScale));
+        var frame = PageTextFrame.around(captions, band.enclosure, strokeScale);
         return new NativePlacement(frame, frame.top(), frame.bottom());
     }
 

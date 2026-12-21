@@ -111,7 +111,10 @@ def extract(path, reference, allow_empty=False, *, tops=None):
             if len(segment) == 4 and segment[1] == segment[3]:
                 ledgers.append(segment)
         elif item.get("class") == "StaffRule" or legacy and item.get("stroke-width") == "0.11":
-            lines.append([v * factor + (ty if i % 2 else tx) for i, v in enumerate(numbers(item.attrib["d"]))])
+            points = [v * factor + (ty if i % 2 else tx) for i, v in enumerate(numbers(item.attrib["d"]))]
+            if len(points) % 4:
+                raise ValueError("Expected horizontal staff rule segments")
+            lines.extend(points[i:i + 4] for i in range(0, len(points), 4))
         elif item.tag.endswith("}text") and (item.get("data-head-radius") or item.text in ("\ue0a2", "\ue0a3", "\ue0a4")):
             scale = float(item.attrib["font-size"]) / 4
             offset = float(item.get("data-head-radius", .85 if item.text == "\ue0a2" else .59))
@@ -230,15 +233,23 @@ def head_key(head):
     return round(2 * head.y), head.size < .85
 
 
+def ordered_row(row):
+    """Keep optical centres within a tenth of a space in the same chord group."""
+    clusters = []
+    for head in sorted(row, key=lambda h: h.x):
+        if not clusters or head.x - clusters[-1][0].x > .10:
+            clusters.append([])
+        clusters[-1].append(head)
+    return [key for cluster in clusters for key in sorted(map(head_key, cluster))]
+
+
 def staff_sequences(rows, turns, staves):
     """Read left to right within each staff, keeping adjacent voices on their own rows."""
     if staves < 1 or staves > len(rows) or any(end % staves for end in [*turns, len(rows)]):
         raise ValueError("Expected a fixed number of staves on every system")
     result = [[] for _ in range(staves)]
     for index, row in enumerate(rows):
-        # Ignore sub-pixel differences between centres within a chord.
-        ordered = sorted(row, key=lambda h: (round(h.x, 1), head_key(h)))
-        result[index % staves].extend(map(head_key, ordered))
+        result[index % staves].extend(ordered_row(row))
     return result
 
 
@@ -252,12 +263,27 @@ def trace_sequences(rows, turns, refs, ref_turns, staves):
     return actual == expected, sum(map(len, actual))
 
 
-def measure(output, reference, more_output=(), more_reference=(), trace_staves=None, *, traces=None):
+def trace_visible_rows(rows, refs):
+    if len(rows) != len(refs):
+        print("Cannot trace visible rows with different staff counts")
+        return None
+    for index, (a, b) in enumerate(zip(rows, refs), 1):
+        if ordered_row(a) != ordered_row(b):
+            print(f"Visible staff row {index}: first sequence mismatch")
+            return False, sum(map(len, rows))
+    print(f"Visible staff rows: {len(rows)} matched")
+    return True, sum(map(len, rows))
+
+
+def measure(output, reference, more_output=(), more_reference=(), trace_staves=None, *,
+            traces=None, visible_traces=None):
     tops, ref_tops = [], []
     rows, widths, turns = collect([output, *more_output], False, tops=tops)
     refs, ref_widths, ref_turns = collect([reference, *more_reference], True, tops=ref_tops)
     if trace_staves == 0:
-        print("Cannot trace sequences with hidden staves")
+        trace = trace_visible_rows(rows, refs)
+        if visible_traces is not None and trace is not None:
+            visible_traces.append(trace)
     elif trace_staves is not None:
         trace = trace_sequences(rows, turns, refs, ref_turns, trace_staves)
         if traces is not None:
@@ -344,13 +370,13 @@ def render_batch(manifest, entries, classpath, trace_staves=None, fill=None, las
 
 def batch(manifest, classpath, trace_staves=None, fill=None, last_system=None):
     entries = manifest_entries(manifest)
-    traces = []
+    traces, visible_traces = [], []
     compared = exact = aligned = matched = total = overlaps = 0
     vertical, horizontal = [], []
     for i, pages, refs, roster in render_batch(manifest, entries, classpath, trace_staves, fill, last_system):
         print(f"Input {i}")
         try:
-            result = measure(pages[0], refs[0], pages[1:], refs[1:], roster, traces=traces)
+            result = measure(pages[0], refs[0], pages[1:], refs[1:], roster, traces=traces, visible_traces=visible_traces)
         except (ValueError, ET.ParseError) as exc:
             print(f"Cannot compare: {exc}")
             continue
@@ -374,7 +400,11 @@ def batch(manifest, classpath, trace_staves=None, fill=None, last_system=None):
     if trace_staves is not None:
         passing = [heads for same, heads in traces if same]
         print(f"Ordered head sequences: {len(passing)}/{len(traces)} matched across {sum(passing)} heads, "
-              f"{len(entries) - len(traces)} untraced")
+              f"{len(entries) - len(traces)} untraced by fixed roster")
+        if visible_traces:
+            passing = [heads for same, heads in visible_traces if same]
+            print(f"Visible-row sequences: {len(passing)}/{len(visible_traces)} matched across "
+                  f"{sum(passing)} heads; {len(entries) - len(traces) - len(visible_traces)} untraced overall")
     return exact != len(entries)
 
 

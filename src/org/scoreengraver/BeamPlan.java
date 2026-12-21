@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import static org.scoreengraver.Score.*;
@@ -11,12 +12,32 @@ final class BeamPlan {
     private static final Time BEFORE_MIDDLE = new Time(3, 2);
     private static final Time AFTER_MIDDLE = new Time(5, 2);
     private record Lane(String voice, Time graceOnset, boolean afterGrace) {}
+    /** Distinct half-space positions break a symmetric extremal-pitch tie. */
+    static final class StaffPositions {
+        private long[] lines = new long[4];
+        private int count;
+        private long sum;
+
+        void add(long line) {
+            for (int i = 0; i < count; i++) if (lines[i] == line) return;
+            if (count == lines.length) lines = Arrays.copyOf(lines, count * 2);
+            lines[count++] = line;
+            sum += line;
+        }
+
+        void addAll(StaffPositions other) {
+            for (int i = 0; i < other.count; i++) add(other.lines[i]);
+        }
+
+        boolean lowerHeavy() { return sum > 0; }
+    }
+
     /** All attacks of a beam share one stem-side calculation before heads are laid out. */
     static final class Member {
         private final int group, fallback;
         private double above, below;
-        private int upper, lower, authored;
-        private boolean hasNotes;
+        private int authored, count, drumStem;
+        private StaffPositions positions;
 
         Member(int group, int fallback) {
             this.group = group;
@@ -25,20 +46,22 @@ final class BeamPlan {
 
         int group() { return group; }
 
-        void include(double high, double low, int upper, int lower, int authored) {
-            hasNotes = true;
+        void include(double high, double low, StaffPositions positions, int authored, int drumStem, boolean balance) {
+            if (count++ == 0) this.drumStem = drumStem;
             if (this.authored == 0) this.authored = authored;
+            if (!balance) return;
             above = Math.max(above, -high);
             below = Math.max(below, low);
-            this.upper += upper;
-            this.lower += lower;
+            if (this.positions == null) this.positions = positions;
+            else this.positions.addAll(positions);
         }
 
         int direction() {
-            if (!hasNotes) return fallback;
             if (authored != 0) return authored;
+            if (count > 1 && drumStem != 0) return drumStem;
+            if (positions == null) return fallback;
             if (Math.abs(below - above) > 1e-8) return below > above ? 1 : -1;
-            return lower > upper ? 1 : -1;
+            return positions.lowerHeavy() ? 1 : -1;
         }
     }
 

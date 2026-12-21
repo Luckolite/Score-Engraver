@@ -8,7 +8,7 @@ import static org.scoreengraver.Xml.*;
 
 /** Growth is relative to normal beam separation. Heights locate the primary strip's centre. */
 public record BeamShape(double left, double right, boolean flat, Heights heights, Map<Integer, Integer> colors, Fan fan,
-                        Dimensions dimensions) {
+                        Dimensions dimensions, int drumStem) {
     public record Dimensions(double width, double gap, double hook, boolean french) {
         public Dimensions {
             if (!(width > 0 && Double.isFinite(width) && gap > 0 && Double.isFinite(gap)
@@ -18,6 +18,15 @@ public record BeamShape(double left, double right, boolean flat, Heights heights
 
         static final Dimensions STANDARD = new Dimensions(.5, .78, 1.26, false);
         static final Dimensions NATIVE = new Dimensions(.5, .75, 1.1, false);
+    }
+
+    public BeamShape(double left, double right, boolean flat, Heights heights, Map<Integer, Integer> colors, Fan fan,
+                     Dimensions dimensions) {
+        this(left, right, flat, heights, colors, fan, dimensions, 0);
+    }
+
+    BeamShape withDrumStem(int direction) {
+        return direction == drumStem ? this : new BeamShape(left, right, flat, heights, colors, fan, dimensions, direction);
     }
 
     public BeamShape(double left, double right, boolean flat, Heights heights, Map<Integer, Integer> colors, Fan fan) {
@@ -32,7 +41,10 @@ public record BeamShape(double left, double right, boolean flat, Heights heights
         this(left, right, flat, heights, Map.of());
     }
 
-    public BeamShape { colors = Map.copyOf(colors); }
+    public BeamShape {
+        colors = Map.copyOf(colors);
+        if (drumStem < -1 || drumStem > 1) throw new IllegalArgumentException("Invalid percussion beam direction");
+    }
     public record Heights(double start, double end) {}
     static final BeamShape AUTO = new BeamShape(1, 1, false, null);
     private static final BeamShape ACCEL = new BeamShape(0, 1, false, null, Map.of(), Fan.ACCEL);

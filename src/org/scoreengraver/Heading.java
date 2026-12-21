@@ -211,6 +211,10 @@ final class Heading {
             double depth = rowHeight - .29 * last.size;
             if (last.opticalInk != null)
                 depth = Math.max(depth, rowHeight - last.advance() + last.opticalInk.rise() + last.opticalInk.drop());
+            if (position.enclosure().visible()) {
+                var frame = textFrame(position, captions(rows, 0, 0, position.align()));
+                depth = Math.max(depth, frame.bottom() - frame.top());
+            }
             blocks.add(new NativeBlock(position, rows, depth));
             if (autoSize) height = Math.max(height, depth);
         }
@@ -238,9 +242,34 @@ final class Heading {
             };
             x += position.xMm() / spaceMm;
             double y = nativeTop(position, height, block.depth(), block.rows());
-            draw(ink, block.rows(), x, start + y + position.yMm() / spaceMm, position.align());
+            double rowTop = start + y + position.yMm() / spaceMm;
+            if (!position.enclosure().visible()) draw(ink, block.rows(), x, rowTop, position.align());
+            else {
+                var group = captions(block.rows(), x, rowTop, position.align());
+                var frame = textFrame(position, group);
+                // The authored optical anchor can place a large circle above the physical page.
+                // Shift the complete enclosure and its text together only by the unavoidable amount.
+                double shift = Math.max(0, start - top - frame.top());
+                if (shift > 0) {
+                    group = captions(block.rows(), x, rowTop + shift, position.align());
+                    frame = textFrame(position, group);
+                }
+                ink.add(frame);
+                ink.addAll(group);
+            }
         }
         return start;
+    }
+
+    private PageFrame textFrame(Credits.FramePosition position, List<Caption> captions) {
+        double strokeScale = position.staffDependent() ? 1 : TextMetrics.NATIVE_REFERENCE_SPACE_MM / spaceMm;
+        return PageTextFrame.around(captions, position.enclosure(), strokeScale);
+    }
+
+    private static List<Caption> captions(List<Row> rows, double x, double y, Align align) {
+        List<Caption> captions = new ArrayList<>();
+        draw(captions, rows, x, y, align);
+        return captions;
     }
 
     private static double nativeTop(Credits.FramePosition placement, double height, double depth, List<Row> rows) {
@@ -293,13 +322,7 @@ final class Heading {
 
     private record Row(Role role, StyledText text, double size, Credits.Position position, TextMetrics.InkBounds opticalInk) {
         Row(Role role, StyledText text, double size, Credits.Position position) {
-            this(role, text, size, position, optical(text, size));
-        }
-        private static TextMetrics.InkBounds optical(StyledText text, double size) {
-            if (text.hasCreditMusic()) return TextMetrics.inkBounds(text, size);
-            if (!text.hasScript()) return null;
-            var measured = NativeFrameMetrics.measure(text, size);
-            return new TextMetrics.InkBounds(measured.rise(), measured.drop());
+            this(role, text, size, position, NativeFrameMetrics.richBounds(text, size));
         }
         double rise() { return opticalInk == null ? size * .91 : opticalInk.rise(); }
         double collisionHeight() { return opticalInk == null ? size * 1.06 : Math.max(size * 1.06, opticalInk.rise() + opticalInk.drop()); }
@@ -315,7 +338,7 @@ final class Heading {
         return rows.stream().mapToDouble(Row::advance).sum();
     }
 
-    private static void draw(List<Ink> ink, List<Row> rows, double x, double y, Align align) {
+    private static void draw(List<? super Caption> ink, List<Row> rows, double x, double y, Align align) {
         for (var row : rows) {
             ink.add(new Caption(row.role, row.text, x, y + row.rise(), row.size, align));
             y += row.advance();
@@ -331,7 +354,15 @@ final class Heading {
         var rows = new ArrayList<Row>();
         for (var line : content.wrap(width, size)) {
             double scale = Math.min(1, width / line.width(size));
-            rows.add(new Row(entry.role(), line.scaled(scale), line.height(size) * scale, entry.position()));
+            var contentLine = line.scaled(scale);
+            double rowSize = line.height(size) * scale;
+            var row = new Row(entry.role(), contentLine, rowSize, entry.position());
+            if (row.opticalInk == null && entry.framePosition() != null && entry.framePosition().enclosure().visible()) {
+                var measured = NativeFrameMetrics.measure(contentLine, rowSize);
+                row = new Row(entry.role(), contentLine, rowSize, entry.position(),
+                        new TextMetrics.InkBounds(measured.rise(), measured.drop()));
+            }
+            rows.add(row);
         }
         return rows;
     }

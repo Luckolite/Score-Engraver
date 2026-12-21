@@ -34,12 +34,14 @@ public final class MusicXml {
         var keySpacing = KeySignature.Spacing.musicXml(layout.lines());
         var lyricFonts = new LyricFonts.MusicXml(root);
         var appearance = NoteSize.Appearance.read(root);
+        var drumKits = DrumMap.musicXmlKits(root);
         StaffGroups groups = new StaffGroups();
         FormReader form = new FormReader(EndingStyle.Defaults.musicXml(root));
         List<List<Bar>> result = new ArrayList<>();
         var forwardExtents = new HashMap<Integer, Time>();
         List<Integer> partCounts = new ArrayList<>();
         for (Element part : children(root, "part")) {
+            var drumKit = drumKits.getOrDefault(part.getAttribute("id"), Set.of());
             Set<String> written = beamSupport.isPresent() ? Set.of() : writtenBeams(part);
             List<Staff> group = new ArrayList<>();
             group.add(new Staff());
@@ -127,7 +129,7 @@ public final class MusicXml {
                             String voice = text(e, "voice");
                             boolean explicit = beamSupport.orElse(false) || !grace && written.contains(voice);
                             Event event = note(e, onset, duration, graceIndex, voice, explicit, result.size(), slurs, divisions.value(),
-                                    measure == measures.get(measures.size() - 1), lyricFonts, appearance);
+                                    measure == measures.get(measures.size() - 1), lyricFonts, appearance, drumKit);
                             int target = placement.staff(e, event, group.size());
                             Staff staff = group.get(target);
                             if (figures != null && !chord && !grace) {
@@ -400,13 +402,13 @@ public final class MusicXml {
 
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
                               boolean explicitBeams, int part, MusicXmlSlurs slurs, double divisions, boolean finalBar,
-                              LyricFonts.MusicXml lyricFonts, NoteSize.Appearance appearance) {
-        Integer step = null;
+                              LyricFonts.MusicXml lyricFonts, NoteSize.Appearance appearance, Set<String> drumKit) {
+        Integer step = null, drumDisplay = null;
         double alter = 0;
         boolean unpitched = has(e, "unpitched");
         if (unpitched) {
-            step = displayStep(children(e, "unpitched").get(0));
-            if (step == null) step = DrumMap.CENTER;
+            drumDisplay = displayStep(children(e, "unpitched").get(0));
+            step = drumDisplay == null ? DrumMap.CENTER : drumDisplay;
         } else if (!has(e, "rest")) {
             Element pitch = children(e, "pitch").get(0);
             int degree = "CDEFGAB".indexOf(text(pitch, "step"));
@@ -537,6 +539,7 @@ public final class MusicXml {
                 !"no".equals(e.getAttribute("print-object")), beams, marks,
                 new Style(mode, slash, endpoints, fret, Lyric.musicXml(e, lyricFonts), roll, null,
                         head, unpitched, placement, tremolo, bend, appearance.size(e), HeadParentheses.musicXml(e),
-                        BeamShape.musicXml(beamTags, appearance.beam()), colors, headType, writtenType, headLabel, GraceOrder.musicXmlAfter(e)));
+                        BeamShape.musicXml(beamTags, appearance.beam()).withDrumStem(unpitched
+                                ? DrumMap.musicXmlBeamStem(drumKit, e, drumDisplay) : 0), colors, headType, writtenType, headLabel, GraceOrder.musicXmlAfter(e)));
     }
 }

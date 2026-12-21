@@ -423,7 +423,7 @@ final class Formats {
                 int top = DrumMap.CENTER + (i == 0 ? 4 : 2);
                 require(events.stream().map(Score.Event::step).toList().equals(
                         java.util.List.of(top, top - 3, concert == 1 ? 28 : 29, top)));
-                require(events.get(1).stem() == -1 && events.get(1).style().head() == Notehead.CROSS);
+                require(events.get(1).stem() == 0 && events.get(1).style().head() == Notehead.CROSS);
                 require(!events.get(2).style().unpitched() && events.get(3).style().unpitched());
             }
             var scene = Layout.engrave(score, 110);
@@ -438,8 +438,8 @@ final class Formats {
                 <Drum pitch="42"><head>cross</head><line>-1</line><stem>1</stem></Drum>
                 <Drum pitch="36"><line>7</line><stem>2</stem></Drum>
                 </Instrument></Part><Staff><Measure><voice><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
-                <Chord><durationType>quarter</durationType><Note><pitch>42</pitch></Note></Chord>
-                <Chord><durationType>quarter</durationType><Note><pitch>36</pitch></Note></Chord>
+                <Chord><durationType>quarter</durationType><StemDirection>up</StemDirection><Note><pitch>42</pitch></Note></Chord>
+                <Chord><durationType>quarter</durationType><StemDirection>down</StemDirection><Note><pitch>36</pitch></Note></Chord>
                 </voice></Measure></Staff></Score></museScore>
                 """;
         String xmlKit = """

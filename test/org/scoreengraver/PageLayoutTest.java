@@ -425,6 +425,21 @@ final class PageLayoutTest {
                 && l.role() == Scene.LineRole.STAFF).map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
         check(Math.abs(rules.get(rules.size() - 1) - compactRules.get(compactRules.size() - 1) - 54) < .06,
                 "native page fill allowance contributes one share per visible staff");
+        String ledgerStaves = staves.replaceFirst("<pitch>64</pitch><tpc>18</tpc>",
+                "<pitch>36</pitch><tpc>14</tpc>");
+        var ledgerCompact = nativeScore(fixture.formatted(0, ledgerStaves));
+        var ledgerSpread = nativeScore(fixture.formatted(6, ledgerStaves));
+        double compactLevel = Layout.prepare(ledgerCompact, ledgerCompact.paper()).boxes().get(0).ensemble().level();
+        double spreadLevel = Layout.prepare(ledgerSpread, ledgerSpread.paper()).boxes().get(0).ensemble().level();
+        check(Math.abs(spreadLevel - compactLevel - 6) < .06,
+                "capped staff groups cannot increase the native maximum fill level");
+        var weighted = new EnsembleSpacing.Gap(1.1, false, 0);
+        check(Math.abs(weighted.desired(spread.paper().spacing(), 20) - 22) < .01,
+                "native group weights multiply the ordinary staff maximum");
+        var bracedCollision = new EnsembleSpacing.Gap(1, true, 9.25);
+        check(Math.abs(bracedCollision.normalized() - 9.25) < .01
+                        && Math.abs(bracedCollision.desired(spread.paper().spacing(), 15) - 6.5) < .01,
+                "collision clearance raises the global spread level independently of the preferred brace cap");
     }
 
     private static void xmlWeightedEnsemble() throws Exception {

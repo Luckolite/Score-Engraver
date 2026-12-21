@@ -308,6 +308,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             var words = new StyledText.Builder();
             String syllabic = "";
             Extension extension = Extension.NONE;
+            int connectionColor = base.argb();
             for (Element item : children(node, null)) {
                 switch (item.getTagName()) {
                     case "text", "elision" -> {
@@ -316,17 +317,21 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
                         words.append(value, LyricFonts.MusicXml.run(item, base));
                     }
                     case "syllabic" -> syllabic = item.getTextContent().strip();
-                    case "extend" -> extension = switch (item.getAttribute("type")) {
-                        case "start" -> Extension.START;
-                        case "continue" -> Extension.CONTINUE;
-                        case "stop" -> Extension.STOP;
-                        default -> Extension.SINGLE;
-                    };
+                    case "extend" -> {
+                        extension = switch (item.getAttribute("type")) {
+                            case "start" -> Extension.START;
+                            case "continue" -> Extension.CONTINUE;
+                            case "stop" -> Extension.STOP;
+                            default -> Extension.SINGLE;
+                        };
+                        if (extension == Extension.START || extension == Extension.SINGLE)
+                            connectionColor = NoteColors.color(item, connectionColor);
+                    }
                 }
             }
             boolean above = "above".equals(node.getAttribute("placement"));
             result.add(new Lyric(verse, above, words.build(PLAIN), joins(syllabic), extension, Time.ZERO,
-                    Position.musicXml(node, above), DashStyle.DEFAULT, MelismaStyle.DEFAULT, base.argb()));
+                    Position.musicXml(node, above), DashStyle.DEFAULT, MelismaStyle.DEFAULT, connectionColor));
         }
         return result;
     }

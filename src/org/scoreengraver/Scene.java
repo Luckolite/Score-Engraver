@@ -356,9 +356,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record PageFrame(Credits.Role role, double x, double y, double width, double height,
                             Enclosure enclosure) implements Ink {
         public PageFrame {
-            if (role != Credits.Role.PAGE && role != Credits.Role.FOOTER || !Double.isFinite(x + y + width + height)
-                    || width <= 0 || height <= 0 || enclosure == null || !enclosure.visible())
-                throw new IllegalArgumentException("Invalid running page frame");
+            if (role == null || role == Credits.Role.MEASURE || role == Credits.Role.LYRIC || role == Credits.Role.INSTRUMENT
+                    || !Double.isFinite(x + y + width + height) || width <= 0 || height <= 0 || enclosure == null || !enclosure.visible())
+                throw new IllegalArgumentException("Invalid page text frame");
         }
         double left() { return x - enclosure.stroke() / 2; }
         double right() { return x + width + enclosure.stroke() / 2; }

@@ -9,6 +9,14 @@ final class NativeFrameMetrics {
     record Metrics(double width, double rise, double drop) {}
     private record Glyph(double advance, double edge, double rise, double drop) {}
 
+    /** Optical row bounds when a native page label contains music or positioned script. */
+    static TextMetrics.InkBounds richBounds(StyledText text, double size) {
+        if (text.hasCreditMusic()) return TextMetrics.inkBounds(text, size);
+        if (!text.hasScript()) return null;
+        var measured = measure(text, size);
+        return new TextMetrics.InkBounds(measured.rise(), measured.drop());
+    }
+
     static Metrics measure(StyledText text, double fallback) {
         if (text.value().isEmpty()) return new Metrics(0, 0, 0);
         var runs = text.runs().isEmpty()
@@ -39,14 +47,99 @@ final class NativeFrameMetrics {
         return new Metrics(Math.max(0, width), rise, drop);
     }
 
+    /** Native default italic letter advances for narrow text collision contours. */
+    static Double italicWidth(StyledText text) {
+        if (text.runs().isEmpty() || text.hasNativeMusic() || text.hasScript()) return null;
+        double width = 0;
+        for (var run : text.runs()) {
+            var style = run.style();
+            if (style.bold() || !style.italic() || !style.families().isEmpty()
+                    && !style.families().get(0).equalsIgnoreCase("Edwin")) return null;
+            for (int i = 0; i < run.text().length(); i++) {
+                double advance = italicAdvance(run.text().charAt(i));
+                if (advance == 0) return null;
+                width += advance * style.printedSize();
+            }
+        }
+        // Most glyphs have positive side bearings. Preserve the occasional italic overhang.
+        var first = text.runs().get(0);
+        var last = text.runs().get(text.runs().size() - 1);
+        width += italicOverhang(first.text().charAt(0)) * first.style().printedSize() / 2
+                + italicOverhang(last.text().charAt(last.text().length() - 1)) * last.style().printedSize() / 2;
+        return width;
+    }
+
+    private static boolean defaultFamily(Score.TextStyle style) {
+        return style.families().isEmpty() || style.families().get(0).equalsIgnoreCase("Edwin")
+                || style.families().get(0).equalsIgnoreCase("serif");
+    }
+
+    private static double italicAdvance(char c) {
+        return switch (c) {
+            case 'a', 'p' -> .581;
+            case 'b', 'q', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> .562;
+            case 'c', 's' -> .435;
+            case 'd', 'h', 'n', 'u', 'J' -> .617;
+            case 'e', 'r', '?' -> .448;
+            case 'f' -> .305;
+            case 'g' -> .538;
+            case 'i', 'l', '!', '-', '(', ')', '[', ']' -> .339;
+            case 'j' -> .321;
+            case 'k' -> .544;
+            case 'm' -> .895;
+            case 'o', 'x', 'y' -> .508;
+            case 't' -> .357;
+            case 'v' -> .526;
+            case 'w', 'D', 'G', 'O', 'Q' -> .786;
+            case 'z' -> .466;
+            case 'A' -> .774;
+            case 'B', 'E' -> .732;
+            case 'C' -> .726;
+            case 'F', 'L' -> .671;
+            case 'H' -> .841;
+            case 'I' -> .411;
+            case 'K' -> .750;
+            case 'M' -> .956;
+            case 'N', 'U' -> .822;
+            case 'P' -> .629;
+            case 'R' -> .756;
+            case 'S', 'Z' -> .665;
+            case 'T', 'V', 'X' -> .714;
+            case 'W' -> .974;
+            case 'Y' -> .689;
+            case ' ', '.', ',', ':', ';', '\'' -> .278;
+            case '"' -> .405;
+            case '/' -> .484;
+            case '&' -> .859;
+            default -> 0;
+        };
+    }
+
+    private static double italicOverhang(char c) {
+        return switch (c) {
+            case 'f' -> .25;
+            case 'j' -> .167;
+            case 'X' -> .138;
+            case 'K' -> .113;
+            case '[', ']' -> .109;
+            case 'N' -> .094;
+            case 'H', 'P' -> .074;
+            case 'g', 'F' -> .07;
+            case 'I', 'M', 'J' -> .057;
+            case 'Y' -> .044;
+            case 'p', 'y', 'V', 'Z' -> .034;
+            case '(', ')', 'E', 'L', 'x' -> .024;
+            default -> 0;
+        };
+    }
+
     static boolean supports(StyledText text, Score.TextStyle base) {
         return !text.hasNativeMusic() && (text.runs().isEmpty() ? defaultFace(base)
                 : text.runs().stream().allMatch(run -> defaultFace(run.style())));
     }
 
     private static boolean defaultFace(Score.TextStyle style) {
-        return !style.bold() && !style.italic() && (style.families().isEmpty()
-                || style.families().get(0).equalsIgnoreCase("Edwin") || style.families().get(0).equalsIgnoreCase("serif"));
+        return !style.bold() && !style.italic() && defaultFamily(style);
     }
 
     // Each entry contains the measured advance, combined edge adjustment,

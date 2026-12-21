@@ -360,7 +360,7 @@ final class Expressions {
                         double inkHalf = .52 * g.verticalScale();
                         bounds = bounds.withLocalContour(g.y() - inkHalf, g.y() + inkHalf);
                     }
-                    if (measuredHeader) bounds = bounds.withPrecisePadding(0);
+                    if (measuredHeader) bounds = measuredHead(bounds, g);
                     ranges.add(bounds);
                     continue;
                 }
@@ -370,7 +370,7 @@ final class Expressions {
                 if (g.noteAccidental()) width = Math.max(width, Accidental.advance(g.code()));
                 var bounds = new Range(g.x(), g.x() + Math.max(g.clefWidth(), width * g.scale()),
                         g.y() - g.reach(-1), g.y() + g.reach(1));
-                ranges.add(measuredHeader && radius > 0 ? bounds.withPrecisePadding(0) : bounds);
+                ranges.add(measuredHeader && radius > 0 ? measuredHead(bounds, g) : bounds);
             } else if (op instanceof Label label && Fingering.sideAttached(label.mark())) {
                 ranges.add(Fingering.guitarRange(label));
             } else if (op instanceof AmbitusMark a) {
@@ -771,6 +771,12 @@ final class Expressions {
                     if (d.mark() == HARMONY) y = harmonyEdges.baseline(d, y, placementRise, placementDrop);
                     var structure = d.harmonyStructure();
                     Range bounds = new Range(x - .25, x + width + .25, y - rise, y + drop);
+                    if (measuredHeader && opticalText && d.mark() == WORDS && lines.size() == 1) {
+                        Double opticalWidth = NativeFrameMetrics.italicWidth(lines.get(0));
+                        if (opticalWidth != null)
+                            bounds = bounds.withPreciseParts(List.of(new Range(x - .1, x + opticalWidth + .1,
+                                    y - rise, y + drop).withPrecisePadding(.05)));
+                    }
                     if (d.mark() == HARMONY && structure.absoluteComponents()) {
                         var resolved = HarmonyLayout.resolveAbsolute(d.value(), d.stacks(), d.style(), structure, x, y, beat, top);
                         structure = resolved.structure();
@@ -808,6 +814,17 @@ final class Expressions {
         double pad = measuredHeader ? .055 : headerPadding;
         skyline.include(0, left, top - pad, top + height + pad);
         return new Extent(min, max, skyline, lyrics);
+    }
+
+    private static Range measuredHead(Range bounds, Glyph glyph) {
+        if (glyph.headLabel() != null) return bounds.withPrecisePadding(0);
+        var metrics = SmuflGlyphs.find(glyph.code());
+        if (metrics == null) return bounds.withPrecisePadding(0);
+        var mark = SmuflGlyphs.mark(glyph, metrics);
+        // Keep conservative placement bounds for ordinary labels, while measured
+        // staff spacing uses the actual glyph contour and independent clearance.
+        return bounds.withPreciseParts(List.of(new Range(mark.left(), mark.right(), mark.top(), mark.bottom())
+                .withPrecisePadding(0)));
     }
 
     // Some exports repeat a rehearsal label as staff words. Keep both source

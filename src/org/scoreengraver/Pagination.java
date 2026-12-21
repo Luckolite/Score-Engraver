@@ -762,7 +762,11 @@ public final class Pagination {
                 boolean overflow = section != null && limit < section.end;
                 if (overflow && section.ordinary) {
                     limit = Math.min(limit, ruleLimit(systems, i, section.end, capacity, spacing, hints, true));
-                    if (automatic) limit = Math.min(limit, naturalLimit(systems, i, section.end, capacity, spacing, hints));
+                    // A freely flowing final ensemble section can turn before consuming the page borders.
+                    boolean freeEnsembleEnding = section.end == n && spacing.groupSpread() != null
+                            && systems.get(i).ordinaryStaves > 1 && systems.get(i).ensemble() != null;
+                    if (automatic || freeEnsembleEnding)
+                        limit = Math.min(limit, naturalLimit(systems, i, section.end, capacity, spacing, hints));
                 }
                 double used = 0, minimum = 0, preferred = 0;
                 for (int j = i; j < n; j++) {

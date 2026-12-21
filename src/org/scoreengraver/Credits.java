@@ -11,7 +11,7 @@ import static org.scoreengraver.Xml.*;
 
 /** Printed credits take precedence over catalogue metadata, independently for each role. */
 public final class Credits {
-    public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, FOOTER, MEASURE, INSTRUMENT, LYRIC }
+    public enum Role { TITLE, SUBTITLE, COMPOSER, LYRICIST, ARRANGER, RIGHTS, PAGE, FOOTER, MEASURE, INSTRUMENT, LYRIC, HORIZONTAL_FRAME }
     static Scene.Align alignment(Element words, Scene.Align fallback) {
         return switch (words.hasAttribute("halign") ? words.getAttribute("halign") : words.getAttribute("justify")) {
             case "left" -> Scene.Align.LEFT;
@@ -41,13 +41,17 @@ public final class Credits {
     }
 
     /** Native title frames use physical offsets and separately authored alignment. */
-    public record FramePosition(Scene.Align align, Vertical vertical, double xMm, double yMm, boolean staffDependent) {
+    public record FramePosition(Scene.Align align, Vertical vertical, double xMm, double yMm, boolean staffDependent, Enclosure enclosure) {
+        public FramePosition(Scene.Align align, Vertical vertical, double xMm, double yMm, boolean staffDependent) {
+            this(align, vertical, xMm, yMm, staffDependent, Enclosure.NONE);
+        }
         public enum Vertical { TOP, MIDDLE, BOTTOM, BASELINE }
         static final double REFERENCE_SPACE_MM = TextMetrics.NATIVE_REFERENCE_SPACE_MM;
 
         public FramePosition {
             java.util.Objects.requireNonNull(align);
             java.util.Objects.requireNonNull(vertical);
+            java.util.Objects.requireNonNull(enclosure);
             if (!Double.isFinite(xMm) || !Double.isFinite(yMm))
                 throw new IllegalArgumentException("Invalid title frame offset");
         }
@@ -88,9 +92,11 @@ public final class Credits {
             Scene.Align align = defaults.align;
             Vertical vertical = defaults.vertical;
             double x = defaults.xMm, y = defaults.yMm;
+            var enclosure = Enclosure.NONE;
             for (Element style : children(styles, "Style")) {
                 align = horizontal(text(style, key + "Position"), align);
                 vertical = vertical(text(style, key + "Align"), vertical);
+                enclosure = Enclosure.nativeFrame(style, key + "Frame", enclosure);
                 for (Element offset : children(style, key + "Offset")) {
                     if (offset.hasAttribute("x")) x = Double.parseDouble(offset.getAttribute("x"));
                     if (offset.hasAttribute("y")) y = Double.parseDouble(offset.getAttribute("y"));
@@ -102,7 +108,8 @@ public final class Credits {
                 if (offset.hasAttribute("x")) x = Double.parseDouble(offset.getAttribute("x"));
                 if (offset.hasAttribute("y")) y = Double.parseDouble(offset.getAttribute("y"));
             }
-            return new FramePosition(align, vertical, x, y, dependent);
+            enclosure = Enclosure.nativeFrame(label, "frame", enclosure);
+            return new FramePosition(align, vertical, x, y, dependent, enclosure);
         }
     }
 

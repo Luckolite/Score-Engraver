@@ -256,9 +256,12 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
         Event first = notes.get(indices.get(0));
         double high = Double.POSITIVE_INFINITY, low = Double.NEGATIVE_INFINITY, size = 0;
         double pitchHigh = Double.POSITIVE_INFINITY, pitchLow = Double.NEGATIVE_INFINITY;
-        double middle = 2 * bar.pitchedSpacing();
-        int upper = 0, lower = 0, authored = 0;
+        double spacing = bar.pitchedSpacing(), middle = 2 * spacing;
+        var positions = new BeamPlan.StaffPositions();
+        int authored = 0;
         boolean contourChord = false;
+        int drumStem = 0;
+        double drumTop = Double.POSITIVE_INFINITY;
         for (int i : indices) {
             Event e = notes.get(i);
             if (!e.visible()) continue;
@@ -277,21 +280,26 @@ record Chord(Event event, List<Head> heads, int group, int direction, double siz
                 double relative = y - middle;
                 pitchHigh = Math.min(pitchHigh, relative);
                 pitchLow = Math.max(pitchLow, relative);
-                if (relative < 0) upper++;
-                if (relative > 0) lower++;
+                positions.add(Math.round(2 * relative / spacing));
                 if (authored == 0) authored = e.stem();
+                int preference = e.style().beamShape().drumStem();
+                if (preference != 0 && y < drumTop) {
+                    drumTop = y;
+                    drumStem = preference;
+                }
             }
         }
         boolean conventional = !bar.tab() && bar.linesAt(first.onset()) == 5 && first.step() != null;
         boolean middleNote = high == middle && low == middle
                 && (first.value() == 2 || first.value() == 4 || first.style().headType().longStem()) && !bar.tab();
-        // Notes on the centre rule and balanced chords default down. Rest and specialized-staff conventions are retained.
-        boolean up = first.grace() || (conventional ? high + low > 2 * middle : !middleNote && high + low >= 2 * middle);
+        double balance = high + low - 2 * middle;
+        boolean up = first.grace() || (conventional ? balance > 1e-8 || Math.abs(balance) <= 1e-8 && positions.lowerHeavy()
+                : !middleNote && balance >= 0);
         int preferred = bar.tab() ? bar.tabStyle().direction() : voices.direction(first, up ? 1 : -1);
         BeamPlan.Member member = plan.add(first, preferred, bar);
-        if (!bar.tab() && bar.linesAt(first.onset()) == 5 && !voices.active() && !first.grace() && first.value() >= 8
+        if (!bar.tab() && (conventional || drumStem != 0) && !voices.active() && !first.grace() && first.value() >= 8
                 && first.style().bridge() == null && first.style().tremolo() == null && Double.isFinite(pitchHigh))
-            member.include(pitchHigh, pitchLow, upper, lower, authored);
+            member.include(pitchHigh, pitchLow, positions, authored, drumStem, conventional);
         if (size == 0) size = first.chordScale();
         return new AttackPlan(indices, first, member, size, high, low, contourChord);
     }

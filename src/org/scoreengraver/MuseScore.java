@@ -461,7 +461,6 @@ final class MuseScore {
                                 DrumMap.Hit hit = drums == null ? null :
                                         drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines, value);
                                 Pitch p = hit == null ? pitch(note, active.displayed(concert), concert) : new Pitch(hit.step(), 0, 0);
-                                if (first && hit != null && direction == 0) direction = hit.stem();
                                 var sign = hit == null ? Accidental.nativeNote(note, cueScale) : Accidental.NONE;
                                 var endpoints = spanners.read(first ? item : null, note, noteIndex,
                                         staff * 4 + Integer.parseInt(voice) - 1, barIndex, sourceOnset, sourceGraceIndex, tabVisibility);
@@ -470,7 +469,7 @@ final class MuseScore {
                                         visible(item) && visible(note), beams.getOrDefault(item, List.of()), marks,
                                         style(item, note, first, hit, Notehead.scheme(note, p.tpc(), track, sourceOnset, headScheme),
                                                 HeadType.nativeScore(note, writtenType), writtenType, placement, dots, tremolo, endpoints, lyricFonts,
-                                                cueScale, parens.get(noteIndex++), shape, afterGrace)));
+                                                cueScale, parens.get(noteIndex++), shape.withDrumStem(hit == null ? 0 : hit.beamStem()), afterGrace)));
                                 first = false;
                             }
                         }

@@ -213,11 +213,11 @@ when encountered. Use SpanAudit to detect omitted segments.
 In the current 262-score run, all 6,845 slur outlines passed. Of the 4,362
 slurs at least four spaces wide, none exceeded a mean tip angle of 50°.
 The paired comparison against MuseScore measured a mean absolute arch-height error
-of 0.084 staff spaces across 6,347 slurs on 1,246 comparable pages. A high arch
+of 0.084 staff spaces across 6,352 slurs on 1,248 comparable pages. A high arch
 can be necessary to clear intervening notes.
 
 Use `python tools/slurs.py build/references.tsv --matched --ties` to compare paired tie
-outlines without let-ring marks. Across the same 1,246 pages, 13,176 paired
+outlines without let-ring marks. Across the same 1,248 pages, 13,221 paired
 ties have a mean absolute arch-height error of 0.046 staff spaces.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at
@@ -245,13 +245,13 @@ fails the comparison. Different system counts preclude row-by-row matching.
 For scores with a constant staff roster, add `--trace-staves N` to report
 the first differing notehead per staff across system and page breaks.
 For mixed batches, use `--trace-staves auto` to get each score’s staff
-count from the Java layout. The trace skips scores that hide staves and
-reports how many files it could trace. The reference must also use a fixed
-staff roster in the same order. The trace sorts heads
-left to right, grouping centres rounded to a tenth of a staff space, then
-compares height and size class. It cannot distinguish equivalent heights in
-different clefs, confirm rhythm or identify hidden staves. It leaves the
-strict row comparison and exit status unchanged for a valid roster.
+count from the Java layout. Fixed-roster tracing requires both engines to
+print the same ordered staff roster, and works across different line breaks.
+For scores that hide staves, a separate trace compares sequences on aligned
+visible staff rows. Both gather heads left to right, grouping centres within
+a tenth of a staff space, then compare height and size class. The trace cannot
+distinguish equivalent heights in different clefs, confirm rhythm or identify
+hidden staves. The strict geometry comparison and exit status remain unchanged.
 
 On aligned pages the tool measures the absolute difference in the position
 of each top staff line from the page edge, in local staff spaces. When a
@@ -266,3 +266,26 @@ reported separately, so a match does not establish rhythmic alignment or
 note order. The tool estimates notehead centres from path bounds, assigns
 ledger notes to nearby staff grids and flags close notehead pairs. These heuristics
 can misidentify cross-staff notes, shared unisons and unusual SVG transforms.
+
+## Notehead types and numeric tablature
+
+Render the synthetic [standard heads](../tools/reference-fixtures/standard-heads.musicxml),
+[cross heads](../tools/reference-fixtures/cross-heads.musicxml), and
+[numeric frets](../tools/reference-fixtures/tab-frets.mscx) with the same MuseScore music and
+tablature fonts used by the comparison scores. Export each as a flattened SVG. The controls
+contain four rhythmic head types or 16 consecutive fret values. The checker matches normalized
+outline coordinates, so translation and uniform scaling leave the classification unchanged.
+
+```sh
+python tools/head_types.py --batch build/pitched-references.tsv --standard build/standard-heads-1.svg --cross build/cross-heads-1.svg
+python tools/tablature.py --batch-flat build/tab-references.tsv --control build/tab-frets-1.svg
+```
+
+For a library with multiple music fonts, repeat `--standard` and `--cross` with each font's
+control exports. The manifest format is the same as for `tools/geometry.py`. The notehead
+tool compares whole, half, filled and double-whole heads and their cross variants. Unclassified
+or ambiguous outline shapes make the comparison fail. The separate tablature batch compares
+every fret number from Java's printed scene with its reference string row and order. It requires
+numeric tablature-only scores and the same reference fret font. Pass `--frets` when using a
+control containing a different number of consecutive fret values beginning at zero. Lettered
+tablature and other notation require different controls.

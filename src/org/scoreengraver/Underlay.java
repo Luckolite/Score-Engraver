@@ -159,6 +159,7 @@ final class Underlay {
         private final List<LyricLayout> lyrics;
         private double origin;
         private double terminalChordExtra, terminalChordAllowance;
+        private double deferredLyricEnd = Double.NEGATIVE_INFINITY;
 
         Cursor(double header, List<LyricLayout> lyrics) { this(header, lyrics, header); }
 
@@ -175,6 +176,7 @@ final class Underlay {
 
         double terminalChordExtra() { return terminalChordExtra; }
         double terminalChordAllowance() { return terminalChordAllowance; }
+        double trailingLyricPadding(double inset) { return Math.max(0, deferredLyricEnd + 1 + inset - origin); }
 
         private double edge(Row row, Mark mark) {
             Double end = ends.get(row);
@@ -187,7 +189,7 @@ final class Underlay {
             // Diagrams stay inside their own measure, even over a free lyric row.
             if (row.lyric == null) return end == null ? 0 : Math.max(0, end - origin);
             if (end != null) return end - origin;
-            boolean continued = header > 0 && lyrics.get(row.staff).continuesExtension(row.lyric);
+            boolean continued = header > 0 && !lyrics.isEmpty() && lyrics.get(row.staff).continuesExtension(row.lyric);
             return -(continued ? 0 : header) - origin;
         }
     }
@@ -255,6 +257,11 @@ final class Underlay {
     }
 
     double fit(double scale, Cursor cursor, Map<Column, Space> result, Map<Time, Space> changes, double inset) {
+        return fit(scale, cursor, result, changes, inset, false);
+    }
+
+    double fit(double scale, Cursor cursor, Map<Column, Space> result, Map<Time, Space> changes, double inset,
+               boolean permitCrossBar) {
         double extra = 0, lastEdge = 0, lastOrdinaryEdge = 0, extension = Double.NEGATIVE_INFINITY;
         double nextAttackFence = Double.NEGATIVE_INFINITY;
         Time previous = null;
@@ -296,24 +303,34 @@ final class Underlay {
             if (rows != null) {
                 // Solve every constraint before publishing the shared note position.
                 double before = extra;
-                boolean spread = false;
+                Column spreadStart = null;
                 for (var row : rows.entrySet()) {
                     double required = cursor.edge(row.getKey(), row.getValue()) + row.getValue().left + row.getValue().gap - x;
                     if (required > extra) {
                         extra = required;
-                        spread = row.getValue().nativeLyric && lastMarked != null
-                                && marks.get(lastMarked).containsKey(row.getKey())
-                                && marks.get(lastMarked).get(row.getKey()).nativeLyric;
+                        spreadStart = null;
+                        if (row.getValue().nativeLyric) {
+                            if (lastMarked != null && marks.get(lastMarked).containsKey(row.getKey())
+                                    && marks.get(lastMarked).get(row.getKey()).nativeLyric) spreadStart = lastMarked;
+                            else if (lastMarked == null && cursor.ends.containsKey(row.getKey())) spreadStart = raw.firstKey();
+                        }
                     }
                 }
-                if (spread && result != null) spreadNativeLyricGap(result, changes, lastMarked, column, extra - before);
+                if (spreadStart != null && spreadStart.compareTo(column) < 0 && result != null)
+                    spreadNativeLyricGap(result, changes, spreadStart, column, extra - before);
                 lastMarked = column;
                 for (var row : rows.entrySet()) {
                     Mark mark = row.getValue();
                     double end = x + extra + mark.right;
-                    lastEdge = Math.max(lastEdge, end);
-                    if (!mark.nativeHeader) lastOrdinaryEdge = Math.max(lastOrdinaryEdge, end);
-                    if (mark.extend) extension = Math.max(extension, end);
+                    if (permitCrossBar && mark.nativeLyric) {
+                        // Native lyrics may overhang a barline beneath the next notes.
+                        // Its row edge remains live, and the system end still protects the text.
+                        cursor.deferredLyricEnd = Math.max(cursor.deferredLyricEnd, cursor.origin + end);
+                    } else {
+                        lastEdge = Math.max(lastEdge, end);
+                        if (!mark.nativeHeader) lastOrdinaryEdge = Math.max(lastOrdinaryEdge, end);
+                        if (mark.extend) extension = Math.max(extension, end);
+                    }
                     if (mark.immediate) nextAttackFence = Math.max(nextAttackFence, end);
                     if (mark.forcedUntil != null) {
                         if (forced == null) forced = new ArrayList<>();
@@ -340,7 +357,8 @@ final class Underlay {
         // A final extender needs the barline clear for its continuation.
         if (extension > 0) {
             for (var row : marks.get(raw.lastKey()).entrySet())
-                if (row.getValue().extend) cursor.ends.put(row.getKey(), cursor.origin);
+                if (row.getValue().extend && !(permitCrossBar && row.getValue().nativeLyric))
+                    cursor.ends.put(row.getKey(), cursor.origin);
         }
         return extra;
     }
