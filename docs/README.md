@@ -266,8 +266,11 @@ different paper size. In Java, `Reflow.ALL.apply(score, true)` returns a
 new score with automatic breaks and the stretch reset. Pass `false` to
 keep the original stretch factors.
 
+At a staff height of 13 mm, the four written systems in `relay.musicxml`
+span two pages. Letting the engraver choose new breaks fits the music on one.
+
 ```sh
-java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/part.pdf --reflow=all --turns=rests
+java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/reflow.pdf --staff-mm=13 --reflow=all --turns=rests
 ```
 
 ### Page turns
@@ -278,11 +281,21 @@ at the start of the next. Two quarter notes earn the full preference. Turns with
 Held notes and tie continuations count as playing. The estimate uses written
 durations and does not account for tempo, pedal or repeats.
 
+Keep the written systems for a two-page example. The rest preference
+only affects the choice between available turns.
+
 ```sh
-java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/part.pdf --turns=rests --fill=balanced
+java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/turns.pdf --staff-mm=13 --turns=rests --fill=balanced
 ```
 
-The Java equivalent is `Layout.pages(score, score.paper(), Pagination.Fill.BALANCED, Pagination.Turns.RESTS)`.
+In Java, use the same paper scale for layout and PDF export.
+
+```java
+var paper = score.paper().withStaffHeightMm(13);
+var turns = Layout.pages(score, paper, Pagination.Fill.BALANCED, Pagination.Turns.RESTS);
+Files.write(Path.of("turns.pdf"), Pdf.render(turns, font, paper.spaceMm()));
+```
+
 The default `--turns=source` uses spacing alone for automatic turns. Both
 modes honor explicit breaks. Page counts can vary with the score.
 
@@ -293,8 +306,11 @@ systems. The default keeps the paper’s spread limits. Use `--fill=balanced` to
 the spacing of a full page onto a short final page. Use `--fill=ragged-last`
 for a more compact ending.
 
+Compare the space between systems on the same two pages.
+
 ```sh
-java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/part.pdf --fill=balanced
+java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/balanced.pdf --staff-mm=13 --fill=balanced
+java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/compact.pdf --staff-mm=13 --fill=ragged
 ```
 
 | Command line | Java (`Pagination.Fill`) | Spacing |
