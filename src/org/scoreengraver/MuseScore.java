@@ -505,7 +505,7 @@ final class MuseScore {
                     if (graph != null) directions.add(Direction.tremoloBar(cursor, graph));
                 }
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, harmonyDefaults, numbers);
-                case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "PlayTechAnnotation", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "Sticking", "PlayTechAnnotation", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions, directionStyle, articulationAppearance, fermataAppearance, 1);
                 case "Ottava" -> {
                     String id = item.getAttribute("id");

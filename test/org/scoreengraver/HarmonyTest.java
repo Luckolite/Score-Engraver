@@ -1701,7 +1701,7 @@ public final class HarmonyTest {
         var frame = label.style().enclosure();
         var legend = board.frame().legend().chordStyle();
         var circle = HarmonyLayout.frame(board.name(), board.stacks(), legend, board.frame().legend().structure());
-        if (frame.shape() != Enclosure.Shape.RECTANGLE || frame.roundness() != 50 || frame.padding() != .3
+        if (frame.shape() != Enclosure.Shape.RECTANGLE || frame.roundness() != 1 || frame.padding() != .3
                 || legend.enclosure().shape() != Enclosure.Shape.CIRCLE || circle.width() != circle.height()
                 || board.frame().gridTop(board.name()) <= circle.height()
                 || board.frame().halfWidth(board.name()) < circle.width() / 2)
@@ -1720,6 +1720,16 @@ public final class HarmonyTest {
                 <nashvilleNumberFrameFgColor r="180" g="30" b="50" a="255"/>
                 <nashvilleNumberFrameBgColor r="40" g="180" b="80" a="200"/>
                 """);
+        for (String name : List.of("C", "C7", "Cmaj7", "Csus4", "Cdim7")) {
+            var chart = HarmonyStructure.nativeTypography(name, HarmonyStructure.Typography.NATIVE_STANDARD);
+            var rectangular = label.style().withEnclosure(new Enclosure(Enclosure.Shape.RECTANGLE, .5, .2, 0).withNativeGeometry());
+            var round = label.style().withEnclosure(new Enclosure(Enclosure.Shape.CIRCLE, .5, .2, 0).withNativeGeometry());
+            var rect = HarmonyLayout.frame(name, List.of(), rectangular, chart);
+            var circular = HarmonyLayout.frame(name, List.of(), round, chart);
+            if (rect.width() + .001 < rect.height() || Math.abs(circular.width() - rect.width()) > .001
+                    || Math.abs(circular.width() - circular.height()) > .001)
+                throw new AssertionError("Native harmony circle uses the diameter of its rectangular frame");
+        }
         var coloredScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(colored.getBytes(StandardCharsets.UTF_8))), null);
         String coloredSvg = Svg.render(Layout.engrave(coloredScore, 80), new byte[0]).toLowerCase(java.util.Locale.ROOT);
         if (!coloredSvg.contains("#285ab4") || !coloredSvg.contains("#fac82d") || !coloredSvg.contains("#b41e32")

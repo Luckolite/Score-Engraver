@@ -26,6 +26,7 @@ final class TextLayoutTest {
         nativeMelismaAppearance();
         nativeVerseOptics();
         nativeLyricFrames();
+        nativeTextFrameGeometry();
         nativeTempoRehearsalSizing();
         nativeDynamicMusicFont();
         nativeCuePlacement();
@@ -740,7 +741,8 @@ final class TextLayoutTest {
         String xml = """
                 <museScore version="4.70"><Score><Style><Spatium>1.75</Spatium>
                   <lyricsOddFrameType>1</lyricsOddFrameType><lyricsOddFramePadding>.5</lyricsOddFramePadding>
-                  <lyricsOddFrameWidth>.2</lyricsOddFrameWidth><lyricsOddFontSpatiumDependent>0</lyricsOddFontSpatiumDependent>
+                  <lyricsOddFrameWidth>.2</lyricsOddFrameWidth><lyricsOddFrameRound>.5</lyricsOddFrameRound>
+                  <lyricsOddFontSpatiumDependent>0</lyricsOddFontSpatiumDependent>
                   <lyricsOddFrameFgColor r="40" g="90" b="180" a="255"/>
                   <lyricsOddFrameBgColor r="250" g="200" b="45" a="128"/>
                 </Style><Part><Staff id="1"><StaffType group="pitched"><mag>.7</mag></StaffType></Staff></Part>
@@ -754,12 +756,26 @@ final class TextLayoutTest {
                 """;
         var source = nativeScore(xml);
         var first = source.staves().get(0).get(0).events().get(0).style().lyrics().get(0).atNativeStaff(.7, 1.75);
-        check(first.position().enclosure().equals(new Enclosure(Enclosure.Shape.RECTANGLE, .5, .2, 0, 0xff285ab4, 0x80fac82d))
-                        && Math.abs(Lyric.frameStroke(first.content(), first.position().enclosure()) * .7 - .2) < .001,
+        check(first.position().enclosure().equals(new Enclosure(Enclosure.Shape.RECTANGLE, .5, .2, .5, 0xff285ab4, 0x80fac82d).withNativeGeometry())
+                        && Math.abs(Lyric.frameStroke(first.content(), first.position().enclosure()) * .7 - .2) < .001
+                        && Math.abs(first.renderEnclosure().roundness() * .7 - .5) < .001,
                 "native lyric frame preserves authored colors and physical stroke");
+        var reference = new Enclosure(Enclosure.Shape.RECTANGLE, .5, .2, 0);
+        for (var control : List.of("Allegro", "I", "music", "finding", "WIDE", "through", "“sing”")) {
+            var rect = Lyric.frame(new StyledText(control), Lyric.SIZE, reference);
+            var circle = Lyric.frame(new StyledText(control), Lyric.SIZE, new Enclosure(Enclosure.Shape.CIRCLE, .5, .2, 0));
+            check(rect.width() + .001 >= rect.height() && Math.abs(circle.width() - rect.width()) < .001
+                            && Math.abs(circle.height() - circle.width()) < .001,
+                    "native circular lyric frame uses the rectangular ink diameter");
+            if (control.equals("Allegro")) check(Math.abs(rect.width() - 7.935) < .12 && Math.abs(rect.height() - 3.110) < .06,
+                    "native default lyric optical metrics follow measured word ink");
+            if (control.equals("I")) check(Math.abs(rect.width() - 2.663) < .1 && Math.abs(rect.width() - rect.height()) < .01,
+                    "narrow native rectangular lyrics reserve at least their frame height");
+        }
         var timed = source.staves().get(0).get(0).events().get(0).style().lyrics().get(0).atRowStaff(1, .7, 1.75);
         check(Math.abs(timed.position().renderEnclosure().padding() - .35) < .001
                         && Math.abs(Lyric.frameStroke(timed.content(), timed.position().enclosure()) - .2) < .001
+                        && Math.abs(timed.renderEnclosure().roundness() - .5) < .001
                         && timed.position().opticalVerseAlign(),
                 "timed-sized lyric keeps local frame geometry, physical stroke, and optical verse behavior");
         var scene = Layout.pages(source, source.paper()).get(0).scene();
@@ -778,6 +794,35 @@ final class TextLayoutTest {
         String svg = Svg.render(scene, new byte[0]).toLowerCase(java.util.Locale.ROOT);
         check(svg.contains("#285ab4") && svg.contains("#fac82d") && svg.contains("#b41e32") && svg.contains("#28b450"),
                 "native lyric frame fill and stroke reach the renderer");
+    }
+
+    private static void nativeTextFrameGeometry() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Style><Spatium>1.75</Spatium>
+                  <staffTextFontSize>10</staffTextFontSize><staffTextFontSpatiumDependent>0</staffTextFontSpatiumDependent>
+                  <staffTextFrameType>1</staffTextFrameType><staffTextFramePadding>.5</staffTextFramePadding>
+                  <staffTextFrameWidth>.2</staffTextFrameWidth><staffTextFrameRound>.5</staffTextFrameRound>
+                  <staffTextFrameFgColor r="40" g="90" b="180" a="255"/>
+                </Style><Part><Staff id="1"><StaffType group="pitched"><mag>.7</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice><StaffText><text>Allegro</text></StaffText>
+                  <Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var source = nativeScore(xml);
+        var direction = source.staves().get(0).get(0).directions().get(0);
+        check(direction.style().enclosure().nativeGeometry() && direction.style().enclosure().roundness() == .5
+                        && direction.style().enclosure().foreground() == 0xff285ab4,
+                "native ordinary staff text inherits global frame shape, radius and color");
+        var resolved = NativeTextSizing.atStaff(direction, .7, 1.75);
+        check(Math.abs(resolved.style().enclosure().roundness() * .7 - .5) < .001,
+                "native fixed-size text uses a physical corner radius");
+        var scene = Layout.pages(source, source.paper()).get(0).scene();
+        var label = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == Mark.WORDS).findFirst().orElseThrow();
+        check(label.style().enclosure().visible() && Math.abs(label.style().enclosure().roundness() * .7 - .5) < .001,
+                "native styled frame reaches the scene at its resolved radius");
+        var frame = TextFrame.measure(label.content(), label.style());
+        check(frame.width() > frame.height(), "native staff word frames retain their horizontal ink");
     }
 
     private static void nativeDynamicMusicFont() throws Exception {

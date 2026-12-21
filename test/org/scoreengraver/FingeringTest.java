@@ -70,7 +70,7 @@ final class FingeringTest {
                 """);
         var style = score.staves().get(0).get(0).directions().get(0).style();
         if (Math.abs(style.size() - 3.2) > 1e-9
-                || !style.enclosure().equals(new Enclosure(Enclosure.Shape.CIRCLE, .4, .2, 0, 0xffff0000, 0xff0000ff)))
+                || !style.enclosure().equals(new Enclosure(Enclosure.Shape.CIRCLE, .4, .2, 0, 0xffff0000, 0xff0000ff).withNativeGeometry()))
             throw new AssertionError("Native string-number frame defaults " + style);
     }
 

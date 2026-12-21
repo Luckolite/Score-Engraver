@@ -207,11 +207,11 @@ At default settings, all 497 written page turns were preserved and additional tu
 | --- | --- |
 | Spans across systems | **184/184 scores checked**<br>Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
 | Slur geometry | **4,308/4,308 passed**<br>Outline shape, arch height and clearance from noteheads, stems and beams |
-| MuseScore slur shape | **3,946 paired curves**<br>Mean absolute arch-height error 0.091 staff spaces across comparable curves on 699 pages. 120 curves in each output are unpaired |
+| MuseScore slur shape | **3,946 paired curves**<br>Mean absolute arch-height error 0.092 staff spaces across comparable curves on 699 pages. 120 curves in each output are unpaired |
 | Tie geometry | **4,739/4,739 passed**<br>Same curve checks plus proximity to dots, accidentals and staff lines |
-| MuseScore tie shape | **4,319 paired curves**<br>Mean absolute arch-height error 0.045 staff spaces across comparable curves on 699 pages. 31 curves in each output are unpaired |
+| MuseScore tie shape | **4,319 paired curves**<br>Mean absolute arch-height error 0.046 staff spaces across comparable curves on 699 pages. 31 curves in each output are unpaired |
 | Polyphonic clearance | **976 generated scores and 184 library scores**<br>No detected collisions in measured rhythmic, articulation, tuplet or slur outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
-| Curve-to-curve clearance | **9,047 original and 9,063 reflow curves**<br>Zero detected outline intersections |
+| Curve-to-curve clearance | **9,047 original and 9,071 reflow curves**<br>Zero detected outline intersections |
 | Timed cutaway staves | **143 targeted controls**<br>16 scaled/paginated cases, 60 newly isolated flag cases, 4 cross-staff beam visibility cases and 63 additional mixed-voice and cross-staff flag cases passed. Written attack anchors remain available for playback |
 | Timed line profiles and hidden spacing | **9 line-profile and 5 note-spacing controls passed**<br>Mid-measure line changes, explicit forward timing, hidden note spacing and printed overrides preserve authored attacks |
 | Timed staff magnification | **36 generated polyphonic scores, zero collisions**<br>Direct controls check mixed-size beams, cross-staff curves, tablature, lyrics, rests, signatures and direction geometry |
@@ -240,7 +240,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | Check | Result and scope |
 | --- | --- |
 | MuseScore noteheads | **140,716/140,716 matched**<br>Counts by staff row, height and size class in 164 comparable files |
-| MuseScore horizontal placement | **0.2286% mean absolute difference, 0.1382% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
+| MuseScore horizontal placement | **0.2277% mean absolute difference, 0.1381% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
 | MuseScore staff placement | **0.347 staff spaces mean absolute difference, 0.092 median**<br>7,199 staff rows across 164 aligned scores |
 | MuseScore note order | **180/180 comparable files matched**<br>144,376 noteheads across line and page breaks. Four files were untraced |
 

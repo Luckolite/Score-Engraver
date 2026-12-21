@@ -611,7 +611,7 @@ abstract class Drawing {
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
             case TEMPO -> new Type(1.85, true, false);
-            case SIGN, JUMP, WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
+            case SIGN, JUMP, WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };

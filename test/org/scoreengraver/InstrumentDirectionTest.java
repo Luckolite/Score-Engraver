@@ -380,6 +380,8 @@ final class InstrumentDirectionTest {
                 || Metronome.ascent("\ue700") < 2.3 || InstrumentDirection.extraWidth("\ue700", 2) < 1)
             throw new AssertionError("Inline glyph font, text equivalent or bounds");
         writtenPedals();
+        nativeHarpTypography();
+        nativeSticking();
         for (int code = 0xe8a0; code <= 0xe8c5; code++) {
             String sign = Character.toString(code);
             if (!Metronome.contains(sign) || !Metronome.MUSIC.matcher(sign).matches()
@@ -495,6 +497,108 @@ final class InstrumentDirectionTest {
         var cue = partial.staves().get(0).get(0).directions().get(0);
         TestScores.check(cue.below() && cue.value().equals("G3 (-33.3\u00a2)   \ue84c = D2"),
                 "preserve fractional and unnumbered tunings");
+    }
+
+    private static void nativeSticking() throws Exception {
+        for (int dependent : new int[] {0, 1}) {
+            String xml = """
+                    <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                    <stickingFontSize>16</stickingFontSize>
+                    <stickingFontSpatiumDependent>%1$d</stickingFontSpatiumDependent>
+                    <stickingColor r="255" g="0" b="0" a="255"/>
+                    </Style><Staff><Measure><voice>
+                    <Sticking><text>R</text></Sticking>
+                    <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                    <StaffText><style>sticking</style><text>L</text></StaffText>
+                    <Chord><durationType>quarter</durationType><Note><pitch>69</pitch></Note></Chord>
+                    <Sticking><sizeIsSpatiumDependent>%2$d</sizeIsSpatiumDependent>
+                    <placement>above</placement><text>RL</text></Sticking>
+                    <Chord><durationType>quarter</durationType><Note><pitch>72</pitch></Note></Chord>
+                    <Sticking><offset x="0.8" y="3.2"/><autoplace>0</autoplace><text>L</text></Sticking>
+                    <Chord><durationType>quarter</durationType><Note><pitch>72</pitch></Note></Chord>
+                    </voice></Measure></Staff></Score></museScore>
+                    """.formatted(dependent, 1 - dependent);
+            var score = TestScores.nativeScore(xml);
+            var cues = score.staves().get(0).get(0).directions();
+            if (cues.size() != 4 || cues.get(0).mark() != Score.Mark.STICKING || !cues.get(0).below()
+                    || cues.get(1).mark() != Score.Mark.WORDS || cues.get(1).below()
+                    || cues.get(2).mark() != Score.Mark.STICKING || cues.get(2).below()
+                    || cues.get(3).mark() != Score.Mark.STICKING || !cues.get(3).below())
+                throw new AssertionError("Native sticking marks " + cues);
+            for (int i = 0; i < cues.size(); i++) {
+                var cue = cues.get(i);
+                boolean fixed = i == 2 ? dependent != 0 : dependent == 0;
+                var local = NativeTextSizing.atStaff(cue, .7, 1.25);
+                double expected = 3.2 * (fixed ? TextMetrics.nativePhysicalScale(1.25, .7) : 1);
+                if (cue.style().argb() != 0xffff0000 || Math.abs(local.style().size() - expected) > 1e-9
+                        || cue.placement().align() != Align.CENTER)
+                    throw new AssertionError("Native sticking source style dep=" + dependent + " i=" + i + " cue=" + cue + " local=" + local + " expected=" + expected);
+            }
+            var scene = Layout.engrave(score, 100);
+            var labels = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                    .filter(l -> l.mark() == Score.Mark.STICKING).toList();
+            if (labels.size() != 3) throw new AssertionError("Native sticking layout count");
+            int[] note = {0, 2, 3};
+            for (int i = 0; i < labels.size(); i++) {
+                var label = labels.get(i);
+                var anchor = scene.anchors().get(note[i]);
+                double width = label.content().width(label.style().size(), TextMetrics::instrumentEms);
+                if (Math.abs(label.x() + width / 2 - anchor.headX() - (i == 2 ? .8 : 0)) > 1e-6)
+                    throw new AssertionError("Native sticking center");
+            }
+            var first = labels.get(0);
+            var last = labels.get(2);
+            double rise = TextMetrics.inkBounds(first.content(), first.style().size()).rise();
+            if (Math.abs(first.y() - scene.anchors().get(0).top() - rise - 6) > 1e-6
+                    || Math.abs(last.y() - scene.anchors().get(3).top() - 7.2) > 1e-6)
+                throw new AssertionError("Native sticking automatic clearance or authored baseline");
+        }
+    }
+
+    private static void nativeHarpTypography() throws Exception {
+        for (int dependent : new int[] {0, 1}) {
+            String xml = """
+                    <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                    <harpPedalDiagramFontSize>20</harpPedalDiagramFontSize>
+                    <harpPedalTextDiagramFontSize>16</harpPedalTextDiagramFontSize>
+                    <harpPedalDiagramFontSpatiumDependent>%1$d</harpPedalDiagramFontSpatiumDependent>
+                    <harpPedalTextDiagramFontSpatiumDependent>%1$d</harpPedalTextDiagramFontSpatiumDependent>
+                    <harpPedalDiagramColor r="255" g="0" b="0" a="255"/>
+                    <harpPedalTextDiagramColor r="0" g="0" b="255" a="255"/>
+                    </Style><Staff><Measure><voice>
+                    <HarpPedalDiagram><sizeIsSpatiumDependent>%2$d</sizeIsSpatiumDependent><pedalState>
+                    <string name="0">0</string><string name="1">1</string><string name="2">2</string>
+                    <string name="3">0</string><string name="4">1</string><string name="5">2</string>
+                    <string name="6">0</string></pedalState></HarpPedalDiagram>
+                    <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                    <HarpPedalDiagram><isDiagram>0</isDiagram><sizeIsSpatiumDependent>%2$d</sizeIsSpatiumDependent>
+                    <text>E<sym>csymAccidentalFlat</sym> F<sym>csymAccidentalNatural</sym> G<sym>csymAccidentalSharp</sym></text>
+                    </HarpPedalDiagram>
+                    <Chord><durationType>quarter</durationType><Note><pitch>69</pitch></Note></Chord>
+                    </voice></Measure></Staff></Score></museScore>
+                    """.formatted(dependent, 1 - dependent);
+            var cues = TestScores.nativeScore(xml).staves().get(0).get(0).directions();
+            if (cues.size() != 2 || cues.get(0).below() || !cues.get(1).below()
+                    || cues.get(0).style().argb() != 0xffff0000 || cues.get(1).style().argb() != 0xff0000ff
+                    || cues.get(0).style().size() != 1.8 || cues.get(1).style().size() != 3.2
+                    || !cues.get(1).value().equals("E\ued60 F\ued61 G\ued62"))
+                throw new AssertionError("Native harp typography " + cues);
+            for (double[] size : new double[][] {{1, 1.25}, {1, 2.5}, {.7, 1.75}}) {
+                double ratio = dependent != 0 ? 1 : TextMetrics.nativePhysicalScale(size[1], size[0]);
+                var diagram = NativeTextSizing.atStaff(cues.get(0), size[0], size[1]);
+                var text = NativeTextSizing.atStaff(cues.get(1), size[0], size[1]);
+                if (Math.abs(MarkAppearance.symbolScale(diagram) - ratio) > 1e-9
+                        || Math.abs(text.style().size() - 3.2 * ratio) > 1e-9
+                        || Math.abs(text.content().musicScale() - .8 * ratio) > 1e-9)
+                    throw new AssertionError("Native harp size scopes");
+                double[] widths = {.487, .417, .587};
+                for (int i = 0; i < 3; i++) {
+                    var glyph = text.content().inline(0xed60 + i);
+                    if (Math.abs(glyph.width() - widths[i] * ratio) > .005 * ratio)
+                        throw new AssertionError("Native harp accidental ink");
+                }
+            }
+        }
     }
 
     private static void writtenPedals() throws Exception {

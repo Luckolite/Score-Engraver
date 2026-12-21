@@ -124,6 +124,14 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         return new LabelPlacement(null, y, x, 0, null, Vertical.BASELINE, below, automatic, minimum);
     }
 
+    static LabelPlacement nativeSticking(Element item, Element style, boolean below) {
+        var p = nativeText(item, style, "sticking", below);
+        boolean positioned = has(item, "offset") || style != null && has(style, below ? "stickingPosBelow" : "stickingPosAbove");
+        double baseline = positioned ? p.staffY() : below ? 2 : -1;
+        return new LabelPlacement(null, baseline, p.x(), 0, Scene.Align.CENTER, Vertical.BASELINE,
+                below, p.automatic(), p.minimumDistance());
+    }
+
     static LabelPlacement nativeText(Element item, Element style, String prefix, boolean below) {
         Element offset = children(item, "offset").stream().findFirst().orElse(null);
         if (offset == null && style != null)
@@ -136,6 +144,7 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
                 : decimal(style, prefix + "MinDistance", .5)));
         var position = nativeItem(item, style == null ? "" : text(style, prefix + "Align"));
         Scene.Align align = position.align();
+        if (align == null && prefix.equals("sticking")) align = Scene.Align.CENTER;
         if (align == Scene.Align.LEFT && !has(item, "align")) align = null;
         return new LabelPlacement(null, y, x, 0, align, position.vertical(), below,
                 number(item, "autoplace", 1) != 0, minimum);

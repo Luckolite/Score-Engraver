@@ -49,8 +49,10 @@ final class Formats {
         var title = labels.get(Credits.Role.TITLE);
         var subtitle = labels.get(Credits.Role.SUBTITLE);
         var composer = labels.get(Credits.Role.COMPOSER);
-        require(title.x() == 41 && Math.abs(title.y() - .91 * title.size() - 9) < 1e-6);
-        require(subtitle.y() - .91 * subtitle.size() >= 9 + title.size());
+        var titleBounds = TextMetrics.inkBounds(title.content(), title.size());
+        var subtitleBounds = TextMetrics.inkBounds(subtitle.content(), subtitle.size());
+        require(title.x() == 41 && Math.abs(title.y() - titleBounds.rise() - 9) < 1e-6);
+        require(subtitle.y() - subtitleBounds.rise() >= title.y() + titleBounds.drop());
         require(composer.align() == Scene.Align.RIGHT && composer.x() == 96);
         require(Math.abs(composer.y() - 20) < 1e-6 && page.anchors().get(0).top() > composer.y());
     }
@@ -89,7 +91,7 @@ final class Formats {
 
         String words = "<credit><credit-type>title</credit-type>"
                 + "<credit-words font-size='20' font-weight='bold'>Over</credit-words>"
-                + "<credit-words font-size='20'>ture </credit-words>"
+                + "<credit-words font-size='20' font-weight='normal'>ture </credit-words>"
                 + "<credit-words font-size='12' font-style='italic'>for winds</credit-words></credit>";
         Files.writeString(file, XML.replace("<part>", words + "<part>"));
         var mixed = ScoreFiles.read(file).credits().get(0);
@@ -681,6 +683,8 @@ final class Formats {
     }
 
     static void run() throws Exception {
+        PositionedCreditTest.run();
+        CreditWordsTest.run();
         Path file = Files.createTempFile("engraver-", ".score");
         try {
             timewise(file);

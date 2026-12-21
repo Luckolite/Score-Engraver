@@ -204,7 +204,7 @@ final class LyricLayout {
             stop = Double.POSITIVE_INFINITY;
             if (item.printed) {
                 ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), center, y, lyric.size(), Align.CENTER,
-                        lyric.position().renderEnclosure(), Lyric.frameStroke(lyric.content(), lyric.position().enclosure())));
+                        lyric.renderEnclosure(), Lyric.frameStroke(lyric.content(), lyric.position().enclosure())));
                 placements.add(lyric.position());
             }
             double from = center + half;

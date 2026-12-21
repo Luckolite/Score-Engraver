@@ -174,19 +174,6 @@ public final class Credits {
         return lines();
     }
 
-    static StyledText words(List<Element> runs, double points) {
-        var text = new StyledText.Builder();
-        for (Element run : runs) {
-            var style = new TextStyle("bold".equals(run.getAttribute("font-weight")),
-                    "italic".equals(run.getAttribute("font-style")),
-                    TextMetrics.points(run.getAttribute("font-size"), points))
-                    .withFamilies(TextFonts.parse(run.getAttribute("font-family")))
-                    .withDecoration(TextDecoration.musicXml(run)).withColor(NoteColors.color(run, NoteColors.BLACK));
-            text.append(run.getTextContent(), style);
-        }
-        return text.build(new TextStyle(false, false, points));
-    }
-
     static List<Entry> musicXml(Element root) {
         return musicXml(root, Paper.musicXml(root));
     }
@@ -205,9 +192,9 @@ public final class Credits {
             if (runs.isEmpty()) continue;
             Role role = role(text(credit, "credit-type"));
             if (role == null) continue;
-            double size = TextMetrics.points(runs.get(0).getAttribute("font-size"), points(role));
-            printed.add(role, words(runs, size), size,
-                    role == Role.RIGHTS ? null : Position.read(runs.get(0), paper));
+            for (var block : CreditWords.read(runs, points(role)))
+                printed.add(role, block.content(), block.points(),
+                        role == Role.RIGHTS ? null : Position.read(block.anchor(), paper));
         }
         var fallback = new Credits();
         for (Element work : children(root, "work")) fallback.add("title", text(work, "work-title"));

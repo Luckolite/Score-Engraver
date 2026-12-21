@@ -32,7 +32,7 @@ final class Heading {
     // Resolve page anchors before pagination. A wrapped or overlapping line
     // displaces only the following text in its horizontal range.
     private double positioned(List<Ink> ink, double edge, double reserved, double byline, List<Row> rows) {
-        record Box(double left, double right, double bottom) {}
+        record Box(double left, double right, double top, double bottom) {}
         var boxes = new ArrayList<Box>();
         int start = ink.size();
         double depth = 0, natural = 0;
@@ -57,14 +57,29 @@ final class Heading {
             double x = Math.max(left, Math.min(right - width, anchor - fraction * width));
             double y = natural;
             natural += row.size * 1.23;
+            boolean positioned = false;
             if (pos != null && pos.y() != null) {
                 double requested = pos.y() - top - pos.baselineFraction() * row.size;
-                if (requested + row.size < capacity / 2) y = Math.max(0, requested);
+                if (requested + row.size < capacity / 2) {
+                    y = Math.max(0, requested);
+                    positioned = true;
+                }
             }
             for (var prior : boxes)
-                if (prior.left < x + width && x < prior.right) y = Math.max(y, prior.bottom);
-            boxes.add(new Box(x, x + width, y + row.size * 1.06));
-            ink.add(new Caption(row.role, row.text, x + fraction * width, y + row.size * .91, row.size, align));
+                if (prior.left < x + width && x < prior.right && y < prior.bottom
+                        && prior.top < y + row.size * 1.06) y = prior.bottom;
+            boxes.add(new Box(x, x + width, y, y + row.size * 1.06));
+            boxes.sort(java.util.Comparator.comparingDouble(Box::top));
+            double baseline = y + row.size * .91;
+            if (positioned && pos.baselineFraction() != .91) {
+                var bounds = TextMetrics.inkBounds(row.text, row.size);
+                double verticalAnchor = y + pos.baselineFraction() * row.size;
+                double ascent = bounds.rise(), descent = bounds.drop();
+                if (pos.baselineFraction() == 0) baseline = verticalAnchor + ascent;
+                else if (pos.baselineFraction() == 1) baseline = verticalAnchor - descent;
+                else baseline = verticalAnchor + (ascent - descent) / 2;
+            }
+            ink.add(new Caption(row.role, row.text, x + fraction * width, baseline, row.size, align));
             depth = Math.max(depth, y + row.size * 1.23);
         }
         // Absorb small offsets in the normal gap before moving the music.

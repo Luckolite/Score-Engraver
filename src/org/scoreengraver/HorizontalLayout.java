@@ -24,6 +24,7 @@ final class HorizontalLayout {
     private final double spacingExponent;
     private final HorizontalStyle style;
     private final BitSet chordBars = new BitSet();
+    private final BitSet fullRestBars = new BitSet();
 
     HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets) {
         this.score = score;
@@ -368,6 +369,17 @@ final class HorizontalLayout {
         return display != SystemLayout.StaffDisplay.HIDE;
     }
 
+    private static boolean isFullMeasureRest(List<List<Chord>> chords, Time duration) {
+        boolean found = false;
+        for (var staff : chords) for (Chord chord : staff) {
+            Event event = chord.event();
+            if (event.step() != null || !event.onset().equals(Time.ZERO) || event.headValue() != 1
+                    || !event.duration().equals(duration)) return false;
+            found = true;
+        }
+        return found;
+    }
+
     private static boolean reservesNote(Bar measure, Chord chord) {
         if (chord.event().reservesSpacing()) return true;
         for (var head : chord.heads())
@@ -406,7 +418,7 @@ final class HorizontalLayout {
         });
         Map<Column, Double> pauses = null;
         var prefix = Signatures.Boundary.at(score, bar, false);
-        double stretch = 1, minimumWidth = style.minimumMeasureWidth(), minimumScale = 0;
+        double stretch = 1, minimumWidth = style.minimumMeasureWidth(), minimumScale = 0, restScale = 0;
         Break before = Break.AUTO;
         Time duration = score.forwardExtent(bar);
         Time timedDuration = StaffSections.authored(score) && !score.systemLayout().timedStaffDisplay().isEmpty()
@@ -505,6 +517,7 @@ final class HorizontalLayout {
                 }
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
+                if (chord.event().step() == null) restScale = Math.max(restScale, staffScale);
                 boolean bridgeFlag = !bridgeFlags.isEmpty() && chord.event().style().bridge() != null
                         && bridgeFlags.contains(CrossBeamVisibility.Attack.of(chord.event()));
                 if (!measure.tab() && !chord.event().grace() && chord.direction() > 0
@@ -725,6 +738,18 @@ final class HorizontalLayout {
         int count = rests.count(bar);
         if (count > 0) {
             width = new Space(rests.minWidth(bar), 4 + Math.min(8, Math.sqrt(count) * 3), 3);
+            spacingCredit = 0;
+        } else if (silent && restScale > 0 && isFullMeasureRest(plans, duration)) {
+            // A centered measure rest has no internal attack column to reserve.
+            // Its natural span follows the same duration spring as other
+            // attacks, with only the opening clearance and ordinary bar rule.
+            fullRestBars.set(bar);
+            double opening = style.barNoteDistance() * (1 + restScale) / 2 + score.form().strokes().light();
+            double natural = Math.max(minimumWidth, opening + pulse(duration.quarters()) * stretch * RAGGED_SCALE);
+            double floor = Math.min(natural, Math.max(minimumWidth, width.fixed + width.reserve));
+            double restReserve = Math.min(width.reserve, floor);
+            double restFixed = floor - restReserve;
+            width = new Space(restFixed, (natural - restFixed) / RAGGED_SCALE, restReserve);
             spacingCredit = 0;
         }
         // Short bars must still hold their repeat symbol or closing instruction.
@@ -1129,7 +1154,7 @@ final class HorizontalLayout {
                 } else if (underlay == null) leading += next.width.at(MIN_WRITTEN_SCALE);
                 else underlay.advance(next.width.at(MIN_WRITTEN_SCALE));
                 if (rests.count(i) == 0) paddedBars++;
-                isolated &= next.spacingOffsets.size() == 1 && rests.count(i) == 0;
+                isolated &= next.spacingOffsets.size() == 1 && rests.count(i) == 0 && !fullRestBars.get(i);
                 if (fixed >= capacity) break;
                 int end = i + 1;
                 if (rests.interior(end)) continue;

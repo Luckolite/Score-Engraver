@@ -123,7 +123,7 @@ final class Directions {
         if (position.equals(LabelPlacement.AUTO)) return;
         for (int i = start; i < result.size(); i++) {
             Direction d = result.get(i);
-            if (d.modulation() == null && (d.mark() == WORDS || d.mark() == PLAY_TECHNIQUE || d.mark() == EXPRESSION
+            if (d.modulation() == null && (d.mark() == WORDS || d.mark() == STICKING || d.mark() == PLAY_TECHNIQUE || d.mark() == EXPRESSION
                     || d.mark() == TEMPO || d.mark() == REHEARSAL || d.mark() == SYSTEM_TEXT || d.mark() == DYNAMIC
                     || d.mark() == INSTRUMENT_CHANGE))
                 result.set(i, d.positioned(position));
@@ -355,23 +355,26 @@ final class Directions {
                 return;
             }
             case "Symbol" -> NativeSymbol.read(item, time, result);
-            case "HarpPedalDiagram" -> InstrumentDirection.nativeItem(item, time, result, placement);
-            case "Expression", "StaffText", "PlayTechAnnotation", "SystemText" -> {
+            case "HarpPedalDiagram" -> InstrumentDirection.nativeHarp(item, time, result, placement, defaults.style());
+            case "Expression", "StaffText", "Sticking", "PlayTechAnnotation", "SystemText" -> {
                 var root = item.getOwnerDocument().getDocumentElement();
                 boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
                 if (!modern && InstrumentDirection.nativeItem(item, time, result, placement)) return;
-                Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
+                Mark mark = item.getTagName().equals("Sticking") ? STICKING
+                        : item.getTagName().equals("Expression") ? EXPRESSION
                         : item.getTagName().equals("PlayTechAnnotation") ? PLAY_TECHNIQUE
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
                 String prefix = nativeTextPrefix(item, mark);
+                if (mark == STICKING && placement.isBlank() && defaults.style != null)
+                    placement = number(defaults.style, "stickingPlacement", 1) == 0 ? "above" : "below";
                 TextStyle base = nativeStaffTextStyle(item, defaults.style, mark, prefix);
                 StyledText words = NativeText.readAnnotation(item, base, modern);
-                if (mark != PLAY_TECHNIQUE) {
+                if (mark != PLAY_TECHNIQUE && mark != STICKING) {
                     if (Navigation.hasSign(words.value()) && !(modern && NativeTextSymbol.singleCode(words) >= 0)) mark = SIGN;
                     else if (Navigation.instruction(time, words.value())) mark = JUMP;
                 }
-                if (mark == WORDS || mark == SYSTEM_TEXT || mark == EXPRESSION || mark == PLAY_TECHNIQUE) {
+                if (mark == WORDS || mark == STICKING || mark == SYSTEM_TEXT || mark == EXPRESSION || mark == PLAY_TECHNIQUE) {
                     var scope = mark == SYSTEM_TEXT ? StyledText.NativeScale.Scope.SCORE : StyledText.NativeScale.Scope.STAFF;
                     var inherited = NativeTextSizing.scope(defaults.style, prefix, scope);
                     words = words.nativeScope(NativeTextSizing.localScope(item, inherited, scope));
@@ -381,6 +384,10 @@ final class Directions {
                     }
                 }
                 addWords(result, time, mark, words, placement, base);
+                if (mark == STICKING && result.size() > start) {
+                    placeLabels(result, start, LabelPlacement.nativeSticking(item, defaults.style, below(mark, placement)));
+                    return;
+                }
                 if (modern && result.size() > start && (mark == WORDS || mark == PLAY_TECHNIQUE || mark == SYSTEM_TEXT
                         || mark == EXPRESSION && words.hasNativeMusic())) {
                     placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, prefix, below(mark, placement)));
@@ -456,6 +463,7 @@ final class Directions {
     private static String nativeTextPrefix(Element item, Mark mark) {
         String style = text(item, "style");
         if (style.matches("user_(?:[1-9]|1[0-2])")) return "user" + style.substring(5);
+        if (style.equals("sticking") || mark == STICKING) return "sticking";
         return switch (mark) {
             case SYSTEM_TEXT -> "systemText";
             case EXPRESSION -> "expression";
@@ -470,8 +478,7 @@ final class Directions {
             base = base.withSize(2);
         if (styles != null) {
             base = NativeText.font(styles, prefix + "Font", base, false);
-            if (prefix.startsWith("user"))
-                base = base.withEnclosure(Enclosure.nativeFrame(styles, prefix + "Frame", base.enclosure()));
+            base = base.withEnclosure(Enclosure.nativeFrame(styles, prefix + "Frame", base.enclosure()));
         }
         base = NativeText.font(item, "", base, false);
         return Enclosure.nativeItem(item, base);
@@ -653,7 +660,7 @@ final class Directions {
         return switch (placement) {
             case "above", "up" -> false;
             case "below", "down" -> true;
-            default -> mark == DYNAMIC || mark == CRESCENDO || mark == DIMINUENDO;
+            default -> mark == DYNAMIC || mark == CRESCENDO || mark == DIMINUENDO || mark == STICKING;
         };
     }
 }

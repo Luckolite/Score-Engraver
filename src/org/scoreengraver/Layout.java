@@ -243,6 +243,14 @@ public final class Layout {
                         case REHEARSAL -> Expressions.REHEARSAL_NOTE_OFFSET;
                         default -> .5;
                     });
+            } else if (d.mark() == Mark.STICKING && d.eventIndex() < 0) {
+                for (Anchor anchor : notes) {
+                    Event event = bar.events().get(anchor.index());
+                    if (event.visible() && !event.grace() && event.onset().equals(d.time())) {
+                        at = anchor.headX();
+                        break;
+                    }
+                }
             } else if (d.mark() == Mark.FERMATA && d.eventIndex() < 0) {
                 // Native fermatas precede the event at the cursor. A full rest
                 // has a printed centre independent of its playback column.

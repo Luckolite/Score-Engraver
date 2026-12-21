@@ -92,6 +92,8 @@ final class Fingering {
         Scope scope = guitar ? Scope.STAFF : NativeTextSizing.scope(defaults, prefix, Scope.STAFF);
         if (!stringNumber && !guitar) scope = NativeTextSizing.localScope(item, scope, Scope.STAFF);
         var base = stringNumber ? STRING : TextStyle.standard(Mark.FINGERING);
+        if (stringNumber && !item.getOwnerDocument().getDocumentElement().getAttribute("version").isBlank())
+            base = base.withEnclosure(base.enclosure().withPadding(.2).withNativeGeometry());
         var inherited = base;
         boolean authored = scope != Scope.STAFF;
         if (defaults != null && !guitar) {

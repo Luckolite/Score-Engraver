@@ -553,14 +553,14 @@ final class Expressions {
                             : d.mark() == REHEARSAL ? TextFrame.rehearsal(d.content(), d.style())
                             : TextFrame.measure(d.content(), d.style());
                     List<StyledText> lines = framed ? frame.lines() : switch (d.mark()) {
-                        case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
+                        case WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
                         default -> List.of(d.content());
                     };
                     double size = d.content().height(d.style().size());
                     double width = framed ? frame.width() : width(d, lines);
                     double beat = d.mark() == REHEARSAL ? item.x - REHEARSAL_NOTE_OFFSET : item.x;
                     Align fallback = switch (d.mark()) {
-                        case REHEARSAL -> Align.CENTER;
+                        case REHEARSAL, STICKING -> Align.CENTER;
                         case HARMONY -> switch (d.harmonyAlign()) {
                             case LEFT -> Align.LEFT;
                             case CENTER -> Align.CENTER;
@@ -597,7 +597,7 @@ final class Expressions {
                                 textRight - width));
                     boolean cue = !framed && (isStaffWords(d.mark()) || d.mark() == EXPRESSION);
                     boolean nativeInstrument = d.mark() == INSTRUMENT_CHANGE && d.placement().minimumDistance() != null;
-                    boolean opticalLabel = nativeInstrument || nativeRehearsal;
+                    boolean opticalLabel = nativeInstrument || nativeRehearsal || d.mark() == STICKING;
                     double edge = opticalLabel ? localEdge(ranges, x, x + width, d.below(), top, height, cueRows, true)
                             : d.mark() == HARMONY ? localEdge(ranges, x, x + width, d.below(), top, height)
                             : edge(ranges, x, x + width, d.below(), top, height, cue ? cueRows : null);
@@ -614,6 +614,8 @@ final class Expressions {
                         double margin = d.style().enclosure().visible() ? d.style().enclosure().stroke() / 2 : 0;
                         double gap = margin + (opticalLabel ? d.placement().minimumDistance(.5) : .35);
                         double start = d.below() ? edge + gap : edge - gap - frame.height();
+                        if (d.mark() == STICKING && d.placement().automatic())
+                            start = d.below() ? Math.max(start, top + height + 2) : Math.min(start, top - 1 - frame.height());
                         start = d.placement().baseline(start + frame.ascent(), top, height, d.below(),
                                 frame.ascent(), frame.height() - frame.ascent()) - frame.ascent();
                         double baseline = start + frame.ascent();
@@ -649,7 +651,7 @@ final class Expressions {
                     double rise = padding + Math.max(ascent, beatHeight);
                     double drop = padding + span + Math.max(.65, Math.max(depth, .25 * size));
                     boolean nativeTempo = d.mark() == TEMPO && d.placement().minimumDistance() != null;
-                    boolean opticalText = (isStaffWords(d.mark()) || d.mark() == SYSTEM_TEXT || d.mark() == TEMPO || nativeMusic)
+                    boolean opticalText = (isStaffWords(d.mark()) || d.mark() == STICKING || d.mark() == SYSTEM_TEXT || d.mark() == TEMPO || nativeMusic)
                             && d.placement().minimumDistance() != null;
                     if (nativeTempo && d.placement().automatic()) {
                         // Retain the established system clearance for tempo instructions independently of their
@@ -708,6 +710,8 @@ final class Expressions {
                     if (opticalText) {
                         double gap = d.placement().minimumDistance(.5);
                         y = d.below() ? edge + rise + gap : edge - drop - gap;
+                        if (d.mark() == STICKING && d.placement().automatic())
+                            y = d.below() ? Math.max(y, top + height + 2 + rise) : Math.min(y, top - 1 - drop);
                         if (!d.below() && d.placement().vertical() == LabelPlacement.Vertical.BASELINE)
                             y = d.placement().baseline(y + span, top, height, false, rise, drop) - span;
                         else y = d.placement().baseline(y, top, height, d.below(), rise, drop);
@@ -817,7 +821,7 @@ final class Expressions {
         if (!line.runs().isEmpty()) {
             java.util.function.ToDoubleFunction<String> metrics = switch (d.mark()) {
                 case TEMPO -> d.placement().minimumDistance() == null ? TextMetrics::ems : TextMetrics::instrumentEms;
-                case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
+                case WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
                 default -> TextMetrics::ems;
             };
             double width = line.width(textSize(d), metrics);
@@ -829,7 +833,7 @@ final class Expressions {
         return switch (d.mark()) {
             case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style(), d.harmonyStructure());
             case TEMPO -> 1.1 * length;
-            case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
+            case WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
                     line.width(textSize(d), TextMetrics::instrumentEms)
                             + (line.hasNativeMusic() ? 0 : InstrumentDirection.extraWidth(line.value(), textSize(d)));
             default -> .86 * length;

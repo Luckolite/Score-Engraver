@@ -157,15 +157,15 @@ public final class PageText {
             if (!initialBlank && !running && page == 1 && Credits.role(type) != null) continue;
             var runs = children(c, "credit-words");
             if (runs.isEmpty()) continue;
-            Element first = runs.get(0);
-            boolean bottom = type.equals("footer") || type.equals("rights") || type.equals("copyright")
-                    || !type.equals("header") && first.getAttribute("valign").equals("bottom");
-            Align align = Credits.alignment(first, type.equals("page number")
-                    ? (page % 2 == 0 ? Align.LEFT : Align.RIGHT) : Align.CENTER);
-            double points = TextMetrics.points(first.getAttribute("font-size"), 9);
-            pages.computeIfAbsent(page, k -> new ArrayList<>()).add(
-                    new Field(bottom, align, Credits.words(runs, points), points,
-                            type.equals("page number"), LabelPlacement.musicXml(first)));
+            for (var block : CreditWords.read(runs, 9)) {
+                Element first = block.anchor();
+                boolean bottom = type.equals("footer") || type.equals("rights") || type.equals("copyright")
+                        || !type.equals("header") && first.getAttribute("valign").equals("bottom");
+                Align align = Credits.alignment(first, type.equals("page number")
+                        ? (page % 2 == 0 ? Align.LEFT : Align.RIGHT) : Align.CENTER);
+                pages.computeIfAbsent(page, k -> new ArrayList<>()).add(new Field(bottom, align, block.content(), block.points(),
+                        type.equals("page number"), LabelPlacement.musicXml(first)));
+            }
         }
         pages.replaceAll((page, fields) -> List.copyOf(fields));
         images.replaceAll((page, list) -> List.copyOf(list));

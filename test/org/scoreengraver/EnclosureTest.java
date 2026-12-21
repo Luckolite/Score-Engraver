@@ -55,11 +55,45 @@ final class EnclosureTest {
         var nativeMarks = labels(ScoreFiles.read(file)).stream().filter(l -> l.mark() == REHEARSAL).toList();
         require(nativeMarks.size() == 3);
         require(nativeMarks.get(0).style().size() == 3);
-        require(nativeMarks.get(0).style().enclosure().equals(new Enclosure(CIRCLE, .8, .16, 0)));
+        require(nativeMarks.get(0).style().enclosure().equals(new Enclosure(CIRCLE, .8, .16, 0).withNativeGeometry()));
         require(!nativeMarks.get(1).style().enclosure().visible());
         Label last = nativeMarks.get(2);
-        require(last.style().enclosure().equals(new Enclosure(RECTANGLE, .8, .2, 20)));
+        require(last.style().enclosure().equals(new Enclosure(RECTANGLE, .8, .2, .4).withNativeGeometry()));
         require(TextFrame.measure(last.content(), last.style()).lines().size() == 2);
+
+        var radius = new Enclosure(RECTANGLE, .5, .2, .5).withNativeGeometry();
+        var roundedStyle = Score.TextStyle.standard(REHEARSAL).withEnclosure(radius);
+        var rounded = new Label(REHEARSAL, "A", 10, 20, roundedStyle);
+        String svg = Svg.render(new Scene(105, 140, List.of(rounded), List.of()), new byte[0]);
+        require(svg.contains("d='M10.5 "));
+        var enlarged = radius.scaleRadius(2);
+        require(enlarged.roundness() == 1 && enlarged.padding() == .5 && enlarged.stroke() == .2);
+
+        String hidden = """
+                <museScore version="4.70"><Score><Style>
+                  <staffTextFrameType>0</staffTextFrameType><staffTextFramePadding>.6</staffTextFramePadding>
+                  <staffTextFrameWidth>.25</staffTextFrameWidth><staffTextFrameFgColor r="40" g="90" b="180" a="255"/>
+                  <staffTextFrameBgColor r="250" g="200" b="45" a="128"/>
+                  <chordSymbolAFrameType>0</chordSymbolAFrameType><chordSymbolAFramePadding>.6</chordSymbolAFramePadding>
+                  <chordSymbolAFrameWidth>.25</chordSymbolAFrameWidth>
+                </Style><Staff><Measure><voice>
+                  <StaffText><frameType>1</frameType><text>Allegro</text></StaffText>
+                  <Harmony><frameType>1</frameType><root>14</root><name>7</name></Harmony>
+                  <Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var directions = TestScores.nativeScore(hidden).staves().get(0).get(0).directions();
+        for (var direction : directions) {
+            var frame = direction.style().enclosure();
+            require(frame.visible() && frame.padding() == .6 && frame.stroke() == .25);
+            if (direction.mark() == Score.Mark.WORDS) require(frame.foreground() == 0xff285ab4 && frame.background() == 0x80fac82d);
+        }
+        var defaults = TestScores.nativeScore(hidden.replaceAll("(?s)<Style>.*?</Style>", "<Style/>"))
+                .staves().get(0).get(0).directions();
+        for (var direction : defaults) {
+            var frame = direction.style().enclosure();
+            require(frame.visible() && frame.padding() == .2 && frame.stroke() == .1);
+        }
     }
 
     private static void require(boolean condition) {

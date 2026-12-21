@@ -35,7 +35,7 @@ final class UserTextStyleTest {
             var scope = flag == 0 ? Scope.PHYSICAL : dependent;
             if (direction.mark() != mark || !style.bold() || style.italic() || style.argb() != 0xffff0000
                     || Math.abs(style.size() - 3.2) > 1e-9 || direction.content().nativeScale().scope() != scope
-                    || !style.enclosure().equals(new Enclosure(Enclosure.Shape.RECTANGLE, .4, .2, 0)))
+                    || !style.enclosure().equals(new Enclosure(Enclosure.Shape.RECTANGLE, .4, .2, 0).withNativeGeometry()))
                 throw new AssertionError("Named native text style " + tag + " #" + id + ": " + direction);
             var resolved = NativeTextSizing.atStaff(direction, .7, 1.25);
             double factor = direction.content().nativeScale().ratio(.7, 1.25);

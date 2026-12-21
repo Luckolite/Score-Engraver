@@ -14,6 +14,7 @@ final class SystemSpacingTest {
         automaticSystems();
         finalSystemSpacing();
         writtenSpacing();
+        FullRestSpacingTest.run();
         nativeSpacingControls();
         legacyVerticalSpacing();
         writtenEnsembleSpacing();

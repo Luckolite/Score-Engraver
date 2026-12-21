@@ -164,7 +164,11 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
 
     double halfWidth() {
         if (!position.enclosure.visible()) return halfWidth(content);
-        return (frame(content, size(), position.renderEnclosure()).width() + frameStroke(content, position.enclosure)) / 2;
+        return (frame(content, size(), renderEnclosure()).width() + frameStroke(content, position.enclosure)) / 2;
+    }
+
+    Enclosure renderEnclosure() {
+        return position.renderEnclosure().scaleRadius(content.nativeScale().glyphFactor());
     }
 
     static double frameStroke(StyledText text, Enclosure frame) {
@@ -172,11 +176,10 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     }
 
     static TextFrame frame(StyledText text, double size, Enclosure enclosure) {
-        var bounds = TextMetrics.inkBounds(text, size);
-        double width = text.width(size, TextMetrics::lyricEms);
-        double rise = bounds.rise(), drop = bounds.drop();
-        var geometry = enclosure.withPadding(enclosure.padding() + enclosure.stroke() / 2);
-        return TextFrame.fit(geometry, width, rise + drop, (rise - drop) / 2, 0, List.of(text));
+        var metrics = NativeFrameMetrics.measure(text, size);
+        double rise = metrics.rise(), drop = metrics.drop();
+        var geometry = enclosure.withNativeGeometry().withPadding(enclosure.padding() + enclosure.stroke() / 2);
+        return TextFrame.fit(geometry, metrics.width(), rise + drop, (rise - drop) / 2, 0, List.of(text));
     }
     static double halfWidth(StyledText text) {
         return text.width(SIZE * text.nativeScale().glyphFactor(), TextMetrics::lyricEms) / 2;

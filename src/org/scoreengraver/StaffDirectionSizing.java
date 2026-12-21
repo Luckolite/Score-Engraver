@@ -28,7 +28,7 @@ final class StaffDirectionSizing {
     private static TextStyle textStyle(TextStyle style, double factor) {
         var scaled = style.withSize(style.size() * factor);
         var enclosure = style.enclosure();
-        if (enclosure.visible()) scaled = scaled.withEnclosure(enclosure.withPadding(enclosure.padding() * factor).withStroke(enclosure.stroke() * factor));
+        if (enclosure.visible()) scaled = scaled.withEnclosure(enclosure.withPadding(enclosure.padding() * factor).withStroke(enclosure.stroke() * factor).scaleRadius(factor));
         return scaled;
     }
 

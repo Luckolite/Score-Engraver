@@ -16,7 +16,8 @@ final class HarmonySizing {
             return local == frame ? direction : direction.withHarmonyAppearance(direction.style(), structure, local);
         }
         double factor = TextMetrics.nativePhysicalScale(spaceMm, staffScale);
-        var style = direction.style().withSize(direction.style().size() * factor);
+        var style = direction.style().withSize(direction.style().size() * factor)
+                .withEnclosure(direction.style().enclosure().scaleRadius(factor));
         return direction.withHarmonyAppearance(style, structure.scaleText(factor), local);
     }
 }

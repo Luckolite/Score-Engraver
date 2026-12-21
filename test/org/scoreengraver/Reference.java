@@ -38,6 +38,7 @@ public final class Reference {
             case DYNAMIC -> "Dynamic";
             case EXPRESSION -> "Expression";
             case WORDS -> "StaffText";
+            case STICKING -> "Sticking";
             case PLAY_TECHNIQUE -> "PlayTechAnnotation";
             case STRING_TUNINGS -> "StringTunings";
             case EXTENSION -> "TextLineSegment";
@@ -352,7 +353,7 @@ public final class Reference {
         String[] symbols = tagged ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "Parenthesis", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "PlayTechAnnotation", "StringTunings", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "TremoloBar", "Ambitus", "Arpeggio", "MMRest", "Image"};
+                "StaffText", "Sticking", "PlayTechAnnotation", "StringTunings", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "TremoloBar", "Ambitus", "Arpeggio", "MMRest", "Image"};
         if (nativeInput && !tagged) {
             String[] nativeSymbols = {"TrillSegment", "VibratoSegment", "LetRingSegment", "PalmMuteSegment",
                     "RasgueadoSegment", "HarmonicMarkSegment", "GradualTempoChangeSegment", "Symbol"};

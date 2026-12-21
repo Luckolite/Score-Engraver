@@ -232,29 +232,56 @@ final class InstrumentDirection {
         return result.toString();
     }
 
-    static boolean nativeItem(Element item, Time time, List<Direction> out, String placement) {
-        String symbol;
-        if (item.getTagName().equals("HarpPedalDiagram")) {
-            if (number(item, "isDiagram", 1) == 0) {
-                // A written change lists only moved pedals. pedalState still holds all seven.
-                var style = TextStyle.standard(Mark.WORDS).withSize(1.5);
-                var words = NativeText.read(item, style);
-                if (words.value().isEmpty()) return false;
-                if (words.runs().isEmpty()) words = new StyledText(words.value().replace(" \n", "\n"));
-                boolean below = placement.isBlank() || placement.equals("below") || placement.equals("down");
-                out.add(new Direction(time, Mark.WORDS, words, below, style, -1, null));
-                return true;
-            }
-            symbol = pedals(item, true);
-        } else {
-            List<Element> fields = children(item, "text");
-            if (fields.size() != 1) return false;
-            var field = fields.get(0);
-            symbol = text(field, "sym");
-            if (find(symbol) == null || !field.getTextContent().strip().equals(symbol)) return false;
+    static void nativeHarp(Element item, Time time, List<Direction> out, String placement, Element defaults) {
+        boolean diagram = number(item, "isDiagram", 1) != 0;
+        String prefix = diagram ? "harpPedalDiagram" : "harpPedalTextDiagram";
+        var root = item.getOwnerDocument().getDocumentElement();
+        boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
+        var scope = NativeTextSizing.scope(defaults, prefix, StyledText.NativeScale.Scope.STAFF);
+        boolean below = (placement.isBlank() && !diagram) || placement.equals("below") || placement.equals("down");
+        if (diagram) {
+            String symbol = pedals(item, true);
+            if (symbol.isEmpty()) return;
+            var style = TextStyle.standard(Mark.INSTRUMENT_SYMBOL);
+            int globalColor = defaults == null ? NoteColors.BLACK
+                    : NoteColors.nativeColor(defaults, prefix + "Color", NoteColors.BLACK);
+            style = style.withColor(NoteColors.nativeColor(item, globalColor));
+            var direction = new Direction(time, Mark.INSTRUMENT_SYMBOL, new StyledText(symbol).nativeScope(scope),
+                    below, style, -1, null);
+            var position = modern ? LabelPlacement.nativeText(item, defaults, prefix, below) : LabelPlacement.nativeItem(item);
+            out.add(direction.positioned(position));
+            return;
         }
+        // A written change lists only moved pedals. pedalState still holds all seven.
+        var style = TextStyle.standard(Mark.WORDS).withSize(modern ? 1.6 : 1.5);
+        if (defaults != null) {
+            style = NativeText.font(defaults, prefix + "Font", style, false)
+                    .withEnclosure(Enclosure.nativeFrame(defaults, prefix + "Frame", style.enclosure()));
+        }
+        style = Enclosure.nativeItem(item, style);
+        var words = NativeText.readAnnotation(item, style, modern);
+        if (words.value().isEmpty()) return;
+        if (words.runs().isEmpty()) words = new StyledText(words.value().replace(" \n", "\n"));
+        if (modern) {
+            // Harp text uses 80% of the ordinary native text music-symbol dimensions,
+            // regardless of the separately authored size of its note-name letters.
+            words = words.nativeMusic(false);
+            words = new StyledText(words.value(), words.runs(), words.musicContext(), new StyledText.NativeScale(scope, .8));
+        } else words = words.nativeScope(scope);
+        var direction = new Direction(time, Mark.WORDS, words, below, style, -1, null);
+        if (modern) direction = direction.positioned(LabelPlacement.nativeText(item, defaults, prefix, below));
+        out.add(direction);
+    }
+
+    static boolean nativeItem(Element item, Time time, List<Direction> out, String placement) {
+        List<Element> fields = children(item, "text");
+        if (fields.size() != 1) return false;
+        var field = fields.get(0);
+        String symbol = text(field, "sym");
+        if (find(symbol) == null || !field.getTextContent().strip().equals(symbol)) return false;
         if (symbol.isEmpty()) return false;
-        out.add(MarkAppearance.symbolDirection(time, Mark.INSTRUMENT_SYMBOL, symbol, placement.equals("below") || placement.equals("down"), item, 1, true));
+        out.add(MarkAppearance.symbolDirection(time, Mark.INSTRUMENT_SYMBOL, symbol,
+                placement.equals("below") || placement.equals("down"), item, 1, true));
         return true;
     }
 

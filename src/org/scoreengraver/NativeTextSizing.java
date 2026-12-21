@@ -28,7 +28,8 @@ final class NativeTextSizing {
         var scope = text.nativeScale().scope();
         if (scope == Scope.STAFF) return direction;
         double factor = text.nativeScale().ratio(staffScale, spaceMm);
-        var appearance = direction.style().withSize(direction.style().size() * factor);
+        var appearance = direction.style().withSize(direction.style().size() * factor)
+                .withEnclosure(direction.style().enclosure().scaleRadius(factor));
         if (direction.mark() == Mark.REHEARSAL && staffScale != 1 && appearance.enclosure().visible()) {
             var enclosure = appearance.enclosure();
             appearance = appearance.withEnclosure(enclosure.withPadding(enclosure.padding() / staffScale)

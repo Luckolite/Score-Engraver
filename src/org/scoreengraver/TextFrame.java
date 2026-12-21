@@ -10,6 +10,14 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
     static TextFrame measure(StyledText text, TextStyle style) {
         var frame = style.enclosure();
         var lines = text.lines();
+        if (frame.nativeGeometry()) {
+            frame = frame.withPadding(frame.padding() + frame.stroke() / 2);
+            if (frame.visible() && lines.size() == 1 && NativeFrameMetrics.supports(text, style)) {
+                var metrics = NativeFrameMetrics.measure(text, style.size());
+                return fit(frame, metrics.width(), metrics.rise() + metrics.drop(),
+                        (metrics.rise() - metrics.drop()) / 2, 0, lines);
+            }
+        }
         double size = text.height(style.size()), leading = 1.25 * size;
         double span = (lines.size() - 1) * leading;
         double w = 0;
@@ -55,11 +63,14 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
     }
 
     static TextFrame fit(Enclosure frame, double w, double h, double baseline, double leading, List<StyledText> lines) {
+        boolean nativeGeometry = frame.nativeGeometry();
         var shape = frame.shape();
         double padding = frame.visible() ? frame.padding() : 0;
         double offset = 0;
         if (shape == CIRCLE) {
-            w = h = Math.hypot(w, h);
+            w = h = nativeGeometry ? Math.max(w, h) : Math.hypot(w, h);
+        } else if (shape == RECTANGLE && nativeGeometry) {
+            w = Math.max(w, h);
         } else if (shape == SQUARE) {
             w = h = Math.max(w, h);
         } else if (shape == TRIANGLE) {
@@ -138,8 +149,9 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
             }
         } else {
             boolean ellipse = shape == CIRCLE || shape == OVAL;
-            double radius = frame.roundness() * Math.min(width, height) / 200;
-            double rx = ellipse ? width / 2 : radius, ry = ellipse ? height / 2 : radius;
+            double radius = frame.nativeGeometry() ? frame.roundness() : frame.roundness() * Math.min(width, height) / 200;
+            double rx = ellipse ? width / 2 : Math.min(radius, width / 2);
+            double ry = ellipse ? height / 2 : Math.min(radius, height / 2);
             double k = .55228474983; // Quarter-circle cubic tangent length.
             double dx = (1 - k) * rx, dy = (1 - k) * ry;
             pen.move(x + rx, y);

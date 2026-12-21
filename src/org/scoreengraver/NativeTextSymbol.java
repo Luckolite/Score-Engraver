@@ -83,6 +83,9 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
             case "accidentalDoubleSharp" -> new Aspect(.450, .441, 1);
             case "accidentalDoubleFlat" -> new Aspect(.365, .415, 1.652);
             case "accidentalFlat" -> new Aspect(.364, .414, .904);
+            case "csymAccidentalFlat" -> new Aspect(.541, .565, 1.136);
+            case "csymAccidentalNatural" -> new Aspect(.711, .597, .736);
+            case "csymAccidentalSharp" -> new Aspect(.594, .585, 1.24);
             case "metNoteWhole" -> new Aspect(.314, .381, 1.836);
             case "metNoteHalfUp" -> new Aspect(.378, .378, 1.364);
             case "metNoteQuarterUp" -> new Aspect(.389, .379, 1.328);
@@ -115,6 +118,9 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
         if (mark == Mark.PLAY_TECHNIQUE || name == null) return 0;
         // Specialty glyphs use the musical text fallback's baseline, two glyph spaces higher.
         if (name.startsWith("fClef")) return -3 * scale;
+        if (name.equals("csymAccidentalFlat")) return .09;
+        if (name.equals("csymAccidentalNatural")) return .205;
+        if (name.equals("csymAccidentalSharp")) return .12;
         if (name.equals("metNoteWhole")) return -.076;
         if (name.equals("metNoteQuarterUp") || name.equals("metNoteHalfUp") || name.equals("metNote8thUp")
                 || name.equals("metNote16thUp") || name.equals("metNote32ndUp")) return -.1;
