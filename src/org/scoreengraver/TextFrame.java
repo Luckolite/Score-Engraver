@@ -42,8 +42,7 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
     private static TextFrame opticalText(StyledText text, TextStyle style, boolean instrument) {
         var enclosure = style.enclosure();
         // The requested padding measures to the inner edge of the printed border.
-        var frame = new Enclosure(enclosure.shape(), enclosure.padding() + enclosure.stroke() / 2,
-                enclosure.stroke(), enclosure.roundness());
+        var frame = enclosure.withPadding(enclosure.padding() + enclosure.stroke() / 2);
         var lines = text.lines();
         double leading = 1.25 * text.height(style.size()), rise = 0, drop = 0;
         for (int i = 0; i < lines.size(); i++) {
@@ -84,10 +83,20 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
     }
 
     void border(Drawing pen, Enclosure frame, double x, double y) {
-        if (frame.visible() && frame.stroke() > 0) {
+        if (!frame.visible()) return;
+        if (frame.background() != null && (frame.background() >>> 24) != 0) {
+            pen.color(frame.background());
+            pen.begin("enclosure", 0, true, false);
+            outline(pen, frame, x, y - ascent);
+            pen.end();
+            pen.restore();
+        }
+        if (frame.stroke() > 0 && (frame.foreground() == null || (frame.foreground() >>> 24) != 0)) {
+            if (frame.foreground() != null) pen.color(frame.foreground());
             pen.begin("enclosure", frame.stroke(), false, false);
             outline(pen, frame, x, y - ascent);
             pen.end();
+            if (frame.foreground() != null) pen.restore();
         }
     }
 

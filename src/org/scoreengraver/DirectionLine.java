@@ -123,6 +123,13 @@ public record DirectionLine(StrokePattern stroke, boolean wavy, End start, End e
                 .withColor(NoteColors.color(item, NoteColors.BLACK));
     }
 
+    DirectionLine scaled(double factor) {
+        if (factor == 1) return this;
+        var pattern = stroke.solid() ? stroke : new StrokePattern(stroke.ink() * factor, stroke.gap() * factor, stroke.cap());
+        return new DirectionLine(pattern, wavy, new End(start.up() * factor, start.down() * factor, start.arrow(), start.inset() * factor),
+                new End(end.up() * factor, end.down() * factor, end.arrow(), end.inset() * factor), width * factor, argb);
+    }
+
     DirectionLine fragment(boolean first, DirectionLine closing) {
         End tip = closing == null ? End.NONE : closing.end.equals(End.NONE) ? end : closing.end;
         return new DirectionLine(stroke, wavy, first ? start : End.NONE, tip, width, argb);

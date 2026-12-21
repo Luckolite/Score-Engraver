@@ -116,6 +116,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section below o
 
 - **Parts and staves** — Read partwise and [timewise MusicXML](examples/timewise.musicxml). Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts, including [reduced-size staves](examples/small-staff.musicxml). Follow MuseScore’s setting, preserve MusicXML [cutaway staves](examples/cutaway.musicxml) with [changes inside measures](examples/timed-cutaway.musicxml), [vary the staff line count](examples/timed-staff-lines.musicxml) or [hide silent staves](examples/relay.musicxml) to save space.
 - **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks, including [unequal staff sizes](examples/mixed-cross.musicxml), independent cross-staff beam groups, tuplets and intervening rests.
+- **[Changing staff size](examples/timed-staff-size.musicxml)** retains written size changes within a measure, including beams across different sizes and synchronized ensemble columns.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
 - **[Pitch and rhythm](examples/changes.musicxml)** — Place chords, rests, accidentals, [cue notes](examples/cue-notes.musicxml), grace notes, [beams over rests](examples/beamed-rests.musicxml) and [feathered beams](examples/feathered-beams.musicxml) around changes in clef, key and meter, including [mixed denominators](examples/composite-meter.musicxml).
@@ -209,17 +210,19 @@ At default settings, all 497 written page turns were preserved and additional tu
 | MuseScore slur shape | **3,946 paired curves**<br>Mean absolute arch-height error 0.091 staff spaces across comparable curves on 699 pages. 120 curves in each output are unpaired |
 | Tie geometry | **4,739/4,739 passed**<br>Same curve checks plus proximity to dots, accidentals and staff lines |
 | MuseScore tie shape | **4,319 paired curves**<br>Mean absolute arch-height error 0.045 staff spaces across comparable curves on 699 pages. 31 curves in each output are unpaired |
-| Polyphonic clearance | **940 generated scores and 184 library scores**<br>No detected collisions in measured rhythmic, articulation, tuplet or slur outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
+| Polyphonic clearance | **976 generated scores and 184 library scores**<br>No detected collisions in measured rhythmic, articulation, tuplet or slur outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
 | Curve-to-curve clearance | **9,047 original and 9,063 reflow curves**<br>Zero detected outline intersections |
 | Timed cutaway staves | **143 targeted controls**<br>16 scaled/paginated cases, 60 newly isolated flag cases, 4 cross-staff beam visibility cases and 63 additional mixed-voice and cross-staff flag cases passed. Written attack anchors remain available for playback |
 | Timed line profiles and hidden spacing | **9 line-profile and 5 note-spacing controls passed**<br>Mid-measure line changes, explicit forward timing, hidden note spacing and printed overrides preserve authored attacks |
+| Timed staff magnification | **36 generated polyphonic scores, zero collisions**<br>Direct controls check mixed-size beams, cross-staff curves, tablature, lyrics, rests, signatures and direction geometry |
 
 #### PDF and Android
 
 | Check | Result and scope |
 | --- | --- |
 | Vector PDF | **184/184 parsed**<br>Page count and paper dimensions across 736 pages |
-| Android renderer | **70/70 fixtures matched**<br>68 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 73 pages and 1,102 anchors on Android API 26 and 35 |
+| Native running text | **552 captioned pages, zero ink overlaps**<br>Actual header and footer outlines checked against notation |
+| Android renderer | **71/71 fixtures matched**<br>69 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 74 pages and 1,111 anchors on Android API 26 and 35 |
 
 #### Symbol counts and lyrics
 
@@ -237,7 +240,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | Check | Result and scope |
 | --- | --- |
 | MuseScore noteheads | **140,716/140,716 matched**<br>Counts by staff row, height and size class in 164 comparable files |
-| MuseScore horizontal placement | **0.2268% mean absolute difference, 0.1379% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
+| MuseScore horizontal placement | **0.2286% mean absolute difference, 0.1382% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
 | MuseScore staff placement | **0.347 staff spaces mean absolute difference, 0.092 median**<br>7,199 staff rows across 164 aligned scores |
 | MuseScore note order | **180/180 comparable files matched**<br>144,376 noteheads across line and page breaks. Four files were untraced |
 

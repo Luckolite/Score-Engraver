@@ -22,6 +22,10 @@ final class TextLayoutTest {
         authoredLyricDashes();
         nativeStaffTextMetrics();
         nativeFontSizing();
+        nativeLyricHorizontal();
+        nativeMelismaAppearance();
+        nativeVerseOptics();
+        nativeLyricFrames();
         nativeTempoRehearsalSizing();
         nativeDynamicMusicFont();
         nativeCuePlacement();
@@ -584,6 +588,196 @@ final class TextLayoutTest {
                         "layout preserves immutable native source scope on repeated engraving");
             }
         }
+    }
+
+    private static void nativeLyricHorizontal() throws Exception {
+        String measure = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <lastSystemFillLimit>1</lastSystemFillLimit><Spatium>1.75</Spatium><lyricsMinDistance>%s</lyricsMinDistance>
+                %s</Style><Part><Staff id="1"><StaffType group="pitched"><mag>%s</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice>%s</voice></Measure></Staff></Score></museScore>
+                """;
+        String note = """
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note>
+                <Lyrics>%s<text>%s</text></Lyrics></Chord>
+                """;
+        String dense = note.formatted("", "Longsingsyllable") + note.formatted("", "Continuationofsong")
+                + note.formatted("", "Anotherlongword") + note.formatted("", "Ending");
+        for (double gap : new double[]{.25, 1.25, 3}) {
+            var score = nativeScore(measure.formatted(gap, "", 1, dense));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).sorted(java.util.Comparator.comparingDouble(Scene.Caption::x)).toList();
+            for (int i = 1; i < captions.size(); i++) {
+                var a = captions.get(i - 1);
+                var b = captions.get(i);
+                double actual = b.x() - b.halfWidth() - a.x() - a.halfWidth();
+                check(actual >= gap - .001 && (i == captions.size() - 1 || Math.abs(actual - gap) < .001),
+                        "native adjacent syllables reserve authored lyricsMinDistance when rhythmic spacing permits");
+            }
+        }
+        for (double staff : new double[]{.7, 1, 1.3}) {
+            var source = nativeScore(measure.formatted(.25, "<lyricsPlacement>0</lyricsPlacement>", staff,
+                    note.formatted("<offset x='2' y='-4'/>", "Above")));
+            var lyric = source.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+            var resolved = lyric.atNativeStaff(staff, source.paper().spaceMm());
+            check(lyric.above() && lyric.position().coordinates().scoreRelative(), "native lyric follows default placement and authored score offset");
+            check(Math.abs(resolved.position().coordinates().x() * staff - 2) < .001
+                            && Math.abs(resolved.position().coordinates().staffY() * staff + 4) < .001,
+                    "native explicit lyric offset uses score-space coordinates");
+            var styled = nativeScore(measure.formatted(.25,
+                    "<lyricsPlacement>0</lyricsPlacement><lyricsPosBelow x='2' y='3'/>", staff,
+                    note.formatted("<placement>below</placement>", "Below")));
+            var local = styled.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+            check(!local.above() && local.position().coordinates().x() == 4 && !local.position().coordinates().scoreRelative(),
+                    "native local lyric placement overrides default and score style x offset follows local staff");
+        }
+        var shift = nativeScore(measure.formatted(.25, "", 1, note.formatted("<offset x='2' y='3'/>", "Shifted")));
+        var scene = Layout.pages(shift, shift.paper()).get(0).scene();
+        var lyricCaption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+        check(Math.abs(lyricCaption.x() - scene.anchors().get(0).x() - 2) < .001,
+                "native lyric horizontal offset reaches the engraved caption");
+    }
+
+    private static void nativeMelismaAppearance() throws Exception {
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <Spatium>1.75</Spatium><lastSystemFillLimit>1</lastSystemFillLimit>%s</Style>
+                <Part><Staff id="1"><StaffType group="pitched"><mag>%s</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice>%s</voice></Measure></Staff></Score></museScore>
+                """;
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note>%s</Chord>";
+        String phrase = note.formatted("<Lyrics><ticks_f>1/2</ticks_f><text>Ah</text></Lyrics>")
+                + note.formatted("") + note.formatted("") + note.formatted("<Lyrics><text>end</text></Lyrics>");
+        for (String align : List.of("left", "center", "right")) {
+            String style = "<lyricsMelismaAlign>" + align + ",baseline</lyricsMelismaAlign>"
+                    + "<lyricsMelismaPad>.4</lyricsMelismaPad><lyricsLineThickness>.25</lyricsLineThickness>";
+            var score = nativeScore(xml.formatted(style, 1, phrase));
+            var source = score.staves().get(0).get(0).events().get(0);
+            var lyric = source.style().lyrics().get(0);
+            double radius = source.inkHeadRadius() * source.headScale();
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC && c.text().equals("Ah")).findFirst().orElseThrow();
+            var line = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> Math.abs(l.thickness() - .25) < .001 && l.x() < l.endX()).findFirst().orElseThrow();
+            double expected = switch (align) {
+                case "left" -> lyric.halfWidth() - radius;
+                case "right" -> radius - lyric.halfWidth();
+                default -> 0;
+            };
+            check(Math.abs(caption.x() - scene.anchors().get(0).x() - expected) < .001,
+                    "native sustained syllable aligns to the notehead by authored melisma alignment");
+            check(Math.abs(line.x() - caption.x() - caption.halfWidth() - .4) < .001
+                            && Math.abs(line.y() - caption.y() + .125) < .001,
+                    "native sustained lyric line uses authored gap, thickness and half-stroke baseline");
+            var compact = nativeScore(xml.formatted(style, .7, phrase));
+            var scaled = compact.staves().get(0).get(0).events().get(0).style().lyrics().get(0).atNativeStaff(.7, 1.75);
+            check(Math.abs(scaled.melisma().padding() * .7 - .4) < .001 && scaled.melisma().thickness() == .25,
+                    "native melisma padding follows score spaces while line thickness follows the staff");
+        }
+        String dense = note.formatted("<Lyrics><ticks_f>1/4</ticks_f><text>Allegro</text></Lyrics>")
+                + note.formatted("<Lyrics><text>continuation</text></Lyrics>") + note.formatted("") + note.formatted("");
+        var forced = nativeScore(xml.formatted("<lyricsMelismaForce>1</lyricsMelismaForce><lyricsMelismaMinLength>4</lyricsMelismaMinLength>",
+                1, dense));
+        var scene = Layout.pages(forced, forced.paper()).get(0).scene();
+        var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.LYRIC).sorted(java.util.Comparator.comparingDouble(Scene.Caption::x)).toList();
+        check(captions.get(1).x() - captions.get(1).halfWidth() - captions.get(0).x() - captions.get(0).halfWidth() >= 4.4 - .001,
+                "forced native melisma reserves its minimum length and both paddings");
+    }
+
+    private static void nativeVerseOptics() throws Exception {
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <lyricsAlignVerseNumber>%d</lyricsAlignVerseNumber>%s</Style>
+                <Staff><Measure><voice><Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note>
+                <Lyrics>%s<text>%s</text></Lyrics></Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        record Control(String text, int prefix, int suffix, boolean numbered) {}
+        for (var control : List.of(new Control("1. Allegro", 3, 0, true), new Control("12. Allegro", 4, 0, true),
+                new Control("1Allegro", 1, 0, true), new Control("(1) Allegro", 4, 0, false),
+                new Control("Allegro 1.", 0, 3, false), new Control("Allegro...", 0, 3, false),
+                new Control("(Allegro)", 1, 1, false), new Control("I. Allegro", 0, 0, false),
+                new Control("1.", 0, 0, false))) {
+            for (int enabled : List.of(0, 1)) {
+                var score = nativeScore(xml.formatted(enabled, "", "", control.text()));
+                var event = score.staves().get(0).get(0).events().get(0);
+                var lyric = event.style().lyrics().get(0);
+                double radius = event.inkHeadRadius() * event.headScale();
+                double prefix = Lyric.boundaryWidth(lyric.content().slice(0, control.prefix()));
+                double suffix = Lyric.boundaryWidth(lyric.content().slice(lyric.text().length() - control.suffix(), lyric.text().length()));
+                double expected = enabled == 0 ? 0 : (suffix - prefix) / 2
+                        + (control.numbered() ? Lyric.halfWidth(lyric.content().slice(control.prefix(), lyric.text().length() - control.suffix())) - radius : 0);
+                check(Math.abs(lyric.centerOffset(0, radius) - expected) < .001,
+                        "native lyric alignment centers the printed syllable while a verse-number prefix aligns left");
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                        .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+                check(Math.abs(caption.x() - scene.anchors().get(0).x() - expected) < .001,
+                        "native optical syllable alignment reaches the printed caption");
+            }
+        }
+        for (String align : List.of("left", "center", "right")) {
+            var score = nativeScore(xml.formatted(1, "<lyricsMelismaAlign>" + align + ",baseline</lyricsMelismaAlign>",
+                    "<ticks_f>1/4</ticks_f>", "1. Ah"));
+            var event = score.staves().get(0).get(0).events().get(0);
+            var lyric = event.style().lyrics().get(0);
+            double radius = event.inkHeadRadius() * event.headScale();
+            double prefix = Lyric.boundaryWidth(lyric.content().slice(0, 3));
+            double expected = switch (align) {
+                case "left" -> Lyric.halfWidth(lyric.content().slice(3, lyric.text().length())) - radius - prefix / 2;
+                case "right" -> radius - lyric.halfWidth();
+                default -> -prefix / 2;
+            };
+            check(Math.abs(lyric.centerOffset(0, radius) - expected) < .001,
+                    "native verse prefix optical alignment preserves authored sustained-syllable alignment");
+        }
+    }
+
+    private static void nativeLyricFrames() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Style><Spatium>1.75</Spatium>
+                  <lyricsOddFrameType>1</lyricsOddFrameType><lyricsOddFramePadding>.5</lyricsOddFramePadding>
+                  <lyricsOddFrameWidth>.2</lyricsOddFrameWidth><lyricsOddFontSpatiumDependent>0</lyricsOddFontSpatiumDependent>
+                  <lyricsOddFrameFgColor r="40" g="90" b="180" a="255"/>
+                  <lyricsOddFrameBgColor r="250" g="200" b="45" a="128"/>
+                </Style><Part><Staff id="1"><StaffType group="pitched"><mag>.7</mag></StaffType></Staff></Part>
+                <Staff id="1"><Measure><voice>
+                  <Chord><durationType>half</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note>
+                    <Lyrics><text>Allegro</text></Lyrics></Chord>
+                  <Chord><durationType>half</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note>
+                    <Lyrics><frameType>2</frameType><frameFgColor r="180" g="30" b="50" a="255"/>
+                    <frameBgColor r="40" g="180" b="80" a="200"/><text>Allegro</text></Lyrics></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var source = nativeScore(xml);
+        var first = source.staves().get(0).get(0).events().get(0).style().lyrics().get(0).atNativeStaff(.7, 1.75);
+        check(first.position().enclosure().equals(new Enclosure(Enclosure.Shape.RECTANGLE, .5, .2, 0, 0xff285ab4, 0x80fac82d))
+                        && Math.abs(Lyric.frameStroke(first.content(), first.position().enclosure()) * .7 - .2) < .001,
+                "native lyric frame preserves authored colors and physical stroke");
+        var timed = source.staves().get(0).get(0).events().get(0).style().lyrics().get(0).atRowStaff(1, .7, 1.75);
+        check(Math.abs(timed.position().renderEnclosure().padding() - .35) < .001
+                        && Math.abs(Lyric.frameStroke(timed.content(), timed.position().enclosure()) - .2) < .001
+                        && timed.position().opticalVerseAlign(),
+                "timed-sized lyric keeps local frame geometry, physical stroke, and optical verse behavior");
+        var scene = Layout.pages(source, source.paper()).get(0).scene();
+        var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.LYRIC).sorted(java.util.Comparator.comparingDouble(Scene.Caption::x)).toList();
+        check(captions.size() == 2 && captions.get(0).enclosure().shape() == Enclosure.Shape.RECTANGLE
+                        && captions.get(1).enclosure().shape() == Enclosure.Shape.CIRCLE
+                        && captions.get(1).enclosure().foreground() == 0xffb41e32
+                        && captions.get(1).enclosure().background() == 0xc828b450,
+                "native lyric caption retains global and local enclosure appearance");
+        for (var caption : captions) {
+            check(caption.halfWidth() > Lyric.halfWidth(caption.content())
+                            && caption.lyricFrame().width() >= 2 * Lyric.halfWidth(caption.content()) + 1.2 - .001,
+                    "native lyric frame increases measured ink and spacing");
+        }
+        String svg = Svg.render(scene, new byte[0]).toLowerCase(java.util.Locale.ROOT);
+        check(svg.contains("#285ab4") && svg.contains("#fac82d") && svg.contains("#b41e32") && svg.contains("#28b450"),
+                "native lyric frame fill and stroke reach the renderer");
     }
 
     private static void nativeDynamicMusicFont() throws Exception {

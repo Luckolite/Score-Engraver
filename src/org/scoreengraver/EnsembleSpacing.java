@@ -66,7 +66,7 @@ final class EnsembleSpacing {
                 && score.staves().get(0).stream().skip(1).anyMatch(bar -> bar.before() == Score.Break.PAGE);
         if (!sourcePaper || spacing == null || score.staves().size() < 3 && !writtenPiano
                 || authored.groupSpread() == null && score.groups().isEmpty()
-                || !hints.gaps().isEmpty() || !hints.staffSizes().isEmpty() || !hints.spacers().isEmpty()) return null;
+                || !hints.gaps().isEmpty() || hints.hasStaffSizes() || !hints.spacers().isEmpty()) return null;
         if (authored.groupSpread() == null && hints.systems().values().stream()
                 .anyMatch(insets -> insets.distance() != null || insets.top() != null)) return null;
         var gaps = new ArrayList<Gap>();

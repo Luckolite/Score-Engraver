@@ -5,31 +5,35 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Xml.*;
+import org.scoreengraver.StyledText.NativeScale.Scope;
 
 /** A native note-to-note bend. Pitches are sounding semitones, independent of displayed frets. */
 public record GuitarBend(int pitch, Kind kind, NativeStyle style, int argb, SlidePlacement placement) {
     public GuitarBend(int pitch, Kind kind) { this(pitch, kind, NativeStyle.DEFAULT, NoteColors.BLACK, SlidePlacement.NONE); }
     public enum Kind { NORMAL, PRE_BEND, GRACE, SLIGHT }
 
-    record NativeStyle(double lineWidth, double arrowWidth, TextStyle caption) {
+    record NativeStyle(double lineWidth, double arrowWidth, TextStyle caption, Scope scope) {
         static final NativeStyle DEFAULT = new NativeStyle(.13, 1,
-                TextStyle.standard(Mark.WORDS).withSize(1.6).withFamilies(List.of("Edwin")));
+                TextStyle.standard(Mark.WORDS).withSize(1.6).withFamilies(List.of("Edwin")), Scope.SCORE);
 
         static NativeStyle read(Element styles) {
             double lineWidth = DEFAULT.lineWidth, arrowWidth = DEFAULT.arrowWidth;
             TextStyle caption = DEFAULT.caption;
+            Scope scope = DEFAULT.scope;
             for (Element style : children(styles, "Style")) {
                 double width = decimal(style, "guitarBendLineWidth", lineWidth);
                 if (width > 0 && Double.isFinite(width)) lineWidth = width;
                 double arrow = decimal(style, "guitarBendArrowWidth", arrowWidth);
                 if (arrow > 0 && Double.isFinite(arrow)) arrowWidth = arrow;
                 caption = NativeText.font(style, "bendFont", caption, false);
+                if (has(style, "bendFontSpatiumDependent")) scope = NativeTextSizing.scope(style, "bend", Scope.SCORE);
             }
-            return new NativeStyle(lineWidth, arrowWidth, caption);
+            return new NativeStyle(lineWidth, arrowWidth, caption, scope);
         }
 
-        BendAppearance appearance(boolean tab, int color) {
-            return new BendAppearance(tab ? .15 : lineWidth, arrowWidth, 1, caption, color);
+        BendAppearance appearance(boolean tab, int color, double staffScale, double spaceMm) {
+            double ratio = tab ? new StyledText.NativeScale(scope, 1).ratio(staffScale, spaceMm) : 1;
+            return new BendAppearance(tab ? .15 : lineWidth, arrowWidth, 1, caption.withSize(caption.size() * ratio), color);
         }
     }
 
@@ -98,7 +102,8 @@ public record GuitarBend(int pitch, Kind kind, NativeStyle style, int argb, Slid
 
         int fret() { return chain.fret; }
 
-        BendStroke fragment(Curves.SystemLine line, Anchor a, Anchor b, boolean tab, int side, int fragment) {
+        BendStroke fragment(Curves.SystemLine line, Anchor a, Anchor b, boolean tab, int side, int fragment,
+                            double staffScale, double spaceMm) {
             double x = a == null ? line.left() : a.headX();
             double right = b == null ? line.right() - .4 : b.headX();
             if (!tab) {
@@ -113,7 +118,7 @@ public record GuitarBend(int pitch, Kind kind, NativeStyle style, int argb, Slid
                 right -= b != null && b.stem() == -1 && side == -1 ? .85 : .2;
                 var segment = placement.segment(fragment);
                 return new BendStroke(x, y - side * .73, right, target - side * .73,
-                        "", side > 0 ? BendStroke.Shape.ABOVE : BendStroke.Shape.BELOW, style.appearance(false, argb), 0)
+                        "", side > 0 ? BendStroke.Shape.ABOVE : BendStroke.Shape.BELOW, style.appearance(false, argb, staffScale, spaceMm), 0)
                         .positioned(segment.start(), segment.end(), true);
             }
             double base = line.top();
@@ -129,7 +134,7 @@ public record GuitarBend(int pitch, Kind kind, NativeStyle style, int argb, Slid
             var segment = placement.segment(fragment);
             Offset carry = a == null ? new Offset(0, carriedStart.y()) : carriedStart;
             return new BendStroke(x, y, Math.max(x, right), target, label, BendStroke.Shape.TAB,
-                    style.appearance(true, argb), Double.compare(start, end))
+                    style.appearance(true, argb, staffScale, spaceMm), Double.compare(start, end))
                     .positioned(carry, carriedEnd, false).positioned(segment.start(), segment.end(), true);
         }
     }

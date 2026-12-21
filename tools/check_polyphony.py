@@ -275,6 +275,25 @@ def cross_staff_scores(directory):
             + backup(240).join(voices) + '</measure></part></score-partwise>', encoding='utf-8')
         yield path
 
+def timed_staff_size_scores(directory):
+    """Keep two voices on the same staff while changing its magnification within a beam."""
+    pairs = [(("G", 4), ("E", 4)), (("B", 4), ("A", 4)),
+             (("D", 5), ("C", 5)), (("E", 4), ("C", 4))]
+    for index, (upper, lower) in enumerate(pairs):
+        pitches = PITCHES.index(upper), PITCHES.index(lower)
+        for size in (60, 80, 130):
+            for change in (1, 3, 6):
+                written = []
+                for attack in range(8):
+                    if attack == change:
+                        written.append(f'<attributes><staff-details><staff-size>{size}</staff-size></staff-details></attributes>')
+                    written.append(note(1, pitches[0], 1, stem='up', kind='eighth',
+                                        beams=('begin' if attack % 2 == 0 else 'end',)))
+                lower_voice = ''.join(note(2, pitches[1], 2, stem='down', kind='quarter') for _ in range(4))
+                yield write_score(directory, f'timed-size-{index + 1}-{size}-{change}',
+                                  [''.join(written), lower_voice], divisions=2)
+
+
 def articulated_scores(directory, sources):
     """Add independent placed and automatic marks to existing rhythmic stress scores."""
     articulations = ('accent', 'strong-accent', 'tenuto', 'staccato', 'staccatissimo',
@@ -311,7 +330,7 @@ def main():
         beams = list(beamed_scores(directory))
         cross = list(cross_staff_scores(directory))
         scores = [*simultaneous_scores(directory), *beams, *subdivided_scores(directory), *cross,
-                  *articulated_scores(directory, [*beams, *cross])]
+                  *articulated_scores(directory, [*beams, *cross]), *timed_staff_size_scores(directory)]
         manifest = directory / 'scores.txt'
         manifest.write_text(''.join(f'{path}\n' for path in scores), encoding='utf-8')
         subprocess.run((jdk_tool('java'), '-cp', args.classpath, 'org.scoreengraver.InkAudit',

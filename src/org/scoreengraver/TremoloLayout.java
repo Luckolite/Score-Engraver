@@ -149,21 +149,28 @@ final class TremoloLayout {
 
     static void tabPair(List<Ink> ink, Score.Event first, Score.Event last, TabStyle tab,
                         double start, double y, double end, double endY, int sign) {
+        tabPair(ink, first, last, tab, start, y, end, endY, sign, 1, 1);
+    }
+
+    static void tabPair(List<Ink> ink, Score.Event first, Score.Event last, TabStyle tab,
+                        double start, double y, double end, double endY, int sign, double firstSize, double lastSize) {
         if (end <= start) return;
         var mark = first.style().tremolo();
         PairInk metrics = pairInk(first, false, true);
         double slope = (endY - y) / (end - start);
+        double size = Math.max(firstSize, lastSize);
         if (!mark.appearance().nativeGeometry()) {
-            double pad = Math.min((end - start) * .2, .6);
-            pairAt(ink, mark, start + pad, end - pad, start, y, slope, sign, 1, metrics);
+            double leftPad = Math.min((end - start) * .2, .6 * firstSize);
+            double rightPad = Math.min((end - start) * .2, .6 * lastSize);
+            pairAt(ink, mark, start + leftPad, end - rightPad, start, y, slope, sign, size, metrics);
             return;
         }
         boolean aStem = tabStemmed(tab, first), bStem = tabStemmed(tab, last);
-        double a = aStem ? start : start + sign * fretRadius(tab, first);
-        double b = bStem ? end : end + sign * fretRadius(tab, last);
-        double leftPad = aStem ? 1 - Chord.stemWidth(first) / 2 : 1;
-        double rightPad = bStem ? 1 - Chord.stemWidth(last) / 2 : 1;
-        nativePair(ink, mark, a, b, start, y, slope, sign, 1, metrics, leftPad, rightPad);
+        double a = aStem ? start : start + sign * fretRadius(tab, first) * firstSize;
+        double b = bStem ? end : end + sign * fretRadius(tab, last) * lastSize;
+        double leftPad = (aStem ? 1 - Chord.stemWidth(first) / 2 : 1) * firstSize;
+        double rightPad = (bStem ? 1 - Chord.stemWidth(last) / 2 : 1) * lastSize;
+        nativePair(ink, mark, a, b, start, y, slope, sign, size, metrics, leftPad, rightPad);
     }
 
     private static boolean tabStemmed(TabStyle tab, Score.Event note) {

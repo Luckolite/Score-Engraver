@@ -216,8 +216,19 @@ final class CrossSlurs {
             for (var prior : placed)
                 if (prior.low <= high && prior.high >= low && !obstacles.contains(prior.curve)) obstacles.add(prior.curve);
             double factor = score.systemLayout().staffSize(staff, first);
-            var line = new Curves.SystemLine(left, right, tops[staff], bar.height() * factor,
+            double height = bar.height();
+            if (score.systemLayout().timedStaffSize().hasStaff(staff)) {
+                Anchor tip = staff == span.from.staff ? a : b;
+                if (tip != null) {
+                    factor = tip.staffScale();
+                    bar = score.staves().get(staff).get(tip.bar());
+                    height = bar.heightAt(bar.printTime(bar.events().get(tip.index())));
+                }
+            }
+            var line = new Curves.SystemLine(left, right, tops[staff], height * factor,
                     bar.ruleSpacing() * factor, notes, obstacles);
+            boolean timedSource = score.systemLayout().timedStaffSize().hasStaff(span.from.staff);
+            double sourceScale = timedSource && a != null ? a.staffScale() : score.systemLayout().staffSize(span.from.staff, first);
             if (span.from.mark.kind().connectsHeads()) {
                 // Both heads are now in system coordinates. Retain the slope
                 // toward the other staff when only a fragment is visible.
@@ -227,8 +238,8 @@ final class CrossSlurs {
                         start, rise, span.from.mark.slide());
                 var placement = span.from.mark.slide().placement();
                 int fragment = fragments.getOrDefault(span, 0);
-                if (slide != null) ink.add(placement.apply(slide, fragment, score.systemLayout().staffSize(span.from.staff, first))
-                        .withColor(span.from.mark.appearance().argb()));
+                if (slide != null) ink.add(Curves.scaledSlide(placement.apply(slide, fragment, sourceScale)
+                        .withColor(span.from.mark.appearance().argb()), timedSource ? sourceScale : 1));
                 advance(span, end, !placement.segments().isEmpty());
                 continue;
             }
@@ -258,7 +269,6 @@ final class CrossSlurs {
                 curve = CrossSlurFit.fit(line, a, b, curve);
             int fragment = fragments.getOrDefault(span, 0);
             if (curve != null) {
-                double sourceScale = score.systemLayout().staffSize(span.from.staff, first);
                 curve = span.from.mark.slurPlacement().apply(curve.withStroke(span.from.mark.stroke()), fragment, sourceScale);
                 if (span.from.mark.slurPlacement().musicXml().specified() || span.to.mark.slurPlacement().musicXml().specified())
                     curve = SlurPlacement.applyMusicXml(curve, span.from.mark.slurPlacement(),

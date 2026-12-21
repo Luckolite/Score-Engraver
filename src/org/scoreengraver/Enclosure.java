@@ -6,7 +6,11 @@ import static org.scoreengraver.Score.TextStyle;
 import static org.scoreengraver.Xml.*;
 
 /** Frame dimensions in staff spaces. Roundness is a percentage of the short side's half-length. */
-public record Enclosure(Shape shape, double padding, double stroke, double roundness) {
+public record Enclosure(Shape shape, double padding, double stroke, double roundness,
+                        Integer foreground, Integer background) {
+    public Enclosure(Shape shape, double padding, double stroke, double roundness) {
+        this(shape, padding, stroke, roundness, null, null);
+    }
     public enum Shape {
         NONE, RECTANGLE, SQUARE, OVAL, CIRCLE, BRACKET, INVERTED_BRACKET,
         TRIANGLE, DIAMOND, PENTAGON, HEXAGON, HEPTAGON, OCTAGON, NONAGON, DECAGON;
@@ -35,6 +39,10 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
     }
 
     boolean visible() { return shape != Shape.NONE; }
+
+    Enclosure withStroke(double value) { return new Enclosure(shape, padding, value, roundness, foreground, background); }
+    Enclosure withPadding(double value) { return new Enclosure(shape, value, stroke, roundness, foreground, background); }
+    Enclosure withoutBackground() { return new Enclosure(shape, padding, stroke, roundness, foreground, null); }
 
     static TextStyle musicXml(Element item, boolean rehearsal) {
         var style = TextMetrics.musicXmlStyle(item, rehearsal ? 2.8 : 1.8);
@@ -75,8 +83,12 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
         };
         if (base.equals(NONE) && shape == Shape.NONE) return NONE;
         if (base.equals(NONE)) base = BOX;
+        Integer foreground = base.foreground;
+        Integer background = base.background;
+        if (has(e, prefix + "FgColor")) foreground = NoteColors.nativeColor(e, prefix + "FgColor", NoteColors.BLACK);
+        if (has(e, prefix + "BgColor")) background = NoteColors.nativeColor(e, prefix + "BgColor", 0);
         return new Enclosure(shape, decimal(e, prefix + "Padding", base.padding),
                 decimal(e, prefix + "Width", base.stroke),
-                Math.min(100, decimal(e, prefix + "Round", base.roundness)));
+                Math.min(100, decimal(e, prefix + "Round", base.roundness)), foreground, background);
     }
 }

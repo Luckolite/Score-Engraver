@@ -41,7 +41,7 @@ final class StaffShift {
         if (op instanceof Raster image)
             return new Raster(image.x() + dx, image.y() + dy, image.width(), image.height(), image.asset(), image.pageCredit());
         if (op instanceof Caption c)
-            return new Caption(c.role(), c.content(), c.x() + dx, c.y() + dy, c.size(), c.align());
+            return new Caption(c.role(), c.content(), c.x() + dx, c.y() + dy, c.size(), c.align(), c.enclosure(), c.frameStroke());
         if (op instanceof Bracket b)
             return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy, b.width());
         if (op instanceof Line l)

@@ -11,6 +11,7 @@ final class TabRhythm {
     private TabRhythm() {}
 
     record Attack(Score.Event note, double x, double high, double low, List<StemAttachment> attachments) {}
+    record PlacedAttack(Attack attack, StaffCoordinates coordinates, double bottom) {}
 
     // BeamPlan already validates the two written attacks, including native
     // implicit and MusicXML explicit stops. A TAB pair may have no stems.
@@ -43,6 +44,41 @@ final class TabRhythm {
         TremoloLayout.tabPair(ink, a.note, b.note, tab, a.x, yA, b.x, yB, sign);
         pairedStem(ink, tab, a, sign, top, bottom, baseA, yA);
         pairedStem(ink, tab, b, sign, top, bottom, baseB, yB);
+    }
+
+    /** A TAB tremolo joins both physical stems even when the two attacks have different staff sizes. */
+    static void pairScaled(List<Ink> ink, TabStyle tab, PlacedAttack first, PlacedAttack last, double top) {
+        Attack a = first.attack(), b = last.attack();
+        StaffCoordinates ca = first.coordinates(), cb = last.coordinates();
+        if (ca.factor() == 1 && cb.factor() == 1 && first.bottom() == last.bottom()) {
+            pair(ink, tab, a, b, top, first.bottom());
+            return;
+        }
+        int sign = tab.stemless() ? -1 : tab.direction(a.note.stem());
+        boolean through = tab.stemsThrough() || tab.stemless();
+        double baseA = tab.stemStart(top, first.bottom(), a.high, a.low, sign, through);
+        double baseB = tab.stemStart(top, last.bottom(), b.high, b.low, sign, through);
+        double tipA = ca.y(baseA - sign * tab.reach(baseA, sign, sign > 0 ? top : first.bottom(), through));
+        double tipB = cb.y(baseB - sign * tab.reach(baseB, sign, sign > 0 ? top : last.bottom(), through));
+        double difference = sign > 0 ? cb.y(b.high) - ca.y(a.high) : cb.y(b.low) - ca.y(a.low);
+        double limit = .5 * Math.max(ca.factor(), cb.factor());
+        double delta = a.note.style().tremolo().appearance().nativeGeometry() ? 0
+                : Math.max(-limit, Math.min(limit, difference * .5));
+        double yA = sign > 0 ? Math.min(tipA, tipB - delta) : Math.max(tipA, tipB - delta);
+        double yB = yA + delta;
+        TremoloLayout.tabPair(ink, a.note, b.note, tab, ca.x(a.x), yA, cb.x(b.x), yB, sign,
+                ca.factor(), cb.factor());
+        scaledPairedStem(ink, tab, first, sign, top, baseA, yA);
+        scaledPairedStem(ink, tab, last, sign, top, baseB, yB);
+    }
+
+    private static void scaledPairedStem(List<Ink> ink, TabStyle tab, PlacedAttack placed, int sign,
+                                         double top, double localBase, double tip) {
+        var coordinates = placed.coordinates();
+        double localTip = top + (tip - top) / coordinates.factor();
+        var local = new java.util.ArrayList<Ink>();
+        pairedStem(local, tab, placed.attack(), sign, top, placed.bottom(), localBase, localTip);
+        for (Ink item : local) ink.add(coordinates.ink(item));
     }
 
     private static void pairedStem(List<Ink> ink, TabStyle tab, Attack attack, int sign,
@@ -98,7 +134,20 @@ final class TabRhythm {
 
     static void deferredDots(List<Ink> ink, TabStyle tab, Notation.Stem stem, boolean freeFlag) {
         if (deferred(tab, stem.note(), true))
-            drawDots(ink, tab, stem.note(), stem.direction(), stem.axis(), stem.base(), stem.high(), true, freeFlag);
+            drawDots(ink, tab, stem.note(), stem.direction(), stem.axis(), stem.base(), stem.high(), true, freeFlag,
+                    stem.staffScale());
+    }
+
+    static double beamLength(Score.Bar bar, Notation.Stem stem, double top, double beamSize,
+                             int levels, BeamShape shape, boolean beamed) {
+        double scale = stem.staffScale();
+        int sign = stem.direction();
+        double localEdge = sign > 0 ? top : top + bar.heightAt(stem.note().onset());
+        double localHead = top + (stem.edge(sign) - top) / scale;
+        double reach = bar.tabStyle().reach(localHead, sign, localEdge) * scale;
+        double beamReach = shape.wide() || shape.expanded() ? 1.85 * scale + shape.depth(levels, beamSize)
+                : (2.35 + .75 * (levels - 1)) * scale;
+        return Math.max(Math.max(reach, beamReach), TremoloLayout.tabMinimum(stem.note(), beamed) * scale);
     }
 
     private static double outsideDotX(Score.Event note, int direction, boolean freeFlag) {
@@ -129,17 +178,22 @@ final class TabRhythm {
 
     private static void drawDots(List<Ink> ink, TabStyle tab, Score.Event note, int sign, double x,
                                  double base, double high, boolean stemmed, boolean freeFlag) {
+        drawDots(ink, tab, note, sign, x, base, high, stemmed, freeFlag, 1);
+    }
+
+    private static void drawDots(List<Ink> ink, TabStyle tab, Score.Event note, int sign, double x,
+                                 double base, double high, boolean stemmed, boolean freeFlag, double scale) {
         boolean half = note.value() == 2;
         DotStyle style = DotStyle.of(note);
         if (note.printedDots() > 0) {
             if (tab.minim() == Minim.STANDARD && stemmed) {
-                dots(ink, note, x + .65, base - sign * 1.4, Chord.DOT_ADVANCE, 1);
+                dots(ink, note, x + .65 * scale, base - sign * 1.4 * scale, Chord.DOT_ADVANCE * scale, scale);
             } else if (tab.stemsThrough() && tab.minim() != Minim.STANDARD) {
-                dots(ink, note, x + fretDotX(tab, note),
-                        high - (tab.onLines() ? tab.distance() / 2 : 0), .75, style.magnification());
+                dots(ink, note, x + fretDotX(tab, note) * scale,
+                        high - (tab.onLines() ? tab.distance() / 2 * scale : 0), .75 * scale, style.magnification() * scale);
             } else if (stemmed && (!half || tab.minim() == Minim.SHORT)) {
-                dots(ink, note, x + outsideDotX(note, sign, freeFlag), base - sign * .6,
-                        style.authored() ? style.advance() : .65, 1);
+                dots(ink, note, x + outsideDotX(note, sign, freeFlag) * scale, base - sign * .6 * scale,
+                        (style.authored() ? style.advance() : .65) * scale, scale);
             }
         }
     }

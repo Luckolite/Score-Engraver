@@ -55,6 +55,13 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
 
     double musicScale() { return nativeScale.glyphFactor(); }
 
+    StyledText scaledForStaff(double factor) {
+        if (factor == 1) return this;
+        var text = scaled(factor);
+        return new StyledText(text.value(), text.runs(), musicContext,
+                new NativeScale(nativeScale.scope(), nativeScale.glyphFactor() * factor));
+    }
+
     StyledText atNativeStaff(double staffScale, double spaceMm) {
         if (nativeScale.scope() == NativeScale.Scope.STAFF) return this;
         double factor = nativeScale.ratio(staffScale, spaceMm);
@@ -147,7 +154,7 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
         return slice(start, start + trimmed.length());
     }
 
-    private StyledText slice(int start, int end) {
+    StyledText slice(int start, int end) {
         if (start == 0 && end == value.length()) return this;
         if (runs.isEmpty()) return new StyledText(value.substring(start, end), List.of(), musicContext, nativeScale);
         var result = new Builder();

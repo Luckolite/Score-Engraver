@@ -1281,7 +1281,9 @@ final class HarmonyLayout {
             double half = frame.width() / 2;
             if (align == Align.LEFT) x += half;
             if (align == Align.RIGHT) x -= half;
-            frame.border(pen, style.enclosure(), x - half, y);
+            var enclosure = style.enclosure();
+            // Native circle chord frames draw their authored outline without a background.
+            frame.border(pen, enclosure.shape() == Enclosure.Shape.CIRCLE ? enclosure.withoutBackground() : enclosure, x - half, y);
             align = Align.CENTER;
         }
         boolean colored = style.argb() != NoteColors.BLACK;

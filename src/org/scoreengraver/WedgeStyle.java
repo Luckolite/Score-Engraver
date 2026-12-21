@@ -60,14 +60,15 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
                 words = new DirectionLine.Defaults(words.style().isBlank() ? "dashed" : words.style(),
                         0, wedge.width(), words.dash(), words.gap());
                 var font = NativeText.font(style, "hairpinFont", STANDARD.font, false);
+                var scope = NativeTextSizing.scope(style, "hairpin", StyledText.NativeScale.Scope.STAFF);
                 double gap = Xml.decimal(style, "autoplaceHairpinDynamicsDistance", PLAIN.dynamicGap);
                 return new Defaults(Xml.decimal(style, "hairpinHeight", fallback.height),
                         Xml.decimal(style, "hairpinContHeight", fallback.continuation), wedge, words,
                         !Xml.text(style, "hairpinPlacement").equals("0"), font,
-                        label(style, "hairpinCrescText", font, STANDARD.crescendo),
-                        label(style, "hairpinDecrescText", font, STANDARD.diminuendo),
-                        NativeText.read(style, "hairpinCrescContText", font),
-                        NativeText.read(style, "hairpinDecrescContText", font),
+                        label(style, "hairpinCrescText", font, STANDARD.crescendo).nativeScope(scope),
+                        label(style, "hairpinDecrescText", font, STANDARD.diminuendo).nativeScope(scope),
+                        NativeText.styleField(style, "hairpinCrescContText", font).nativeScope(scope),
+                        NativeText.styleField(style, "hairpinDecrescContText", font).nativeScope(scope),
                         gap >= 0 && Double.isFinite(gap) ? gap : PLAIN.dynamicGap,
                         NativeSegment.style(style, "hairpinPosAbove"), NativeSegment.style(style, "hairpinPosBelow"));
             }
@@ -75,7 +76,7 @@ public record WedgeStyle(double height, double continuation, boolean niente, dou
         }
 
         private static StyledText label(Element style, String field, Score.TextStyle font, StyledText fallback) {
-            return Xml.has(style, field) ? NativeText.read(style, field, font) : fallback;
+            return Xml.has(style, field) ? NativeText.styleField(style, field, font) : fallback;
         }
     }
 

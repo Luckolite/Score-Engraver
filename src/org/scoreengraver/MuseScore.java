@@ -454,7 +454,7 @@ final class MuseScore {
                             int noteIndex = 0;
                             for (Element note : children(item, "Note")) {
                                 if (visible(item) && visible(note)) {
-                                    Directions.nativeNote(note, cursor, directions, events.size(), fingers);
+                                    Directions.nativeNote(note, cursor, directions, events.size(), fingers, directionStyle);
                                 }
                                 DrumMap.Hit hit = drums == null ? null :
                                         drums.lookup(number(note, "pitch", -1), staffLines == 0 ? 5 : staffLines, value);

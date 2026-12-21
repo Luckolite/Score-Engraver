@@ -32,7 +32,7 @@ final class Curves {
         double nearestRule(double relative) { return Math.rint(relative / spacing) * spacing; }
     }
 
-    private record SlideHead(double before, double after) {}
+    private record SlideHead(double before, double after, double relativeStaffScale) {}
     private final Map<Point, SlideHead> slideHeads = new HashMap<>();
     private final Map<Point, GuitarBend.Link> bends = new HashMap<>();
     private final SystemLayout layout;
@@ -185,10 +185,11 @@ final class Curves {
     }
 
     void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks) {
-        draw(line, first, end, ink, marks, null);
+        draw(line, first, end, ink, marks, null, 1, TextMetrics.NATIVE_REFERENCE_SPACE_MM);
     }
 
-    void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks, CrossLocalSlurs.Recorder recorder) {
+    void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks, CrossLocalSlurs.Recorder recorder,
+              double staffScale, double spaceMm) {
         if (active.isEmpty() && (pending.isEmpty() || pending.peek().from.bar >= end)) return;
         Map<Point, Anchor> notes = new HashMap<>();
         Map<Integer, List<Chord>> future = new HashMap<>();
@@ -215,9 +216,10 @@ final class Curves {
                     && waypoint(span.mark, span.from);
             boolean closing = to == null && span.to.bar == end && waypoint(span.stop, span.to);
             if (from == null && to != null && span.to.bar == first && waypoint(span.stop, span.to)) continue;
+            double curveScale = from != null ? from.staffScale() : to != null ? to.staffScale() : 1;
             if (span.mark.kind() == CurveKind.BEND) {
                 var bend = bends.get(span.to);
-                var stroke = bend.fragment(line, from, to, bars.get(first).tab(), span.direction, item.fragment);
+                var stroke = bend.fragment(line, from, to, bars.get(first).tab(), span.direction, item.fragment, staffScale, spaceMm);
                 ink.add(stroke);
                 line.obstacles.add(stroke);
                 if (stroke.shape() == BendStroke.Shape.TAB && bend.kind() == GuitarBend.Kind.PRE_BEND
@@ -231,8 +233,8 @@ final class Curves {
             }
             if (span.mark.kind().connectsHeads()) {
                 Slide slide = slide(line, from, to, item);
-                if (slide != null) ink.add(span.mark.slide().placement().apply(slide, item.fragment, 1)
-                        .withColor(span.mark.appearance().argb()));
+                if (slide != null) ink.add(scaledSlide(span.mark.slide().placement().apply(slide, item.fragment, curveScale)
+                        .withColor(span.mark.appearance().argb()), curveScale));
                 continue;
             }
             Curve curve = switch (span.mark.kind()) {
@@ -244,7 +246,7 @@ final class Curves {
                         automaticPlacement(span, from, to, opening));
             };
             if (curve != null) {
-                curve = span.mark.slurPlacement().apply(curve.withStroke(span.mark.stroke()), item.fragment, 1);
+                curve = span.mark.slurPlacement().apply(curve.withStroke(span.mark.stroke()), item.fragment, curveScale);
                 if (span.mark.slurPlacement().musicXml().specified() || span.stop.slurPlacement().musicXml().specified())
                     curve = SlurPlacement.applyMusicXml(curve, span.mark.slurPlacement(),
                             opening ? boundaryTip(line, span.from, first, curve.x(), curve.y())
@@ -252,7 +254,7 @@ final class Curves {
                             closing ? boundaryTip(line, span.to, end - 1, curve.endX(), curve.endY())
                                     : tip(to, span.stop.slurPlacement(), line, first, end));
                 var weights = curve.kind() == CurveKind.SLUR ? layout.slurs() : layout.ties();
-                curve = weights.apply(curve, 1).withColor(span.mark.appearance().argb());
+                curve = weights.apply(curve, curveScale).withColor(span.mark.appearance().argb());
                 if (span.mark.kind() == CurveKind.SLUR && automaticPlacement(span, from, to, opening)
                         && !bars.get(from.bar()).events().get(from.index()).grace()) {
                     if (deferred == null) deferred = new ArrayList<>();
@@ -301,7 +303,7 @@ final class Curves {
             Curve candidate = SlurFit.fit(line, pending.from, pending.to, pending.item.direction,
                     span.direction == 0, false, true);
             if (candidate != null) {
-                candidate = layout.slurs().apply(candidate.withStroke(span.mark.stroke()), 1)
+                candidate = layout.slurs().apply(candidate.withStroke(span.mark.stroke()), pending.from.staffScale())
                         .withColor(span.mark.appearance().argb());
                 if (!CurveGeometry.overlaps(line.obstacles, candidate)) {
                     ink.set(pending.inkIndex, candidate);
@@ -336,9 +338,13 @@ final class Curves {
     // Keep the slope anchored to the written pitches. Clip the stroke against
     // the complete chord, including displaced seconds, dots and sign columns.
     void slideHead(int bar, int index, double x, Chord chord) {
+        slideHead(bar, index, x, chord, StaffCoordinates.IDENTITY);
+    }
+
+    void slideHead(int bar, int index, double x, Chord chord, StaffCoordinates coordinates) {
         double margin = (.85 + Chord.extraRadius(chord.event())) * chord.size();
-        slideHeads.put(new Point(bar, index), new SlideHead(x - chord.before() - margin,
-                x + chord.after() - chord.shift() + margin));
+        slideHeads.put(new Point(bar, index), new SlideHead(coordinates.x(x - chord.before() - margin),
+                coordinates.x(x + chord.after() - chord.shift() + margin), coordinates.factor()));
     }
 
     private Slide slide(SystemLine line, Anchor from, Anchor to, Continuation item) {
@@ -351,6 +357,12 @@ final class Curves {
         return slide(line, from, to, this, this, line.top + item.height, rise, item.span.mark.slide());
     }
 
+    static Ink scaledSlide(Slide slide, double factor) {
+        if (factor == 1) return slide;
+        return new Scaled(0, 0, factor, List.of(new Slide(slide.x() / factor, slide.y() / factor,
+                slide.endX() / factor, slide.endY() / factor, slide.style(), slide.argb())));
+    }
+
     static Slide slide(SystemLine line, Anchor from, Anchor to, Curves source, Curves target,
                        double startY, double rise, SlideStyle style) {
         double x = from == null ? line.left : from.headX();
@@ -360,7 +372,7 @@ final class Curves {
         if (from != null) {
             SlideHead head = source.slideHeads.get(new Point(from.bar(), from.index()));
             if (head == null) return null;
-            leftInset = head.after * from.staffScale() - x;
+            leftInset = head.after * (from.staffScale() / head.relativeStaffScale) - x;
             for (Ink op : line.obstacles) {
                 if (!(op instanceof Glyph g) || !g.flag() || (g.code() & 1) != 0
                         || g.x() < x - .2 || g.x() > x + leftInset) continue;
@@ -374,7 +386,7 @@ final class Curves {
         if (to != null) {
             SlideHead head = target.slideHeads.get(new Point(to.bar(), to.index()));
             if (head == null) return null;
-            rightInset = right - head.before * to.staffScale();
+            rightInset = right - head.before * (to.staffScale() / head.relativeStaffScale);
         }
         if (right - x <= leftInset + rightInset) return null;
         // Broken slides retain their direction at both system edges. Limit the

@@ -16,6 +16,8 @@ final class FingeringTest {
     static void run() throws Exception {
         explicitSigns();
         authoredStyles();
+        nativePhysicalSizing();
+        nativeStringFrame();
         authoredPositions();
         stackedTechniques();
         var study = Layout.engrave(ScoreFiles.read(Path.of("examples/fingering.musicxml")), 100);
@@ -54,6 +56,58 @@ final class FingeringTest {
                 """;
         var chord = Layout.engrave(MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), 70);
         if (fingers(chord).size() != 2) throw new AssertionError("Unexpected chord fingering or hidden string");
+    }
+
+    private static void nativeStringFrame() throws Exception {
+        var score = TestScores.nativeScore("""
+                <museScore version="4.70"><Score><Style><stringNumberFontSize>16</stringNumberFontSize>
+                <stringNumberFramePadding>0.4</stringNumberFramePadding><stringNumberFrameWidth>0.2</stringNumberFrameWidth>
+                <stringNumberFrameFgColor r="255" g="0" b="0" a="255"/>
+                <stringNumberFrameBgColor r="0" g="0" b="255" a="255"/>
+                </Style><Staff><Measure><voice><Chord><durationType>whole</durationType><Note><pitch>72</pitch>
+                <Fingering><style>string_number</style><text>3</text></Fingering>
+                </Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var style = score.staves().get(0).get(0).directions().get(0).style();
+        if (Math.abs(style.size() - 3.2) > 1e-9
+                || !style.enclosure().equals(new Enclosure(Enclosure.Shape.CIRCLE, .4, .2, 0, 0xffff0000, 0xff0000ff)))
+            throw new AssertionError("Native string-number frame defaults " + style);
+    }
+
+    private static void nativePhysicalSizing() throws Exception {
+        for (int dependent : new int[] {0, 1}) {
+            String xml = """
+                    <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                    <fingeringFontSpatiumDependent>%1$d</fingeringFontSpatiumDependent>
+                    <stringNumberFontSpatiumDependent>%1$d</stringNumberFontSpatiumDependent>
+                    <lhGuitarFingeringFontSpatiumDependent>%1$d</lhGuitarFingeringFontSpatiumDependent>
+                    </Style><Staff><Measure><voice><Chord><durationType>whole</durationType><Note><pitch>72</pitch>
+                    <Fingering><text>3</text></Fingering>
+                    <Fingering><style>string_number</style><text>2</text></Fingering>
+                    <Fingering><style>lh_guitar_fingering</style><text>1</text></Fingering>
+                    <Fingering><sizeIsSpatiumDependent>%2$d</sizeIsSpatiumDependent><text>4</text></Fingering>
+                    </Note></Chord></voice></Measure></Staff></Score></museScore>
+                    """.formatted(dependent, 1-dependent);
+            var directions = TestScores.nativeScore(xml).staves().get(0).get(0).directions();
+            if (directions.size() != 4) throw new AssertionError("Native fingering count");
+            for (double[] device : new double[][] {{1, 1.25}, {1, 2.5}, {.7, 1.75}}) {
+                double expected = 1.6 * TextMetrics.nativePhysicalScale(device[1], device[0]);
+                for (int i = 0; i < directions.size(); i++) {
+                    var source = directions.get(i);
+                    boolean fixed = i < 2 && dependent == 0 || i == 3 && dependent == 1;
+                    var resolved = NativeTextSizing.atStaff(source, device[0], device[1]);
+                    if (fixed && (resolved.content().runs().size() != 1
+                            || Math.abs(resolved.content().runs().get(0).style().size() - expected) > 1e-9
+                            || Math.abs(resolved.style().size() - expected) > 1e-9))
+                        throw new AssertionError("Physical fingering size");
+                    if (!fixed && !source.equals(resolved))
+                        throw new AssertionError("Staff-relative native fingering");
+                    if (i == 1 && (!source.style().enclosure().equals(resolved.style().enclosure())
+                            || !resolved.style().enclosure().visible()))
+                        throw new AssertionError("String-number circle remains staff-relative");
+                }
+            }
+        }
     }
 
     private static void authoredPositions() throws Exception {

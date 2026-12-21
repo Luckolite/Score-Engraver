@@ -20,6 +20,94 @@ final class ExtensionsTest {
         return Scene.leaves(scene.ink()).filter(i -> i instanceof Glyph g && g.code() == code).count();
     }
 
+    private static void nativeExtensionFontScope() throws Exception {
+        String template = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Style><spatium>%s</spatium><smallStaffMag>0.7</smallStaffMag>
+                    <%sFontSpatiumDependent>%d</%sFontSpatiumDependent></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><small>%d</small></StaffType></Staff>
+                <Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                 <Spanner type="%s"><%s><beginText>%s</beginText><continueText>Again</continueText><lineVisible>1</lineVisible></%s>
+                    <next><location><fractions>3/4</fractions></location></next></Spanner>
+                 <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                 <Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                 <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                 <Spanner type="%s"><prev><location><fractions>-3/4</fractions></location></prev></Spanner>
+                 <Chord><durationType>quarter</durationType><Note><pitch>72</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String[][] kinds = {{"TextLine", "textLine"}, {"Pedal", "pedal"},
+                {"GradualTempoChange", "tempoChange"}, {"PalmMute", "palmMute"}, {"LetRing", "letRing"}};
+        for (String[] kind : kinds) for (int dependent : new int[]{0, 1}) for (int small : new int[]{0, 1}) {
+            String source = template.formatted(1.25, kind[1], dependent, kind[1], small, kind[0], kind[0], "Label", kind[0], kind[0]);
+            var score = TestScores.nativeScore(source);
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            double staff = scene.anchors().get(0).staffScale();
+            boolean system = kind[0].equals("GradualTempoChange");
+            double factor = dependent == 0 ? TextMetrics.nativePhysicalScale(score.paper().spaceMm(), staff) : system ? 1 / staff : 1;
+            var label = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                    .filter(l -> l.value().equals("Label")).findFirst().orElseThrow();
+            TestScores.check(Math.abs(label.style().size() - (system ? 2.4 : 2) * factor) < 1e-8,
+                    "native line label physical font scope: " + kind[0]);
+            var opening = score.staves().get(0).get(0).directions().stream()
+                    .filter(d -> d.extension() != null && !d.extension().action().closes()).findFirst().orElseThrow();
+            var resolved = NativeTextSizing.extensionAtStaff(opening, staff, score.paper().spaceMm());
+            double width = (kind[0].equals("TextLine") || system ? .15 : .11) / (system ? staff : 1);
+            TestScores.check(Math.abs(resolved.extension().line().width() - width) < 1e-8
+                            && lines(scene).stream().allMatch(line -> Math.abs(line.line().width() - width) < 1e-8),
+                    "physical text size does not change local line thickness; tempo change uses score space");
+        }
+        for (int dependent : new int[]{0, 1}) for (int small : new int[]{0, 1}) {
+            var hairpin = TestScores.nativeScore(template.formatted(1.25, "hairpin", dependent, "hairpin", small,
+                    "HairPin", "HairPin", "cresc.", "HairPin", "HairPin").replace("<HairPin><beginText>", "<HairPin><subtype>2</subtype><beginText>"));
+            var scene = Layout.pages(hairpin, hairpin.paper()).get(0).scene();
+            double factor = dependent == 0 ? TextMetrics.nativePhysicalScale(hairpin.paper().spaceMm(), scene.anchors().get(0).staffScale()) : 1;
+            var label = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                    .filter(l -> l.value().equals("cresc.")).findFirst().orElseThrow();
+            TestScores.check(Math.abs(label.style().size() - 2 * factor) < 1e-8,
+                    "text hairpin labels honor the source native font scope");
+            var octave = TestScores.nativeScore(template.formatted(1.25, "ottava", dependent, "ottava", small,
+                    "Ottava", "Ottava", "Higher", "Ottava", "Ottava").replace("<Ottava><beginText>", "<Ottava><subtype>8va</subtype><beginText>"));
+            var octaveScene = Layout.pages(octave, octave.paper()).get(0).scene();
+            var custom = Scene.leaves(octaveScene.ink()).filter(Ottava.class::isInstance).map(Ottava.class::cast).findFirst().orElseThrow();
+            TestScores.check(custom.label().equals("Higher") && Math.abs(custom.style().textFont(true, 1, 1.75).size() - 2 * factor) < 1e-8,
+                    "custom octave text honors physical font scope");
+            var standard = TestScores.nativeScore(template.formatted(1.25, "ottava", dependent, "ottava", small,
+                    "Ottava", "Ottava", "8", "Ottava", "Ottava").replace("<Ottava><beginText>", "<Ottava><subtype>8va</subtype><beginText>"));
+            var glyphOctave = Scene.leaves(Layout.pages(standard, standard.paper()).get(0).scene().ink())
+                    .filter(Ottava.class::isInstance).map(Ottava.class::cast).findFirst().orElseThrow();
+            var sourceGlyph = standard.staves().get(0).get(0).directions().stream()
+                    .filter(d -> d.mark() == Score.Mark.OCTAVE).findFirst().orElseThrow();
+            TestScores.check(glyphOctave.label().equals("8") && glyphOctave.style().textAppearance() == null
+                            && glyphOctave.style().glyphScale() == sourceGlyph.octave().glyphScale(),
+                    "ordinary musical octave signs retain their local glyph scale");
+        }
+        var source = TestScores.nativeScore(template.formatted(1.25, "textLine", 0, "textLine", 0,
+                "TextLine", "TextLine", "Label", "TextLine", "TextLine"));
+        var directions = source.staves().get(0).get(0).directions();
+        var opening = directions.stream().filter(d -> d.extension() != null && !d.extension().action().closes()).findFirst().orElseThrow();
+        var closing = directions.stream().filter(d -> d.extension() != null && d.extension().action().closes()).findFirst().orElseThrow();
+        var extensions = new ExtensionLines();
+        var ink = new java.util.ArrayList<Ink>();
+        var ranges = new java.util.ArrayList<Expressions.Range>();
+        extensions.draw(List.of(new Expressions.Located(opening, 10, 5, 0, 5)), ink, ranges, 5, 40, 10, 4, 1, 1.25);
+        var first = Scene.leaves(ink).filter(Label.class::isInstance).map(Label.class::cast).findFirst().orElseThrow();
+        ink.clear(); ranges.clear();
+        extensions.draw(List.of(new Expressions.Located(closing, 30, 5, 0, 5)), ink, ranges, 5, 40, 10, 4, .7, 2.5);
+        var second = Scene.leaves(ink).filter(Label.class::isInstance).map(Label.class::cast).findFirst().orElseThrow();
+        TestScores.check(first.value().equals("Label") && Math.abs(first.style().size() - 2.8) < 1e-8
+                        && second.value().equals("Again") && Math.abs(second.style().size() - 2) < 1e-8,
+                "continued lines recover original text size before resolving the next system's staff and paper");
+        var pedal = TestScores.nativeScore(template.formatted(1.25, "pedal", 0, "pedal", 0, "Pedal", "Pedal",
+                "&lt;sym&gt;keyboardPedalPed&lt;/sym&gt;", "Pedal", "Pedal"));
+        var pedalScene = Layout.pages(pedal, pedal.paper()).get(0).scene();
+        var sign = Scene.leaves(pedalScene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(g -> g.code() == 0xe650).findFirst().orElseThrow();
+        TestScores.check(Math.abs(sign.scale() - 3.928 / 4.076) < 1e-8,
+                "escaped native pedal symbol is parsed and retains local symbol scale independently of text size");
+    }
+
     private static void nativePedals(Path file) throws Exception {
         var hooks = lines(Layout.engrave(ScoreFiles.read(Path.of("examples/pedal-hooks.mscx")), 120));
         require(hooks.size() == 4 && hooks.stream().allMatch(h -> h.line().width() == .17));
@@ -317,6 +405,7 @@ final class ExtensionsTest {
 
     static void run(Path file) throws Exception {
         coloredExtensions();
+        nativeExtensionFontScope();
         nativeLineAppearance(file);
         nativeLines(file);
         brackets(file);

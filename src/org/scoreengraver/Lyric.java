@@ -10,7 +10,11 @@ import static org.scoreengraver.Xml.*;
 
 /** Syllable plus optional word boundary or extension. Duration reaches the final sung onset. */
 public record Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span,
-                    Position position, DashStyle dash) {
+                    Position position, DashStyle dash, MelismaStyle melisma) {
+    public Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span,
+                 Position position, DashStyle dash) {
+        this(verse, above, content, hyphen, extension, span, position, dash, MelismaStyle.DEFAULT);
+    }
     public Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span) {
         this(verse, above, content, hyphen, extension, span, Position.standard(above));
     }
@@ -24,19 +28,71 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     }
 
     /** Staff-relative lyric baseline and clearance and the spacing between verse rows. */
-    public record Position(LabelPlacement coordinates, double musicGap, double lineHeight, double outerGap) {
+    public record Position(LabelPlacement coordinates, double musicGap, double lineHeight, double outerGap, Double wordGap,
+                           boolean opticalVerseAlign, Enclosure enclosure, double frameScale) {
+        public Position(LabelPlacement coordinates, double musicGap, double lineHeight, double outerGap, Double wordGap,
+                        boolean opticalVerseAlign, Enclosure enclosure) {
+            this(coordinates, musicGap, lineHeight, outerGap, wordGap, opticalVerseAlign, enclosure, 1);
+        }
+        public Position(LabelPlacement coordinates, double musicGap, double lineHeight, double outerGap, Double wordGap,
+                        boolean opticalVerseAlign) {
+            this(coordinates, musicGap, lineHeight, outerGap, wordGap, opticalVerseAlign, Enclosure.NONE);
+        }
+        public Position(LabelPlacement coordinates, double musicGap, double lineHeight, double outerGap, Double wordGap) {
+            this(coordinates, musicGap, lineHeight, outerGap, wordGap, false);
+        }
         public Position(LabelPlacement coordinates, double musicGap, double lineHeight) {
             this(coordinates, musicGap, lineHeight, 1.5);
         }
+        public Position(LabelPlacement coordinates, double musicGap, double lineHeight, double outerGap) {
+            this(coordinates, musicGap, lineHeight, outerGap, null);
+        }
         public Position {
             java.util.Objects.requireNonNull(coordinates);
-            if (!Double.isFinite(musicGap + lineHeight + outerGap) || musicGap < 0 || lineHeight <= 0 || outerGap < 0)
+            java.util.Objects.requireNonNull(enclosure);
+            if (!(frameScale > 0 && Double.isFinite(frameScale))) throw new IllegalArgumentException("Invalid frame scale");
+            if (!Double.isFinite(musicGap + lineHeight + outerGap) || musicGap < 0 || lineHeight <= 0 || outerGap < 0
+                    || wordGap != null && (!(wordGap >= 0) || !Double.isFinite(wordGap)))
                 throw new IllegalArgumentException("Invalid lyric placement");
         }
 
         static Position standard(boolean above) {
             return new Position(new LabelPlacement(null, above ? -2.0 : 3.0, 0, 0, null,
                     LabelPlacement.Vertical.BASELINE, !above, true), 1, 1);
+        }
+
+        static Position nativeStandard(boolean above) {
+            var base = standard(above);
+            return new Position(base.coordinates, base.musicGap, base.lineHeight, base.outerGap, .25, true);
+        }
+
+        Position atStaff(double staffScale, boolean above) {
+            if (!coordinates.scoreRelative()) return this;
+            var local = coordinates.toStaffCoordinates(staffScale, false);
+            if (!local.automatic() && local.staffY() != null) {
+                local = new LabelPlacement(local.measureX(), local.staffY() + (above ? -musicGap : musicGap),
+                        local.x(), local.y(), local.align(), local.vertical(), local.staffBottom(), false, local.minimumDistance());
+            }
+            return new Position(local, musicGap, lineHeight, outerGap, wordGap, opticalVerseAlign, enclosure, frameScale);
+        }
+
+        Position scaled(double factor) {
+            if (factor == 1) return this;
+            return new Position(coordinates.toStaffCoordinates(1 / factor, true), musicGap * factor, lineHeight,
+                    outerGap * factor, wordGap == null ? null : wordGap * factor, opticalVerseAlign, enclosure, frameScale * factor);
+        }
+
+        double wordGap(double fallback) { return wordGap == null ? fallback : wordGap; }
+
+        Position withEnclosure(Enclosure frame) {
+            if (!frame.visible()) frame = Enclosure.NONE;
+            return enclosure.equals(frame) ? this
+                    : new Position(coordinates, musicGap, lineHeight, outerGap, wordGap, opticalVerseAlign, frame, frameScale);
+        }
+
+        Enclosure renderEnclosure() {
+            if (!enclosure.visible() || frameScale == 1) return enclosure;
+            return enclosure.withPadding(enclosure.padding() * frameScale).withStroke(enclosure.stroke() * frameScale);
         }
 
         static Position musicXml(Element item, boolean above) {
@@ -66,6 +122,39 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         // The native ratio measures from the baseline along the text x-height.
         double height(double fontSize) { return scaleHeight ? .47 * fontSize * heightRatio : heightRatio; }
         double minimumGap() { return force ? minimumLength + 2 * padding : 0; }
+
+        DashStyle scaled(double factor) {
+            if (factor == 1) return this;
+            return new DashStyle(minimumLength * factor, maximumLength * factor, maximumDistance * factor,
+                    padding * factor, thickness * factor, scaleHeight ? heightRatio : heightRatio * factor,
+                    scaleHeight, halfEnds, force, maximumCount);
+        }
+    }
+
+    /** Sustained syllable alignment, line appearance and optional minimum reservation. */
+    public record MelismaStyle(Scene.Align align, double padding, double minimumLength, double thickness,
+                               boolean force, boolean nativeStyle) {
+        static final MelismaStyle DEFAULT = new MelismaStyle(Scene.Align.CENTER, .25, .32, .1, false, false);
+        static final MelismaStyle NATIVE = new MelismaStyle(Scene.Align.LEFT, .2, 1, .1, false, true);
+
+        public MelismaStyle {
+            java.util.Objects.requireNonNull(align);
+            if (!(padding >= 0 && minimumLength >= 0 && thickness > 0 && Double.isFinite(padding + minimumLength + thickness)))
+                throw new IllegalArgumentException("Invalid lyric melisma style");
+        }
+
+        MelismaStyle atStaff(double staffScale) {
+            return nativeStyle && staffScale != 1
+                    ? new MelismaStyle(align, padding / staffScale, minimumLength / staffScale, thickness, force, true) : this;
+        }
+
+        double minimumGap() { return force ? minimumLength + 2 * padding : 0; }
+        double baselineOffset() { return nativeStyle ? -thickness / 2 : .7 * thickness; }
+
+        MelismaStyle scaled(double factor) {
+            if (factor == 1) return this;
+            return new MelismaStyle(align, padding * factor, minimumLength * factor, thickness * factor, force, nativeStyle);
+        }
     }
 
     public String text() { return content.value(); }
@@ -73,15 +162,85 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     public enum Extension { NONE, START, CONTINUE, STOP, TIMED, SINGLE }
     static final double SIZE = 2;
 
-    double halfWidth() { return halfWidth(content); }
+    double halfWidth() {
+        if (!position.enclosure.visible()) return halfWidth(content);
+        return (frame(content, size(), position.renderEnclosure()).width() + frameStroke(content, position.enclosure)) / 2;
+    }
+
+    static double frameStroke(StyledText text, Enclosure frame) {
+        return frame.stroke() * text.nativeScale().glyphFactor();
+    }
+
+    static TextFrame frame(StyledText text, double size, Enclosure enclosure) {
+        var bounds = TextMetrics.inkBounds(text, size);
+        double width = text.width(size, TextMetrics::lyricEms);
+        double rise = bounds.rise(), drop = bounds.drop();
+        var geometry = enclosure.withPadding(enclosure.padding() + enclosure.stroke() / 2);
+        return TextFrame.fit(geometry, width, rise + drop, (rise - drop) / 2, 0, List.of(text));
+    }
     static double halfWidth(StyledText text) {
         return text.width(SIZE * text.nativeScale().glyphFactor(), TextMetrics::lyricEms) / 2;
     }
     double size() { return content.height(SIZE * content.nativeScale().glyphFactor()); }
 
+    boolean startsMelisma() {
+        return extension == Extension.TIMED || extension == Extension.START || extension == Extension.SINGLE;
+    }
+
+    double centerOffset(double headOffset, double headRadius) {
+        double offset = position.coordinates().x();
+        boolean sustained = melisma.nativeStyle() && startsMelisma();
+        Scene.Align align = sustained ? melisma.align() : Scene.Align.CENTER;
+        double prefix = 0, suffix = 0, coreHalf = halfWidth(content);
+        if (position.opticalVerseAlign() && align != Scene.Align.RIGHT) {
+            String value = content.value();
+            int first = 0, last = value.length();
+            while (first < last && !wordCharacter(value.codePointAt(first)))
+                first += Character.charCount(value.codePointAt(first));
+            while (last > first && !wordCharacter(value.codePointBefore(last)))
+                last -= Character.charCount(value.codePointBefore(last));
+            if (first < last) {
+                prefix = first == 0 ? 0 : boundaryWidth(content.slice(0, first));
+                suffix = last == value.length() ? 0 : boundaryWidth(content.slice(last, value.length()));
+                coreHalf = halfWidth(content.slice(first, last));
+                if (!sustained && first > 0 && Character.isDigit(value.stripLeading().codePointAt(0)))
+                    align = Scene.Align.LEFT;
+            }
+        }
+        double optical = (suffix - prefix) / 2;
+        if (!sustained && align == Scene.Align.CENTER) return offset + optical;
+        return offset + optical + headOffset + switch (align) {
+            case LEFT -> coreHalf - headRadius;
+            case RIGHT -> headRadius - coreHalf;
+            case CENTER -> 0;
+        };
+    }
+
+    static double boundaryWidth(StyledText text) {
+        return text.width(SIZE * text.nativeScale().glyphFactor(), TextMetrics::lyricBoundaryEms);
+    }
+
+    private static boolean wordCharacter(int code) {
+        return Character.isLetter(code) || switch (Character.getType(code)) {
+            case Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true;
+            default -> false;
+        };
+    }
+
     Lyric atNativeStaff(double staffScale, double spaceMm) {
-        if (content.nativeScale().scope() == StyledText.NativeScale.Scope.STAFF) return this;
-        return new Lyric(verse, above, content.atNativeStaff(staffScale, spaceMm), hyphen, extension, span, position, dash);
+        var text = content.atNativeStaff(staffScale, spaceMm);
+        var placement = position.atStaff(staffScale, above);
+        var line = melisma.atStaff(staffScale);
+        if (text == content && placement == position && line == melisma) return this;
+        return new Lyric(verse, above, text, hyphen, extension, span, placement, dash, line);
+    }
+
+    Lyric atRowStaff(double rowScale, double effectiveScale, double spaceMm) {
+        var local = atNativeStaff(effectiveScale, spaceMm);
+        double ratio = effectiveScale / rowScale;
+        if (ratio == 1) return local;
+        return new Lyric(verse, above, local.content.scaledForStaff(ratio), hyphen, extension, span,
+                local.position.scaled(ratio), local.dash.scaled(ratio), local.melisma.scaled(ratio));
     }
 
     static List<Lyric> musicXml(Element note, LyricFonts.MusicXml fonts) {
@@ -130,11 +289,15 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             int verse = number(node, "no", 0) + 1;
             String length = Xml.text(node, "ticks_f");
             Time span = length.isEmpty() ? Time.ZERO : MuseScore.fraction(length);
-            boolean above = "above".equals(Xml.text(node, "placement"));
+            boolean above = switch (Xml.text(node, "placement")) {
+                case "above", "0" -> true;
+                case "below", "1" -> false;
+                default -> fonts.defaultAbove();
+            };
             var content = NativeText.read(node, "text", fonts.base(node, verse), PLAIN).nativeScope(fonts.scope(node, verse));
             result.add(new Lyric(Integer.toString(verse), above, content,
                     joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span,
-                    fonts.position(node, above), fonts.dash()));
+                    fonts.position(node, above, verse), fonts.dash(), fonts.melisma()));
         }
         return result;
     }

@@ -32,6 +32,7 @@ final class FretDiagramTest {
         authoredDiagramPositions();
         nativeGridDefaults();
         nativeBoardStaffScale();
+        nativeMarkerSizes();
         diagramColorsAndNumbers();
         nativeHorizontalControls();
         nativeFingerings();
@@ -128,6 +129,23 @@ final class FretDiagramTest {
                     throw new AssertionError("Native authored board offset uses score spaces");
                 if (Math.abs(source.geometry().stringGap() - .7) > .001 || source.geometry().scoreFactor() != 1)
                     throw new AssertionError("Native board geometry remains immutable across layout destinations");
+            }
+    }
+
+    private static void nativeMarkerSizes() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Style>
+                <fretStringSpacing>%s</fretStringSpacing><fretDotSpatiumSize>%s</fretDotSpatiumSize>
+                </Style><Staff><Measure><voice><FretDiagram><fretDiagram>
+                <string no="3"><marker>circle</marker></string></fretDiagram></FretDiagram>
+                <Rest><durationType>whole</durationType></Rest></voice></Measure></Staff></Score></museScore>
+                """;
+        for (double gap : new double[]{.3, .4, .7, 1.2})
+            for (double dot : new double[]{.25, .5, .8}) {
+                var score = MuseScore.read(parse(xml.formatted(gap, dot)), null);
+                var board = score.staves().get(0).get(0).directions().get(0).diagram();
+                if (Math.abs(board.markerRadius() * 2 - .8 * gap) > .001)
+                    throw new AssertionError("Native open and mute marker diameter is eight-tenths of string spacing, independent of stop size");
             }
     }
 

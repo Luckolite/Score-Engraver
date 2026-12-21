@@ -52,6 +52,20 @@ final class TextMetrics {
         }).sum();
     }
 
+    /** Optical prefix and suffix widths of native lyric punctuation and verse numbers. */
+    static double lyricBoundaryEms(String text) {
+        return text.codePoints().mapToDouble(c -> {
+            if (c == '1') return .47;
+            if (Character.isDigit(c)) return .57;
+            if (Character.isWhitespace(c)) return .27;
+            if (".,:;".indexOf(c) >= 0) return .27;
+            if ("()[]{}".indexOf(c) >= 0) return .36;
+            if ("-–".indexOf(c) >= 0) return .34;
+            if ("!'’".indexOf(c) >= 0) return .21;
+            return lyricEms(new String(Character.toChars(c)));
+        }).sum();
+    }
+
     // Conservative serif advances keep the layout independent of desktop font APIs.
     static double ems(String text) {
         return text.codePoints().mapToDouble(TextMetrics::advance).sum();

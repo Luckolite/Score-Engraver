@@ -181,8 +181,9 @@ read, including the small-staff multiplier from the score style.
 [Small staff example](../examples/small-staff.musicxml) pairs a full-sized
 flute with a 70% violin. Rules, heads, stems, accidentals, slurs and
 dynamics share the smaller staff scale. Note timing and horizontal anchor
-columns stay on the ensemble's shared grid. A written staff-size change
-at a measure boundary starts a new system.
+columns stay on the ensemble's shared grid. An explicit staff-size change at a measure boundary starts a new system.
+A [change during a measure](../examples/timed-staff-size.musicxml) follows the written
+beat and carries through subsequent measures without disrupting the shared timing grid.
 Native measure-level StaffTypeChange records retain their string and line
 geometry, notehead scheme, signature visibility and closing barline
 visibility. A change in line count or spacing can remain inside one system.
@@ -249,8 +250,11 @@ slot stays in place while the staff rules, note ink and barlines are
 segmented. A returned staff receives a fresh clef, key and meter.
 [Inline cutaway example](../examples/cutaway-inline.musicxml).
 Local slurs and direction extensions continue through the hidden interval
-as separate visible fragments. Cross-staff phrases keep their required
-staves visible. Mid-measure visibility changes remain unsupported.
+as separate visible fragments. Cross-staff phrasing protects required rows.
+MusicXML can also change visibility at a beat inside a measure. The
+[timed cutaway example](../examples/timed-cutaway.musicxml) segments the
+rules and printed notation at those boundaries while preserving every
+written attack for playback.
 
 ### Reflow
 

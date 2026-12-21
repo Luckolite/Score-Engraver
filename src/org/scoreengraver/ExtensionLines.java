@@ -43,8 +43,15 @@ final class ExtensionLines {
             return end - (closed ? inset : 0) + endOffset();
         }
 
-        Span continuation(double left) {
-            var next = opening.extension().nativePositions().segment(fragment + 1);
+        Span local(double staffScale, double spaceMm) {
+            var direction = NativeTextSizing.extensionAtStaff(opening, staffScale, spaceMm);
+            if (direction == opening) return this;
+            DirectionLine localLine = line.equals(opening.extension().line()) ? direction.extension().line() : line;
+            return new Span(direction, x, first, fragment, changes, localLine);
+        }
+
+        Span continuation(double left, double staffScale, double spaceMm) {
+            var next = local(staffScale, spaceMm).opening.extension().nativePositions().segment(fragment + 1);
             double x = left + (next == null ? 0 : next.position().x());
             return new Span(opening, x, false, fragment + 1, new ArrayList<>(), line);
         }
@@ -67,24 +74,26 @@ final class ExtensionLines {
     void moveSystemSpansTo(ExtensionLines target, int from, int to) { SystemDirections.move(open, target.open, from, to); }
 
     void draw(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
-              double top, double height) {
-        open.replaceAll((key, span) -> span.continuation(left));
-        drawGroup(items, ink, ranges, left, right, top, height, false, top, height);
+              double top, double height, double staffScale, double spaceMm) {
+        open.replaceAll((key, span) -> span.continuation(left, staffScale, spaceMm));
+        drawGroup(items, ink, ranges, left, right, top, height, false, top, height, staffScale, spaceMm);
         if (open.keySet().stream().noneMatch(key -> key.family == PEDAL)
                 && items.stream().map(item -> item.direction().extension())
                         .noneMatch(e -> e != null && e.kind().family() == PEDAL)) return;
         double upper = edge(ranges, left, right, false, top, height);
         double lower = edge(ranges, left, right, true, top, height);
-        drawGroup(items, ink, ranges, left, right, upper, lower - upper, true, top, height);
+        drawGroup(items, ink, ranges, left, right, upper, lower - upper, true, top, height, staffScale, spaceMm);
     }
 
     private void drawGroup(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
-                           double top, double height, boolean pedals, double staffTop, double staffHeight) {
+                           double top, double height, boolean pedals, double staffTop, double staffHeight,
+                           double staffScale, double spaceMm) {
         java.util.Set<Integer> joined = null;
         for (int i = 0; i < items.size(); i++) {
             if (joined != null && joined.contains(i)) continue;
             Located item = items.get(i);
-            Direction d = item.direction();
+            Direction source = item.direction();
+            Direction d = NativeTextSizing.extensionAtStaff(source, staffScale, spaceMm);
             Extension e = d.extension();
             if (e == null || e.kind() == FIGURE || (e.kind().family() == PEDAL) != pedals) continue;
             var key = Key.of(d);
@@ -106,10 +115,10 @@ final class ExtensionLines {
                             : lineWidth(d, d.content(), d.style().size());
                     double offset = d.placement().minimumDistance() == null ? 0 : d.placement().x();
                     double start = Math.max(left, Math.min(x - .55 + offset, right - prefix - .8));
-                    Span opened = new Span(d, start, e.action() == Extension.Action.START);
+                    Span opened = new Span(source, start, e.action() == Extension.Action.START);
                     open.put(key, opened);
                     if (e.kind() == PEDAL_SIGNS && nativePedal)
-                        nativePedalSign(opened, start, true, ink, ranges, top, height, staffTop, staffHeight);
+                        nativePedalSign(opened.local(staffScale, spaceMm), start, true, ink, ranges, top, height, staffTop, staffHeight);
                 }
                 case CHANGE -> {
                     Span span = open.get(key);
@@ -130,6 +139,7 @@ final class ExtensionLines {
                             continue;
                         }
                     }
+                    span = span.local(staffScale, spaceMm);
                     boolean signs = span.opening.extension().kind() == PEDAL_SIGNS;
                     if (!signs) fragment(span, x, e, left, right, ink, ranges, top, height, staffTop, staffHeight);
                     else if (nativePedal(span.opening)) {
@@ -141,7 +151,8 @@ final class ExtensionLines {
                 }
             }
         }
-        for (Span span : open.values()) {
+        for (Span source : open.values()) {
+            var span = source.local(staffScale, spaceMm);
             var kind = span.opening.extension().kind();
             if ((kind.family() == PEDAL) != pedals) continue;
             if (kind != PEDAL_SIGNS)
@@ -245,7 +256,7 @@ final class ExtensionLines {
         if (kind == BRACKET || kind.family() == DASHES) {
             int first = ink.size();
             textLine(span, end, closed ? closing.line() : null, left, right, ink, ranges, top, height);
-            if (kind == NATIVE_TEXT) wrapFragment(ink, first, d.extension());
+            if (kind == NATIVE_TEXT || d.extension().number().startsWith("hairpin:")) wrapFragment(ink, first, d.extension());
             return;
         }
         if (NativeTrill.nativeKind(kind) || kind.family() == VIBRATO) {

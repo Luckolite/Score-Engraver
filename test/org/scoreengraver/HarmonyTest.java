@@ -1713,6 +1713,19 @@ public final class HarmonyTest {
         if (svg.split("class='enclosure'").length != 3 || !printed.containsAll(List.of("Cmaj7", "5m7")))
             throw new AssertionError("Framed chord and number-chart glyphs retain independent typography");
 
+        String colored = source.replace("<chordSymbolAFramePadding>0.3</chordSymbolAFramePadding>", """
+                <chordSymbolAFramePadding>0.3</chordSymbolAFramePadding>
+                <chordSymbolAFrameFgColor r="40" g="90" b="180" a="255"/>
+                <chordSymbolAFrameBgColor r="250" g="200" b="45" a="128"/>
+                <nashvilleNumberFrameFgColor r="180" g="30" b="50" a="255"/>
+                <nashvilleNumberFrameBgColor r="40" g="180" b="80" a="200"/>
+                """);
+        var coloredScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(colored.getBytes(StandardCharsets.UTF_8))), null);
+        String coloredSvg = Svg.render(Layout.engrave(coloredScore, 80), new byte[0]).toLowerCase(java.util.Locale.ROOT);
+        if (!coloredSvg.contains("#285ab4") || !coloredSvg.contains("#fac82d") || !coloredSvg.contains("#b41e32")
+                || coloredSvg.contains("#28b450"))
+            throw new AssertionError("Native harmony frame foreground and rectangular background preserve authored colors");
+
         String local = source.replace("<Harmony><root>", """
                 <Harmony><size>15</size><family>Georgia</family><fontStyle>5</fontStyle>
                 <frameType>0</frameType><root>""").replace("<harmonyType>2", "<size>9</size><harmonyType>2");

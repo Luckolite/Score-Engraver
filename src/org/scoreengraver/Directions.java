@@ -230,13 +230,13 @@ final class Directions {
     }
 
     static void nativeNote(Element note, Time time, List<Direction> result, int eventIndex,
-                           Fingering.Visibility fingers) {
+                           Fingering.Visibility fingers, NativeStyle defaults) {
         int start = result.size(), first = start;
         // Chord articulations have already been attached to the first note.
         while (first > 0 && result.get(first - 1).eventIndex() == eventIndex) first--;
         for (var child = note.getFirstChild(); child != null; child = child.getNextSibling()) {
             if (!(child instanceof Element item)) continue;
-            if (item.getTagName().equals("Fingering") && fingers.shows(item)) nativeItem(item, time, result);
+            if (item.getTagName().equals("Fingering") && fingers.shows(item)) nativeItem(item, time, result, defaults);
             else if (item.getTagName().equals("Symbol") && !"0".equals(text(item, "visible"))) {
                 if (NativeSymbol.literalAttached(item)) {
                     NativeSymbol.read(item, time, result);
@@ -290,9 +290,8 @@ final class Directions {
             case "Breath" -> result.add(MarkAppearance.symbolDirection(time, BREATH, text(item, "symbol"),
                     placement.equals("below") || placement.equals("down"), item, 1, true));
             case "Fingering" -> {
-                if (Fingering.stringStyle(item))
-                    Fingering.stringNumber(richText(item), placement, time, result);
-                else Fingering.nativeItem(item, time, placement, result);
+                Fingering.nativeItem(item, Fingering.stringStyle(item) ? richText(item) : "",
+                        time, placement, defaults.style(), result);
             }
             case "Ornament", "Fermata", "Articulation" -> {
                 String subtype = text(item, "subtype");
@@ -347,7 +346,10 @@ final class Directions {
                             && number(defaults.style, "instrumentChangePlacement", 0) == 1) placement = "below";
                 }
                 base = Enclosure.nativeItem(item, base);
-                addWords(result, time, INSTRUMENT_CHANGE, NativeText.read(item, base), placement, base);
+                var scope = StyledText.NativeScale.Scope.STAFF;
+                var inherited = NativeTextSizing.scope(defaults.style, "instrumentChange", scope);
+                var words = NativeText.read(item, base).nativeScope(NativeTextSizing.localScope(item, inherited, scope));
+                addWords(result, time, INSTRUMENT_CHANGE, words, placement, base);
                 placeLabels(result, start, LabelPlacement.nativeInstrumentChange(item, defaults.style,
                         below(INSTRUMENT_CHANGE, placement)));
                 return;
@@ -362,7 +364,8 @@ final class Directions {
                         : item.getTagName().equals("PlayTechAnnotation") ? PLAY_TECHNIQUE
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
-                TextStyle base = nativeStaffTextStyle(item, defaults.style, mark);
+                String prefix = nativeTextPrefix(item, mark);
+                TextStyle base = nativeStaffTextStyle(item, defaults.style, mark, prefix);
                 StyledText words = NativeText.readAnnotation(item, base, modern);
                 if (mark != PLAY_TECHNIQUE) {
                     if (Navigation.hasSign(words.value()) && !(modern && NativeTextSymbol.singleCode(words) >= 0)) mark = SIGN;
@@ -370,7 +373,7 @@ final class Directions {
                 }
                 if (mark == WORDS || mark == SYSTEM_TEXT || mark == EXPRESSION || mark == PLAY_TECHNIQUE) {
                     var scope = mark == SYSTEM_TEXT ? StyledText.NativeScale.Scope.SCORE : StyledText.NativeScale.Scope.STAFF;
-                    var inherited = NativeTextSizing.scope(defaults.style, nativeTextPrefix(mark), scope);
+                    var inherited = NativeTextSizing.scope(defaults.style, prefix, scope);
                     words = words.nativeScope(NativeTextSizing.localScope(item, inherited, scope));
                     if (modern) {
                         words = words.nativeMusic(mark == PLAY_TECHNIQUE);
@@ -380,7 +383,7 @@ final class Directions {
                 addWords(result, time, mark, words, placement, base);
                 if (modern && result.size() > start && (mark == WORDS || mark == PLAY_TECHNIQUE || mark == SYSTEM_TEXT
                         || mark == EXPRESSION && words.hasNativeMusic())) {
-                    placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, nativeTextPrefix(mark), below(mark, placement)));
+                    placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style, prefix, below(mark, placement)));
                     return;
                 }
             }
@@ -450,7 +453,9 @@ final class Directions {
         return savedModern ? "Leland" : "";
     }
 
-    private static String nativeTextPrefix(Mark mark) {
+    private static String nativeTextPrefix(Element item, Mark mark) {
+        String style = text(item, "style");
+        if (style.matches("user_(?:[1-9]|1[0-2])")) return "user" + style.substring(5);
         return switch (mark) {
             case SYSTEM_TEXT -> "systemText";
             case EXPRESSION -> "expression";
@@ -458,12 +463,16 @@ final class Directions {
         };
     }
 
-    private static TextStyle nativeStaffTextStyle(Element item, Element styles, Mark mark) {
+    private static TextStyle nativeStaffTextStyle(Element item, Element styles, Mark mark, String prefix) {
         TextStyle base = TextStyle.standard(mark);
         Element root = item.getOwnerDocument().getDocumentElement();
         if (root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty())
             base = base.withSize(2);
-        if (styles != null) base = NativeText.font(styles, nativeTextPrefix(mark) + "Font", base, false);
+        if (styles != null) {
+            base = NativeText.font(styles, prefix + "Font", base, false);
+            if (prefix.startsWith("user"))
+                base = base.withEnclosure(Enclosure.nativeFrame(styles, prefix + "Frame", base.enclosure()));
+        }
         base = NativeText.font(item, "", base, false);
         return Enclosure.nativeItem(item, base);
     }
@@ -490,10 +499,21 @@ final class Directions {
         }
         var position = fallbackPosition == null ? LabelPlacement.AUTO : fallbackPosition.position();
         if (!positions.isEmpty()) position = positions.get(0).position();
+        var appearance = OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale, opening, repeated,
+                fallbackPosition, positions);
+        if ((appearance.start() != null && !appearance.start().isBlank() && OctaveGlyph.find(appearance.start()) == null)
+                || (appearance.continuation() != null && !appearance.continuation().isBlank()
+                && OctaveGlyph.find(appearance.continuation()) == null)) {
+            var font = TextStyle.standard(OCTAVE).withSize(2).withFamilies(List.of("Edwin"));
+            if (defaults.style != null) font = NativeText.font(defaults.style, "ottavaFont", font, false);
+            font = font.withColor(appearance.line().argb());
+            var scope = NativeTextSizing.scope(defaults.style, "ottava", StyledText.NativeScale.Scope.STAFF);
+            appearance = appearance.withTextAppearance(new OctaveStyle.TextAppearance(
+                    NativeText.font(item, "beginFont", font, false), NativeText.font(item, "continueFont", font, false), scope));
+        }
         result.add(new Direction(time, OCTAVE, display, lower,
                 TextStyle.standard(OCTAVE).withColor(NoteColors.nativeColor(item, NoteColors.BLACK)))
-                .withOctave(OctaveStyle.nativeItem(item, lower, defaults.octaveLine, defaults.octaveScale, opening, repeated,
-                        fallbackPosition, positions))
+                .withOctave(appearance)
                 .withOctaveSpan(new OctaveSpan(number, "", span.octaves(), printed))
                 .positioned(position));
     }
@@ -577,12 +597,13 @@ final class Directions {
         var line = defaults.words().line(pin, lower);
         var style = NativeText.font(pin, "beginFont", defaults.font(), false);
         boolean growing = subtype.equals("2");
-        var start = has(pin, "beginText") ? NativeText.read(pin, "beginText", style)
-                : growing ? defaults.crescendo() : defaults.diminuendo();
-        var continuation = has(pin, "continueText") ? NativeText.read(pin, "continueText", style)
-                : growing ? defaults.crescContinuation() : defaults.dimContinuation();
+        var inherited = growing ? defaults.crescendo() : defaults.diminuendo();
+        var scope = inherited.nativeScale().scope();
+        var start = (has(pin, "beginText") ? NativeText.styleField(pin, "beginText", style) : inherited).nativeScope(scope);
+        var continuation = (has(pin, "continueText") ? NativeText.styleField(pin, "continueText", style)
+                : growing ? defaults.crescContinuation() : defaults.dimContinuation()).nativeScope(scope);
         var words = new Extension.LineText(continuation,
-                NativeText.read(pin, "endText", style), number(pin, "lineVisible", 1) != 0);
+                NativeText.styleField(pin, "endText", style).nativeScope(scope), number(pin, "lineVisible", 1) != 0);
         var kind = line.stroke().solid() ? Extension.Kind.SOLID : Extension.Kind.DASHES;
         var span = new Extension(kind, Extension.Action.START, "hairpin:" + id,
                 Extension.PedalSign.DEFAULT, line, words);

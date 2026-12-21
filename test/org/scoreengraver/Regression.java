@@ -15,6 +15,7 @@ public final class Regression {
         HorizontalFrameTest.run();
         NativeFrameTest.run();
         StaffLayoutTest.run();
+        ReducedStaffBarlineTest.run();
         SystemSpacingTest.run();
         CurveLayoutTest.run();
         HorizontalClipTest.run();
@@ -25,6 +26,7 @@ public final class Regression {
         EndingTest.run();
         MultiRestTest.run();
         TextLayoutTest.run();
+        UserTextStyleTest.run();
         Formats.run();
         DrumMapTest.main(new String[0]);
         HarmonyTest.main(new String[0]);

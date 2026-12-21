@@ -21,8 +21,9 @@ final class CrossBeams {
     }
 
     static double previewTip(Stem stem, double top, double height) {
-        return stem.direction() > 0 ? Math.min(stem.high() - 3 * stem.size(), top - 4)
-                : Math.max(stem.low() + 3 * stem.size(), top + height + 4);
+        double scale = stem.staffScale();
+        return stem.direction() > 0 ? Math.min(stem.high() - 3 * stem.size(), top - 4 * scale)
+                : Math.max(stem.low() + 3 * stem.size(), top + (height + 4) * scale);
     }
 
     private final CrossMarks marks = new CrossMarks();
@@ -39,12 +40,17 @@ final class CrossBeams {
     private final Map<Key, List<Placed>> groups = new LinkedHashMap<>();
 
     void add(int bar, int staff, double top, Stem stem, double factor) {
+        add(bar, staff, top, stem, factor, false);
+    }
+
+    void add(int bar, int staff, double top, Stem stem, double factor, boolean timedSizing) {
         if (factor != 1) {
             top *= factor;
             stem = new Stem(stem.x() * factor, stem.high() * factor, stem.low() * factor,
                     stem.direction(), stem.size() * factor, stem.note(), stem.division(), stem.baseNote(),
                     stem.baseSize() * factor, stem.displacedRight(),
-                    stem.authoredTip() == null ? null : stem.authoredTip() * factor, stem.attachments());
+                    stem.authoredTip() == null ? null : stem.authoredTip() * factor, stem.attachments(),
+                    timedSizing ? stem.staffScale() * factor : stem.staffScale());
         }
         var key = new Key(bar, stem.note().style().bridge());
         groups.computeIfAbsent(key, k -> new ArrayList<>()).add(new Placed(staff, top, stem));
@@ -70,7 +76,7 @@ final class CrossBeams {
                 authored = true;
             }
             stems.add(new Stem(s.x(), s.high() + dy, s.low() + dy, s.direction(), s.size(), s.note(), s.division(), s.baseNote(),
-                    s.baseSize(), s.displacedRight(), tip, s.attachments()));
+                    s.baseSize(), s.displacedRight(), tip, s.attachments(), s.staffScale()));
         }
         stems.sort(Comparator.comparingDouble(Stem::x));
         double start = stems.get(0).axis();

@@ -57,9 +57,9 @@ anchor bounds and rhythmic alignment. Keep private scores and renders outside Gi
 
 ## Generated scores
 
-Run `python -B tools/check_polyphony.py --font Bravura.otf` to generate 940
+Run `python -B tools/check_polyphony.py --font Bravura.otf` to generate 976
 deterministic scores with multiple voices, chords, mixed subdivisions, cross-staff beams,
-tuplets, dotted rhythms, grace notes and articulations. The audit checks printed outlines
+tuplets, dotted rhythms, grace notes, articulations and timed staff-size changes. The audit checks printed outlines
 including slur edges against noteheads, stems and beams, as well as curve pairs.
 It also checks local slur clearance in four cross-staff cases.
 Shared shafts and flags on the same printed shaft are reported separately from collisions.

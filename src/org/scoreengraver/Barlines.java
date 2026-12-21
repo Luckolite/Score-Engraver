@@ -18,6 +18,8 @@ final class Barlines {
     private boolean[] frameBoundaries;
     private record TimedPosition(int bar, Score.Time time, double right) {}
     private final List<TimedPosition> timed = new java.util.ArrayList<>();
+    private final java.util.BitSet physicalStaves = new java.util.BitSet();
+    private final java.util.BitSet ordinaryReduced = new java.util.BitSet();
 
     static final double INLINE_CLEARANCE = 1.3;
 
@@ -203,6 +205,14 @@ final class Barlines {
 
     void draw(List<Ink> ink, double[] tops, Score score,
               java.util.BitSet occupied, StaffSections sections) {
+        for (int staff = occupied.nextSetBit(0); staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
+            boolean timedSize = score.systemLayout().timedStaffSize().hasStaff(staff);
+            boolean reduced = !timedSize && score.staves().get(staff).subList(first, first + positions.length - 1).stream()
+                    .anyMatch(bar -> !bar.tab() && (bar.lines() != 5
+                            || bar.lineProfiles().values().stream().anyMatch(profile -> profile.lines() != 5)));
+            physicalStaves.set(staff, timedSize || reduced);
+            ordinaryReduced.set(staff, reduced);
+        }
         for (int i = 0; i < positions.length; i++) {
             double boundary = positions[i];
             if (Double.isNaN(boundary)) continue; // Inside a multi-measure rest.
@@ -219,7 +229,15 @@ final class Barlines {
                 }
                 Rule rule = local == null ? common : local.getOrDefault(staff, common);
                 double x = local == null ? boundary : axis(i, rule);
-                double top = tops[staff], bottom = top + boundaryHeight(score, sections, staff, first + i);
+                double origin = tops[staff];
+                double top = boundaryTop(score, sections, staff, first + i, origin);
+                double bottom = origin + boundaryHeight(score, sections, staff, first + i);
+                boolean localSize = physicalStaves.get(staff);
+                int writtenBoundary = first + i;
+                StaffBoundaryProfile.Edge closingEdge = localSize
+                        ? boundaryEdge(score, sections, staff, writtenBoundary, false) : null;
+                StaffBoundaryProfile.Edge openingEdge = localSize
+                        ? boundaryEdge(score, sections, staff, writtenBoundary, true) : null;
                 int above = previous;
                 previous = staff;
                 // Keep explicit closing rules and repeat signs on the staves.
@@ -235,6 +253,7 @@ final class Barlines {
                         ? tops[above] + boundaryHeight(score, sections, above, first + i) : top;
                 boolean hidden = hidden(score, staff, boundaryMeasure(score, sections, staff, first + i));
                 double center = (top + bottom) / 2;
+                boolean extendsToNext = false;
                 if (local != null) {
                     // With mixed rules the upper staff draws its own join down
                     // to the next staff instead of borrowing the lower stroke.
@@ -242,8 +261,10 @@ final class Barlines {
                     start = top;
                     if (below >= 0 && sections.boundary(below, first + i)
                             && connected(score.joinedBarlines(), staff, below)
-                            && rule != Rule.TICK && rule != Rule.SHORT)
-                        bottom = tops[below];
+                            && rule != Rule.TICK && rule != Rule.SHORT) {
+                        bottom = boundaryTop(score, sections, below, first + i, tops[below]);
+                        extendsToNext = true;
+                    }
                 }
                 double offset = 0;
                 if (forward || rule == Rule.BACKWARD) {
@@ -252,6 +273,10 @@ final class Barlines {
                     var bar = boundaryBar(score, sections, staff, first + i);
                     double distance = bar.ruleSpacing() * score.systemLayout().staffSize(staff, first);
                     offset = bar.linesAt(boundaryTime(score, sections, staff, first + i)) % 2 == 0 ? distance : distance / 2;
+                    if (localSize) {
+                        center = closingEdge.repeatCenter(origin);
+                        offset = closingEdge.repeatOffset();
+                    }
                 }
                 boolean lastTip = false;
                 if (openingTip != Wing.NONE || closingTip != Wing.NONE) {
@@ -264,13 +289,31 @@ final class Barlines {
                     boolean combined = shared(rule) && opening == x;
                     double axis = combined ? x - strokes.heavy() / 2 : opening + strokes.heavy() / 2;
                     // The opening repeat survives even when its closing partner is suppressed.
-                    if (!combined) stroke(ink, axis, start, bottom, strokes.heavy());
-                    else if (hidden) stroke(ink, axis, top, bottom, strokes.heavy());
-                    stroke(ink, axis + (strokes.endWidth() + strokes.endGap()) / 2, start, bottom, strokes.light());
-                    dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), center, offset);
+                    double openingTop = localSize ? origin + openingEdge.barlineTop(ordinaryReduced.get(staff)) : top;
+                    double openingBottom = localSize && !extendsToNext ? origin + openingEdge.barlineBottom(ordinaryReduced.get(staff)) : bottom;
+                    double openingStart = start;
+                    if (localSize) {
+                        if (start == top) openingStart = openingTop;
+                        else if (above >= 0 && sections.prints(above, writtenBoundary, Score.Time.ZERO))
+                            openingStart = tops[above] + (physicalStaves.get(above)
+                                    ? boundaryEdge(score, sections, above, writtenBoundary, true).barlineBottom(ordinaryReduced.get(above))
+                                    : boundaryHeight(score, sections, above, writtenBoundary));
+                    }
+                    if (!combined) stroke(ink, axis, openingStart, openingBottom, strokes.heavy());
+                    else if (hidden) stroke(ink, axis, openingTop, openingBottom, strokes.heavy());
+                    stroke(ink, axis + (strokes.endWidth() + strokes.endGap()) / 2, openingStart, openingBottom, strokes.light());
+                    double openingCenter = localSize ? openingEdge.repeatCenter(origin) : center;
+                    double openingOffset = localSize ? openingEdge.repeatOffset() : offset;
+                    dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), openingCenter, openingOffset);
                     if (openingTip != Wing.NONE)
-                        tips(ink, openingTip, axis, true, top, bottom, start == top, lastTip);
+                        tips(ink, openingTip, axis, true, openingTop, openingBottom, openingStart == openingTop, lastTip);
                     if (!shared(rule) && !frameBoundary(i)) continue;
+                    if (localSize && !combined && !extendsToNext) {
+                        double closingTop = origin + closingEdge.barlineTop(ordinaryReduced.get(staff));
+                        if (start == top) start = closingTop;
+                        top = closingTop;
+                        bottom = origin + closingEdge.barlineBottom(ordinaryReduced.get(staff));
+                    }
                 }
                 // The upper staff owns the join down to this staff's top line.
                 if (above >= 0 && hidden(score, above, boundaryMeasure(score, sections, above, first + i)))
@@ -280,7 +323,8 @@ final class Barlines {
                     bottom = top;
                 }
                 if (!(hidden && (rule == Rule.SHORT || rule == Rule.TICK)))
-                    paintRule(ink, rule, x, start, top, bottom, score.systemLayout().staffSize(staff, first));
+                    paintRule(ink, rule, x, start, localSize && rule == Rule.TICK ? origin + closingEdge.top() : top, bottom,
+                            localSize ? closingEdge.unit() : score.systemLayout().staffSize(staff, first));
                 if (rule == Rule.BACKWARD) {
                     if (!hidden) dots(ink, x - strokes.dotOffset(), center, offset);
                     if (closingTip != Wing.NONE)
@@ -310,7 +354,32 @@ final class Barlines {
         return measure < boundary && bar.hasLineProfiles() ? bar.priorTime(score.measureDuration(measure)) : Score.Time.ZERO;
     }
 
+    private static StaffBoundaryProfile.Edge boundaryEdge(Score score, StaffSections sections, int staff,
+                                                          int boundary, boolean opening) {
+        boolean outgoing = sections.printsBeforeEnd(staff, boundary - 1);
+        boolean incoming = sections.prints(staff, boundary, Score.Time.ZERO);
+        if (outgoing && (!opening || !incoming)) {
+            int measure = boundary - 1;
+            return StaffBoundaryProfile.before(score, staff, measure, score.measureDuration(measure));
+        }
+        int measure = Math.min(boundary, score.staves().get(staff).size() - 1);
+        return StaffBoundaryProfile.at(score, staff, measure, Score.Time.ZERO);
+    }
+
+    private double boundaryTop(Score score, StaffSections sections, int staff, int boundary, double origin) {
+        if (!physicalStaves.get(staff)) return origin;
+        var closing = boundaryEdge(score, sections, staff, boundary, false);
+        if (frameBoundary(boundary - first)) return origin + closing.barlineTop(ordinaryReduced.get(staff));
+        return origin + Math.min(closing.barlineTop(ordinaryReduced.get(staff)), boundaryEdge(score, sections, staff, boundary, true).barlineTop(ordinaryReduced.get(staff)));
+    }
+
     private double boundaryHeight(Score score, StaffSections sections, int staff, int boundary) {
+        if (physicalStaves.get(staff)) {
+            var closing = boundaryEdge(score, sections, staff, boundary, false);
+            if (frameBoundary(boundary - first)) return closing.barlineBottom(ordinaryReduced.get(staff));
+            var opening = boundaryEdge(score, sections, staff, boundary, true);
+            return Math.max(closing.barlineBottom(ordinaryReduced.get(staff)), opening.barlineBottom(ordinaryReduced.get(staff)));
+        }
         return boundaryBar(score, sections, staff, boundary).heightAt(boundaryTime(score, sections, staff, boundary))
                 * score.systemLayout().staffSize(staff, first);
     }
@@ -355,19 +424,35 @@ final class Barlines {
                 Rule rule = mark.rule();
                 var staffBar = score.staves().get(staff).get(position.bar);
                 double height = staffBar.heightAt(position.time);
-                if (staffBar.lineProfiles().containsKey(position.time) && (!sections.timed(staff)
-                        || score.systemLayout().displayBeforeEnd(staff, position.bar, position.time) == SystemLayout.StaffDisplay.SHOW))
+                boolean priorVisible = !sections.timed(staff)
+                        || score.systemLayout().displayBeforeEnd(staff, position.bar, position.time) == SystemLayout.StaffDisplay.SHOW;
+                if (staffBar.lineProfiles().containsKey(position.time) && priorVisible)
                     height = Math.max(height, staffBar.heightAt(staffBar.priorTime(position.time)));
-                double top = tops[staff], bottom = top + height * score.systemLayout().staffSize(staff, position.bar);
+                double unit = score.systemLayout().staffSize(staff, position.bar);
+                double physicalHeight = height * unit;
+                StaffBoundaryProfile.Edge openingEdge = null, closingEdge = null;
+                if (physicalStaves.get(staff)) {
+                    openingEdge = StaffBoundaryProfile.at(score, staff, position.bar, position.time);
+                    closingEdge = priorVisible ? StaffBoundaryProfile.before(score, staff, position.bar, position.time) : openingEdge;
+                    unit = openingEdge.unit();
+                    physicalHeight = Math.max(openingEdge.barlineBottom(ordinaryReduced.get(staff)), closingEdge.barlineBottom(ordinaryReduced.get(staff)));
+                }
+                double origin = tops[staff];
+                double top = openingEdge == null ? origin : origin + Math.min(openingEdge.barlineTop(ordinaryReduced.get(staff)), closingEdge.barlineTop(ordinaryReduced.get(staff)));
+                double bottom = origin + physicalHeight;
                 double center = (top + bottom) / 2;
                 int below = occupied.nextSetBit(staff + 1);
                 if (below >= 0 && mark.sameRule(rules.get(below)) && sections.prints(below, position.bar, position.time)
                         && !hidden(score, below, position.bar) && connected(score.joinedBarlines(), staff, below)
-                        && rule != Rule.SHORT && rule != Rule.TICK) bottom = tops[below];
-                double unit = score.systemLayout().staffSize(staff, position.bar);
+                        && rule != Rule.SHORT && rule != Rule.TICK) {
+                    bottom = tops[below];
+                    if (physicalStaves.get(below))
+                        bottom += StaffBoundaryProfile.at(score, below, position.bar, position.time).barlineTop(ordinaryReduced.get(below));
+                }
                 if (!mark.repeat()) {
                     double x = position.right - (rule.light() ? strokes.light() / 2 : 0);
-                    paintRule(ink, rule, x, top, top, bottom, unit);
+                    paintRule(ink, rule, x, top, openingEdge != null && rule == Rule.TICK
+                            ? origin + openingEdge.top() : top, bottom, unit);
                 } else {
                     var bar = score.staves().get(staff).get(position.bar);
                     double distance = bar.ruleSpacing() * unit;
@@ -378,12 +463,16 @@ final class Barlines {
                     if (mark.backward()) {
                         double closing = axis + strokes.heavy() / 2;
                         paintRule(ink, Rule.BACKWARD, closing, top, top, bottom, unit);
-                        dots(ink, closing - strokes.dotOffset(), center, offset);
+                        double closingCenter = closingEdge == null ? center : closingEdge.repeatCenter(origin);
+                        double closingOffset = closingEdge == null ? offset : closingEdge.repeatOffset();
+                        dots(ink, closing - strokes.dotOffset(), closingCenter, closingOffset);
                     }
                     if (mark.forward()) {
                         if (!mark.backward()) stroke(ink, axis, top, bottom, strokes.heavy());
                         stroke(ink, axis + (strokes.endWidth() + strokes.endGap()) / 2, top, bottom, strokes.light());
-                        dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), center, offset);
+                        double openingCenter = openingEdge == null ? center : openingEdge.repeatCenter(origin);
+                        double openingOffset = openingEdge == null ? offset : openingEdge.repeatOffset();
+                        dots(ink, axis - strokes.heavy() / 2 + strokes.dotOffset(), openingCenter, openingOffset);
                     }
                 }
             }

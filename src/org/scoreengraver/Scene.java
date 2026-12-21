@@ -311,12 +311,22 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     public enum Align { LEFT, CENTER, RIGHT }
-    public record Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align) implements Ink {
+    public record Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align,
+                          Enclosure enclosure, double frameStroke) implements Ink {
+        public Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align, Enclosure enclosure) {
+            this(role, content, x, y, size, align, enclosure, Lyric.frameStroke(content, enclosure));
+        }
+        public Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align) {
+            this(role, content, x, y, size, align, Enclosure.NONE);
+        }
         public Caption(Credits.Role role, String text, double x, double y, double size, Align align) {
             this(role, new StyledText(text), x, y, size, align);
         }
         public String text() { return content.value(); }
+        TextFrame lyricFrame() { return enclosure.visible() ? Lyric.frame(content, size, enclosure) : null; }
         double halfWidth() {
+            var frame = lyricFrame();
+            if (frame != null) return (frame.width() + frameStroke()) / 2;
             return role == Credits.Role.LYRIC ? Lyric.halfWidth(content) : content.width(size) / 2;
         }
     }

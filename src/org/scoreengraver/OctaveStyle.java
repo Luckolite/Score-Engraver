@@ -6,7 +6,36 @@ import static org.scoreengraver.Xml.*;
 
 /** Printed octave bracket and optional authored start and continuation labels. */
 public record OctaveStyle(DirectionLine line, boolean visible, String start, String continuation, double endOffsetX,
-                          double glyphScale, boolean edgeAligned, NativeSegment fallback, List<NativeSegment> nativeSegments) {
+                          double glyphScale, boolean edgeAligned, NativeSegment fallback, List<NativeSegment> nativeSegments,
+                          TextAppearance textAppearance) {
+    public OctaveStyle(DirectionLine line, boolean visible, String start, String continuation, double endOffsetX,
+                       double glyphScale, boolean edgeAligned, NativeSegment fallback, List<NativeSegment> nativeSegments) {
+        this(line, visible, start, continuation, endOffsetX, glyphScale, edgeAligned, fallback, nativeSegments, null);
+    }
+
+    public record TextAppearance(Score.TextStyle opening, Score.TextStyle continuation, StyledText.NativeScale.Scope scope) {
+        Score.TextStyle atStaff(boolean first, double staffScale, double spaceMm) {
+            var font = first ? opening : continuation;
+            double factor = new StyledText.NativeScale(scope, 1).ratio(staffScale, spaceMm);
+            return font.withSize(font.size() * factor);
+        }
+    }
+
+    OctaveStyle withTextAppearance(TextAppearance text) {
+        return new OctaveStyle(line, visible, start, continuation, endOffsetX, glyphScale, edgeAligned,
+                fallback, nativeSegments, text);
+    }
+
+    Score.TextStyle textFont(boolean first, double staffScale, double spaceMm) {
+        return textAppearance == null ? null : textAppearance.atStaff(first, staffScale, spaceMm);
+    }
+
+    double labelWidth(String label, boolean first, double staffScale, double spaceMm) {
+        var font = textFont(first, staffScale, spaceMm);
+        return OctaveGlyph.find(label) != null || font == null ? OctaveGlyph.width(label) * glyphScale
+                : TextMetrics.instrumentEms(label) * font.size() * (font.bold() ? 1.1 : 1);
+    }
+
     public OctaveStyle(DirectionLine line, boolean visible, String start, String continuation, double endOffsetX,
                        double glyphScale, boolean edgeAligned) {
         this(line, visible, start, continuation, endOffsetX, glyphScale, edgeAligned, null, List.of());
@@ -50,7 +79,7 @@ public record OctaveStyle(DirectionLine line, boolean visible, String start, Str
         int color = update.color() == null ? line.argb() : update.color();
         var appearance = new DirectionLine(stroke, line.wavy(), line.start(), line.end(), line.width(), color);
         return new OctaveStyle(appearance, visible, start, continuation, endOffsetX,
-                update.glyphScale() == null ? glyphScale : update.glyphScale(), edgeAligned, fallback, nativeSegments);
+                update.glyphScale() == null ? glyphScale : update.glyphScale(), edgeAligned, fallback, nativeSegments, textAppearance);
     }
 
     static OctaveStyle nativeItem(Element element, boolean below, DirectionLine.Defaults defaults, double scale, String start, String repeated, NativeSegment fallback, List<NativeSegment> nativeSegments) {
@@ -112,7 +141,7 @@ public record OctaveStyle(DirectionLine line, boolean visible, String start, Str
             String symbol = symbolLabel(raw.substring(5, raw.length() - 6));
             if (symbol != null) return symbol;
         }
-        var words = NativeText.read(element, field, Score.TextStyle.standard(Score.Mark.OCTAVE)).value();
+        var words = NativeText.styleField(element, field, Score.TextStyle.standard(Score.Mark.OCTAVE)).value();
         return words.isBlank() ? "" : words.strip();
     }
     static String nativeLabel(Element style, String subtype, boolean numbers, boolean repeated, String fallback) {

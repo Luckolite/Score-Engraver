@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
+import org.scoreengraver.StyledText.NativeScale.Scope;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Xml.*;
 
@@ -18,7 +19,7 @@ final class NativePedal {
 
     record Style(DirectionLine.Defaults line, TextStyle font, StyledText begin, StyledText hookBegin,
                  StyledText repeated, StyledText hookRepeated, StyledText ending, StyledText rosette,
-                 double scale, double distance, boolean below, Offset aboveOffset, Offset belowOffset) {
+                 double scale, double distance, boolean below, Offset aboveOffset, Offset belowOffset, Scope scope) {
         static Style read(Element styles) {
             var line = DirectionLine.Defaults.PEDAL.read(styles, "pedal");
             TextStyle font = TextStyle.standard(Mark.WORDS).withSize(2).withFamilies(List.of("Edwin"));
@@ -26,9 +27,11 @@ final class NativePedal {
                     hookRepeated = EMPTY, ending = EMPTY, rosette = new StyledText(RELEASE);
             double scale = 1, distance = .7;
             boolean below = true;
+            Scope scope = Scope.STAFF;
             Offset above = new Offset(0, -1), under = new Offset(0, 2.5);
             for (Element style : children(styles, "Style")) {
                 font = NativeText.font(style, "pedalFont", font, false);
+                scope = NativeTextSizing.scope(style, "pedal", Scope.STAFF);
                 begin = inherited(style, "pedalText", font, begin);
                 hookBegin = inherited(style, "pedalHookText", font, hookBegin);
                 repeated = inherited(style, "pedalContinueText", font, repeated);
@@ -45,7 +48,7 @@ final class NativePedal {
                 under = NativeNotes.offset(style, "pedalPosBelow", under);
             }
             return new Style(line, font, begin, hookBegin, repeated, hookRepeated, ending, rosette,
-                    scale, distance, below, above, under);
+                    scale, distance, below, above, under, scope);
         }
 
         private static StyledText inherited(Element style, String name, TextStyle font, StyledText fallback) {
@@ -54,7 +57,7 @@ final class NativePedal {
 
         private StyledText label(Element item, String name, String fontPrefix, TextStyle opening, StyledText fallback) {
             TextStyle local = NativeText.font(item, fontPrefix, font, false);
-            if (has(item, name)) return NativeText.read(item, name, local, opening);
+            if (has(item, name)) return NativeText.styleField(item, name, local, opening);
             if (fallback.value().isBlank() || !fallback.runs().isEmpty() || local.equals(opening)) return fallback;
             return new StyledText(fallback.value(), List.of(new StyledText.Run(fallback.value(), local)));
         }
@@ -70,7 +73,8 @@ final class NativePedal {
             StyledText opening = label(span, "beginText", "beginFont", openingFont, hooked ? hookBegin : begin);
             StyledText continuation = label(span, "continueText", "continueFont", openingFont, hooked ? hookRepeated : repeated);
             StyledText end = label(span, "endText", "endFont", openingFont, visible ? ending : rosette);
-            var words = new Extension.LineText(continuation, end, visible);
+            opening = opening.nativeScope(scope);
+            var words = new Extension.LineText(continuation.nativeScope(scope), end.nativeScope(scope), visible);
             var extension = new Extension(kind, Extension.Action.START, number, Extension.PedalSign.DEFAULT, stroke, words)
                     .withAppearance(new Extension.SymbolAppearance(scale, 0));
             Offset offset = lower ? belowOffset : aboveOffset;

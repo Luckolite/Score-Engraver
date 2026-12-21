@@ -57,15 +57,23 @@ final class Underlay {
         private final Map<Column, Map<Row, Mark>> marks = new HashMap<>();
 
         void lyric(Column column, int staff, String voice, Lyric lyric, double factor) {
+            lyric(column, staff, voice, lyric, factor, 0, .59);
+        }
+
+        void lyric(Column column, int staff, String voice, Lyric lyric, double factor, double headOffset, double headRadius) {
             if (lyric.text().isEmpty()) return;
             boolean extend = switch (lyric.extension()) {
                 case START, SINGLE, TIMED -> true;
                 default -> false;
             };
             double half = lyric.halfWidth() * factor;
-            // A forced dash reserves its authored minimum clearance before the next syllable.
-            double extra = lyric.hyphen() && !extend ? Math.max(0, lyric.dash().minimumGap() * factor - GAP) : 0;
-            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false), new Mark(half, half + extra, extend));
+            double x = lyric.centerOffset(headOffset, headRadius) * factor;
+            double gap = lyric.position().wordGap(GAP);
+            // Forced word connections reserve their minimum clearance before the next syllable.
+            double minimum = extend ? lyric.melisma().minimumGap() : lyric.hyphen() ? lyric.dash().minimumGap() : 0;
+            double extra = Math.max(0, minimum * factor - gap);
+            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false),
+                    new Mark(Math.max(0, half - x), Math.max(0, half + x) + extra, extend, 0, gap, false));
         }
 
         void harmony(Column column, int staff, Direction direction, double factor) {

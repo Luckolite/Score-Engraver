@@ -54,15 +54,22 @@ final class LyricFonts {
     }
 
     record Native(TextStyle odd, TextStyle even, Lyric.Position above, Lyric.Position below, Lyric.DashStyle dash,
-                  StyledText.NativeScale.Scope oddScope, StyledText.NativeScale.Scope evenScope) {
+                  StyledText.NativeScale.Scope oddScope, StyledText.NativeScale.Scope evenScope, boolean defaultAbove,
+                  Lyric.MelismaStyle melisma, Enclosure oddFrame, Enclosure evenFrame) {
         static Native read(Element styles) {
-            boolean modern = styles.getOwnerDocument().getDocumentElement().getAttribute("version").startsWith("4.");
+            String version = styles.getOwnerDocument().getDocumentElement().getAttribute("version");
+            boolean modern = version.startsWith("4.");
+            boolean authoredNative = !version.isBlank();
             TextStyle odd = PLAIN, even = PLAIN;
             var oddScope = StyledText.NativeScale.Scope.STAFF;
             var evenScope = StyledText.NativeScale.Scope.STAFF;
-            var above = Lyric.Position.standard(true);
-            var below = Lyric.Position.standard(false);
+            var above = authoredNative ? Lyric.Position.nativeStandard(true) : Lyric.Position.standard(true);
+            var below = authoredNative ? Lyric.Position.nativeStandard(false) : Lyric.Position.standard(false);
+            boolean defaultAbove = false;
             var dash = modern ? Lyric.DashStyle.NATIVE : Lyric.DashStyle.DEFAULT;
+            var melisma = authoredNative ? Lyric.MelismaStyle.NATIVE : Lyric.MelismaStyle.DEFAULT;
+            var oddFrame = new Enclosure(Enclosure.Shape.NONE, .2, .1, 0, NoteColors.BLACK, 0);
+            var evenFrame = oddFrame;
             for (Element style : children(styles, "Style")) {
                 odd = apply(style, "lyricsOddFont", odd);
                 even = apply(style, "lyricsEvenFont", even);
@@ -73,8 +80,32 @@ final class LyricFonts {
                 above = placement(style, true, above);
                 below = placement(style, false, below);
                 dash = dash(style, dash);
+                melisma = melisma(style, melisma);
+                oddFrame = Enclosure.nativeFrame(style, "lyricsOddFrame", oddFrame);
+                evenFrame = Enclosure.nativeFrame(style, "lyricsEvenFrame", evenFrame);
+                defaultAbove = switch (text(style, "lyricsPlacement")) {
+                    case "0", "above" -> true;
+                    case "1", "below" -> false;
+                    default -> defaultAbove;
+                };
             }
-            return new Native(odd, even, above, below, dash, oddScope, evenScope);
+            return new Native(odd, even, above, below, dash, oddScope, evenScope, defaultAbove, melisma, oddFrame, evenFrame);
+        }
+
+        private static Lyric.MelismaStyle melisma(Element style, Lyric.MelismaStyle fallback) {
+            if (!fallback.nativeStyle()) return fallback;
+            String value = text(style, "lyricsMelismaAlign");
+            String align = value.contains(",") ? value.substring(0, value.indexOf(',')) : value;
+            var horizontal = switch (align) {
+                case "left" -> Scene.Align.LEFT;
+                case "right" -> Scene.Align.RIGHT;
+                case "center" -> Scene.Align.CENTER;
+                default -> fallback.align();
+            };
+            return new Lyric.MelismaStyle(horizontal, Math.max(0, decimal(style, "lyricsMelismaPad", fallback.padding())),
+                    Math.max(0, decimal(style, "lyricsMelismaMinLength", fallback.minimumLength())),
+                    Math.max(.01, decimal(style, "lyricsLineThickness", fallback.thickness())),
+                    number(style, "lyricsMelismaForce", fallback.force() ? 1 : 0) != 0, true);
         }
 
         private static Lyric.DashStyle dash(Element style, Lyric.DashStyle fallback) {
@@ -98,22 +129,31 @@ final class LyricFonts {
             var item = children(style, above ? "lyricsPosAbove" : "lyricsPosBelow").stream().findFirst().orElse(null);
             double y = item == null || !item.hasAttribute("y") ? fallback.coordinates().staffY()
                     : NativeLinePositions.coordinate(item, "y");
-            var ordered = new LabelPlacement(null, y, 0, 0, null, LabelPlacement.Vertical.BASELINE, !above, true);
+            double x = item == null || !item.hasAttribute("x") ? fallback.coordinates().x()
+                    : 2 * NativeLinePositions.coordinate(item, "x");
+            var ordered = new LabelPlacement(null, y, x, 0, null, LabelPlacement.Vertical.BASELINE, !above, true);
+            Double gap = fallback.wordGap();
+            if (has(style, "lyricsMinDistance")) gap = Math.max(0, decimal(style, "lyricsMinDistance", .25));
             return new Lyric.Position(ordered, decimal(style, "lyricsMinTopDistance", fallback.musicGap()),
                     decimal(style, "lyricsLineHeight", fallback.lineHeight()),
-                    decimal(style, "lyricsMinBottomDistance", fallback.outerGap()));
+                    decimal(style, "lyricsMinBottomDistance", fallback.outerGap()), gap,
+                    number(style, "lyricsAlignVerseNumber", fallback.opticalVerseAlign() ? 1 : 0) != 0);
         }
 
-        Lyric.Position position(Element node, boolean isAbove) {
-            var base = isAbove ? above : below;
+        Lyric.Position position(Element node, boolean isAbove, int verse) {
+            var frame = Enclosure.nativeFrame(node, "frame", verse % 2 == 0 ? evenFrame : oddFrame);
+            var base = (isAbove ? above : below).withEnclosure(frame);
             var offset = children(node, "offset").stream().findFirst().orElse(null);
             boolean automatic = number(node, "autoplace", 1) != 0;
             if (offset == null && automatic) return base;
-            double y = offset == null || !offset.hasAttribute("y") ? base.coordinates().staffY()
-                    : NativeLinePositions.coordinate(offset, "y");
-            if (offset != null && !automatic) y += (isAbove ? -1 : 1) * base.musicGap();
-            var requested = new LabelPlacement(null, y, 0, 0, null, LabelPlacement.Vertical.BASELINE, !isAbove, automatic);
-            return new Lyric.Position(requested, base.musicGap(), base.lineHeight(), base.outerGap());
+            double y = offset == null ? base.coordinates().staffY()
+                    : offset.hasAttribute("y") ? NativeLinePositions.coordinate(offset, "y") : 0;
+            double x = offset == null ? base.coordinates().x()
+                    : offset.hasAttribute("x") ? NativeLinePositions.coordinate(offset, "x") : 0;
+            var requested = new LabelPlacement(null, y, x, 0, null, LabelPlacement.Vertical.BASELINE, !isAbove, automatic);
+            if (offset != null) requested = requested.withScoreCoordinates();
+            return new Lyric.Position(requested, base.musicGap(), base.lineHeight(), base.outerGap(), base.wordGap(),
+                    base.opticalVerseAlign(), base.enclosure());
         }
 
         StyledText.NativeScale.Scope scope(Element node, int verse) {

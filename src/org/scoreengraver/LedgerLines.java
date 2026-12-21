@@ -7,11 +7,15 @@ import static org.scoreengraver.Scene.*;
 
 /** Share ledger lines across voices and separate consecutive attacks on each row. */
 final class LedgerLines {
-    private record Segment(double column, double left, double right, double y, double size) {}
+    private record Segment(double column, double left, double right, double y, double size, double staffScale) {}
     private final List<Segment> segments = new ArrayList<>();
 
     void add(double column, double left, double right, double y, double size) {
-        segments.add(new Segment(column, left, right, y, size));
+        add(column, left, right, y, size, 1);
+    }
+
+    void add(double column, double left, double right, double y, double size, double staffScale) {
+        segments.add(new Segment(column, left, right, y, size, staffScale));
     }
 
     void draw(List<Ink> ink, int start) { draw(ink, start, SystemLayout.StaffLines.DEFAULT); }
@@ -33,12 +37,12 @@ final class LedgerLines {
                 if (g.noteAccidental()) width = Accidental.advance(g.code());
                 else if (g.flag() && (g.code() & 1) == 0) width = Chord.FLAG_WIDTH;
                 else continue;
-                if (g.y() - g.reach(-1) > s.y + style.ledger() / 2
-                        || g.y() + g.reach(1) < s.y - style.ledger() / 2) continue;
+                if (g.y() - g.reach(-1) > s.y + style.ledger() * s.staffScale / 2
+                        || g.y() + g.reach(1) < s.y - style.ledger() * s.staffScale / 2) continue;
                 next = Math.max(next, Math.min(limit, g.x() + width * g.scale() + .08));
             }
             if (previous != null) {
-                if (previous.y == s.y && previous.column == s.column && next <= right) {
+                if (previous.y == s.y && previous.staffScale == s.staffScale && previous.column == s.column && next <= right) {
                     right = Math.max(right, s.right);
                     continue;
                 }
@@ -47,12 +51,12 @@ final class LedgerLines {
                     right = Math.max(right - trim * previous.size, cut - .07);
                     next = Math.min(limit, cut + .07);
                 }
-                ink.add(Line.ledger(left, right, previous.y, style.ledger()));
+                ink.add(Line.ledger(left, right, previous.y, style.ledger() * previous.staffScale));
             }
             previous = s;
             left = next;
             right = s.right;
         }
-        ink.add(Line.ledger(left, right, previous.y, style.ledger()));
+        ink.add(Line.ledger(left, right, previous.y, style.ledger() * previous.staffScale));
     }
 }

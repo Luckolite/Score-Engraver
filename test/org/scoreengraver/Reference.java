@@ -282,6 +282,8 @@ public final class Reference {
             }
             if (ink instanceof BendStroke b && b.shape() == BendStroke.Shape.TAB && !b.label().isEmpty())
                 actual.merge("GuitarBendText", 1, Integer::sum);
+            if (ink instanceof TabNumber number && number.parentheses())
+                actual.merge("Parenthesis", 2, Integer::sum);
             // A square or hooked staff bracket emits a shaft and two separate ends.
             if (ink instanceof Bracket b && (b.join() == Score.Join.SQUARE || b.join() == Score.Join.BRACKET))
                 paths = 3;
@@ -326,6 +328,7 @@ public final class Reference {
         }
         String name = NativeTrill.nativeKind(fragment.kind()) ? "TrillSegment"
                 : fragment.kind().family() == Score.Extension.Kind.VIBRATO ? "VibratoSegment"
+                : fragment.number().startsWith("hairpin:") ? "HairpinSegment"
                 : NativeInstructionLine.sourceType(fragment.number()) + "Segment";
         for (Ink part : fragment.parts()) {
             if (part instanceof Glyph glyph && glyph.accidental()) {

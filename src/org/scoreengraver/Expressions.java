@@ -198,6 +198,36 @@ final class Expressions {
         Extent(double top, double bottom, Skyline skyline) { this(top, bottom, skyline, skyline); }
     }
 
+    private static void multiRestRanges(List<Range> ranges, MultiRest rest) {
+        double reach = rest.symbols() ? 1 : Math.max(rest.style().height(), rest.style().thickness()) / 2;
+        ranges.add(new Range(rest.left(), rest.right(), rest.centerY() - reach, rest.centerY() + reach));
+        if (rest.numbered()) {
+            double center = (rest.left() + rest.right()) / 2, half = rest.numberWidth() / 2;
+            ranges.add(new Range(center - half, center + half, rest.numberY() - 1.2, rest.numberY() + 1.05));
+        }
+    }
+
+    private static void slideRange(List<Range> ranges, Slide slide) {
+        double pad = slide.clearance(), label = slide.captionClearance();
+        ranges.add(new Range(slide.x() - label, slide.endX() + label,
+                Math.min(slide.y(), slide.endY()) - pad - label, Math.max(slide.y(), slide.endY()) + pad));
+    }
+
+    /** Local staff-size transforms preserve complex ink in a drawing group. */
+    private static void scaledRanges(List<Range> ranges, Scaled scaled) {
+        var local = new ArrayList<Range>();
+        for (Ink part : scaled.parts()) {
+            if (part instanceof Scaled nested) scaledRanges(local, nested);
+            else if (part instanceof MultiRest rest) multiRestRanges(local, rest);
+            else if (part instanceof Slide slide) slideRange(local, slide);
+            else if (part instanceof BendStroke bend) local.add(new Range(bend.left(), bend.right(), bend.top(), bend.bottom()));
+            else if (part instanceof TremoloBarStroke graph) local.add(new Range(graph.left(), graph.right(), graph.top(), graph.bottom()));
+        }
+        double factor = scaled.factor();
+        for (Range range : local) ranges.add(new Range(scaled.x() + factor * range.left(), scaled.x() + factor * range.right(),
+                scaled.y() + factor * range.top(), scaled.y() + factor * range.bottom(), range.slope()));
+    }
+
     Extent finish(List<Ink> ink, int first, double left, double right, double top, double height, double widthLimit) {
         return finish(ink, first, left, right, top, height, widthLimit, right);
     }
@@ -233,6 +263,13 @@ final class Expressions {
     Extent finish(List<Ink> ink, int first, double left, double right, double top, double height,
                   double widthLimit, double tempoRight, double headerPadding, boolean lyricSkyline,
                   double nativeChordLeft, double nativeChordRight, boolean measuredHeader) {
+        return finish(ink, first, left, right, top, height, widthLimit, tempoRight, headerPadding, lyricSkyline,
+                nativeChordLeft, nativeChordRight, measuredHeader, 1, TextMetrics.NATIVE_REFERENCE_SPACE_MM);
+    }
+
+    Extent finish(List<Ink> ink, int first, double left, double right, double top, double height,
+                  double widthLimit, double tempoRight, double headerPadding, boolean lyricSkyline,
+                  double nativeChordLeft, double nativeChordRight, boolean measuredHeader, double staffScale, double spaceMm) {
         List<Range> ranges = new ArrayList<>();
         double tempoClearanceTop = top - headerPadding, tempoClearanceBottom = top + height + headerPadding;
         boolean opticalHeads = items.stream().anyMatch(item -> (item.direction.mark() == DYNAMIC
@@ -242,12 +279,9 @@ final class Expressions {
         for (int i = first; i < ink.size(); i++) {
             Ink op = ink.get(i);
             if (op instanceof MultiRest r) {
-                double reach = r.symbols() ? 1 : Math.max(r.style().height(), r.style().thickness()) / 2;
-                ranges.add(new Range(r.left(), r.right(), r.centerY() - reach, r.centerY() + reach));
-                if (r.numbered()) {
-                    double center = (r.left() + r.right()) / 2, half = r.numberWidth() / 2;
-                    ranges.add(new Range(center - half, center + half, r.numberY() - 1.2, r.numberY() + 1.05));
-                }
+                multiRestRanges(ranges, r);
+            } else if (op instanceof Scaled scaled) {
+                scaledRanges(ranges, scaled);
             } else if (op instanceof Line l) {
                 var bounds = new Range(Math.min(l.x(), l.endX()) - .2, Math.max(l.x(), l.endX()) + .2,
                         Math.min(l.y(), l.endY()), Math.max(l.y(), l.endY()));
@@ -294,10 +328,7 @@ final class Expressions {
             } else if (op instanceof BendStroke b) {
                 ranges.add(new Range(b.left(), b.right(), b.top(), b.bottom()));
             } else if (op instanceof Slide s) {
-                double pad = s.clearance();
-                double label = s.captionClearance();
-                ranges.add(new Range(s.x() - label, s.endX() + label,
-                        Math.min(s.y(), s.endY()) - pad - label, Math.max(s.y(), s.endY()) + pad));
+                slideRange(ranges, s);
             } else if (op instanceof Curve c) {
                 for (int j = 0; j < 8; j++) {
                     double a = j / 8.0, b = (j + 1) / 8.0;
@@ -352,7 +383,7 @@ final class Expressions {
                 var appearance = d.octave();
                 var span = d.octaveSpan();
                 String label = appearance.start() == null ? d.value() : appearance.start();
-                double width = OctaveGlyph.width(label) * appearance.glyphScale();
+                double width = appearance.labelWidth(label, true, staffScale, spaceMm);
                 double anchor = d.placement().left(item.x - .5, item.x, item.measureStart, width, Align.LEFT);
                 octaves.put(span.key(SystemDirections.Route.of(d)), new Shift(anchor, label, label, d.below(), appearance, true,
                         span.printed(), d.placement(), 0));
@@ -368,7 +399,7 @@ final class Expressions {
                 boolean printed = update == null || update.printed() == null ? previous.printed : update.printed();
                 var requested = d.placement();
                 String label = previous.label.isEmpty() ? previous.openingLabel : previous.label;
-                double width = OctaveGlyph.width(label) * appearance.glyphScale();
+                double width = appearance.labelWidth(label, false, staffScale, spaceMm);
                 double anchor = requested.left(previous.x, item.x, item.measureStart, width, Align.LEFT);
                 var position = requested.equals(LabelPlacement.AUTO) ? previous.position : requested;
                 octaves.put(key, new Shift(anchor, label, previous.openingLabel, previous.below, appearance, false,
@@ -379,11 +410,11 @@ final class Expressions {
                 var octave = octaves.remove(key);
                 double anchor = d.placement().left(item.x, item.x, item.measureStart, 0, Align.LEFT);
                 double end = Math.min(right, anchor + octave.endOffset(true));
-                if (octave.printed) ottava(ink, ranges, octave, end, true, top, height);
+                if (octave.printed) ottava(ink, ranges, octave, end, true, top, height, staffScale, spaceMm);
             }
         }
         for (Shift octave : octaves.values())
-            if (octave.printed) ottava(ink, ranges, octave, Math.min(right, right + octave.endOffset(false)), false, top, height);
+            if (octave.printed) ottava(ink, ranges, octave, Math.min(right, right + octave.endOffset(false)), false, top, height, staffScale, spaceMm);
         double figureTop = edge(ranges, left, right, false, top, height);
         double figureBottom = edge(ranges, left, right, true, top, height);
         if (figures != null) {
@@ -707,7 +738,7 @@ final class Expressions {
         }
         for (Pin pin : open.values()) wedge(ink, ranges, pin, right, null, null, LabelPlacement.AUTO,
                 Double.NaN, right, top, height);
-        if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height);
+        if (extensions != null) extensions.draw(items, ink, ranges, left, right, top, height, staffScale, spaceMm);
         items.clear();
         measureNumbers.clear();
         double min = tempoClearanceTop, max = tempoClearanceBottom;
@@ -1013,9 +1044,10 @@ final class Expressions {
         }
     }
 
-    private void ottava(List<Ink> ink, List<Range> ranges, Shift octave, double end, boolean stop, double top, double height) {
+    private void ottava(List<Ink> ink, List<Range> ranges, Shift octave, double end, boolean stop, double top, double height,
+                        double staffScale, double spaceMm) {
         if (end - octave.x < .25) return;
-        double labelEnd = octave.x + OctaveGlyph.width(octave.label) * octave.style.glyphScale();
+        double labelEnd = octave.x + octave.style.labelWidth(octave.label, octave.first, staffScale, spaceMm);
         var appearance = octave.style;
         var line = appearance.line();
         var start = octave.first ? line.start() : DirectionLine.End.NONE;
@@ -1026,6 +1058,13 @@ final class Expressions {
             double baseline = appearance.glyphBaseline(octave.below);
             rise = Math.max(0, OctaveGlyph.ASCENT * scale - baseline);
             drop = Math.max(0, OctaveGlyph.DESCENT * scale + baseline);
+        }
+        var font = !octave.label.isEmpty() && OctaveGlyph.find(octave.label) == null
+                ? appearance.textFont(octave.first, staffScale, spaceMm) : null;
+        if (font != null) {
+            double extent = (TextMetrics.inkAscent(octave.label) + TextMetrics.inkDescent(octave.label)) * font.size();
+            rise = octave.below ? extent : 0;
+            drop = octave.below ? 0 : extent;
         }
         Double clearance = octave.position.minimumDistance();
         double y;
@@ -1062,6 +1101,8 @@ final class Expressions {
         var fragment = new OctaveStyle(new DirectionLine(line.stroke(), line.wavy(), start, finish,
                 line.width(), line.argb()), appearance.visible(), appearance.start(), appearance.continuation(),
                 appearance.endOffsetX(), appearance.glyphScale(), appearance.edgeAligned());
+        if (font != null) fragment = fragment.withTextAppearance(new OctaveStyle.TextAppearance(font, font,
+                StyledText.NativeScale.Scope.STAFF));
         ink.add(new Ottava(octave.label, octave.x, end, y, octave.below, stop, fragment));
         if (appearance.visible()) {
             double half = Math.max(.1, line.width() / 2);

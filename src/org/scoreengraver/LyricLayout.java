@@ -18,14 +18,14 @@ final class LyricLayout {
             catch (NumberFormatException e) { return Integer.MAX_VALUE; }
         }
     }
-    private record Item(double x, Time time, String voice, Lyric lyric, boolean printed) {}
+    private record Item(double x, Time time, String voice, Lyric lyric, boolean printed, double headOffset, double headRadius) {}
     private record Link(double x, boolean hyphen, Time until, boolean single, Lyric.Position position,
-                        Lyric.DashStyle dash, double height) {
+                        Lyric.DashStyle dash, double height, Lyric.MelismaStyle melisma) {
         Link(double x, boolean hyphen, Time until, boolean single, Lyric lyric) {
-            this(x, hyphen, until, single, lyric.position(), lyric.dash(), lyric.dash().height(lyric.size()));
+            this(x, hyphen, until, single, lyric.position(), lyric.dash(), lyric.dash().height(lyric.size()), lyric.melisma());
         }
 
-        Link moved(double x) { return new Link(x, hyphen, until, single, position, dash, height); }
+        Link moved(double x) { return new Link(x, hyphen, until, single, position, dash, height, melisma); }
     }
     private final Map<Lane, Link> links = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
@@ -65,11 +65,13 @@ final class LyricLayout {
             var event = bar.events().get(a.index());
             if (!event.visible() && event.style().lyrics().isEmpty()) continue;
             var time = start.plus(event.onset());
+            double headOffset = a.headX() - a.x();
+            double radius = event.inkHeadRadius() * event.headScale() * a.staffScale();
             if (event.step() != null && !event.grace())
-                items.add(new Item(a.x(), time, event.voice(), null, visibility.test(event.onset())));
+                items.add(new Item(a.x(), time, event.voice(), null, visibility.test(event.onset()), headOffset, radius));
             for (var lyric : event.style().lyrics())
-                items.add(new Item(a.x(), time, event.voice(), lyric.atNativeStaff(staffScale, spaceMm),
-                        visibility.test(event.onset())));
+                items.add(new Item(a.x(), time, event.voice(), lyric.atRowStaff(staffScale, staffScale * a.staffScale(), spaceMm),
+                        visibility.test(event.onset()), headOffset, radius));
         }
         start = start.plus(duration);
     }
@@ -149,6 +151,12 @@ final class LyricLayout {
     private static Bounds lyricBounds(Ink item) {
         if (item instanceof Caption caption) {
             double half = caption.halfWidth();
+            var frame = caption.lyricFrame();
+            if (frame != null) {
+                double stroke = caption.frameStroke() / 2;
+                return new Bounds(caption.x() - half, caption.x() + half, -frame.ascent() - stroke,
+                        frame.height() - frame.ascent() + stroke);
+            }
             var bounds = TextMetrics.inkBounds(caption.content(), caption.size());
             return new Bounds(caption.x() - half, caption.x() + half, -bounds.rise(), bounds.drop() + .03);
         }
@@ -169,7 +177,7 @@ final class LyricLayout {
             if (lyric == null) {
                 if (Double.isFinite(stop)) continue;
                 if (link != null && link.until != null && item.time.compareTo(link.until) >= 0) {
-                    stop = item.x + .55;
+                    stop = item.x + (link.melisma.nativeStyle() ? item.headOffset + item.headRadius : .55);
                 } else if (link != null && link.single && item.x > link.x) {
                     stop = item.x - .65;
                 }
@@ -178,13 +186,14 @@ final class LyricLayout {
             if (!lyric.verse().equals(lane.verse) || lyric.above() != lane.above) continue;
             if (lyric.text().isEmpty()) {
                 if (!Double.isFinite(stop) && link != null && !link.hyphen && lyric.extension() == Lyric.Extension.STOP) {
-                    stop = item.x + .55;
+                    stop = item.x + (link.melisma.nativeStyle() ? item.headOffset + item.headRadius : .55);
                 }
                 continue;
             }
             double half = lyric.halfWidth();
+            double center = item.x + lyric.centerOffset(item.headOffset, item.headRadius);
             if (link != null) {
-                double end = Math.min(stop, item.x - half - (link.hyphen ? link.dash.padding() : .25));
+                double end = Math.min(stop, center - half - (link.hyphen ? link.dash.padding() : link.melisma.padding()));
                 // A carried hyphen can sit under the signature with its
                 // syllable. Keep later dashes between their two syllables.
                 double carry = Math.min(.6, link.dash.maximumLength());
@@ -194,14 +203,15 @@ final class LyricLayout {
             incomingHyphen = false;
             stop = Double.POSITIVE_INFINITY;
             if (item.printed) {
-                ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), item.x, y, lyric.size(), Align.CENTER));
+                ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), center, y, lyric.size(), Align.CENTER,
+                        lyric.position().renderEnclosure(), Lyric.frameStroke(lyric.content(), lyric.position().enclosure())));
                 placements.add(lyric.position());
             }
-            double from = item.x + half;
+            double from = center + half;
             link = switch (lyric.extension()) {
-                case TIMED -> new Link(from + .25, false, item.time.plus(lyric.span()), false, lyric);
-                case START -> new Link(from + .25, false, null, false, lyric);
-                case SINGLE -> new Link(from + .25, false, null, true, lyric);
+                case TIMED -> new Link(from + lyric.melisma().padding(), false, item.time.plus(lyric.span()), false, lyric);
+                case START -> new Link(from + lyric.melisma().padding(), false, null, false, lyric);
+                case SINGLE -> new Link(from + lyric.melisma().padding(), false, null, true, lyric);
                 default -> lyric.hyphen() ? new Link(from + lyric.dash().padding(), true, null, false, lyric) : null;
             };
         }
@@ -215,7 +225,8 @@ final class LyricLayout {
         double length = end - link.x;
         if (!link.hyphen) {
             if (length < .32) return;
-            ink.add(new Line(link.x, baseline + .07, end, baseline + .07, .1));
+            double y = baseline + link.melisma.baselineOffset();
+            ink.add(new Line(link.x, y, end, y, link.melisma.thickness()));
             placements.add(link.position);
             return;
         }

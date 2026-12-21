@@ -1134,6 +1134,24 @@ final class GuitarTest {
         if (bends.get(0).appearance().width() != .15 || bends.get(0).appearance().arrowWidth() != 1
                 || bends.get(0).appearance().arrowHeight() != 1 || bends.get(0).appearance().caption().size() != 1.6)
             throw new AssertionError("Native tablature bend profile");
+        for (int dependent : new int[] {0, 1}) {
+            for (double space : new double[] {1.25, 2.5}) {
+                for (int small : new int[] {0, 1}) {
+                    String physical = score.replace("<Score>", "<Score><Style><spatium>" + space
+                            + "</spatium><smallStaffMag>0.7</smallStaffMag><bendFontSpatiumDependent>" + dependent
+                            + "</bendFontSpatiumDependent></Style>").replace("<lines>6</lines>",
+                                    "<lines>6</lines><small>" + small + "</small>");
+                    var source = TestScores.nativeScore(physical.formatted(first, peak, partial, last));
+                    var scaled = find(Layout.prepare(source, source.paper()).pages().get(0).scene(), BendStroke.class);
+                    double factor = small == 0 ? 1 : .7;
+                    double expected = 1.6 / factor * (dependent == 0 ? 1.75 / space : 1);
+                    if (scaled.size() != 3 || scaled.stream().filter(stroke -> !stroke.label().isEmpty())
+                            .anyMatch(stroke -> Math.abs(stroke.appearance().caption().size() - expected) > 1e-8)
+                            || scaled.get(0).appearance().width() != .15 || scaled.get(0).appearance().arrowWidth() != 1)
+                        throw new AssertionError("Native bend caption scope " + scaled);
+                }
+            }
+        }
         String manual = first.replace("</GuitarBend>", "<Segment><offset x='.4' y='-.6'/><off2 x='.6' y='.5'/></Segment></GuitarBend>");
         Scene editedTab = render(file, score.formatted(manual, peak, partial, last));
         var edited = find(editedTab, BendStroke.class);

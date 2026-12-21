@@ -310,7 +310,8 @@ public record FretDiagram(int firstFret, int rows, List<Marker> markers, List<Do
     double fretSpan() { return nutInset() + (rows + (geometry.extended ? .5 : 0)) * geometry.fretGap; }
     double fretCenter(int row) { return nutInset() + (row - .5) * geometry.fretGap; }
     double markerRadius() {
-        // Keep neighboring outlines apart on tightly spaced boards.
+        if (position.gridBottom) return .4 * geometry.stringGap;
+        // Keep neighboring inferred MusicXML outlines apart on tightly spaced boards.
         double gap = geometry.stringGap / geometry.scoreFactor;
         return geometry.scoreFactor * Math.max(.25 * gap, Math.min(.4 * gap, (gap - .12) / 2));
     }

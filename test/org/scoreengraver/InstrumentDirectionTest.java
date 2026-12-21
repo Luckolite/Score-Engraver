@@ -237,6 +237,30 @@ final class InstrumentDirectionTest {
         }
     }
 
+    private static void nativeInstrumentChangeFontScope() throws Exception {
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Style><spatium>1.25</spatium><smallStaffMag>0.7</smallStaffMag>
+                  <instrumentChangeFontSpatiumDependent>%d</instrumentChangeFontSpatiumDependent></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><small>%d</small></StaffType></Staff>
+                <Instrument id="violin"><longName>Violin</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                 <Chord><durationType>half</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                 <InstrumentChange><text>to flute</text><Instrument id="flute"/></InstrumentChange>
+                 <Chord><durationType>half</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (int dependent : new int[]{0, 1}) for (int small : new int[]{0, 1}) {
+            var score = TestScores.nativeScore(source.formatted(dependent, small));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var label = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                    .filter(l -> l.mark() == Score.Mark.INSTRUMENT_CHANGE).findFirst().orElseThrow();
+            double factor = dependent == 0 ? TextMetrics.nativePhysicalScale(score.paper().spaceMm(), scene.anchors().get(0).staffScale()) : 1;
+            TestScores.check(Math.abs(label.style().size() - 2 * factor) < 1e-8,
+                    "native instrument change respects local staff and fixed physical font sizes");
+        }
+    }
+
     private static void instrumentChangeAppearance() throws Exception {
         String xml = """
                 <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>%s</Style>
@@ -303,6 +327,7 @@ final class InstrumentDirectionTest {
         attachedFreeSymbols();
         denseSymbols();
         instrumentChangeAppearance();
+        nativeInstrumentChangeFontScope();
         analyticalAndConductorSymbols();
         componentSymbols();
         var scene = Layout.engrave(ScoreFiles.read(Path.of("examples/instrument-directions.musicxml")), 145);

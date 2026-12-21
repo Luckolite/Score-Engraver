@@ -361,10 +361,10 @@ final class WedgeTest {
         var marks = new Expressions();
         for (var d : all) marks.add(d, 8 + d.time().numerator() * 20.0 / d.time().denominator());
         marks.finish(ink, 0, 0, 90, 20, 4, 70);
-        var words = ink.stream().filter(Label.class::isInstance).map(Label.class::cast).toList();
+        var words = Scene.leaves(ink).filter(Label.class::isInstance).map(Label.class::cast).toList();
         require(words.stream().map(Label::value).toList().equals(List.of("cresc.", "fine", "dim.")));
         require(words.stream().allMatch(l -> l.style().italic()));
-        var lines = ink.stream().filter(ExtensionLine.class::isInstance).map(ExtensionLine.class::cast).toList();
+        var lines = Scene.leaves(ink).filter(ExtensionLine.class::isInstance).map(ExtensionLine.class::cast).toList();
         require(lines.size() == 2 && !lines.get(0).below() && !lines.get(0).line().stroke().solid());
         require(lines.get(1).below() && lines.get(1).line().stroke().solid());
         require(ink.stream().anyMatch(op -> op instanceof Hairpin pin && pin.endX() == 28));
@@ -386,8 +386,8 @@ final class WedgeTest {
         for (var d : reversed.staves().get(0).get(0).directions())
             marks.add(d, 8 + d.time().numerator() * 20.0 / d.time().denominator());
         marks.finish(ink, 0, 0, 90, 20, 4, 70);
-        require(ink.stream().anyMatch(op -> op instanceof ExtensionLine line && line.endX() == 48));
-        require(ink.stream().anyMatch(op -> op instanceof Label label && label.value().equals("more")));
+        require(Scene.leaves(ink).anyMatch(op -> op instanceof ExtensionLine line && line.endX() == 48));
+        require(Scene.leaves(ink).anyMatch(op -> op instanceof Label label && label.value().equals("more")));
         require(!marks.continues());
     }
 

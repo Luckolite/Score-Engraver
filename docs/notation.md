@@ -763,6 +763,12 @@ rule overrides can also change during a measure. The [Shifting Staves](../exampl
 example preserves these rhythmic transitions, joins unchanged rules and places ledger lines
 against the active profile.
 
+MusicXML staff magnification can change at a written beat and carry into later measures.
+The [Changing Perspective](../examples/timed-staff-size.musicxml) example preserves the
+shared timing columns while resizing staff rules, notes, stems and local notation.
+A beam remains continuous across differently sized attacks. Staff and barline extents follow
+the active size and line count, including when a staff is temporarily hidden.
+
 [`Layout`](../src/org/scoreengraver/Layout.java) shares horizontal positions across staves and
 balances system widths. When a key signature leads directly into the music at a system opening,
 the first attack can use half a staff space of extra separation, plus the difference in glyph

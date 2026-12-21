@@ -31,6 +31,14 @@ final class StaffLayoutTest {
         authoredStaffVisibility();
         TimedStaffDisplayTest.run();
         TimedStaffProfileTest.run();
+        TimedStaffSizeTest.run();
+        TimedStaffGeometryTest.run();
+        TimedCurveSizeTest.run();
+        TimedTabSizeTest.run();
+        TimedTabLayoutTest.run();
+        TimedCrossSizeTest.run();
+        TimedDirectionSizeTest.run();
+        TimedRepeatSizeTest.run();
         nativeEmptyStaffPolicies();
         nativeCutaway();
         staffSizes();

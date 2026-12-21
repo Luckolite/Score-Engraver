@@ -50,15 +50,19 @@ final class NativeText {
 
     /** Score styles may store native inline markup as escaped XML text. */
     static StyledText styleField(Element style, String field, TextStyle base) {
+        return styleField(style, field, base, base);
+    }
+
+    static StyledText styleField(Element style, String field, TextStyle base, TextStyle inherited) {
         var value = text(style, field);
         if (!value.contains("<") || !children(style, field).stream().allMatch(item -> children(item, null).isEmpty()))
-            return read(style, field, base);
+            return read(style, field, base, inherited);
         try {
             String xml = "<label><text>" + value + "</text></label>";
             var bytes = new java.io.ByteArrayInputStream(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return read(Xml.parse(bytes), base);
+            return read(Xml.parse(bytes), "text", base, inherited);
         } catch (java.io.IOException | org.xml.sax.SAXException | javax.xml.parsers.ParserConfigurationException ignored) {
-            return read(style, field, base);
+            return read(style, field, base, inherited);
         }
     }
 

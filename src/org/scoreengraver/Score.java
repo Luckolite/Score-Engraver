@@ -580,6 +580,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             return new Direction(time, mark, content, below, appearance, eventIndex, diagram, extension, modulation, stacks,
                     wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
         }
+        Direction withExtension(Extension span) {
+            if (java.util.Objects.equals(extension, span)) return this;
+            return new Direction(time, mark, content, below, style, eventIndex, diagram, span, modulation, stacks, wedge,
+                    harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
+        }
+
         Direction withTextAppearance(StyledText text, TextStyle appearance) {
             return new Direction(time, mark, text, below, appearance, eventIndex, diagram, extension, modulation, stacks,
                     wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);

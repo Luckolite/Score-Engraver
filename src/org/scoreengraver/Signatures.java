@@ -89,7 +89,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             double before = 0, keys = 0, ambitus = 0, time = 0, entryWidth = 0, naturals = 0, afterClef = 0;
             for (int staff = 0; staff < score.staves().size(); staff++) {
                 var bars = score.staves().get(staff);
-                double factor = score.systemLayout().staffSize(staff, warning ? end - 1 : end);
+                double factor = warning ? score.systemLayout().staffSizeBeforeEnd(staff, end - 1, score.measureDuration(end - 1))
+                        : score.systemLayout().staffSize(staff, end);
                 if (!warning && StaffSections.reentry(score, staff, end)) {
                     entryWidth = Math.max(entryWidth, Signatures.entry(bars, end).width() * factor);
                     continue;

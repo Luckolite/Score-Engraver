@@ -94,6 +94,8 @@ abstract class Drawing {
                     headLabels.add(g);
                 }
             } else if (op instanceof Caption c) {
+                var frame = c.lyricFrame();
+                if (frame != null) frame.border(this, c.enclosure().withStroke(c.frameStroke()), c.x() - frame.width() / 2, c.y());
                 if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
                             new Type(c.size(), false, c.role() == Credits.Role.MEASURE), false);
@@ -359,11 +361,18 @@ abstract class Drawing {
             var glyph = OctaveGlyph.find(o.label());
             double scale = o.style().glyphScale();
             if (glyph == null) {
-                var type = Score.TextStyle.standard(Score.Mark.OCTAVE);
-                label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85 * scale,
-                        type.withSize(type.size() * scale)));
+                var font = o.style().textFont(true, 1, TextMetrics.NATIVE_REFERENCE_SPACE_MM);
+                if (font == null) {
+                    var type = Score.TextStyle.standard(Score.Mark.OCTAVE);
+                    label(new Label(Score.Mark.OCTAVE, o.label(), start, o.y() + .85 * scale,
+                            type.withSize(type.size() * scale)));
+                } else {
+                    double baseline = o.y() + (o.below() ? -TextMetrics.inkDescent(o.label()) : TextMetrics.inkAscent(o.label())) * font.size();
+                    styled(new StyledText(o.label(), java.util.List.of(new StyledText.Run(o.label(), font))), start, baseline, Align.LEFT);
+                }
             } else music(glyph.code, start, o.y() + o.style().glyphBaseline(o.below()), OctaveGlyph.SIZE * scale);
-            start += OctaveGlyph.width(o.label()) * scale + (o.style().edgeAligned() ? .5 : .25);
+            start += o.style().labelWidth(o.label(), true, 1, TextMetrics.NATIVE_REFERENCE_SPACE_MM)
+                    + (o.style().edgeAligned() ? .5 : .25);
         }
         if (!o.style().visible() || start >= o.endX()) return;
         var style = o.style().line();

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
+import org.scoreengraver.StyledText.NativeScale.Scope;
 import static org.scoreengraver.Xml.*;
 
 /** Native technique and tempo instructions share the ordinary text-span geometry. */
@@ -31,6 +32,7 @@ enum NativeInstructionLine {
     }
 
     static boolean ordinary(String id) { return id.startsWith(TEXT_LINE.type + ":"); }
+    static boolean systemText(String id) { return id.startsWith(TEMPO_CHANGE.type + ":"); }
 
     static double endInset(String id) {
         return id.startsWith(TEXT_LINE.type + ":") || id.startsWith(TEMPO_CHANGE.type + ":") ? 1.65 : 1.4;
@@ -55,6 +57,7 @@ enum NativeInstructionLine {
                 .withFlags(tempo, false).withFamilies(List.of("Edwin"));
         StyledText text = new StyledText(words);
         boolean lower = below;
+        Scope scope = tempo ? Scope.SCORE : Scope.STAFF;
         int endHook = tempo || generic ? 0 : 3;
         double distance = tempo ? .5 : this == HARMONIC_MARK ? .1 : .7;
         Offset above = tempo ? new Offset(0, -2) : generic ? new Offset(0, -1) : null;
@@ -64,6 +67,7 @@ enum NativeInstructionLine {
             line = line.read(styles, prefix);
             for (Element style : children(styles, "Style")) {
                 font = NativeText.font(style, prefix + "Font", font, false);
+                scope = NativeTextSizing.scope(style, prefix, tempo ? Scope.SCORE : Scope.STAFF);
                 if (has(style, prefix + "Text")) text = NativeText.styleField(style, prefix + "Text", font);
                 lower = number(style, prefix + "Placement", lower ? 1 : 0) == 1;
                 endHook = number(style, prefix + "EndHookType", endHook);
@@ -76,7 +80,7 @@ enum NativeInstructionLine {
                 vertical = vertical(text(style, prefix + (tempo ? "Align" : "TextAlign")), vertical);
             }
         }
-        return new Style(this, line, font, text, lower, endHook, distance, above, under, vertical);
+        return new Style(this, line, font, text, lower, endHook, distance, above, under, vertical, scope);
     }
 
     private static LabelPlacement.Vertical vertical(String align, LabelPlacement.Vertical fallback) {
@@ -93,7 +97,7 @@ enum NativeInstructionLine {
 
     record Style(NativeInstructionLine kind, DirectionLine.Defaults line, TextStyle font, StyledText words,
                  boolean below, int endHook, double distance, Offset aboveOffset, Offset belowOffset,
-                 LabelPlacement.Vertical vertical) {
+                 LabelPlacement.Vertical vertical, Scope scope) {
         boolean shows(TabStyle.Visibility visibility, boolean tablature) {
             return (kind != HARMONIC_MARK || tablature) && (kind.visibility == null || visibility.shows(kind.visibility));
         }
@@ -103,14 +107,15 @@ enum NativeInstructionLine {
             boolean lower = placement.isBlank() ? below : placement.equals("below") || placement.equals("1");
             DirectionLine stroke = line.line(span, lower, false, endHook).withColor(NoteColors.nativeColor(span, font.argb()));
             TextStyle opening = NativeText.font(span, "beginFont", font, false);
-            StyledText label = has(span, "beginText") ? NativeText.read(span, "beginText", opening) : words;
+            StyledText label = has(span, "beginText") ? NativeText.styleField(span, "beginText", opening) : words;
             TextStyle continuedFont = NativeText.font(span, "continueFont", font, false);
             StyledText continuation;
-            if (has(span, "continueText")) continuation = NativeText.read(span, "continueText", continuedFont, opening);
+            if (has(span, "continueText")) continuation = NativeText.styleField(span, "continueText", continuedFont, opening);
             else if (words.value().isBlank() || !words.runs().isEmpty() || continuedFont.equals(opening)) continuation = words;
             else continuation = new StyledText(words.value(), List.of(new StyledText.Run(words.value(), continuedFont)));
-            var ending = NativeText.read(span, "endText", NativeText.font(span, "endFont", font, false), opening);
-            var labels = new Extension.LineText(continuation, ending, number(span, "lineVisible", 1) != 0);
+            var ending = NativeText.styleField(span, "endText", NativeText.font(span, "endFont", font, false), opening);
+            label = label.nativeScope(scope);
+            var labels = new Extension.LineText(continuation.nativeScope(scope), ending.nativeScope(scope), number(span, "lineVisible", 1) != 0);
             var extension = new Extension(Extension.Kind.NATIVE_TEXT,
                     Extension.Action.START, number, Extension.PedalSign.DEFAULT, stroke, labels);
             Offset offset = lower ? belowOffset : aboveOffset;

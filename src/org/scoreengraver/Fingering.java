@@ -7,6 +7,7 @@ import org.w3c.dom.Element;
 import static org.scoreengraver.Expressions.*;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
+import org.scoreengraver.StyledText.NativeScale.Scope;
 
 /** Keep the fingering as readable text in the scene, then use its measured music signs for print. */
 final class Fingering {
@@ -29,15 +30,19 @@ final class Fingering {
             new Enclosure(Enclosure.Shape.CIRCLE, .08, .1, 0));
 
     static void stringNumber(String text, String placement, Time time, List<Direction> out) {
-        String value = text.strip();
+        String value = stringValue(text);
         if (value.isEmpty()) return;
-        // A string_number style already draws the circle.
-        if (value.length() == 1) {
-            String number = stringCaption(value.charAt(0));
-            if (number != null) value = number;
-        }
         boolean below = placement.equals("below") || placement.equals("down");
         out.add(new Direction(time, Mark.FINGERING, value, below, STRING));
+    }
+
+    private static String stringValue(String text) {
+        String value = text.strip();
+        if (value.length() == 1) {
+            String number = stringCaption(value.charAt(0));
+            if (number != null) return number;
+        }
+        return value;
     }
 
     static void musicXml(Element mark, Time time, List<Direction> out, int start) {
@@ -77,14 +82,44 @@ final class Fingering {
         } else out.add(positioned(new Direction(time, Mark.FINGERING, value, lower), position));
     }
 
-    static void nativeItem(Element item, Time time, String placement, List<Direction> out) {
-        var base = TextStyle.standard(Mark.FINGERING);
-        var style = NativeText.font(item, "", base, false);
-        var content = NativeText.read(item, "text", style, base);
+    static void nativeItem(Element item, String raw, Time time, String placement, Element defaults, List<Direction> out) {
+        boolean stringNumber = stringStyle(item);
+        String kind = Xml.text(item, "style");
+        boolean guitar = kind.equals("lh_guitar_fingering") || kind.equals("rh_guitar_fingering")
+                || kind.equals("LH Guitar Fingering") || kind.equals("RH Guitar Fingering");
+        String prefix = stringNumber ? "stringNumber" : "fingering";
+        // Native guitar-hand fingerings are always staff-relative.
+        Scope scope = guitar ? Scope.STAFF : NativeTextSizing.scope(defaults, prefix, Scope.STAFF);
+        if (!stringNumber && !guitar) scope = NativeTextSizing.localScope(item, scope, Scope.STAFF);
+        var base = stringNumber ? STRING : TextStyle.standard(Mark.FINGERING);
+        var inherited = base;
+        boolean authored = scope != Scope.STAFF;
+        if (defaults != null && !guitar) {
+            String font = prefix + "Font";
+            String face = Xml.text(defaults, font + "Face");
+            double size = Xml.decimal(defaults, font + "Size", 8);
+            int flags = Xml.number(defaults, font + "Style", 0);
+            authored |= !face.isBlank() && !face.equals("Edwin") || size != 8 || flags != 0
+                    || NoteColors.nativeColor(defaults, prefix + "Color", NoteColors.BLACK) != NoteColors.BLACK;
+            if (authored) inherited = NativeText.font(defaults, font, base.withSize(1.6), false);
+            if (stringNumber)
+                inherited = inherited.withEnclosure(Enclosure.nativeFrame(defaults, prefix + "Frame", inherited.enclosure()));
+        }
+        if (authored && defaults == null) inherited = base.withSize(1.6);
+        var style = NativeText.font(item, "", inherited, false);
+        var content = stringNumber ? new StyledText(stringValue(raw)) : NativeText.read(item, "text", style, inherited);
         if (content.value().isBlank()) return;
         boolean lower = placement.equals("below") || placement.equals("down");
         var position = LabelPlacement.nativeItem(item);
-        if (content.runs().isEmpty()) out.add(positioned(new Direction(time, Mark.FINGERING, content.value(), lower), position));
+        if (stringNumber) {
+            style = style.withEnclosure(Enclosure.nativeFrame(item, "frame", style.enclosure()));
+            authored |= !style.equals(base);
+        }
+        if (content.runs().isEmpty() && authored)
+            content = new StyledText(content.value(), List.of(new StyledText.Run(content.value(), style)));
+        content = content.nativeScope(scope);
+        if (content.runs().isEmpty() && !stringNumber)
+            out.add(positioned(new Direction(time, Mark.FINGERING, content.value(), lower), position));
         else out.add(positioned(new Direction(time, Mark.FINGERING, content, lower, style, -1, null), position));
     }
 
