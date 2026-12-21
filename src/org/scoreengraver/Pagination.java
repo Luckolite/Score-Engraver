@@ -541,20 +541,38 @@ public final class Pagination {
         // In source mode a section heading has its own frame and borders.
         // Distribute surplus height only among ordinary system gaps.
         boolean framed = fill == Fill.SOURCE && !hints.frames().isEmpty();
+        boolean savedPage = savedContinuationPage(rows, hints, fill);
         double[] floors = new double[gaps.length];
         int count = 0;
         for (int i = 0; i < gaps.length; i++) {
-            if (rows.get(i + 1).fixedGap(rows.get(i)) != null || framed && (rows.get(i + 1).frameOnly()
+            if (rows.get(i + 1).fixedGap(rows.get(i)) != null || savedPage
+                    || framed && (rows.get(i + 1).frameOnly()
                     || !hints.attachedFramesAt(rows.get(i + 1).first).isEmpty())) budget -= gaps[i];
             else floors[count++] = gaps[i];
         }
         double common = count == 0 ? 0 : ruleDistance(budget, limit, floors, count);
         for (int i = 0; i < gaps.length; i++) {
-            if (rows.get(i + 1).fixedGap(rows.get(i)) == null && (!framed || !rows.get(i + 1).frameOnly()
+            if (rows.get(i + 1).fixedGap(rows.get(i)) == null && !savedPage
+                    && (!framed || !rows.get(i + 1).frameOnly()
                     && hints.attachedFramesAt(rows.get(i + 1).first).isEmpty())) gaps[i] = Math.max(gaps[i], common);
             gaps[i] = gaps[i] - rows.get(i).below - rows.get(i + 1).above;
         }
         return new SystemGaps(gaps, common);
+    }
+
+    // A fully measured continuation page carries its own top and every
+    // inter-system distance. Preserve those saved gaps in source mode, apart
+    // from compression or the additional height required by colliding ink.
+    private static boolean savedContinuationPage(List<SystemBox> rows, SystemLayout hints, Fill fill) {
+        var opening = rows.get(0);
+        var first = hints.systems().get(opening.first());
+        if (fill != Fill.SOURCE || !opening.pageBreak() || opening.localFrames() != null
+                || first == null || first.top() == null) return false;
+        for (var row : rows.subList(1, rows.size())) {
+            var written = hints.systems().get(row.first());
+            if (row.localFrames() != null || written == null || written.distance() == null || written.distance() <= 0) return false;
+        }
+        return true;
     }
 
     private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing,

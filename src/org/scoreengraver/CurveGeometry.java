@@ -22,7 +22,11 @@ final class CurveGeometry {
     }
 
     static boolean overlaps(List<Ink> obstacles, Curve curve) {
-        if (!curve.stroke().solid()) return false;
+        return overlaps(obstacles, curve, 0);
+    }
+
+    static boolean overlaps(List<Ink> obstacles, Curve curve, double clearance) {
+        if (curve == null || !curve.stroke().solid()) return false;
         var spread = spread(curve);
         for (Ink item : obstacles) {
             if (!(item instanceof Curve prior) || !prior.stroke().solid()) continue;
@@ -33,11 +37,11 @@ final class CurveGeometry {
             if (Math.abs(curve.endX() - prior.endX()) < .01 && Math.abs(curve.endY() - prior.endY()) < .15) last -= .35;
             if (last <= first) continue;
             var priorSpread = spread(prior);
-            int steps = Math.max(2, (int) Math.ceil((last - first) / .1));
+            int steps = Math.max(2, (int) Math.ceil((last - first) / (clearance > 0 ? .05 : .1)));
             for (int i = 0; i <= steps; i++) {
                 double x = first + (last - first) * i / steps;
                 Range a = range(curve, spread, x), b = range(prior, priorSpread, x);
-                if (a.top < b.bottom && b.top < a.bottom) return true;
+                if (a.top - clearance < b.bottom && b.top - clearance < a.bottom) return true;
             }
         }
         return false;

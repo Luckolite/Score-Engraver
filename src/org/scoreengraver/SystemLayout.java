@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.HashMap;
+import java.util.BitSet;
 import java.util.Map;
 import java.util.List;
 import java.util.HashSet;
@@ -637,6 +638,8 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         private final Map<Position, Double> gaps = new HashMap<>();
         private final Map<Integer, Double> legacyGaps = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, StaffDisplay>> displays = new HashMap<>();
+        private final Map<Integer, BitSet> exportedEmptySystems = new HashMap<>();
+        private final boolean museScoreExport;
         private final Map<Integer, java.util.NavigableMap<TimedStaffDisplay.Position, StaffDisplay>> timedDisplays = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, Double>> sizes = new HashMap<>();
         private final Map<Integer, java.util.NavigableMap<Integer, java.util.NavigableMap<Score.Time, Double>>> timedSizes = new HashMap<>();
@@ -666,8 +669,13 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                     if (opening && pattern != null && (pattern != StaffRules.DEFAULT || rules.containsKey(firstStaff + staff)))
                         rules.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, pattern);
                     if (detail.hasAttribute("print-object")) {
-                        if (opening) displays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>()).put(measure, display);
-                        else timedDisplays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>())
+                        if (opening) {
+                            int index = firstStaff + staff;
+                            displays.computeIfAbsent(index, key -> new java.util.TreeMap<>()).put(measure, display);
+                            if (museScoreExport && display == StaffDisplay.CUTAWAY && !detail.hasAttribute("print-spacing"))
+                                exportedEmptySystems.computeIfAbsent(index, key -> new BitSet()).set(measure);
+                            else if (exportedEmptySystems.containsKey(index)) exportedEmptySystems.get(index).clear(measure);
+                        } else timedDisplays.computeIfAbsent(firstStaff + staff, key -> new java.util.TreeMap<>())
                                 .put(new TimedStaffDisplay.Position(measure, time), display);
                     }
                     if (size > 0 && Double.isFinite(size)) {
@@ -691,6 +699,10 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         private BarlineStyle strokes = BarlineStyle.DEFAULT;
 
         Reader(Element root) {
+            museScoreExport = children(root, "identification").stream()
+                    .flatMap(id -> children(id, "encoding").stream())
+                    .flatMap(encoding -> children(encoding, "software").stream())
+                    .anyMatch(software -> software.getTextContent().strip().startsWith("MuseScore"));
             for (Element defaults : children(root, "defaults")) {
                 read(defaults, DEFAULT, 0, null);
                 for (Element appearance : children(defaults, "appearance")) readWidths(appearance);
@@ -781,6 +793,56 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
         private static int attributeNumber(Element layout) {
             String number = layout.getAttribute("number");
             return number.isBlank() ? 0 : Integer.parseInt(number);
+        }
+
+        // MuseScore exports a hidden empty staff at the opening of each omitted
+        // system, without emitting a matching print-object="yes" on reentry.
+        // Honor that system-local choice only if the affected source system is
+        // empty. Explicit cutaway spacing and other authored display changes
+        // retain their ordinary persistent or timed scope.
+        StaffVisibility musicXmlVisibility(List<List<Score.Bar>> staves) {
+            if (exportedEmptySystems.isEmpty()) return StaffVisibility.AUTHORED;
+            int hints = exportedEmptySystems.values().stream().mapToInt(BitSet::cardinality).sum();
+            boolean onlyEmptyHints = timedDisplays.isEmpty()
+                    && displays.values().stream().mapToInt(Map::size).sum() == hints;
+            int restored = 0;
+            BitSet boundaries = new BitSet();
+            boundaries.set(0);
+            for (var bars : staves) {
+                boundaries.set(bars.size());
+                for (int i = 1; i < bars.size(); i++) if (bars.get(i).before().forced()) boundaries.set(i);
+            }
+            for (var entry : exportedEmptySystems.entrySet()) {
+                int staff = entry.getKey();
+                var bars = staves.get(staff);
+                var changes = displays.get(staff);
+                BitSet exported = entry.getValue();
+                for (int first = exported.nextSetBit(0); first >= 0 && first < bars.size(); first = exported.nextSetBit(first + 1)) {
+                    if (!boundaries.get(first) || changes.get(first) != StaffDisplay.CUTAWAY) continue;
+                    int end = Math.min(bars.size(), boundaries.nextSetBit(first + 1));
+                    var prior = changes.lowerEntry(first);
+                    if (prior != null && !exported.get(prior.getKey()) && prior.getValue() != StaffDisplay.SHOW) continue;
+                    var explicit = changes.higherEntry(first);
+                    if (explicit != null && explicit.getKey() < end) continue;
+                    var timed = timedDisplays.get(staff);
+                    var nextTimed = timed == null ? null : timed.ceilingKey(new TimedStaffDisplay.Position(first, Score.Time.ZERO));
+                    if (nextTimed != null && nextTimed.measure() < end) continue;
+                    boolean active = bars.subList(first, end).stream().flatMap(bar -> bar.events().stream())
+                            .anyMatch(event -> event.step() != null && event.visible());
+                    if (active) continue;
+                    restored++;
+                    changes.put(first, StaffDisplay.HIDE);
+                    if (end < bars.size()) changes.putIfAbsent(end, StaffDisplay.SHOW);
+                }
+            }
+            // If every display change is an exported empty-system hint, recover
+            // the original score-wide empty-staff policy. It also covers omitted
+            // hints in the first system and adapts correctly to automatic breaks.
+            if (onlyEmptyHints && restored == hints) {
+                displays.clear();
+                return StaffVisibility.HIDE_EMPTY;
+            }
+            return StaffVisibility.AUTHORED;
         }
 
         SystemLayout finish() {

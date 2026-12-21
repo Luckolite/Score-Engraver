@@ -39,16 +39,17 @@ final class Directions {
                         if (image != null) result.add(Direction.raster(time, placement.equals("below"),
                                 image, LabelPlacement.musicXml(item)));
                     }
-                    case "segno", "coda" -> result.add(Navigation.musicXml(item, time, placement.equals("below"), false));
+                    case "segno", "coda" -> result.add(Navigation.musicXmlDirection(item, time, placement.equals("below")));
                     case "words" -> {
                         TextStyle style = Enclosure.musicXml(item, false);
-                        Mark mark = Navigation.jumpWords(direction) ? JUMP
-                                : style.italic() && placement.equals("below") ? EXPRESSION : WORDS;
+                        boolean jump = Navigation.jumpWords(direction);
+                        if (jump && !item.hasAttribute("font-size")) style = style.withSize(2);
+                        Mark mark = jump ? NAVIGATION_WORDS : style.italic() && placement.equals("below") ? EXPRESSION : WORDS;
                         var words = new StyledText.Builder();
                         words.append(item.getTextContent(), style);
                         while (i + 1 < items.size() && inlineWords(items.get(i), items.get(i + 1))) {
                             Element next = items.get(++i);
-                            words.append(next.getTextContent(), TextMetrics.musicXmlStyle(next, 1.8));
+                            words.append(next.getTextContent(), TextMetrics.musicXmlStyle(next, jump ? 2 : 1.8));
                         }
                         addWords(result, time, mark, words.build(style), placement, style);
                     }
@@ -80,7 +81,9 @@ final class Directions {
                     }
                 }
                 if (result.size() > start) {
-                    var position = LabelPlacement.musicXml(item);
+                    if (item.getTagName().equals("segno") || item.getTagName().equals("coda")) continue;
+                    var position = item.getTagName().equals("words") && Navigation.jumpWords(direction)
+                            ? Navigation.musicXmlWordsPosition(item, placement.equals("below")) : LabelPlacement.musicXml(item);
                     if (item.getTagName().equals("dynamics") && position.equals(LabelPlacement.AUTO)) {
                         boolean below = below(DYNAMIC, placement);
                         position = new LabelPlacement(null, below ? 2.0 : -1.0, 0, 0, null,
@@ -123,7 +126,7 @@ final class Directions {
         if (position.equals(LabelPlacement.AUTO)) return;
         for (int i = start; i < result.size(); i++) {
             Direction d = result.get(i);
-            if (d.modulation() == null && (d.mark() == WORDS || d.mark() == STICKING || d.mark() == PLAY_TECHNIQUE || d.mark() == EXPRESSION
+            if (d.modulation() == null && (d.mark() == WORDS || d.mark() == NAVIGATION_WORDS || d.mark() == STICKING || d.mark() == PLAY_TECHNIQUE || d.mark() == EXPRESSION
                     || d.mark() == TEMPO || d.mark() == REHEARSAL || d.mark() == SYSTEM_TEXT || d.mark() == DYNAMIC
                     || d.mark() == INSTRUMENT_CHANGE))
                 result.set(i, d.positioned(position));
@@ -252,9 +255,10 @@ final class Directions {
     }
 
     record NativeStyle(TextStyle rehearsal, boolean octaveNumbers, WedgeStyle.Defaults hairpins, boolean dynamicsAbove,
-                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element style, String dynamicMusicFont) {
+                       Enclosure dynamicFrame, DirectionLine.Defaults octaveLine, double octaveScale, Element style, String dynamicMusicFont,
+                       NativeSystemObjects systemObjects) {
         static final NativeStyle DEFAULT = new NativeStyle(TextStyle.standard(REHEARSAL), false,
-                WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null, "");
+                WedgeStyle.Defaults.STANDARD, false, Enclosure.NONE, OctaveStyle.BARE_DEFAULTS, 1.25, null, "", NativeSystemObjects.NONE);
 
         static NativeStyle read(Element styles, Element document) {
             var style = children(styles, "Style").stream().findFirst().orElse(null);
@@ -267,7 +271,7 @@ final class Directions {
                     style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE),
                     style == null ? OctaveStyle.BARE_DEFAULTS : OctaveStyle.DEFAULTS.read(styles, "ottava"),
                     style == null ? 1.25 : Math.max(.1, decimal(style, "ottavaMusicalSymbolSize", 10) / 10), style,
-                    nativeDynamicsMusicFont(style, savedModern));
+                    nativeDynamicsMusicFont(style, savedModern), NativeSystemObjects.read(document));
         }
     }
 
@@ -281,6 +285,13 @@ final class Directions {
 
     static void nativeItem(Element item, Time time, List<Direction> result, NativeStyle defaults,
                            MarkAppearance.NativeArticulation articulation, Fermata.Native fermata, double chordScale) {
+        int start = result.size();
+        nativeItemContent(item, time, result, defaults, articulation, fermata, chordScale);
+        defaults.systemObjects().attach(item, result, start);
+    }
+
+    private static void nativeItemContent(Element item, Time time, List<Direction> result, NativeStyle defaults,
+                                          MarkAppearance.NativeArticulation articulation, Fermata.Native fermata, double chordScale) {
         if ("0".equals(text(item, "visible"))) return;
         String placement = text(item, "placement");
         if (placement.isBlank()) placement = text(item, "direction");

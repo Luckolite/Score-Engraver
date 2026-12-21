@@ -101,6 +101,15 @@ abstract class Drawing {
                     double left = c.measureFrameLeft(measureFrame);
                     measureFrame.border(this, c.enclosure().withStroke(c.frameStroke()), left, c.y());
                     styled(c.content(), left + measureFrame.width() / 2, c.y(), Align.CENTER);
+                } else if (c.role() == Credits.Role.LYRIC) {
+                    var lines = Lyric.lines(c.content());
+                    double y = c.y();
+                    for (var line : lines) {
+                        if (line.runs().isEmpty()) {
+                            if (!line.value().isEmpty()) text(line.value(), c.x(), y, c.align(), new Type(c.size(), false, false), false);
+                        } else styled(line, c.x(), y, c.align());
+                        y += Lyric.lineStep(c.size());
+                    }
                 } else if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
                             new Type(c.size(), false, c.role() == Credits.Role.MEASURE), false);
@@ -617,7 +626,7 @@ abstract class Drawing {
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
             case TEMPO -> new Type(1.85, true, false);
-            case SIGN, JUMP, REPEAT_MARKER, REPEAT_JUMP, WORDS, STICKING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
+            case SIGN, JUMP, REPEAT_MARKER, REPEAT_OPEN_MARKER, REPEAT_JUMP, NAVIGATION_WORDS, WORDS, STICKING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };

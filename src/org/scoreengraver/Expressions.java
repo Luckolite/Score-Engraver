@@ -491,7 +491,7 @@ final class Expressions {
                     if (d.below()) below = sign;
                     else above = sign;
                 }
-                case SIGN, JUMP, REPEAT_MARKER, REPEAT_JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height, staffScale);
+                case SIGN, JUMP, REPEAT_MARKER, REPEAT_OPEN_MARKER, REPEAT_JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height, staffScale);
                 case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(WedgeKey.of(d), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge(),
@@ -605,7 +605,7 @@ final class Expressions {
                             : d.mark() == REHEARSAL ? TextFrame.rehearsal(d.content(), d.style())
                             : TextFrame.measure(d.content(), d.style());
                     List<StyledText> lines = framed ? frame.lines() : switch (d.mark()) {
-                        case WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
+                        case WORDS, NAVIGATION_WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
                         default -> List.of(d.content());
                     };
                     double size = d.content().height(d.style().size());
@@ -624,7 +624,7 @@ final class Expressions {
                     double frameInset = framed && d.mark() == INSTRUMENT_CHANGE
                             ? (frame.width() - TextFrame.proportionalWidth(d.content(), d.style())) / 2 : 0;
                     boolean nativeMusic = d.content().hasNativeMusic();
-                    double naturalLeft = item.x - (nativeMusic && d.mark() != TEMPO ? 0 : .5) - frameInset;
+                    double naturalLeft = item.x - (d.mark() == NAVIGATION_WORDS || nativeMusic && d.mark() != TEMPO ? 0 : .5) - frameInset;
                     double requested = d.placement().left(naturalLeft, beat, item.measureStart, width, fallback);
                     double available = textRight - Math.max(left - 1, requested);
                     var rows = framed || lines.size() != 1 ? List.<StyledText>of()
@@ -848,7 +848,7 @@ final class Expressions {
         ranges.add(new Range(x, x + width, y, y + size));
     }
 
-    private static boolean isStaffWords(Mark mark) { return mark == WORDS || mark == PLAY_TECHNIQUE || mark == INSTRUMENT_CHANGE; }
+    private static boolean isStaffWords(Mark mark) { return mark == WORDS || mark == NAVIGATION_WORDS || mark == PLAY_TECHNIQUE || mark == INSTRUMENT_CHANGE; }
 
     private static List<StyledText> wrapDirection(Direction d, double width, double available, double size) {
         if (width <= available + 2 * size || (!isStaffWords(d.mark()) && d.mark() != SYSTEM_TEXT && d.mark() != EXPRESSION))
@@ -873,7 +873,7 @@ final class Expressions {
         if (!line.runs().isEmpty()) {
             java.util.function.ToDoubleFunction<String> metrics = switch (d.mark()) {
                 case TEMPO -> d.placement().minimumDistance() == null ? TextMetrics::ems : TextMetrics::instrumentEms;
-                case WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
+                case WORDS, NAVIGATION_WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
                 default -> TextMetrics::ems;
             };
             double width = line.width(textSize(d), metrics);
@@ -885,7 +885,7 @@ final class Expressions {
         return switch (d.mark()) {
             case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style(), d.harmonyStructure());
             case TEMPO -> 1.1 * length;
-            case WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
+            case WORDS, NAVIGATION_WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
                     line.width(textSize(d), TextMetrics::instrumentEms)
                             + (line.hasNativeMusic() ? 0 : InstrumentDirection.extraWidth(line.value(), textSize(d)));
             default -> .86 * length;

@@ -20,6 +20,7 @@ public final class Layout {
     private final Score score;
     private final RestGroups rests;
     private final SystemDirections systemDirections;
+    private final Set<String> nativePedalBreakEnds;
     private final StaffGroups.Columns groups;
     private final CrossBeams cross = new CrossBeams();
     private final Arpeggios arpeggios = new Arpeggios();
@@ -143,6 +144,7 @@ public final class Layout {
         this.score = score;
         rests = new RestGroups(score);
         systemDirections = new SystemDirections(score);
+        nativePedalBreakEnds = NativePedal.linkedDownbeatEnds(score);
         groups = new StaffGroups.Columns(score.groups(), score.staves().size());
         this.staffDistance = staffDistance;
     }
@@ -216,7 +218,8 @@ public final class Layout {
                 continue;
             }
             double at = (origin + grid.position(d.time(), scale, span)) / factor;
-            boolean literalText = d.mark() != Mark.TEMPO && (d.content().hasNativeMusic() || NativeTextSymbol.of(d) != null);
+            boolean literalText = d.mark() == Mark.NAVIGATION_WORDS || d.mark() != Mark.TEMPO
+                    && (d.content().hasNativeMusic() || NativeTextSymbol.of(d) != null);
             if (d.mark() == Mark.OCTAVE_END && d.time().equals(Time.ZERO)) {
                 // Stop inside the previous bar, before any courtesy clef or repeat sign.
                 double previous = origin - Barlines.opening(score.form(), i) - grid.prefix().width()
@@ -224,8 +227,8 @@ public final class Layout {
                 at = previous / factor - .45;
             } else if (Navigation.closing(d.mark()) && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration()) >= 0)) {
                 at = barlines.center(i + 1, false, staff) / factor;
-            } else if (d.mark() == Mark.SIGN && d.time().equals(Time.ZERO)) {
-                at = barlines.center(i, true, staff) / factor;
+            } else if (Navigation.opening(d.mark()) && d.time().equals(Time.ZERO)) {
+                at = (first && d.mark() == Mark.REPEAT_OPEN_MARKER ? measureStart : barlines.center(i, true, staff)) / factor;
             } else if (d.mark() == Mark.BREATH) {
                 at = (origin + grid.breath(Column.afterPause(bar, d), scale, span)) / factor;
             } else if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
@@ -389,7 +392,7 @@ public final class Layout {
         return height;
     }
 
-    private Expressions.Extent finishSection(List<Bar> bars, int staff, StaffSections sections, int first, int end,
+    private Expressions.Extent finishSection(List<Bar> bars, int staff, StaffSections sections, int first, int end, boolean rowEnd,
                                               double left, double right, double top, double width, double tempoRight, double tieLeft,
                                               double factor, int inkStart, int expressionStart, int headerStart, double headerPadding, int anchorStart, double nativeChordLeft, double nativeChordRight, boolean preciseSkyline, TupletLayout tuplets,
                                               Expressions marks, LyricLayout lyrics, Curves curves) {
@@ -404,7 +407,9 @@ public final class Layout {
             for (Direction d : systemDirections.at(staff, end, sections))
                 if (d.time().equals(Time.ZERO) && (d.mark() == Mark.STOP || d.mark() == Mark.OCTAVE_END
                         || d.eventIndex() < 0 && d.extension() != null
-                        && d.extension().action().closes()))
+                        && d.extension().action().closes()
+                        && !(rowEnd && NativePedal.linkedClose(d, nativePedalBreakEnds)
+                                && StaffSections.sourceAttack(score, staff, end, Time.ZERO))))
                     marks.add(score.systemLayout().timedStaffSize().hasStaff(staff)
                             ? StaffDirectionSizing.atRow(d, factor, score.systemLayout().staffSizeBeforeEnd(staff, end - 1, score.measureDuration(end - 1)),
                                     pageAreas.at(end - 1).spaceMm()) : d, right - .45);
@@ -821,9 +826,13 @@ public final class Layout {
                                             relative, anchor.stemX() * relative, anchor.stemWidth() * relative));
                                 }
                             }
-                            for (Direction d : systemDirections.at(staff, i, sections))
+                            for (Direction d : systemDirections.at(staff, i, sections)) {
+                                double at = d.mark() == Mark.REPEAT_OPEN_MARKER
+                                        ? (i == first ? measureStart : barlines.center(i, true, staff)) / factor
+                                        : origin / factor + rests.margin() * relative;
                                 barlines.direction(marks, directionAtStaff(d, staff, i, factor, grid.duration()),
-                                        origin / factor + rests.margin() * relative, measureStart, i, staff, score, factor);
+                                        at, measureStart, i, staff, score, factor);
+                            }
                             i += restCount - 1;
                         } else {
                             measure(bars.get(i), grid, scale, origin, span, measureStart, staff, i, top, lyrics.get(staff), marks,
@@ -845,7 +854,7 @@ public final class Layout {
                         double tieLeft = sectionLeft / factor;
                         if (section == first && curves.get(staff).continues() && Barlines.opening(score.form(), first) == 0)
                             tieLeft = TieFit.entry(ink, afterRules, inkStart, tieLeft);
-                        var fragment = finishSection(bars, staff, sections, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
+                        var fragment = finishSection(bars, staff, sections, section, stop, stop == end, sectionLeft / factor, (stop == end ? right : x) / factor,
                                 top, width / factor, tempoRight / factor, tieLeft, factor, inkStart, measuredHeader || currentSectionHasHeaderMarks(bars, section, stop) ? afterRules : inkStart, afterRules, headerPadding, sectionAnchor,
                                 (section == first ? left : sectionLeft) / factor,
                                 (stop == end ? right + nativeChordTrim : x) / factor, preciseSkyline, tuplets, marks, lyrics.get(staff), curves.get(staff));

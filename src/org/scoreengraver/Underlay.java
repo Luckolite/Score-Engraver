@@ -1,6 +1,7 @@
 package org.scoreengraver;
 
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -15,12 +16,22 @@ final class Underlay {
     private static final double GAP = .85;
 
     private record Row(int staff, LyricLayout.Lane lyric, boolean below) {}
-    private record Mark(double left, double right, boolean extend, double overhang, double gap, boolean nativeHeader) {
+    private record Mark(double left, double right, boolean extend, double overhang, double gap, boolean nativeHeader,
+                        boolean immediate, boolean nativeLyric, Time forcedUntil) {
+        Mark(double left, double right, boolean extend, double overhang, double gap, boolean nativeHeader) {
+            this(left, right, extend, overhang, gap, nativeHeader, extend, false, null);
+        }
         Mark(double left, double right, boolean extend) { this(left, right, extend, 0, GAP, false); }
 
+        private static Time earlier(Time a, Time b) {
+            if (a == null) return b;
+            if (b == null) return a;
+            return a.compareTo(b) <= 0 ? a : b;
+        }
         Mark merge(Mark other) {
             return new Mark(Math.max(left, other.left), Math.max(right, other.right), extend || other.extend,
-                    Math.min(overhang, other.overhang), Math.max(gap, other.gap), nativeHeader && other.nativeHeader);
+                    Math.min(overhang, other.overhang), Math.max(gap, other.gap), nativeHeader && other.nativeHeader,
+                    immediate || other.immediate, nativeLyric && other.nativeLyric, earlier(forcedUntil, other.forcedUntil));
         }
     }
 
@@ -66,19 +77,30 @@ final class Underlay {
 
         void lyric(Column column, int staff, LyricLayout.Lane lane, Lyric lyric, double factor,
                    double headOffset, double headRadius) {
+            lyric(column, staff, lane, lyric, factor, lyric.centerOffset(headOffset, headRadius));
+        }
+
+        void lyric(Column column, int staff, LyricLayout.Lane lane, Lyric lyric, double factor, double centerOffset) {
             if (lyric.text().isEmpty()) return;
             boolean extend = switch (lyric.extension()) {
                 case START, SINGLE, TIMED -> true;
                 default -> false;
             };
             double half = lyric.halfWidth() * factor;
-            double x = lyric.centerOffset(headOffset, headRadius) * factor;
+            double x = centerOffset * factor;
             double gap = lyric.position().wordGap(GAP);
             // Forced word connections reserve their minimum clearance before the next syllable.
             double minimum = extend ? lyric.melisma().minimumGap() : lyric.hyphen() ? lyric.dash().minimumGap() : 0;
             double extra = Math.max(0, minimum * factor - gap);
+            // Native timed melismas may run below intermediate attacks. A forced line needs
+            // clearance at the first attack beyond its endpoint, rather than the next attack.
+            boolean forcedTimed = extend && lyric.melisma().nativeStyle() && lyric.melisma().force()
+                    && lyric.extension() == Lyric.Extension.TIMED;
+            Time forcedUntil = forcedTimed ? column.onset().plus(lyric.span()) : null;
+            boolean immediate = extend && (!lyric.melisma().nativeStyle() || lyric.melisma().force() && !forcedTimed);
             add(column, new Row(staff, lane, false),
-                    new Mark(Math.max(0, half - x), Math.max(0, half + x) + extra, extend, 0, gap, false));
+                    new Mark(Math.max(0, half - x), Math.max(0, half + x) + extra, extend, 0, gap, false, immediate,
+                            lyric.position().wordGap() != null, forcedUntil));
         }
 
         void harmony(Column column, int staff, Direction direction, double factor) {
@@ -206,9 +228,38 @@ final class Underlay {
         this.width = width;
     }
 
+    private record ForcedFence(Time until, Column start, double edge) {}
+
+    /** Divide a native lyric-to-lyric reserve over intervening rhythmic springs.
+     * The bounding lyric columns, total width and earlier mark constraints remain fixed. */
+    private void spreadNativeLyricGap(Map<Column, Space> result, Map<Time, Space> changes,
+                                      Column first, Column last, double padding) {
+        if (padding <= 0 || first.grace() != 0 || last.grace() != 0) return;
+        var between = raw.subMap(first, false, last, false);
+        if (between.isEmpty()) return;
+        // Moving an inline signature would change its separately authored position.
+        for (Column column : raw.subMap(first, false, last, true).keySet())
+            if (column.grace() != 0 || clefs.containsKey(column.onset())
+                    || changes != null && changes.containsKey(column.onset())) return;
+        double start = raw.get(first).rhythmic(), span = raw.get(last).rhythmic() - start;
+        if (span <= 0) return;
+        double prior = start;
+        for (Space space : between.values()) {
+            if (space.rhythmic() < prior || space.rhythmic() > start + span) return;
+            prior = space.rhythmic();
+        }
+        for (var entry : between.entrySet()) {
+            double fraction = Math.max(0, Math.min(1, (entry.getValue().rhythmic() - start) / span));
+            result.computeIfPresent(entry.getKey(), (column, position) -> position.shift(padding * fraction));
+        }
+    }
+
     double fit(double scale, Cursor cursor, Map<Column, Space> result, Map<Time, Space> changes, double inset) {
         double extra = 0, lastEdge = 0, lastOrdinaryEdge = 0, extension = Double.NEGATIVE_INFINITY;
+        double nextAttackFence = Double.NEGATIVE_INFINITY;
         Time previous = null;
+        Column lastMarked = null;
+        List<ForcedFence> forced = null;
         for (var entry : raw.entrySet()) {
             Column column = entry.getKey();
             Space pos = entry.getValue();
@@ -225,19 +276,49 @@ final class Underlay {
                 }
             }
             double x = pos.at(scale);
-            extra = Math.max(extra, extension + GAP - x);
-            extension = Double.NEGATIVE_INFINITY;
+            extra = Math.max(extra, nextAttackFence + GAP - x);
+            extension = nextAttackFence = Double.NEGATIVE_INFINITY;
+            double beforeForced = extra;
+            Column forcedStart = null;
+            if (forced != null) for (var pending = forced.iterator(); pending.hasNext();) {
+                var fence = pending.next();
+                if (column.onset().compareTo(fence.until) <= 0) continue;
+                double required = fence.edge + GAP - x;
+                if (required > extra) {
+                    extra = required;
+                    forcedStart = fence.start;
+                }
+                pending.remove();
+            }
+            if (forcedStart != null && forcedStart.equals(lastMarked) && result != null)
+                spreadNativeLyricGap(result, changes, forcedStart, column, extra - beforeForced);
             var rows = marks.get(column);
             if (rows != null) {
                 // Solve every constraint before publishing the shared note position.
-                for (var row : rows.entrySet())
-                    extra = Math.max(extra, cursor.edge(row.getKey(), row.getValue()) + row.getValue().left + row.getValue().gap - x);
+                double before = extra;
+                boolean spread = false;
+                for (var row : rows.entrySet()) {
+                    double required = cursor.edge(row.getKey(), row.getValue()) + row.getValue().left + row.getValue().gap - x;
+                    if (required > extra) {
+                        extra = required;
+                        spread = row.getValue().nativeLyric && lastMarked != null
+                                && marks.get(lastMarked).containsKey(row.getKey())
+                                && marks.get(lastMarked).get(row.getKey()).nativeLyric;
+                    }
+                }
+                if (spread && result != null) spreadNativeLyricGap(result, changes, lastMarked, column, extra - before);
+                lastMarked = column;
                 for (var row : rows.entrySet()) {
                     Mark mark = row.getValue();
                     double end = x + extra + mark.right;
                     lastEdge = Math.max(lastEdge, end);
                     if (!mark.nativeHeader) lastOrdinaryEdge = Math.max(lastOrdinaryEdge, end);
                     if (mark.extend) extension = Math.max(extension, end);
+                    if (mark.immediate) nextAttackFence = Math.max(nextAttackFence, end);
+                    if (mark.forcedUntil != null) {
+                        if (forced == null) forced = new ArrayList<>();
+                        forced.add(new ForcedFence(mark.forcedUntil, column, end));
+                    }
                     cursor.ends.put(row.getKey(), cursor.origin + end);
                 }
             }

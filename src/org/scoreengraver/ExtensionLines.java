@@ -167,13 +167,8 @@ final class ExtensionLines {
         for (int i = index + 1; i < items.size() && items.get(i).x() == x; i++) {
             if (joined != null && joined.contains(i)) continue;
             Direction d = items.get(i).direction();
-            Extension e = d.extension();
-            if (e != null && e.kind() == PEDAL_HOOK && e.action() == Extension.Action.START
-                    && SystemDirections.Route.of(d).equals(route)
-                    && d.below() == span.opening.below() && e.line().start().inset() > 0
-                    && e.line().start().equals(span.line.end()) && e.line().stroke().equals(span.line.stroke())
-                    && e.line().width() == span.line.width() && e.line().argb() == span.line.argb()
-                    && java.util.Objects.equals(span.nativePosition(), e.nativePositions().segment(0))) return i;
+            if (SystemDirections.Route.of(d).equals(route)
+                    && NativePedal.joins(span.opening, span.line, span.nativePosition(), d)) return i;
         }
         return -1;
     }

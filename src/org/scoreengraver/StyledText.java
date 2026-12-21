@@ -7,7 +7,7 @@ import static org.scoreengraver.Score.TextStyle;
 
 /** One aligned text block. An empty run list inherits the enclosing caption style. */
 public record StyledText(String value, List<Run> runs, MusicContext musicContext, NativeScale nativeScale) {
-    public enum MusicContext { DEFAULT, NATIVE_TEXT, NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO, NATIVE_NAVIGATION }
+    public enum MusicContext { DEFAULT, NATIVE_TEXT, NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO, NATIVE_NAVIGATION, PAGE_CREDIT, NATIVE_PAGE_CREDIT }
 
     /** Native text sizes follow the local staff, score staff space, or physical points. */
     public record NativeScale(Scope scope, double glyphFactor) {
@@ -38,7 +38,7 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
             var families = style.families();
             double advance = !families.isEmpty() && families.get(0).equals("monospace")
                     ? .65 * text.codePointCount(0, text.length()) : ems.applyAsDouble(text);
-            return advance * style.size() * (style.bold() ? 1.1 : 1);
+            return advance * style.printedSize() * (style.bold() ? 1.1 : 1);
         }
     }
 
@@ -85,9 +85,57 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
         return new StyledText(value, runs, MusicContext.NATIVE_NAVIGATION, nativeScale);
     }
 
+    StyledText creditMusic() { return new StyledText(value, runs, MusicContext.PAGE_CREDIT, nativeScale); }
+
+    StyledText nativePageMusic() {
+        return new StyledText(value, runs, MusicContext.NATIVE_PAGE_CREDIT, nativeScale);
+    }
+
+    boolean hasCreditMusic() { return musicContext == MusicContext.PAGE_CREDIT || musicContext == MusicContext.NATIVE_PAGE_CREDIT; }
     boolean hasNativeMusic() { return musicContext != MusicContext.DEFAULT; }
+    boolean hasScript() { return runs.stream().anyMatch(run -> run.style().script() != TextStyle.Script.NONE); }
+
+    NativeTextSymbol.Inline inline(int code, TextStyle style) {
+        NativeTextSymbol.Inline glyph = switch (musicContext) {
+            case NATIVE_NAVIGATION -> NativeTextSymbol.navigationInline(code, musicScale(), style.size());
+            case NATIVE_PAGE_CREDIT -> NativeTextSymbol.nativePageInline(code, style.size());
+            case PAGE_CREDIT -> NativeTextSymbol.creditInline(code, style.size());
+            default -> inline(code);
+        };
+        return glyph == null || style.script() == TextStyle.Script.NONE ? glyph
+                : glyph.shifted(glyphScriptShift(style) - style.baselineShift());
+    }
+
+    /** Music glyph size is independent of an adjacent ordinary script font. */
+    double glyphScriptShift(TextStyle style) {
+        double size = switch (musicContext) {
+            case NATIVE_TEXT -> 2 * musicScale();
+            case NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO -> 4 * musicScale();
+            case NATIVE_NAVIGATION -> 3.6 * musicScale();
+            default -> style.size();
+        };
+        return size * style.script().musicOffset;
+    }
+
+    NativeTextSymbol.Inline inlineAt(int offset) {
+        int code = value.charAt(offset);
+        if (code < 0xe000 || code > 0xf8ff) return null;
+        int end = 0;
+        for (Run run : runs) {
+            end += run.text().length();
+            if (offset < end) return inline(code, run.style());
+        }
+        return inline(code);
+    }
+
     NativeTextSymbol.Inline inline(int code) {
+        if (hasCreditMusic()) {
+            double size = runs.stream().filter(run -> run.text().indexOf(code) >= 0).findFirst()
+                    .map(run -> run.style().size()).orElse(2.0);
+            return inline(code, new TextStyle(false, false, size));
+        }
         if (musicContext == MusicContext.NATIVE_NAVIGATION) {
+            if (code < 0xe000 || code > 0xf8ff) return null;
             double size = runs.stream().filter(run -> run.text().indexOf(code) >= 0).findFirst()
                     .map(run -> run.style().size()).orElse(2 * musicScale());
             return NativeTextSymbol.navigationInline(code, musicScale(), size);
@@ -122,13 +170,9 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
 
     double width(double fallback, ToDoubleFunction<String> ems) {
         if (hasNativeMusic()) {
-            if (runs.isEmpty()) return nativeWidth(value, fallback, false, ems);
+            if (runs.isEmpty()) return nativeWidth(value, new TextStyle(false, false, fallback), ems);
             double width = 0;
-            for (Run run : runs) {
-                var style = run.style();
-                boolean mono = !style.families().isEmpty() && style.families().get(0).equals("monospace");
-                width += nativeWidth(run.text(), style.size() * (style.bold() ? 1.1 : 1), mono, ems);
-            }
+            for (Run run : runs) width += nativeWidth(run.text(), run.style(), ems);
             return width;
         }
         if (runs.isEmpty()) return ems.applyAsDouble(value) * fallback;
@@ -137,11 +181,13 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
         return width;
     }
 
-    private double nativeWidth(String value, double size, boolean mono, ToDoubleFunction<String> ems) {
+    private double nativeWidth(String value, TextStyle style, ToDoubleFunction<String> ems) {
         double width = 0;
+        double size = style.printedSize() * (style.bold() ? 1.1 : 1);
+        boolean mono = !style.families().isEmpty() && style.families().get(0).equals("monospace");
         for (int i = 0; i < value.length();) {
             int code = value.codePointAt(i);
-            var glyph = inline(code);
+            var glyph = inline(code, style);
             width += glyph == null ? (mono ? .65 : ems.applyAsDouble(value.substring(i, i + Character.charCount(code)))) * size
                     : glyph.width();
             i += Character.charCount(code);

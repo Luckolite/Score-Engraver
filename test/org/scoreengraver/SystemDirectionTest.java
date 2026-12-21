@@ -15,6 +15,7 @@ final class SystemDirectionTest {
         systemWedges();
         systemSpans();
         systemEndings();
+        nativeSystemObjects();
     }
 
     private static final String ATTRIBUTES = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>";
@@ -87,7 +88,7 @@ final class SystemDirectionTest {
     private static void systemRelations() throws Exception {
         String attributes = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
                 + "<clef><sign>G</sign><line>2</line></clef></attributes>";
-        for (var relation : Score.SystemRelation.values()) {
+        for (var relation : List.of(Score.SystemRelation.NONE, Score.SystemRelation.ONLY_TOP, Score.SystemRelation.ALSO_TOP)) {
             String scope = relation.name().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
             String mark = "<harmony system='" + scope + "'><root><root-step>C</root-step></root><kind>minor-seventh</kind>"
                     + "</harmony><direction system='" + scope + "' placement='above'><direction-type>"
@@ -239,4 +240,81 @@ final class SystemDirectionTest {
         }
     }
 
+
+
+    private static void nativeSystemObjects() throws Exception {
+        int[][] active = {{2, 4}, {1, 4}, {3, 4}, {1, 3, 4}, {2}, {2, 4}, {2, 4}};
+        int[][] expected = {{1, 2}, {1, 2}, {1}, {1, 2}, {1}, {1}, {1, 2}};
+        for (int test = 0; test < active.length; test++) {
+            boolean duplicate = test != 5;
+            boolean metadata = test != 6;
+            String source = nativeEnsemble(active[test], duplicate, metadata, "Tempo");
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+            var first = score.staves().get(0).get(0).directions().get(0);
+            if (first.systemRelation() != Score.SystemRelation.NATIVE_SYSTEM_OBJECT || SystemDirections.local(first))
+                throw new AssertionError("Native system directions must not keep an otherwise empty staff visible");
+            if (duplicate) {
+                var linked = score.staves().get(2).get(0).directions().get(0);
+                if (first.systemSource() != linked.systemSource()) throw new AssertionError("Linked native system object lost its identity");
+            }
+            var scene = Layout.engrave(score, 100);
+            var tops = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.role() == Scene.LineRole.STAFF).map(Scene.Line::y).distinct().sorted().toList();
+            var rows = new java.util.ArrayList<Double>();
+            for (int i = 0; i < tops.size(); i += 5) rows.add(tops.get(i));
+            if (rows.size() != active[test].length) throw new AssertionError("Native system objects blocked empty staff hiding: " + test);
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(l -> l.mark() == Score.Mark.TEMPO).toList();
+            int[] locations = labels.stream().mapToInt(l -> {
+                for (int i = 0; i < rows.size(); i++) if (l.y() < rows.get(i)) return i + 1;
+                return 0;
+            }).sorted().toArray();
+            if (!java.util.Arrays.equals(locations, expected[test]))
+                throw new AssertionError("Linked system object placement " + test + ": " + java.util.Arrays.toString(locations));
+        }
+        // System text and rehearsal/return marks follow the visible destination; local staff text retains its own row.
+        for (String tag : List.of("SystemText", "RehearsalMark", "Marker", "Jump", "StaffText")) {
+            String source = nativeEnsemble(new int[]{2, 4}, false, false, tag);
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+            var first = score.staves().get(0).get(0).directions().get(0);
+            if (SystemDirections.local(first) != tag.equals("StaffText"))
+                throw new AssertionError("Native system object category: " + tag);
+            var scene = Layout.engrave(score, 100);
+            var tops = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.role() == Scene.LineRole.STAFF).map(Scene.Line::y).distinct().sorted().toList();
+            int staffCount = tag.equals("StaffText") ? 3 : 2;
+            if (tops.size() != 5 * staffCount) throw new AssertionError("Native system category visibility: " + tag);
+            long labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(l -> l.mark() == first.mark() && l.y() < tops.get(0)).count();
+            if (labels != 1) throw new AssertionError("Native system category did not move above first visible staff: " + tag);
+        }
+    }
+
+    private static String nativeEnsemble(int[] active, boolean duplicate, boolean metadata, String tag) {
+        StringBuilder source = new StringBuilder("<museScore version='4.70'><programVersion>4.7.0</programVersion><Score><Style>"
+                + "<hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem></Style>");
+        for (int staff = 1; staff <= 4; staff++) source.append("<Part><Staff id='").append(staff)
+                .append("'><StaffType group='pitched'/></Staff><Instrument/></Part>");
+        String mark = switch (tag) {
+            case "Tempo" -> "<Tempo><tempo>2</tempo><eid>primary</eid><text><sym>metNoteQuarterUp</sym> = 120</text></Tempo>";
+            case "SystemText", "RehearsalMark", "StaffText" -> "<" + tag + "><text>Text</text></" + tag + ">";
+            case "Marker" -> "<Marker><markerType>segno</markerType><text><sym>segno</sym></text></Marker>";
+            case "Jump" -> "<Jump><text>D.C. al Fine</text></Jump>";
+            default -> throw new IllegalArgumentException(tag);
+        };
+        for (int staff = 1; staff <= 4; staff++) {
+            source.append("<Staff id='").append(staff).append("'><Measure>");
+            if (staff == 1 && (tag.equals("Marker") || tag.equals("Jump"))) source.append(mark);
+            source.append("<voice>");
+            if (staff == 1 && !tag.equals("Marker") && !tag.equals("Jump")) source.append(mark);
+            else if (staff == 3 && duplicate) source.append(mark.replace("<eid>primary</eid>", "<eid>copy</eid><linkedTo>primary</linkedTo>"));
+            int current = staff;
+            boolean playing = java.util.Arrays.stream(active).anyMatch(a -> a == current);
+            source.append(playing ? "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                    : "<Rest><durationType>whole</durationType></Rest>");
+            source.append("</voice></Measure></Staff>");
+        }
+        if (metadata) source.append("<SystemObjects><Instance staffId='3'/></SystemObjects>");
+        return source.append("</Score></museScore>").toString();
+    }
 }

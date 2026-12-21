@@ -180,21 +180,43 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         return frame.stroke() * text.nativeScale().glyphFactor();
     }
 
+    static List<StyledText> lines(StyledText text) {
+        // Native line breaks are serialized as newline characters or br elements.
+        return text.value().indexOf('\n') >= 0 || text.value().indexOf('\r') >= 0 ? text.lines() : List.of(text);
+    }
+
+    static double lineStep(double size) { return 1.21 * size; }
+
+    static double lastLineOffset(StyledText text, double size) { return (lines(text).size() - 1) * lineStep(size); }
+
     static TextFrame frame(StyledText text, double size, Enclosure enclosure) {
-        var metrics = NativeFrameMetrics.measure(text, size);
-        double rise = metrics.rise(), drop = metrics.drop();
+        var lines = lines(text);
+        double leading = lineStep(size), width = 0, rise = 0, drop = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            var metrics = NativeFrameMetrics.measure(lines.get(i), size);
+            width = Math.max(width, metrics.width());
+            rise = Math.max(rise, metrics.rise() - i * leading);
+            drop = Math.max(drop, metrics.drop() + i * leading);
+        }
         var geometry = enclosure.withNativeGeometry().withPadding(enclosure.padding() + enclosure.stroke() / 2);
-        return TextFrame.fit(geometry, metrics.width(), rise + drop, (rise - drop) / 2, 0, List.of(text));
+        return TextFrame.fit(geometry, width, rise + drop, (rise - drop) / 2, lines.size() > 1 ? leading : 0, lines);
     }
     double textHalfWidth(StyledText text) {
         double fallback = SIZE * text.nativeScale().glyphFactor();
-        if (melisma.nativeStyle() && NativeFrameMetrics.supports(text, PLAIN.withSize(fallback)))
-            return NativeFrameMetrics.measure(text, fallback).width() / 2;
-        return halfWidth(text);
+        double width = 0;
+        for (var line : lines(text)) {
+            double measured = melisma.nativeStyle() && NativeFrameMetrics.supports(line, PLAIN.withSize(fallback))
+                    ? NativeFrameMetrics.measure(line, fallback).width() : line.width(fallback, TextMetrics::lyricEms);
+            width = Math.max(width, measured);
+        }
+        return width / 2;
     }
 
     static double halfWidth(StyledText text) {
-        return text.width(SIZE * text.nativeScale().glyphFactor(), TextMetrics::lyricEms) / 2;
+        double width = 0;
+        for (var line : lines(text)) width = Math.max(width,
+                line.width(SIZE * text.nativeScale().glyphFactor(), TextMetrics::lyricEms));
+        return width / 2;
     }
     double size() { return content.height(SIZE * content.nativeScale().glyphFactor()); }
 
@@ -203,11 +225,15 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     }
 
     double centerOffset(double headOffset, double headRadius) {
+        return centerOffset(headOffset, headRadius, false);
+    }
+
+    double centerOffset(double headOffset, double headRadius, boolean implicitMelisma) {
         double offset = position.coordinates().x();
-        boolean sustained = melisma.nativeStyle() && startsMelisma();
+        boolean sustained = melisma.nativeStyle() && (startsMelisma() || implicitMelisma);
         Scene.Align align = sustained ? melisma.align() : Scene.Align.CENTER;
         double prefix = 0, suffix = 0, coreHalf = textHalfWidth(content);
-        if (position.opticalVerseAlign() && align != Scene.Align.RIGHT) {
+        if (position.opticalVerseAlign() && align != Scene.Align.RIGHT && lines(content).size() == 1) {
             String value = content.value();
             int first = 0, last = value.length();
             while (first < last && !wordCharacter(value.codePointAt(first)))
@@ -240,6 +266,14 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             case Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true;
             default -> false;
         };
+    }
+
+    Lyric withoutRenderingExtension() {
+        return new Lyric(verse, above, content, hyphen, Extension.NONE, span, position, dash, melisma, lineColor);
+    }
+
+    Lyric withoutRenderingHyphen() {
+        return new Lyric(verse, above, content, false, extension, span, position, dash, melisma, lineColor);
     }
 
     Lyric atNativeStaff(double staffScale, double spaceMm) {

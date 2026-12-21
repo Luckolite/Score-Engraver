@@ -30,14 +30,14 @@ public final class Reference {
         };
         if (ink instanceof Label label) return switch (label.mark()) {
             case FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING -> "Fingering";
-            case SIGN, REPEAT_MARKER -> "Marker";
+            case SIGN, REPEAT_MARKER, REPEAT_OPEN_MARKER -> "Marker";
             case JUMP, REPEAT_JUMP -> "Jump";
             case LEGATO -> "Legato";
             case HARMONY -> "Harmony";
             case TEMPO -> "Tempo";
             case DYNAMIC -> "Dynamic";
             case EXPRESSION -> "Expression";
-            case WORDS -> "StaffText";
+            case WORDS, NAVIGATION_WORDS -> "StaffText";
             case STICKING -> "Sticking";
             case PLAY_TECHNIQUE -> "PlayTechAnnotation";
             case STRING_TUNINGS -> "StringTunings";

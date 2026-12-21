@@ -56,22 +56,22 @@ final class Heading {
             double anchor = pos != null && pos.x() != null ? pos.x() : left + fraction * (right - left);
             double x = Math.max(left, Math.min(right - width, anchor - fraction * width));
             double y = natural;
-            natural += row.size * 1.23;
+            natural += row.advance();
             boolean positioned = false;
             if (pos != null && pos.y() != null) {
-                double requested = pos.y() - top - pos.baselineFraction() * row.size;
-                if (requested + row.size < capacity / 2) {
+                double requested = pos.y() - top - row.anchorInset(pos.baselineFraction());
+                if (requested + (row.opticalInk == null ? row.size : row.collisionHeight()) < capacity / 2) {
                     y = Math.max(0, requested);
                     positioned = true;
                 }
             }
             for (var prior : boxes)
                 if (prior.left < x + width && x < prior.right && y < prior.bottom
-                        && prior.top < y + row.size * 1.06) y = prior.bottom;
-            boxes.add(new Box(x, x + width, y, y + row.size * 1.06));
+                        && prior.top < y + row.collisionHeight()) y = prior.bottom;
+            boxes.add(new Box(x, x + width, y, y + row.collisionHeight()));
             boxes.sort(java.util.Comparator.comparingDouble(Box::top));
-            double baseline = y + row.size * .91;
-            if (positioned && pos.baselineFraction() != .91) {
+            double baseline = y + row.rise();
+            if (positioned && row.opticalInk == null && pos.baselineFraction() != .91) {
                 var bounds = TextMetrics.inkBounds(row.text, row.size);
                 double verticalAnchor = y + pos.baselineFraction() * row.size;
                 double ascent = bounds.rise(), descent = bounds.drop();
@@ -80,7 +80,7 @@ final class Heading {
                 else baseline = verticalAnchor + (ascent - descent) / 2;
             }
             ink.add(new Caption(row.role, row.text, x + fraction * width, baseline, row.size, align));
-            depth = Math.max(depth, y + row.size * 1.23);
+            depth = Math.max(depth, y + row.advance());
         }
         // Absorb small offsets in the normal gap before moving the music.
         double origin = edge - Math.max(reserved, depth + .5);
@@ -206,7 +206,11 @@ final class Heading {
             if (position == null) position = Credits.FramePosition.defaults(entry.role());
             var rows = rows(entry, width);
             if (rows.isEmpty()) continue;
-            double depth = height(rows) - .29 * rows.get(rows.size() - 1).size;
+            Row last = rows.get(rows.size() - 1);
+            double rowHeight = height(rows);
+            double depth = rowHeight - .29 * last.size;
+            if (last.opticalInk != null)
+                depth = Math.max(depth, rowHeight - last.advance() + last.opticalInk.rise() + last.opticalInk.drop());
             blocks.add(new NativeBlock(position, rows, depth));
             if (autoSize) height = Math.max(height, depth);
         }
@@ -244,7 +248,7 @@ final class Heading {
             case TOP -> 0;
             case MIDDLE -> (height - depth) / 2;
             case BOTTOM -> height - depth;
-            case BASELINE -> -rows.get(0).size * .91;
+            case BASELINE -> -rows.get(0).rise();
         };
     }
 
@@ -287,16 +291,34 @@ final class Heading {
         return edge + 2 + height(rights);
     }
 
-    private record Row(Role role, StyledText text, double size, Credits.Position position) {}
+    private record Row(Role role, StyledText text, double size, Credits.Position position, TextMetrics.InkBounds opticalInk) {
+        Row(Role role, StyledText text, double size, Credits.Position position) {
+            this(role, text, size, position, optical(text, size));
+        }
+        private static TextMetrics.InkBounds optical(StyledText text, double size) {
+            if (text.hasCreditMusic()) return TextMetrics.inkBounds(text, size);
+            if (!text.hasScript()) return null;
+            var measured = NativeFrameMetrics.measure(text, size);
+            return new TextMetrics.InkBounds(measured.rise(), measured.drop());
+        }
+        double rise() { return opticalInk == null ? size * .91 : opticalInk.rise(); }
+        double collisionHeight() { return opticalInk == null ? size * 1.06 : Math.max(size * 1.06, opticalInk.rise() + opticalInk.drop()); }
+        double advance() { return opticalInk == null ? size * 1.23 : Math.max(size * 1.23, collisionHeight() + size * .17); }
+        double anchorInset(double fraction) {
+            if (opticalInk == null) return fraction * size;
+            if (fraction == .91) return opticalInk.rise();
+            return fraction * (opticalInk.rise() + opticalInk.drop());
+        }
+    }
 
     private static double height(List<Row> rows) {
-        return rows.stream().mapToDouble(row -> row.size * 1.23).sum();
+        return rows.stream().mapToDouble(Row::advance).sum();
     }
 
     private static void draw(List<Ink> ink, List<Row> rows, double x, double y, Align align) {
         for (var row : rows) {
-            ink.add(new Caption(row.role, row.text, x, y + row.size * .91, row.size, align));
-            y += row.size * 1.23;
+            ink.add(new Caption(row.role, row.text, x, y + row.rise(), row.size, align));
+            y += row.advance();
         }
     }
 

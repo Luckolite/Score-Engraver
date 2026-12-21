@@ -29,6 +29,7 @@ final class StaffLayoutTest {
         legacyXmlStaffSpacing();
         verticalSpacing();
         authoredStaffVisibility();
+        exportedEmptyStaffVisibility();
         TimedStaffDisplayTest.run();
         TimedStaffProfileTest.run();
         TimedStaffSizeTest.run();
@@ -779,6 +780,45 @@ final class StaffLayoutTest {
         var automatic = parse(played + line.repeat(3));
         check(StaffFit.fit(automatic, sheet, 5, Pagination.Fill.SOURCE, Pagination.Turns.RESTS).paper() == sheet,
                 "no written page target leaves scale unchanged");
+    }
+
+    private static void exportedEmptyStaffVisibility() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        String rest = "<note><rest measure='yes'/><duration>4</duration><type>whole</type></note>";
+        String first = "<measure number='1'><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>%s</measure>";
+        String system = "<measure number='%d'><print new-system='yes'/>%s%s</measure>";
+        String upper = first.formatted(note) + system.formatted(2, "", note) + system.formatted(3, "", note)
+                + system.formatted(4, "", note);
+        String source = "<score-partwise version='4.0'><identification><encoding><software>%s</software></encoding></identification>"
+                + "<part-list><score-part id='P1'><part-name>One</part-name></score-part><score-part id='P2'><part-name>Two</part-name></score-part></part-list>"
+                + "<part id='P1'>" + upper + "</part><part id='P2'>%s</part></score-partwise>";
+        String implicit = "<attributes><staff-details print-object='no'/></attributes>";
+        String cutaway = "<attributes><staff-details print-object='no' print-spacing='yes'/></attributes>";
+        String lower = first.formatted(rest) + system.formatted(2, "", note) + system.formatted(3, implicit, rest)
+                + system.formatted(4, "", note);
+        Score score = MusicXml.read(new ByteArrayInputStream(source.formatted("MuseScore Studio 4.7.5", lower)
+                .getBytes(StandardCharsets.UTF_8)));
+        check(score.visibility() == StaffVisibility.HIDE_EMPTY, "recover exported empty-staff policy");
+        var layout = Layout.prepare(score, score.paper());
+        check(layout.boxes().stream().map(Pagination.SystemBox::visibleStaves).toList().equals(List.of(1, 2, 1, 2)),
+                "unmarked first empty system stays collapsed and active staves return");
+        check(layout.scene().anchors().size() == 8, "all hidden-rest and returning-note anchors remain available");
+        for (String xml : List.of(source.formatted("Another editor", lower),
+                source.formatted("MuseScore Studio 4.7.5", lower.replace(implicit, cutaway)),
+                source.formatted("MuseScore Studio 4.7.5", lower.replace(system.formatted(3, implicit, rest), system.formatted(3, implicit, note))))) {
+            Score authored = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            check(authored.visibility() == StaffVisibility.AUTHORED
+                            && authored.systemLayout().display(1, 3, 4) == SystemLayout.StaffDisplay.CUTAWAY,
+                    "preserve persistent intentional cutaways and hidden active staff");
+        }
+        String mixed = lower.replace(system.formatted(2, "", note), system.formatted(2,
+                "<attributes><staff-details print-object='yes'/></attributes>", note));
+        Score mixedScore = MusicXml.read(new ByteArrayInputStream(source.formatted("MuseScore Studio 4.7.5", mixed)
+                .getBytes(StandardCharsets.UTF_8)));
+        check(mixedScore.visibility() == StaffVisibility.AUTHORED
+                        && mixedScore.systemLayout().display(1, 2, 3) == SystemLayout.StaffDisplay.HIDE
+                        && mixedScore.systemLayout().display(1, 3, 4) == SystemLayout.StaffDisplay.SHOW,
+                "local empty-system hint stays scoped when explicit visibility also exists");
     }
 
     private static void authoredStaffVisibility() throws Exception {

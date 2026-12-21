@@ -98,16 +98,20 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
     }
 
     static LabelPlacement nativeRepeat(Element item, Element style, String prefix, boolean below) {
+        var definition = NativeAnnotationStyle.NotePosition.forStyle(prefix);
+        boolean canonical = prefix.equals("repeatLeft") || prefix.equals("repeatRight");
         Element offset = children(item, "offset").stream().findFirst().orElse(null);
-        if (offset == null && style != null)
-            offset = children(style, prefix + "Offset").stream().findFirst().orElse(null);
+        if (offset == null && !canonical) offset = definition.offset(style, prefix);
         double x = offset == null ? 0 : coordinate(offset, "x");
-        double y = offset == null ? 0 : coordinate(offset, "y");
+        Double y = offset == null ? null : coordinate(offset, "y");
         String alignment = style == null ? "" : text(style, prefix + "Align");
-        if (alignment.isBlank()) alignment = prefix.equals("repeatRight") ? "right,baseline" : "left,baseline";
+        if (alignment.isBlank()) alignment = "left," + definition.vertical();
         var p = nativeItem(item, alignment);
-        return new LabelPlacement(null, null, x, y, p.align(), p.vertical(), below,
-                number(item, "autoplace", 1) != 0, .5);
+        boolean right = canonical ? prefix.equals("repeatRight") : item.getTagName().equals("Jump");
+        double minimum = decimal(item, "minDistance", .5);
+        if (minimum < 0) minimum = .5;
+        return new LabelPlacement(null, y, x, 0, right ? Scene.Align.RIGHT : Scene.Align.LEFT, p.vertical(), below,
+                number(item, "autoplace", 1) != 0, minimum);
     }
 
     static LabelPlacement nativeRehearsal(Element item, Element style, boolean below) {

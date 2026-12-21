@@ -27,6 +27,7 @@ final class HorizontalLayout {
     private final List<LyricLayout> lyricRows;
     private final BitSet chordBars = new BitSet();
     private final BitSet naturalWidthBars = new BitSet();
+    private final BitSet centeredRestBars = new BitSet();
 
     HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets) {
         this(score, pages, rests, arpeggios, brackets,
@@ -74,6 +75,7 @@ final class HorizontalLayout {
     record Space(double fixed, double rhythmic, double reserve, double graceReserve, double ledgerWeight) {
         Space(double fixed, double rhythmic, double reserve) { this(fixed, rhythmic, reserve, 0, 0); }
         Space shift(double extra) { return new Space(fixed + extra, rhythmic, reserve, graceReserve, ledgerWeight); }
+        Space withRhythmic(double value) { return new Space(fixed, value, reserve, graceReserve, ledgerWeight); }
         Space interpolate(Space next, double fraction) {
             return new Space(fixed + fraction * (next.fixed - fixed), rhythmic + fraction * (next.rhythmic - rhythmic),
                     reserve + fraction * (next.reserve - reserve), graceReserve + fraction * (next.graceReserve - graceReserve),
@@ -94,7 +96,7 @@ final class HorizontalLayout {
                         Map<Time, Space> changes, Map<Column, Double> pauseInsets,
                         Signatures.Boundary prefix, Space width, Time duration, Break before, Underlay words,
                         double minimumScale, double spacingCredit, Set<Column> hiddenAttacks,
-                        NavigableMap<Column, Space> offsets) {
+                        Map<Column, Double> durationSprings, NavigableMap<Column, Space> offsets) {
         Grid(NavigableMap<Column, Space> spacingOffsets, List<List<Chord>> chords, Map<Time, Space> changes,
              Map<Column, Double> pauseInsets, Signatures.Boundary prefix, Space width, Time duration, Break before,
              Underlay words, double minimumScale, double spacingCredit) {
@@ -105,13 +107,21 @@ final class HorizontalLayout {
         Grid(NavigableMap<Column, Space> spacingOffsets, List<List<Chord>> chords, Map<Time, Space> changes,
              Map<Column, Double> pauseInsets, Signatures.Boundary prefix, Space width, Time duration, Break before,
              Underlay words, double minimumScale, double spacingCredit, Set<Column> hiddenAttacks) {
+            this(spacingOffsets, chords, changes, pauseInsets, prefix, width, duration, before, words, minimumScale,
+                    spacingCredit, hiddenAttacks, Map.of());
+        }
+
+        Grid(NavigableMap<Column, Space> spacingOffsets, List<List<Chord>> chords, Map<Time, Space> changes,
+             Map<Column, Double> pauseInsets, Signatures.Boundary prefix, Space width, Time duration, Break before,
+             Underlay words, double minimumScale, double spacingCredit, Set<Column> hiddenAttacks,
+             Map<Column, Double> durationSprings) {
             this(spacingOffsets, chords, changes, pauseInsets, prefix, width, duration, before, words, minimumScale, spacingCredit,
-                    hiddenAttacks, anchorPositions(spacingOffsets, width, duration, hiddenAttacks));
+                    hiddenAttacks, durationSprings, anchorPositions(spacingOffsets, width, duration, hiddenAttacks));
         }
 
         Grid withBreak(Break value) {
             return new Grid(spacingOffsets, chords, changes, pauseInsets, prefix, width, duration, value, words, minimumScale,
-                    spacingCredit, hiddenAttacks);
+                    spacingCredit, hiddenAttacks, durationSprings);
         }
 
         Grid withInlineClefs(Map<Time, ClefSpace> clefs) {
@@ -489,7 +499,7 @@ final class HorizontalLayout {
                 double staffScale = timedSize ? score.systemLayout().staffSizeAtEvent(staff, bar, d.time(), scaleDuration) : openingScale;
                 double size = timedSize ? staffScale : openingWidth;
                 if (timed && !SystemDirections.routed(d) && !reservesTimedInk(staff, bar, d.time(), timedDuration)) continue;
-                if (Navigation.closing(d.mark())) {
+                if (Navigation.closing(d.mark()) || Navigation.nativeMark(d.mark())) {
                     Direction label = Navigation.nativeMark(d.mark()) ? NativeTextSizing.atStaff(d, staffScale, pages.at(bar).spaceMm()) : d;
                     minimumWidth = Math.max(minimumWidth, (Navigation.width(label) + .6) * size);
                 }
@@ -585,10 +595,18 @@ final class HorizontalLayout {
                 for (var head : chord.heads()) {
                     Event note = measure.events().get(head.index());
                     for (Lyric lyric : note.style().lyrics()) {
-                        var local = lyric.atNativeStaff(staffScale, pages.at(bar).spaceMm());
-                        underlay.lyric(column, staff, lyricRows.get(staff).lane(note.voice(), local), local,
-                                local == lyric && lyric.position().wordGap() == null ? size : staffScale,
-                                head.offset(), note.inkHeadRadius() * note.headScale());
+                        var rows = lyricRows.get(staff);
+                        var local = rows.rendered(bar, note, lyric).atNativeStaff(staffScale, pages.at(bar).spaceMm());
+                        double factor = local == lyric && lyric.position().wordGap() == null ? size : staffScale;
+                        double radius = note.inkHeadRadius() * note.headScale();
+                        boolean implicit = rows.implicitMelisma(bar, note, lyric);
+                        double offset = local.centerOffset(head.offset(), radius, implicit);
+                        underlay.lyric(column, staff, rows.lane(note.voice(), local), local, factor, offset);
+                        if (measure.centeredRest(note) && !local.text().isEmpty()) {
+                            // The printed rest and its words are centered in the measure, independent of the onset.
+                            double reach = local.halfWidth() + Math.abs(local.centerOffset(0, radius, implicit));
+                            minimumWidth = Math.max(minimumWidth, 2 * reach * factor + local.position().wordGap(.85));
+                        }
                     }
                     if (!measure.tab() && note.printedLedger()) {
                         if (head.y() <= measure.ruleInsetAt(note.onset()) - 1) metrics.ledger(2 * staff);
@@ -653,6 +671,7 @@ final class HorizontalLayout {
             columns.put(new Column(Time.ZERO, 0), new ColumnMetrics());
         NavigableMap<Column, Space> offsets = new TreeMap<>();
         Map<Time, Space> changes = new TreeMap<>();
+        Map<Column, Double> durationSprings = null;
         double fixed = style.initialAttack(FIRST_ATTACK), rhythmic = 0, reserve = 0, graceReserve = 0, ledgerWeight = 0, spacingCredit = 0;
         Column last = null;
         ColumnMetrics previous = null;
@@ -671,6 +690,7 @@ final class HorizontalLayout {
                     double pulse = pulse(span);
                     fixed += style.noteClearance(pulse);
                     double gap = Math.max(1.7, pulse);
+                    boolean floorLimited = pulse < gap;
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
                     boolean sharesStaff = previous.lastStaff >= metrics.firstStaff && metrics.lastStaff >= previous.firstStaff;
@@ -681,6 +701,7 @@ final class HorizontalLayout {
                     if (previous.release != null && current.onset.compareTo(previous.release) < 0) {
                         double length = previous.release.quarters() - last.onset.quarters();
                         gap = rhythm(length) * (span / length);
+                        floorLimited = false;
                         if (previous.dotted && metrics.release != null
                                 && (previous.lastStaff < metrics.firstStaff || metrics.lastStaff < previous.firstStaff))
                             minimum -= .5 * Math.min(previous.after, Chord.DOT_ADVANCE);
@@ -733,6 +754,13 @@ final class HorizontalLayout {
                         fixed += extra;
                         collisionReserve = Math.max(minimum, sideMarkFloor - extra);
                         underlay.protectedGap(current, natural, collisionReserve);
+                    }
+                    // A justification pass can restore an ordinary duration spring
+                    // once the printed line has enough room for its collision floor.
+                    if (style.density() > 1 && floorLimited && current.grace == 0 && credit == 0
+                            && collisionReserve == 1.45 && pulse * stretch > 0 && pulse * stretch < natural) {
+                        if (durationSprings == null) durationSprings = new HashMap<>();
+                        durationSprings.put(current, pulse * stretch);
                     }
                     spacingCredit += credit;
                     minimumScale = Math.max(minimumScale, minimum / natural);
@@ -809,12 +837,18 @@ final class HorizontalLayout {
             // A centered measure rest or sustained attack has no internal rhythmic columns.
             // Preserve the collision floor while measuring its independent duration spring.
             naturalWidthBars.set(bar);
+            if (naturalAttack == 0) centeredRestBars.set(bar);
             double opening = style.barNoteDistance() * (1 + Math.max(restScale, attackScale)) / 2 + score.form().strokes().light();
             double natural = naturalAttack > 0 ? naturalAttack + score.form().strokes().light()
                     : opening + pulse(duration.quarters()) * RAGGED_SCALE * stretch;
+            boolean freeRestSpring = naturalAttack == 0 && natural >= minimumWidth;
             natural = Math.max(minimumWidth, natural);
             double floor = Math.min(natural, Math.max(minimumWidth, width.fixed + width.reserve));
             double naturalReserve = Math.min(width.reserve, floor);
+            // The minimum measure width is a compression floor. A freely spaced
+            // centered rest should retain its duration spring when justified.
+            if (freeRestSpring)
+                naturalReserve = Math.max(naturalReserve, floor - width.fixed);
             double naturalFixed = floor - naturalReserve;
             width = new Space(naturalFixed, (natural - naturalFixed) / RAGGED_SCALE, naturalReserve);
             spacingCredit = 0;
@@ -829,7 +863,8 @@ final class HorizontalLayout {
         }
         return new Grid(offsets, plans, changes, pauseInsets, prefix, width, duration, before,
                 underlay.build(offsets, width), minimumScale, spacingCredit,
-                hiddenAttacks == null || hiddenAttacks.isEmpty() ? Set.of() : Set.copyOf(hiddenAttacks));
+                hiddenAttacks == null || hiddenAttacks.isEmpty() ? Set.of() : Set.copyOf(hiddenAttacks),
+                durationSprings == null || naturalWidthBars.get(bar) ? Map.of() : Map.copyOf(durationSprings));
     }
 
     private record UnderlayFit(double padding, double terminalChordExtra, double terminalChordAllowance) {}
@@ -904,7 +939,11 @@ final class HorizontalLayout {
             target -= shift;
             scaleHint -= shift / rhythmic;
         }
-        if (clefs.isEmpty() && !fitColumns && scaleHint >= 1) return new Justification(scaleHint, 0);
+        if (clefs.isEmpty() && !fitColumns && scaleHint >= 1) {
+            if (style.density() > 1 && !plan.compact && !raggedEnd && graceReserve == 0 && ledgerWeight == 0)
+                scaleHint = JustifiedDurationSpacing.restore(grids, first, end, target - fixed, rhythmic, scaleHint);
+            return new Justification(scaleHint, 0);
+        }
         if (clefs.isEmpty() && !fitColumns && ledgerWeight == 0) {
             if (graceReserve == 0) return new Justification(scaleHint, 0);
             if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
@@ -1301,6 +1340,14 @@ final class HorizontalLayout {
                     double raggedScale = singleAttacks
                             ? Math.max(MIN_WRITTEN_SCALE, Math.min(1, rhythm(2) * paddedBars / rhythmic)) : ragged;
                     double raggedTrim = underlay == null ? next.finalTrim(raggedScale, Barlines.closing(score.form(), end)) : 0;
+                    if (centeredRestBars.get(i) && underlay == null) {
+                        // The entire centered-rest measure contributes to the fill
+                        // decision. A conventional final rule fits inside its width.
+                        if (score.form().at(end) == Form.Rule.FINAL)
+                            raggedTrim = Math.min(Barlines.closing(score.form(), end), BarlineStyle.DEFAULT.endWidth());
+                        occupied = left - paper.left() + header - Signatures.GAP + fixed + rhythmic * raggedScale
+                                - raggedTrim;
+                    }
                     if (framedLine || !score.systemLayout().horizontalAfter(end, count).isEmpty())
                         occupied = left - paper.left() + header + fixed + rhythmic * raggedScale - raggedTrim
                                 + trailer.before() + trailer.after() + frameAfter(end, count);

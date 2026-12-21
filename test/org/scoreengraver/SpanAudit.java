@@ -41,6 +41,7 @@ public final class SpanAudit {
 
     private void check(Score score, int input) {
         var layout = Layout.prepare(score, score.paper());
+        var nativePedalBreakEnds = NativePedal.linkedDownbeatEnds(score);
         var systems = layout.boxes();
         var expected = systems.stream().map(s -> new EnumMap<Kind, Integer>(Kind.class)).toList();
         var bridges = new CrossSlurs(score);
@@ -130,7 +131,7 @@ public final class SpanAudit {
                             Kind kind = extensionKind(e.kind());
                             if (kind == Kind.PEDAL && !start && signs.remove(e.number())) continue;
                             boolean previous = !start && d.eventIndex() < 0 && i == system.first()
-                                    && d.time().equals(Time.ZERO);
+                                    && d.time().equals(Time.ZERO) && !NativePedal.linkedClose(d, nativePedalBreakEnds);
                             Key key = new Key(kind, kind == Kind.FIGURE && d.below() ? "below" : "", e.number(), null);
                             if (kind == Kind.FIGURE && e.action() == Extension.Action.RESUME
                                     && open.containsKey(key) && !open.get(key).isEmpty()) continue;
@@ -186,6 +187,7 @@ public final class SpanAudit {
             var actual = new EnumMap<Kind, Integer>(Kind.class);
             for (Ink ink : Scene.leaves(layout.scene().ink().subList(box.firstInk(), box.endInk()), false).toList()) {
                 Kind kind;
+                int count = 1;
                 if (ink instanceof Curve c) kind = switch (c.kind()) {
                     case TIE -> Kind.TIE;
                     case LET_RING -> Kind.LET_RING;
@@ -195,10 +197,14 @@ public final class SpanAudit {
                 else if (ink instanceof Slide) kind = Kind.SLIDE;
                 else if (ink instanceof Hairpin) kind = Kind.HAIRPIN;
                 else if (ink instanceof Ottava) kind = Kind.OCTAVE;
-                else if (ink instanceof ExtensionFragment fragment && fragment.lineVisible()) kind = extensionKind(fragment.kind());
+                else if (ink instanceof ExtensionFragment fragment && fragment.lineVisible()) {
+                    kind = extensionKind(fragment.kind());
+                    if (kind == Kind.PEDAL)
+                        for (Ink part : fragment.parts()) if (part instanceof ExtensionLine line) count += line.changes().size();
+                }
                 else if (ink instanceof ExtensionLine line) kind = extensionKind(line.kind());
                 else continue;
-                actual.merge(kind, 1, Integer::sum);
+                actual.merge(kind, count, Integer::sum);
             }
             boolean timed = StaffSections.hasTimedGap(score, box.first(), box.end());
             var source = expected.get(i);

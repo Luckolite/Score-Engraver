@@ -59,10 +59,10 @@ public final class Svg extends Drawing {
         escaped(value.substring(start));
     }
 
-    private void inlineNative(StyledText content, String value) {
+    private void inlineNative(StyledText content, String value, Score.TextStyle style) {
         int start = 0;
         for (int i = 0; i < value.length(); i++) {
-            var glyph = content.inline(value.charAt(i));
+            var glyph = content.inline(value.charAt(i), style);
             if (glyph == null) continue;
             escaped(value.substring(start, i));
             out.append("<tspan style='font:").append(glyph.fontSize()).append("px music'");
@@ -87,7 +87,7 @@ public final class Svg extends Drawing {
         for (var run : content.runs()) {
             var style = run.style();
             out.append("<tspan style='font:");
-            font(new Type(style.size(), style.bold(), style.italic()));
+            font(new Type(style.printedSize(), style.bold(), style.italic()));
             if (!style.families().isEmpty()) {
                 out.append(";font-family:");
                 for (String name : style.families()) {
@@ -100,11 +100,13 @@ public final class Svg extends Drawing {
                 out.append(";fill:#").append(rgb).append(";color:#").append(rgb);
                 if ((style.argb() >>> 24) != 255) out.append(";opacity:").append((style.argb() >>> 24) / 255.0);
             }
-            out.append("'>");
+            out.append("'");
+            if (style.baselineShift() != 0) out.append(" baseline-shift='").append(-style.baselineShift()).append("'");
+            out.append(">");
             var rules = style.decoration();
             int spans = decoration("underline", rules.underline())
                     + decoration("overline", rules.overline()) + decoration("line-through", rules.strike());
-            if (content.hasNativeMusic()) inlineNative(content, run.text());
+            if (content.hasNativeMusic()) inlineNative(content, run.text(), style);
             else inline(run.text());
             for (int i = 0; i < spans; i++) out.append("</tspan>");
             out.append("</tspan>");

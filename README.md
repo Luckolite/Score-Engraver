@@ -143,7 +143,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section below o
 - **[Jazz inflections](examples/inflections.musicxml)** — Shape scoops, plops, doits and falloffs with straight, curved or wavy lines.
 - **Playing technique** — Show fingerings, [ornament accidentals](examples/ornament-accidentals.musicxml), bow marks, fermatas, breath marks, caesuras, straight slides, [wavy glissandi and directional rolls](examples/gestures.musicxml). A roll can span both hands.
 - **Multi-measure rests** — Draw a counted rest while retaining playback positions for each silent bar.
-- **Repeats and endings** — Draw one-, two- and four-bar repeat signs and numbered endings across line and page breaks. Place [segno, coda and return instructions](examples/navigation.musicxml) at their barlines.
+- **Repeats and endings** — Draw one-, two- and four-bar repeat signs and numbered endings across line and page breaks. Place [segno, coda and return instructions](examples/navigation.musicxml) at their written beats or barlines.
 
 </details>
 
@@ -182,11 +182,11 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section below o
 
 ## Benchmarks
 
-A local replay checked **160,365 event anchors** across **184 scores**. Against MuseScore SVGs,
-**182** scores matched the total counts of checked symbols and **174** matched page by page.
+A local replay checked **394,322 event anchors** across **262 scores**. Against MuseScore SVGs,
+**252** scores matched the total counts of checked symbols and **243** matched page by page.
 
-All 4,393 written system breaks were preserved.
-At default settings, all 497 written page turns were preserved and additional turns were inserted in 18 scores to respect readable spacing. [Staff fitting](docs/README.md#staff-height) is available for compact editions.
+All 6,274 written system breaks were preserved.
+At default settings, all 886 written page turns were preserved and additional turns were inserted in 43 scores to respect readable spacing. [Staff fitting](docs/README.md#staff-height) is available for compact editions.
 
 <details>
 <summary>See all results, differences and comparison limits</summary>
@@ -195,23 +195,23 @@ At default settings, all 497 written page turns were preserved and additional tu
 
 | Check | Result and scope |
 | --- | --- |
-| Score replay | **184/184 passed**<br>Import, event coverage, bounds and page continuity |
-| Written system breaks | **175/181 scores matched**<br>All 4,393 breaks preserved, with 50 additional systems across six scores |
-| Written page turns | **150/168 scores matched**<br>All 497 turns preserved, with 34 additional turns across 18 scores |
-| Written turns with [fitted staff height](docs/README.md#staff-height) | **161/168 scores matched**<br>All 497 turns preserved, with 13 additional turns using `--staves=fit --fit-staff-mm=6.5` |
-| Written turns with [empty staves hidden](docs/README.md#empty-staves) | **151/168 scores matched**<br>All 497 turns preserved, with 24 additional turns across 17 scores using `--staves=fit` |
+| Score replay | **262/262 passed**<br>Import, event coverage, bounds and page continuity |
+| Written system breaks | **253/259 scores matched**<br>All 6,274 breaks preserved, with 50 additional systems across six scores |
+| Written page turns | **203/246 scores matched**<br>All 886 turns preserved, with 120 additional turns across 43 scores |
+| Written turns with [fitted staff height](docs/README.md#staff-height) | **236/246 scores matched**<br>All 886 turns preserved, with 16 additional turns using `--staves=fit --fit-staff-mm=6.5` |
+| Written turns with [empty staves hidden](docs/README.md#empty-staves) | **226/246 scores matched**<br>All 886 turns preserved, with 27 additional turns across 20 scores using `--staves=fit` |
 
 #### Spans and clearance
 
 | Check | Result and scope |
 | --- | --- |
-| Spans across systems | **184/184 scores checked**<br>Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
-| Slur geometry | **4,308/4,308 passed**<br>Outline shape, arch height and clearance from noteheads, stems and beams |
-| MuseScore slur shape | **3,946 paired curves**<br>Mean absolute arch-height error 0.092 staff spaces across comparable curves on 699 pages. 120 curves in each output are unpaired |
-| Tie geometry | **4,739/4,739 passed**<br>Same curve checks plus proximity to dots, accidentals and staff lines |
-| MuseScore tie shape | **4,319 paired curves**<br>Mean absolute arch-height error 0.046 staff spaces across comparable curves on 699 pages. 31 curves in each output are unpaired |
-| Polyphonic clearance | **976 generated scores and 184 library scores**<br>No detected collisions in measured rhythmic, articulation, tuplet or slur outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
-| Curve-to-curve clearance | **9,047 original and 9,066 reflow curves**<br>Zero detected outline intersections |
+| Spans across systems | **262/262 scores checked**<br>Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
+| Slur geometry | **6,845/6,845 passed**<br>Outline shape, arch height and clearance from noteheads, stems and beams |
+| MuseScore slur shape | **6,347 paired curves**<br>Mean absolute arch-height error 0.084 staff spaces across comparable curves on 1,246 pages. 228 curves in each output are unpaired |
+| Tie geometry | **13,735/13,735 passed**<br>Same curve checks plus proximity to dots, accidentals and staff lines |
+| MuseScore tie shape | **13,176 paired curves**<br>Mean absolute arch-height error 0.046 staff spaces across comparable curves on 1,246 pages. 48 curves in each output are unpaired |
+| Polyphonic clearance | **976 generated scores and 262 library scores**<br>No detected collisions in measured rhythmic, articulation, tuplet or slur outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
+| Curve-to-curve clearance | **20,580 original and 20,328 reflow curves**<br>Zero detected outline intersections |
 | Timed cutaway staves | **143 targeted controls**<br>16 scaled/paginated cases, 60 newly isolated flag cases, 4 cross-staff beam visibility cases and 63 additional mixed-voice and cross-staff flag cases passed. Written attack anchors remain available for playback |
 | Timed line profiles and hidden spacing | **9 line-profile and 5 note-spacing controls passed**<br>Mid-measure line changes, explicit forward timing, hidden note spacing and printed overrides preserve authored attacks |
 | Timed staff magnification | **36 generated polyphonic scores, zero collisions**<br>Direct controls check mixed-size beams, cross-staff curves, tablature, lyrics, rests, signatures and direction geometry |
@@ -220,44 +220,42 @@ At default settings, all 497 written page turns were preserved and additional tu
 
 | Check | Result and scope |
 | --- | --- |
-| Vector PDF | **184/184 parsed**<br>Page count and paper dimensions across 736 pages |
-| Native running text | **552 captioned pages, zero ink overlaps**<br>Actual header and footer outlines checked against notation; 22 additional framed pages also cleared |
-| Android renderer | **71/71 fixtures matched**<br>69 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 74 pages and 1,111 anchors on Android API 26 and 35; a separate 19-fixture framing and placement check passed on both |
+| Vector PDF | **262/262 parsed**<br>Page count and paper dimensions across 1,289 pages |
+| Native running text | **1,027 captioned pages, zero ink overlaps**<br>Actual header and footer outlines checked against notation |
+| Android renderer | **71/71 fixtures matched**<br>69 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 74 pages and 1,111 anchors on Android API 26 and 35; a separate 37-fixture notation, framing and placement check passed on both |
 
 #### Symbol counts and lyrics
 
 | Check | Result and scope |
 | --- | --- |
-| MuseScore across the library | **182/184 files matched**<br>Total counts of checked symbols across 748 reference pages |
-| MuseScore accidentals | **184/184 scores matched**<br>Note accidental counts across the library, excluding key signatures |
-| MuseScore page layout | **174/184 files matched**<br>Page count and checked symbol counts on every page |
+| MuseScore across the library | **252/262 files matched**<br>Total counts of checked symbols across 1,301 reference pages |
+| MuseScore accidentals | **262/262 scores matched**<br>Note accidental counts across the library, excluding key signatures |
+| MuseScore page layout | **243/262 files matched**<br>Page count and checked symbol counts on every page |
 | Syncopated passages | **96/96 pages matched**<br>Per-page symbol counts against MuseScore across 15 files, including paired editions |
-| Lyric spacing | **3,729 syllables checked**<br>No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
-| Measure-number clearance | **4,475/4,475 labels clear**<br>Zero detected intersections, including opening bracket hooks |
+| Lyric spacing | **8,109 syllables checked**<br>No overlap between neighboring syllables in the same verse across 171 pages in Chrome and the local PDF font |
+| Measure-number clearance | **6,356/6,356 labels clear**<br>Zero detected intersections, including opening bracket hooks |
 | Vocal score | **7/7 pages matched**<br>Per-page symbol counts against MuseScore |
 
 #### Note and staff positions
 
 | Check | Result and scope |
 | --- | --- |
-| MuseScore noteheads | **140,716/140,716 matched**<br>Counts by staff row, height and size class in 164 comparable files |
-| MuseScore horizontal placement | **0.2260% mean absolute difference, 0.1352% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
-| MuseScore staff placement | **0.347 staff spaces mean absolute difference, 0.092 median**<br>7,199 staff rows across 164 aligned scores |
-| MuseScore note order | **180/180 comparable files matched**<br>144,376 noteheads across line and page breaks. Four files were untraced |
+| MuseScore noteheads | **321,202/321,202 matched**<br>Counts by staff row, height and size class in 241 comparable files |
+| MuseScore horizontal placement | **0.1897% mean absolute difference, 0.1172% median**<br>Measured as a fraction of staff width across 321,202 matched heads |
+| MuseScore staff placement | **0.631 staff spaces mean absolute difference, 0.057 median**<br>17,300 staff rows across 239 aligned scores |
+| MuseScore note order | **230/230 traced files matched**<br>253,319 noteheads across line and page breaks. 32 files were untraced |
 
-Two scores differ in overall symbol counts. MuseScore's MusicXML import
-omits four grace-note slides in one file. Score Engraver keeps all 33.
-In the other, two notes in a chord specify the same fermata. MuseScore
-exports two identical paths at the same position. Score Engraver draws
-one sign. The comparison counts both reference paths.
+Ten scores differ in overall symbol counts. One MusicXML file contains 33 grace-note slides,
+four of which are absent from the reference export. Another chord specifies a duplicate fermata,
+which produces two reference paths and one engraved sign. Three reference imports infer extra
+one-measure rest groups, and four generate an additional visual tempo label. One reference adds
+two automatic systems and their brackets. The remaining nine page-layout differences reflect
+pagination choices. All written system breaks and page turns remain present.
 
-The other eight page-layout differences occur where the reference adds system
-breaks. Score Engraver preserves every written system and page break in those
-scores. The strict comparison still reports the different pagination.
-
-The [geometry check](docs/verification.md#staff-and-notehead-geometry) aligned 164 scores.
-It excluded two tablature files and 18 scores with different staff row counts.
-A separate sequence check followed notes across system and page breaks in 180 scores.
+The [geometry check](docs/verification.md#staff-and-notehead-geometry) compared 241 files and
+matched all notehead heights and sizes. Of these, 239 also matched page turns. The other 21 files
+had different staff row geometry or tablature. A separate sequence check followed notes across
+system and page breaks in 230 scores.
 Matching counts and written heights can still hide differences in spacing, rhythm and appearance. One legacy score contains saved manual measure stretch. Fresh reference exports are identical after resetting those values. Resetting them with the engine’s `--reset-stretch` option reduces that score’s maximum horizontal difference from 4.56% to 3.35%.
 
 These results use a private collection. [Run the same checks on your own scores](docs/verification.md).

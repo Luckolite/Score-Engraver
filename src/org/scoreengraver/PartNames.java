@@ -290,7 +290,7 @@ public record PartNames(List<Part> parts, LabelStyle full, LabelStyle shortLabel
             for (var line : lines) {
                 double measured = 0;
                 if (line.runs().isEmpty()) measured = style.ems(line.value()) * fallback;
-                else for (var run : line.runs()) measured += LabelStyle.ems(run.style(), run.text()) * run.style().size();
+                else for (var run : line.runs()) measured += LabelStyle.ems(run.style(), run.text()) * run.style().printedSize();
                 width = Math.max(width, measured);
             }
             return width;

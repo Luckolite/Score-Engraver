@@ -245,6 +245,7 @@ final class CrossSlurs {
             }
             boolean tie = span.from.mark.kind() == CurveKind.TIE;
             int direction = span.from.mark.direction() != 0 ? span.from.mark.direction() : span.to.mark.direction();
+            if (!tie && direction == 0) direction = SlurPlacement.controlDirection(span.from.mark, span.to.mark);
             boolean automatic = direction == 0;
             if (automatic) {
                 if (tie) {

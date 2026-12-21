@@ -225,10 +225,12 @@ java -cp build org.scoreengraver.Main examples/relay.musicxml Bravura.otf build/
 | `--staves=hide-empty` | Hide empty staves from the first system onward |
 
 Use `score.withStaffVisibility(StaffVisibility.KEEP_FIRST_SYSTEM)` in Java.
-The layout keeps at least one staff on every system. Notes, directions,
+The layout keeps at least one staff on every system. Notes, local directions,
 lyrics, continuing curves and mid-measure signature changes keep a staff
-visible. Rest anchors remain available for playback. The policy applies
-to individual staves, including each hand of a piano part.
+visible. Native tempo marks, rehearsal marks, system text and return signs
+follow the first printed staff at or below their authored row. Linked copies
+that meet on the same row print once. Rest anchors remain available for
+playback. The policy applies to individual staves, including each hand of a piano part.
 
 For PDF or paged SVG, `--staves=fit` measures each written page after
 ordinary spacing adjustments. When a page still exceeds its margins, the

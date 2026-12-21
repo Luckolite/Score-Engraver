@@ -126,18 +126,18 @@ final class TextMetrics {
                 String value = run.text();
                 int start = 0;
                 for (int i = 0; i <= value.length(); i++) {
-                    var glyph = i == value.length() ? null : text.inline(value.charAt(i));
+                    var glyph = i == value.length() ? null : text.inline(value.charAt(i), run.style());
                     if (glyph == null && i < value.length()) continue;
                     if (i > start) {
                         String normal = value.substring(start, i);
                         if (!normal.isBlank()) {
-                            rise = Math.max(rise, inkAscent(normal) * run.style().size() * (run.style().italic() ? italicRise : 1));
-                            drop = Math.max(drop, inkDescent(normal) * run.style().size());
+                            rise = Math.max(rise, inkAscent(normal) * run.style().printedSize() * (run.style().italic() ? italicRise : 1) - run.style().baselineShift());
+                            drop = Math.max(drop, inkDescent(normal) * run.style().printedSize() + run.style().baselineShift());
                         }
                     }
                     if (glyph != null) {
-                        rise = Math.max(rise, glyph.rise());
-                        drop = Math.max(drop, glyph.drop());
+                        rise = Math.max(rise, glyph.rise() - run.style().baselineShift());
+                        drop = Math.max(drop, glyph.drop() + run.style().baselineShift());
                     }
                     start = i + 1;
                 }
@@ -150,8 +150,8 @@ final class TextMetrics {
         double rise = 0, drop = 0;
         for (var run : text.runs()) {
             double factor = run.style().italic() ? italicRise : 1;
-            rise = Math.max(rise, inkAscent(run.text()) * run.style().size() * factor);
-            drop = Math.max(drop, inkDescent(run.text()) * run.style().size());
+            rise = Math.max(rise, inkAscent(run.text()) * run.style().printedSize() * factor - run.style().baselineShift());
+            drop = Math.max(drop, inkDescent(run.text()) * run.style().printedSize() + run.style().baselineShift());
         }
         return new InkBounds(rise, drop);
     }

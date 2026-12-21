@@ -435,10 +435,11 @@ final class MuseScore {
                             NoteSize size = NoteSize.nativeSize(item, null, cueScale);
                             BeamMode mode = beamMode(item);
                             NoteColors colors = NoteColors.nativeScore(item, item);
-                            Style rest = writtenType == HeadType.AUTO && colors == NoteColors.DEFAULT
+                            List<Lyric> lyrics = visible(item) ? Lyric.nativeScore(item, lyricFonts) : List.of();
+                            Style rest = writtenType == HeadType.AUTO && colors == NoteColors.DEFAULT && lyrics.isEmpty()
                                     && placed == Placement.DEFAULT && size == NoteSize.NORMAL
                                     && mode == BeamMode.AUTO && shape == BeamShape.AUTO ? Style.DEFAULT
-                                    : new Style(mode, false, List.of(), null, List.of(), null, null, Notehead.NORMAL,
+                                    : new Style(mode, false, List.of(), null, lyrics, null, null, Notehead.NORMAL,
                                             false, placed, null, null, size, HeadParentheses.NONE, shape, colors,
                                             writtenType, writtenType);
                             events.add(new Event(cursor, duration, voice, null, 0, "", value, dots,

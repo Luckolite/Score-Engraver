@@ -124,18 +124,19 @@ public final class PageText {
         if (number(style, "show" + name, 1) == 0)
             return new Band(false, List.of(), List.of(), modern, 1, Offset.ZERO, Enclosure.NONE, true);
         var base = NativeText.font(style, key + "Font", new TextStyle(false, false, 9), true);
-        var odd = fields(style, "odd" + name, footer, base);
-        var even = number(style, key + "OddEven", 1) == 0 ? odd : fields(style, "even" + name, footer, base);
+        double musicPoints = NativeText.musicPoints(style, key + "MusicalSymbolSize", 9);
+        var odd = fields(style, "odd" + name, footer, base, musicPoints);
+        var even = number(style, key + "OddEven", 1) == 0 ? odd : fields(style, "even" + name, footer, base, musicPoints);
         return new Band(number(style, key + "FirstPage", footer ? 1 : 0) != 0, odd, even, modern,
                 Math.max(.1, decimal(style, key + "LineSpacing", 1)), NativeNotes.offset(style, key + "Offset", Offset.ZERO),
                 Enclosure.nativeFrame(style, key + "Frame", Enclosure.NONE), number(style, key + "FontSpatiumDependent", 0) == 0);
     }
 
-    private static List<Field> fields(Element style, String prefix, boolean footer, TextStyle base) {
+    private static List<Field> fields(Element style, String prefix, boolean footer, TextStyle base, double musicPoints) {
         var fields = new ArrayList<Field>();
         for (Align align : Align.values()) {
             for (Element item : children(style, prefix + align.name().charAt(0))) {
-                StyledText content = NativeText.credit(item, base);
+                StyledText content = NativeText.creditField(item, base, musicPoints);
                 if (!content.value().isBlank())
                     fields.add(new Field(footer, align, content, base.size(), false, LabelPlacement.AUTO, base));
             }
@@ -156,7 +157,7 @@ public final class PageText {
             }
             boolean running = type.equals("page number") || type.equals("header") || type.equals("footer");
             if (!initialBlank && !running && page == 1 && Credits.role(type) != null) continue;
-            var runs = children(c, "credit-words");
+            var runs = CreditWords.elements(c);
             if (runs.isEmpty()) continue;
             for (var block : CreditWords.read(runs, 9)) {
                 Element first = block.anchor();
@@ -231,7 +232,8 @@ public final class PageText {
             if (consumed < end) result.append(content.value().substring(Math.max(offset, consumed), end), run.style());
             offset = end;
         }
-        return result.buildLine();
+        var expanded = result.buildLine();
+        return new StyledText(expanded.value(), expanded.runs(), content.musicContext(), content.nativeScale());
     }
 
     private static boolean pageNumberMacro(String token) {
@@ -271,10 +273,13 @@ public final class PageText {
             double scale = Math.min(units, paper.width() / line.width(field.points));
             double size = line.height(field.points) * scale;
             double width = line.width(field.points) * scale;
-            double baseline = y + verticalInset(pos, size);
-            ink.add(new Caption(field.footer ? Credits.Role.FOOTER : Credits.Role.PAGE, line.scaled(scale),
-                    boundedAnchor(paper, field.align, x, width), boundedBaseline(paper, baseline, size), size, field.align));
-            y += size * 1.15;
+            var content = line.scaled(scale);
+            var optical = content.hasCreditMusic() || content.hasScript() ? TextMetrics.inkBounds(content, size) : null;
+            double baseline = y + (optical == null ? verticalInset(pos, size) : verticalInset(pos, optical));
+            double bounded = optical == null ? boundedBaseline(paper, baseline, size) : boundedBaseline(paper, baseline, optical);
+            ink.add(new Caption(field.footer ? Credits.Role.FOOTER : Credits.Role.PAGE, content,
+                    boundedAnchor(paper, field.align, x, width), bounded, size, field.align));
+            y += optical == null ? size * 1.15 : Math.max(size * 1.15, optical.rise() + optical.drop() + size * .15);
         }
     }
 
@@ -288,6 +293,19 @@ public final class PageText {
 
     private static double boundedBaseline(Paper paper, double baseline, double size) {
         return Math.max(size * .91, Math.min(baseline, paper.height() - size * .23));
+    }
+
+    private static double boundedBaseline(Paper paper, double baseline, TextMetrics.InkBounds bounds) {
+        return Math.max(bounds.rise(), Math.min(baseline, paper.height() - bounds.drop()));
+    }
+
+    private static double verticalInset(LabelPlacement pos, TextMetrics.InkBounds bounds) {
+        return switch (pos.vertical()) {
+            case TOP -> bounds.rise();
+            case MIDDLE -> (bounds.rise() - bounds.drop()) / 2;
+            case BOTTOM -> -bounds.drop();
+            case BASELINE -> 0;
+        };
     }
 
     private static double verticalInset(LabelPlacement pos, double size) {
@@ -339,15 +357,19 @@ public final class PageText {
             double y = below ? paper.height() - margin : 0;
             for (Field f : lines) {
                 double points = f.content.height(f.points);
+                var optical = f.content.hasCreditMusic() || f.content.hasScript() ? TextMetrics.inkBounds(f.content, points) : null;
+                double height = optical == null ? points : Math.max(points, optical.rise() + optical.drop());
                 double scale = Math.min(25.4 / (72 * paper.spaceMm()),
-                        Math.min(step * .65 / points, span / f.content.width(f.points)));
+                        Math.min(step * .65 / height, span / f.content.width(f.points)));
                 double size = points * scale;
                 LabelPlacement pos = f.position;
                 double anchor = (pos.measureX() == null ? x : pos.measureX()) + pos.x();
-                double baseline = y + step / 2 + size * .32 + pos.y();
-                ink.add(new Caption(below ? Credits.Role.FOOTER : Credits.Role.PAGE, f.content.scaled(scale),
-                        boundedAnchor(paper, align, anchor, f.content.width(f.points) * scale),
-                        boundedBaseline(paper, baseline, size), size, align));
+                double baseline = y + step / 2 + (optical == null ? size * .32 : (optical.rise() - optical.drop()) * scale / 2) + pos.y();
+                var content = f.content.scaled(scale);
+                double bounded = optical == null ? boundedBaseline(paper, baseline, size)
+                        : boundedBaseline(paper, baseline, TextMetrics.inkBounds(content, size));
+                ink.add(new Caption(below ? Credits.Role.FOOTER : Credits.Role.PAGE, content,
+                        boundedAnchor(paper, align, anchor, f.content.width(f.points) * scale), bounded, size, align));
                 y += step;
             }
         }
@@ -467,13 +489,17 @@ public final class PageText {
     }
 
     private static TextMetrics.InkBounds pageInkBounds(StyledText content, double fallback) {
+        if (content.hasScript() && !content.hasNativeMusic()) {
+            var measured = NativeFrameMetrics.measure(content, fallback);
+            return new TextMetrics.InkBounds(measured.rise(), measured.drop());
+        }
         var bounds = TextMetrics.inkBounds(content, fallback);
         double rise = bounds.rise();
         var runs = content.runs().isEmpty() ? List.of(new StyledText.Run(content.value(),
                 new TextStyle(false, false, fallback))) : content.runs();
         // Dotted letters have the ascender-height ink of the native header font.
         for (var run : runs) if (run.text().contains("i") || run.text().contains("j"))
-            rise = Math.max(rise, .75 * run.style().size());
+            rise = Math.max(rise, .75 * run.style().printedSize() - run.style().baselineShift());
         return new TextMetrics.InkBounds(rise, bounds.drop());
     }
 }

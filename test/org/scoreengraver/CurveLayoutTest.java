@@ -9,6 +9,7 @@ import static org.scoreengraver.TestScores.*;
 final class CurveLayoutTest {
     static void run() throws Exception {
         xmlCurveCoordinates();
+        controlOnlySlurAttachment();
         curveAppearance();
         nativeWeights();
         manualPlacement();
@@ -21,6 +22,42 @@ final class CurveLayoutTest {
         mixedStemSlurs();
         phraseHeight();
         tallHeadClearance();
+    }
+
+    private static void controlOnlySlurAttachment() throws Exception {
+        String mixed = """
+                <measure><note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration>
+                <type>quarter</type><stem>down</stem><notations><slur type='start' bezier-x='28' bezier-y='22'/></notations></note>
+                <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><stem>up</stem></note>
+                <note><pitch><step>B</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><stem>up</stem></note>
+                <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>
+                <type>quarter</type><stem>up</stem><notations><slur type='stop' bezier-x='-25' bezier-y='22'/></notations></note></measure>
+                """;
+        var scene = Layout.engrave(parse(mixed), 100);
+        var slur = scene.ink().stream().filter(Scene.Curve.class::isInstance).map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        var anchors = scene.anchors();
+        check(slur.y() < anchors.get(0).y() && slur.endY() < anchors.get(3).y(),
+                "matching positive MusicXML cubic handles attach on the upper side of mixed stems");
+        check(Math.abs(slur.leftY() - slur.y() + 2.2) < .01 && Math.abs(slur.rightY() - slur.endY() + 2.2) < .01,
+                "control-only slurs retain the written handle height");
+
+        for (int side : new int[]{-1, 1}) {
+            String stem = side > 0 ? "down" : "up";
+            String xml = "<measure><note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><stem>"+stem
+                    + "</stem><notations><slur type='start' bezier-x='18' bezier-y='"+(side*14)+"'/></notations></note>"
+                    + "<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><stem>"+stem
+                    + "</stem><notations><tied type='start'/></notations></note>"
+                    + "<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type><stem>"+stem
+                    + "</stem><notations><slur type='stop' bezier-x='-18' bezier-y='"+(side*12)+"'/><tied type='stop'/></notations></note></measure>";
+            var curves = Layout.engrave(parse(xml), 48).ink().stream().filter(Scene.Curve.class::isInstance)
+                    .map(Scene.Curve.class::cast).toList();
+            Scene.Curve phrase = curves.stream().filter(c -> c.kind() == CurveKind.SLUR).findFirst().orElseThrow();
+            Scene.Curve tie = curves.stream().filter(c -> c.kind() == CurveKind.TIE).findFirst().orElseThrow();
+            check(!CurveGeometry.overlaps(List.of(tie), phrase, .075), "control-only phrase clears an adjacent tie on either side");
+            check(Math.abs(phrase.leftY() - phrase.y() + side * 1.4) < .01
+                            && Math.abs(phrase.rightY() - phrase.endY() + side * 1.2) < .01,
+                    "move free head attachments without changing written cubic handles");
+        }
     }
 
     private static void overlappingSlurs() throws Exception {

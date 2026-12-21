@@ -157,7 +157,7 @@ public final class Credits {
         if (content.runs().size() == 1) {
             var style = content.runs().get(0).style();
             points = style.size();
-            if (!style.bold() && !style.italic() && !style.hasExplicitAppearance())
+            if (!content.hasCreditMusic() && !style.bold() && !style.italic() && !style.hasExplicitAppearance())
                 content = content.withRuns(List.of());
         }
         var lines = entries.computeIfAbsent(role, key -> new ArrayList<>());
@@ -188,7 +188,7 @@ public final class Credits {
         for (Element credit : children(root, "credit")) {
             String page = credit.getAttribute("page");
             if (!page.isEmpty() && !page.equals("1")) continue;
-            var runs = children(credit, "credit-words");
+            var runs = CreditWords.elements(credit);
             if (runs.isEmpty()) continue;
             Role role = role(text(credit, "credit-type"));
             if (role == null) continue;
@@ -230,19 +230,27 @@ public final class Credits {
             if (role == null) role = Role.SUBTITLE;
             String key = role == Role.SUBTITLE ? "subTitle" : role.name().toLowerCase(Locale.ROOT);
             var base = new TextStyle(false, false, points(role));
+            double musicPoints = switch (role) {
+                case TITLE -> 22;
+                case SUBTITLE -> 14;
+                case RIGHTS, FOOTER, PAGE -> 9;
+                default -> 10;
+            };
             var dependentScope = StyledText.NativeScale.Scope.SCORE;
             var scope = StyledText.NativeScale.Scope.PHYSICAL;
             for (Element style : children(styles, "Style")) {
                 base = NativeText.font(style, key + "Font", base, true);
+                musicPoints = NativeText.musicPoints(style, key + "MusicalSymbolSize", musicPoints);
                 if (has(style, key + "FontSpatiumDependent"))
                     scope = NativeTextSizing.scope(style, key, dependentScope);
             }
             base = NativeText.font(label, "", base, true);
+            musicPoints = NativeText.musicPoints(label, "musicSymbolSize", musicPoints);
             scope = NativeTextSizing.localScope(label, scope, dependentScope);
             boolean dependent = scope == dependentScope;
             var place = positioned ? FramePosition.read(label, styles, role, key, dependent) : null;
             for (Element run : children(label, "text")) {
-                var content = NativeText.credit(run, base);
+                var content = NativeText.credit(run, base, musicPoints);
                 if (dependent) content = content.nativeScope(dependentScope);
                 printed.add(role, content, base.size(), null, place);
             }

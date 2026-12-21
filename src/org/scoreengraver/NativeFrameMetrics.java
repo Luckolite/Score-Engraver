@@ -13,27 +13,29 @@ final class NativeFrameMetrics {
         if (text.value().isEmpty()) return new Metrics(0, 0, 0);
         var runs = text.runs().isEmpty()
                 ? List.of(new StyledText.Run(text.value(), LyricFonts.PLAIN.withSize(fallback))) : text.runs();
-        if (runs.stream().anyMatch(run -> !defaultFace(run.style()))) {
+        if (text.hasCreditMusic() || runs.stream().anyMatch(run -> !defaultFace(run.style()))) {
             var bounds = TextMetrics.inkBounds(text, fallback);
             return new Metrics(text.width(fallback, TextMetrics::lyricEms), bounds.rise(), bounds.drop());
         }
         double width = 0, rise = 0, drop = 0;
         for (var run : runs) {
-            double size = run.style().size();
+            double size = run.style().printedSize(), shift = run.style().baselineShift();
             String value = run.text();
             for (int i = 0; i < value.length();) {
                 int code = value.codePointAt(i);
                 var glyph = glyph(code);
                 width += glyph.advance * size;
-                rise = Math.max(rise, glyph.rise * size);
-                drop = Math.max(drop, glyph.drop * size);
+                if (!Character.isWhitespace(code)) {
+                    rise = Math.max(rise, glyph.rise * size - shift);
+                    drop = Math.max(drop, glyph.drop * size + shift);
+                }
                 i += Character.charCount(code);
             }
         }
         var first = runs.get(0);
         var last = runs.get(runs.size() - 1);
-        width += (glyph(first.text().codePointAt(0)).edge * first.style().size()
-                + glyph(last.text().codePointBefore(last.text().length())).edge * last.style().size()) / 2;
+        width += (glyph(first.text().codePointAt(0)).edge * first.style().printedSize()
+                + glyph(last.text().codePointBefore(last.text().length())).edge * last.style().printedSize()) / 2;
         return new Metrics(Math.max(0, width), rise, drop);
     }
 

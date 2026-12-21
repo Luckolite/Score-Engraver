@@ -64,6 +64,19 @@ final class RunningFrameTest {
         near(scaled.enclosure().stroke(), header.enclosure().stroke() * .6, "frame border scales with its scene");
         fontScope();
         offsetScope();
+        escapedMarkup();
+    }
+
+    private static void escapedMarkup() throws Exception {
+        var caption = captions(page(score("&lt;b&gt;Header&lt;/b&gt; &lt;i&gt;Italic&lt;/i&gt; &lt;font size=\"14\"/&gt;$P", "", 60)), Credits.Role.PAGE).get(0);
+        var runs = caption.content().runs();
+        check(caption.text().equals("Header Italic 2"), "escaped running markup is interpreted and page macros expand");
+        check(runs.get(0).style().bold() && runs.stream().anyMatch(r -> r.text().equals("Italic") && r.style().italic()),
+                "native running markup retains independent font flags");
+        var last = runs.get(runs.size() - 1);
+        near(last.style().size(), 14 * 25.4 / (72 * 1.75), "escaped native running font tag uses points");
+        var comparison = captions(page(score("2 &lt; 3", "", 60)), Credits.Role.PAGE).get(0);
+        check(comparison.text().equals("2 < 3"), "literal less-than in running text remains printable");
     }
 
     private static void offsetScope() throws Exception {

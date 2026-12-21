@@ -235,7 +235,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, REPEAT_MARKER, REPEAT_JUMP, BREATH, FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, WEDGE_CONTINUE, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION, IMAGE, TREMOLO_BAR, STRING_TUNINGS }
+    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, REPEAT_MARKER, REPEAT_OPEN_MARKER, REPEAT_JUMP, NAVIGATION_WORDS, BREATH, FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, WEDGE_CONTINUE, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION, IMAGE, TREMOLO_BAR, STRING_TUNINGS }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
@@ -337,7 +337,20 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
     }
     /** Uniform staff text style, with type size expressed in staff spaces. */
     public record TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure,
-                            java.util.List<String> families, TextDecoration decoration, int argb, String musicFont) {
+                            java.util.List<String> families, TextDecoration decoration, int argb, String musicFont, Script script) {
+        public enum Script {
+            NONE(1, 0, 0), SUPERSCRIPT(.6, -.425, -.413), SUBSCRIPT(.6, .227, .229);
+            final double scale, offset, musicOffset;
+            Script(double scale, double offset, double musicOffset) {
+                this.scale = scale; this.offset = offset; this.musicOffset = musicOffset;
+            }
+        }
+
+        public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure,
+                         java.util.List<String> families, TextDecoration decoration, int argb, String musicFont) {
+            this(bold, italic, size, enclosure, families, decoration, argb, musicFont, Script.NONE);
+        }
+
         public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure,
                          java.util.List<String> families, TextDecoration decoration, int argb) {
             this(bold, italic, size, enclosure, families, decoration, argb, "");
@@ -349,6 +362,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public TextStyle {
             families = families.stream().filter(TextFonts::valid).collect(JavaCompat.immutableList());
             java.util.Objects.requireNonNull(decoration);
+            java.util.Objects.requireNonNull(script);
             musicFont = musicFont == null ? "" : musicFont.strip();
         }
 
@@ -357,22 +371,22 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
 
         public TextStyle withFamilies(java.util.List<String> names) {
-            return new TextStyle(bold, italic, size, enclosure, names, decoration, argb, musicFont);
+            return new TextStyle(bold, italic, size, enclosure, names, decoration, argb, musicFont, script);
         }
 
         TextStyle withSize(double value) {
-            return new TextStyle(bold, italic, value, enclosure, families, decoration, argb, musicFont);
+            return new TextStyle(bold, italic, value, enclosure, families, decoration, argb, musicFont, script);
         }
 
         TextStyle withFlags(boolean b, boolean i) {
-            return new TextStyle(b, i, size, enclosure, families, decoration, argb, musicFont);
+            return new TextStyle(b, i, size, enclosure, families, decoration, argb, musicFont, script);
         }
         public TextStyle(boolean bold, boolean italic, double size) {
             this(bold, italic, size, Enclosure.NONE);
         }
 
         public TextStyle withEnclosure(Enclosure frame) {
-            return new TextStyle(bold, italic, size, frame, families, decoration, argb, musicFont);
+            return new TextStyle(bold, italic, size, frame, families, decoration, argb, musicFont, script);
         }
 
         public TextStyle(boolean bold, boolean italic, double size, Enclosure enclosure, java.util.List<String> families) {
@@ -380,19 +394,26 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
 
         public TextStyle withDecoration(TextDecoration value) {
-            return new TextStyle(bold, italic, size, enclosure, families, value, argb, musicFont);
+            return new TextStyle(bold, italic, size, enclosure, families, value, argb, musicFont, script);
         }
 
         public TextStyle withColor(int color) {
-            return new TextStyle(bold, italic, size, enclosure, families, decoration, color, musicFont);
+            return new TextStyle(bold, italic, size, enclosure, families, decoration, color, musicFont, script);
         }
 
         TextStyle withMusicFont(String value) {
-            return new TextStyle(bold, italic, size, enclosure, families, decoration, argb, value);
+            return new TextStyle(bold, italic, size, enclosure, families, decoration, argb, value, script);
+        }
+
+        public double printedSize() { return size * script.scale; }
+        public double baselineShift() { return size * script.offset; }
+        TextStyle withScript(Script value) {
+            return new TextStyle(bold, italic, size, enclosure, families, decoration, argb, musicFont, value);
         }
 
         boolean hasExplicitAppearance() {
-            return !families.isEmpty() || !decoration.equals(TextDecoration.NONE) || argb != NoteColors.BLACK;
+            return !families.isEmpty() || !decoration.equals(TextDecoration.NONE) || argb != NoteColors.BLACK
+                    || script != Script.NONE;
         }
 
         static TextStyle standard(Mark mark) {
@@ -414,7 +435,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public enum SystemRelation { NONE, ONLY_TOP, ALSO_TOP }
+    public enum SystemRelation { NONE, ONLY_TOP, ALSO_TOP, NATIVE_SYSTEM_OBJECT }
 
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                             FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,

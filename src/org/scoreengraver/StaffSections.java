@@ -133,8 +133,10 @@ final class StaffSections {
         return -1;
     }
 
-    int topAtEvent(int bar, Time time) {
-        for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1))
+    int topAtEvent(int bar, Time time) { return atOrAfterEvent(0, bar, time); }
+
+    int atOrAfterEvent(int start, int bar, Time time) {
+        for (int staff = visible.nextSetBit(start); staff >= 0; staff = visible.nextSetBit(staff + 1))
             if (printsAtEvent(staff, bar, time)) return staff;
         return -1;
     }

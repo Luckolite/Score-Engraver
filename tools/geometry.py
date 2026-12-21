@@ -151,12 +151,15 @@ def extract(path, reference, allow_empty=False, *, tops=None):
         # Require a complete run of ledger lines on the candidate grid.
         # Two staves can both be exactly on the half-space grid. A complete
         # ledger chain still disambiguates them when the grid residual is zero.
+        ledger_row = None
         if ledgers and nearest > 3:
             supported = []
             for j in eligible:
                 pos = positions[j]
                 # A complete ledger chain can reach across an immediately adjacent staff.
-                if residual(j) > .01 or (abs(j - row) > 1 and abs(pos - 2) > nearest + 2):
+                # A reference outline's optical center can differ from its grid origin by
+                # a small fraction of a staff space; require the complete ledger chain too.
+                if residual(j) > .02 or (abs(j - row) > 1 and abs(pos - 2) > nearest + 2):
                     continue
                 _, top, _, space = staves[j]
                 levels = range(5, int(pos + .01) + 1) if pos > 4 else range(-1, int(pos - .01) - 1, -1)
@@ -164,10 +167,13 @@ def extract(path, reference, allow_empty=False, *, tops=None):
                                       for x, y, end, _ in ledgers) for level in levels):
                     supported.append(j)
             if len(supported) == 1:
-                row = supported[0]
+                ledger_row = supported[0]
+                row = ledger_row
         # For a distant ledger note, trace a directly attached
         # vertical stem towards a staff. Only accept a precise half-space match.
-        if stems and nearest > 3:
+        # A cross-staff stem can reach a different staff while its head stays on the ledger grid.
+        # Use stems only when the complete ledger chain has not already resolved that grid.
+        if stems and nearest > 3 and ledger_row is None:
             space = staves[row][3]
             for x, y, end_x, end_y in stems:
                 if x != end_x or abs(x - head.x) > .85 * space:

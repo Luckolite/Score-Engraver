@@ -174,9 +174,10 @@ public final class MusicXml {
         var grouping = groups.finish(root);
         var paper = Paper.musicXml(root);
         var numbering = Numbering.musicXml(root, images, partCounts);
+        var visibility = layout.musicXmlVisibility(result);
         return new Score(result, grouping.symbols(), grouping.joins(), paper,
                 form.finish(result.isEmpty() ? 0 : result.get(0).size(), layout.strokes()), Credits.musicXml(root, paper, numbering.pageNumbers().blankBefore(0) > 0), numbering,
-                groups.names(root), StaffVisibility.AUTHORED, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
+                groups.names(root), visibility, DEFAULT_SPACING_RATIO, DEFAULT_LAST_SYSTEM_FILL,
                 layout.finish(), grouping.mensurstriche(), HorizontalStyle.musicXml(root), forwardExtents);
     }
 

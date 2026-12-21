@@ -76,6 +76,7 @@ final class NativeSpanners {
 
     private static final class Links {
         private final Map<Link, Integer> crossTrack = new HashMap<>();
+        private final Set<Link> completedDirections = new HashSet<>();
         private final Map<Integer, List<Open>> tracks = new HashMap<>();
         private int sequence;
 
@@ -90,6 +91,17 @@ final class NativeSpanners {
             var span = new Open(++sequence, start, end);
             tracks.computeIfAbsent(start.track, key -> new ArrayList<>()).add(span);
             return span.id;
+        }
+
+        private Integer finishDirection(Point end, Point start) {
+            if (start == null) return finish(end, null);
+            var pair = new Link(start, end);
+            boolean unmatchedDuplicate = completedDirections.contains(pair)
+                    && tracks.getOrDefault(end.track, List.of()).stream()
+                            .noneMatch(open -> open.start.equals(start) && (open.end == null || end.equals(open.end)));
+            if (unmatchedDuplicate) return null;
+            completedDirections.add(pair);
+            return finish(end, start);
         }
 
         private int finish(Point end, Point start) {
@@ -133,7 +145,8 @@ final class NativeSpanners {
         var here = new Point(track, bar, time, 0, -1);
         for (var prev : children(item, "prev")) {
             Point start = here.relative(prev);
-            int id = links.finish(here, start);
+            Integer id = links.finishDirection(here, start);
+            if (id == null) continue;
             if (hairpin) {
                 boolean words = textHairpins.remove(id);
                 if (!words) out.add(new Direction(time, Mark.STOP, Integer.toString(id), true));

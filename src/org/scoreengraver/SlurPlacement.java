@@ -55,6 +55,29 @@ public record SlurPlacement(Map<Integer, Segment> segments, MusicXmlPoint musicX
         double top() { return anchor.top() + bar.ruleInset() * size(); }
     }
 
+    // MusicXML can encode the arc side entirely through the two vertical
+    // cubic handles. Use that side for automatic head attachment when the
+    // exporter omitted placement and both handles agree.
+    static int controlDirection(Score.Endpoint start, Score.Endpoint stop) {
+        if (start.direction() != 0 || stop.direction() != 0) return 0;
+        Double left = start.slurPlacement().musicXml().controlY();
+        Double right = stop.slurPlacement().musicXml().controlY();
+        if (left == null || right == null || left == 0 || right == 0 || Math.signum(left) != Math.signum(right)) return 0;
+        return left > 0 ? 1 : -1;
+    }
+
+    static boolean controlsWithFreeVerticalTips(Score.Endpoint start, Score.Endpoint stop) {
+        var a = start.slurPlacement();
+        var b = stop.slurPlacement();
+        return a.segments().isEmpty() && b.segments().isEmpty()
+                && a.musicXml.controlY() != null && b.musicXml.controlY() != null
+                && a.musicXml.controlY() != 0 && b.musicXml.controlY() != 0
+                && Math.signum(a.musicXml.controlY()) == Math.signum(b.musicXml.controlY())
+                && a.musicXml.y() == null && b.musicXml.y() == null
+                && a.musicXml.dy() == 0 && b.musicXml.dy() == 0
+                && !a.musicXml.waypoint() && !b.musicXml.waypoint();
+    }
+
     public record Segment(Offset start, Offset left, Offset right, Offset end, Offset shift) {}
 
     public SlurPlacement {

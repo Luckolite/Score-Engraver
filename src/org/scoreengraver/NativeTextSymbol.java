@@ -27,8 +27,9 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
         int code = singleCode(d.content());
         if (code < 0) return null;
         var geometry = inline(code, d.mark() == Mark.PLAY_TECHNIQUE, d.content().musicScale());
-        int color = d.content().runs().size() == 1 ? d.content().runs().get(0).style().argb() : d.style().argb();
-        return new NativeTextSymbol(geometry, role, color);
+        TextStyle appearance = d.content().runs().size() == 1 ? d.content().runs().get(0).style() : d.style();
+        geometry = geometry.shifted(d.content().glyphScriptShift(appearance));
+        return new NativeTextSymbol(geometry, role, appearance.argb());
     }
 
     record Inline(Symbol metrics, double scale, double verticalScale, double baselineShift, double advance) {
@@ -37,6 +38,9 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
         double width() { return metrics.width() * scale; }
         double rise() { return (metrics.height() - metrics.descent()) * verticalScale - baselineShift; }
         double drop() { return metrics.descent() * verticalScale + baselineShift; }
+        Inline shifted(double offset) {
+            return offset == 0 ? this : new Inline(metrics, scale, verticalScale, baselineShift + offset, advance);
+        }
     }
 
     static Inline inline(int code, boolean playTechnique) { return inline(code, playTechnique, 1); }
@@ -57,6 +61,38 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
                 advance * x * factor);
     }
 
+    static Inline creditInline(int code, double fontSize) {
+        if (code < 0xe000 || code > 0xf8ff) return null;
+        var metrics = SmuflGlyphs.find(code);
+        if (metrics == null) return null;
+        double scale = fontSize / 4;
+        return new Inline(metrics, scale, scale, 0, metrics.width() * scale);
+    }
+
+    /** Native page text uses a dedicated musical-text font size and origin. */
+    static Inline nativePageInline(int code, double fontSize) {
+        var metrics = SmuflGlyphs.find(code);
+        if (metrics == null) return null;
+        String name = SmuflGlyphs.name(code);
+        double unit = fontSize / 4;
+        double x = .8, y = .8;
+        double shift = switch (name) {
+            case "gClef" -> -.86;
+            case "fClef" -> -2.46;
+            case "metNoteQuarterUp" -> -.26;
+            case "accidentalSharp", "restQuarter" -> -1.66;
+            default -> -.06;
+        };
+        switch (name) {
+            case "accidentalSharp" -> { x = .787; y = .765; }
+            case "noteheadBlack" -> { x = .891; y = .896; }
+            case "metNoteQuarterUp" -> { x = .771; y = .750; }
+            case "dynamicForte" -> { x = 1.78; y = 1.97; shift = .247; }
+            default -> {}
+        }
+        return new Inline(metrics, x * unit, y * unit, shift * unit, metrics.width() * x * unit);
+    }
+
     static Inline navigationInline(int code, double factor, double fontSize) {
         if (code < 0xe047 || code > 0xe04b) return repeatLiteral(code, factor, fontSize);
         var metrics = SmuflGlyphs.find(code);
@@ -67,13 +103,13 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
             default -> .725;
         };
         double advance = switch (code) {
-            case 0xe047 -> 2.228;
-            case 0xe048 -> 3.816;
-            case 0xe049 -> 3.276;
-            default -> 1.608;
+            case 0xe047 -> 1.586;
+            case 0xe048 -> 2.783;
+            case 0xe049 -> 2.388;
+            default -> 1.163;
         };
         double shift = (code >= 0xe04a ? .718 : .332) * factor - .3625 * (fontSize - 2 * factor);
-        return new Inline(metrics, horizontal * factor, .725 * factor, shift, advance * horizontal * factor);
+        return new Inline(metrics, horizontal * factor, .725 * factor, shift, advance * factor);
     }
 
     /** Repeat-text music uses a larger music-font em than ordinary staff text. */
@@ -182,6 +218,7 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
     private static double baselineShift(String name, double scale, Mark mark) {
         if (mark == Mark.PLAY_TECHNIQUE || name == null) return 0;
         // Specialty glyphs use the musical text fallback's baseline, two glyph spaces higher.
+        if (name.equals("gClef")) return -scale;
         if (name.startsWith("fClef")) return -3 * scale;
         if (name.equals("csymAccidentalFlat")) return .09;
         if (name.equals("csymAccidentalNatural")) return .205;

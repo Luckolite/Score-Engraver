@@ -16,15 +16,20 @@ final class SystemDirections {
     private final List<List<Bar>> staves;
     private final BitSet scopedBars = new BitSet();
     private final boolean scopedSpans;
+    private final Map<Integer, List<NativeOccurrence>> nativeObjects = new HashMap<>();
+
+    private record NativeOccurrence(int source, Direction direction) {}
     private int systemTop = -1;
 
     SystemDirections(Score score) {
         staves = score.staves();
         boolean spans = false;
-        for (var staff : staves) for (int bar = 0; bar < staff.size(); bar++) {
-            var directions = staff.get(bar).directions();
+        for (int staff = 0; staff < staves.size(); staff++) for (int bar = 0; bar < staves.get(staff).size(); bar++) {
+            var directions = staves.get(staff).get(bar).directions();
             if (directions.stream().anyMatch(SystemDirections::routed)) scopedBars.set(bar);
             spans |= directions.stream().anyMatch(d -> span(d) && routed(d));
+            for (Direction direction : directions) if (nativeObject(direction))
+                nativeObjects.computeIfAbsent(bar, ignored -> new ArrayList<>()).add(new NativeOccurrence(staff, direction));
         }
         scopedSpans = spans;
     }
@@ -42,6 +47,8 @@ final class SystemDirections {
 
     static boolean routed(Direction direction) { return direction.systemRelation() != SystemRelation.NONE; }
 
+    private static boolean nativeObject(Direction direction) { return direction.systemRelation() == SystemRelation.NATIVE_SYSTEM_OBJECT; }
+
     private static boolean span(Direction direction) {
         return wedge(direction) || direction.octaveSpan() != null
                 || direction.extension() != null && direction.extension().action() != Extension.Action.SINGLE;
@@ -56,7 +63,7 @@ final class SystemDirections {
     record Route(int source, SystemRelation relation) {
         static final Route LOCAL = new Route(-1, SystemRelation.NONE);
         static Route of(Direction direction) {
-            return direction.systemSource() < 0 ? LOCAL : new Route(direction.systemSource(), direction.systemRelation());
+            return direction.systemSource() < 0 || nativeObject(direction) ? LOCAL : new Route(direction.systemSource(), direction.systemRelation());
         }
         boolean system() { return source >= 0; }
         boolean localTo(int staff) { return !system() || source == staff && relation == SystemRelation.ALSO_TOP; }
@@ -141,7 +148,20 @@ final class SystemDirections {
     }
 
     static boolean local(Direction direction) {
-        return !routed(direction) || direction.systemRelation() != SystemRelation.ONLY_TOP;
+        return direction.systemRelation() != SystemRelation.ONLY_TOP && !nativeObject(direction);
+    }
+
+    private Map<Integer, NativeOccurrence> nativeAt(int staff, int bar, StaffSections sections) {
+        var occurrences = nativeObjects.get(bar);
+        if (occurrences == null) return Map.of();
+        Map<Integer, NativeOccurrence> selected = new java.util.LinkedHashMap<>();
+        for (NativeOccurrence occurrence : occurrences) {
+            Direction direction = occurrence.direction();
+            if (sections.atOrAfterEvent(occurrence.source(), bar, direction.time()) != staff) continue;
+            selected.merge(direction.systemSource(), occurrence, (prior, next) ->
+                    prior.source() != staff && next.source() == staff ? next : prior);
+        }
+        return selected;
     }
 
     List<Direction> at(int staff, int bar, StaffSections sections) {
@@ -151,8 +171,15 @@ final class SystemDirections {
         boolean timed = sections.hasTimed();
         List<Direction> result = new ArrayList<>();
         Set<Direction> topMarks = staff == top || timed ? new HashSet<>() : Set.of();
+        Map<Integer, NativeOccurrence> selected = nativeAt(staff, bar, sections);
         for (Direction direction : own) {
-            if (routed(direction) && span(direction) && staff == systemTop)
+            if (nativeObject(direction)) {
+                NativeOccurrence occurrence = selected.get(direction.systemSource());
+                if (occurrence != null && occurrence.source() == staff && occurrence.direction() == direction) {
+                    result.add(direction);
+                    selected.remove(direction.systemSource());
+                }
+            } else if (routed(direction) && span(direction) && staff == systemTop)
                 result.add(direction.systemCopy(staff));
             else if (routed(direction) && !span(direction)
                     && staff == (timed ? sections.topAtEvent(bar, direction.time()) : top))
@@ -162,12 +189,13 @@ final class SystemDirections {
         if (staff == top || staff == systemTop || timed) for (int source = 0; source < staves.size(); source++) {
             if (source == staff) continue;
             for (Direction direction : staves.get(source).get(bar).directions()) {
-                if (!routed(direction)) continue;
+                if (!routed(direction) || nativeObject(direction)) continue;
                 if (span(direction) && staff == systemTop) result.add(direction.systemCopy(source));
                 else if (!span(direction) && staff == (timed ? sections.topAtEvent(bar, direction.time()) : top))
                     addTopMark(result, topMarks, direction.attached(-1));
             }
         }
+        for (NativeOccurrence occurrence : selected.values()) result.add(occurrence.direction());
         return result;
     }
 

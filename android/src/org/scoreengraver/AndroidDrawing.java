@@ -40,7 +40,9 @@ final class AndroidDrawing extends Drawing {
         this.music = music;
     }
 
-    private record FontRun(Typeface face, float size, int color) {}
+    private record FontRun(Typeface face, float size, int color, int baselineShift) {
+        FontRun(Typeface face, float size, int color) { this(face, size, color, 0); }
+    }
 
     private void save() { canvas.save(); colors.push(currentColor); }
     @Override void color(int argb) { save(); currentColor = argb; }
@@ -156,13 +158,17 @@ final class AndroidDrawing extends Drawing {
     private void span(SpannableString value, int start, int end, FontRun font) {
         value.setSpan(new MetricAffectingSpan() {
             @Override public void updateDrawState(TextPaint paint) { updateMeasureState(paint); paint.setColor(font.color()); }
-            @Override public void updateMeasureState(TextPaint paint) { paint.setTypeface(font.face()); paint.setTextSize(font.size()); }
+            @Override public void updateMeasureState(TextPaint paint) {
+                paint.setTypeface(font.face());
+                paint.setTextSize(font.size());
+                paint.baselineShift += font.baselineShift();
+            }
         }, start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private StaticLayout shapeNative(SpannableString value, StyledText content) {
         for (int i = 0; i < value.length(); i++) {
-            var glyph = content.inline(value.charAt(i));
+            var glyph = content.inlineAt(i);
             if (glyph == null) continue;
             if (glyph.aspect() != 1) {
                 value.setSpan(new NativeMusicSpan(glyph), i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -195,15 +201,21 @@ final class AndroidDrawing extends Drawing {
 
         @Override public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
             if (metrics != null) {
-                metrics.top = metrics.ascent = -(int) Math.ceil(EM * glyph.rise());
-                metrics.bottom = metrics.descent = (int) Math.ceil(EM * glyph.drop());
+                int shift = paint instanceof TextPaint textPaint ? textPaint.baselineShift : 0;
+                metrics.top = metrics.ascent = -(int) Math.ceil(EM * glyph.rise()) + shift;
+                metrics.bottom = metrics.descent = (int) Math.ceil(EM * glyph.drop()) + shift;
+                if (shift != 0) {
+                    metrics.top = metrics.ascent = Math.min(0, metrics.ascent);
+                    metrics.bottom = metrics.descent = Math.max(0, metrics.descent);
+                }
             }
             return Math.round(musicPaint(paint).measureText(text, start, end) * (float) glyph.aspect());
         }
 
         @Override public void draw(Canvas target, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
             int saved = target.save();
-            target.translate(x, y + (float) (EM * glyph.baselineShift()));
+            int shift = paint instanceof TextPaint textPaint ? textPaint.baselineShift : 0;
+            target.translate(x, y + (float) (EM * glyph.baselineShift()) + shift);
             target.scale((float) glyph.aspect(), 1);
             target.drawText(text, start, end, 0, 0, musicPaint(paint));
             target.restoreToCount(saved);
@@ -264,7 +276,7 @@ final class AndroidDrawing extends Drawing {
         for (var run : content.runs()) {
             var style = run.style();
             int end = at + run.text().length();
-            span(block, at, end, new FontRun(face(style), (float) (EM * style.size()), style.argb()));
+            span(block, at, end, new FontRun(face(style), (float) (EM * style.printedSize()), style.argb(), (int) Math.round(EM * style.baselineShift())));
             at = end;
         }
         var layout = content.hasNativeMusic() ? shapeNative(block, content) : shape(block);
@@ -286,7 +298,8 @@ final class AndroidDrawing extends Drawing {
     private void decorate(Score.TextStyle style, double left, double right, double baseline) {
         var marks = style.decoration();
         color(style.argb());
-        double size = style.size(), stroke = Math.max(.04, size * .055);
+        baseline += style.baselineShift();
+        double size = style.printedSize(), stroke = Math.max(.04, size * .055);
         for (int i = 0; i < marks.underline(); i++) segment(left, baseline + size * (.12 + .10 * i), right, baseline + size * (.12 + .10 * i), stroke);
         for (int i = 0; i < marks.overline(); i++) segment(left, baseline - size * (.87 + .10 * i), right, baseline - size * (.87 + .10 * i), stroke);
         for (int i = 0; i < marks.strike(); i++) segment(left, baseline - size * (.36 + .10 * i), right, baseline - size * (.36 + .10 * i), stroke);

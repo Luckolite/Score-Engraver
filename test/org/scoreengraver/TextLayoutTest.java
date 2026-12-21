@@ -29,7 +29,12 @@ final class TextLayoutTest {
         nativeLyricVerseGaps();
         nativeMixedLyricVerseFonts();
         nativeSharedLyricVoices();
+        nativeSharedLyricHyphens();
         nativeLyricConnectionColors();
+        nativeRestLyricsAndTimedAlignment();
+        nativeUnforcedMelismaSpacing();
+        nativeMultilineLyrics();
+        nativeImplicitHyphenAlignment();
         nativeLegacyMelisma();
         nativeMelismaFloor();
         nativeVerseOptics();
@@ -740,6 +745,203 @@ final class TextLayoutTest {
         }
     }
 
+    private static void nativeImplicitHyphenAlignment() throws Exception {
+        String chord = "<Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>%s</Chord>";
+        String source = """
+                <museScore version="4.70"><Score><Style><lyricsMelismaAlign>%s,baseline</lyricsMelismaAlign></Style>
+                  <Staff id="1"><Measure><voice>%s%s%s%s</voice>%s</Measure></Staff></Score></museScore>
+                """;
+        String start = chord.formatted("<Lyrics><syllabic>begin</syllabic><text>music</text></Lyrics>");
+        String end = chord.formatted("<Lyrics><syllabic>end</syllabic><text>word</text></Lyrics>");
+        String bare = chord.formatted("");
+        for (String align : List.of("left", "center", "right")) {
+            for (boolean intervening : new boolean[] {false, true}) {
+                var score = nativeScore(source.formatted(align, start, intervening ? bare : end,
+                        intervening ? end : bare, bare, ""));
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                        .filter(c -> c.role() == Credits.Role.LYRIC && c.text().equals("music")).findFirst().orElseThrow();
+                double x = caption.x() - scene.anchors().get(0).headX();
+                double expected = intervening ? switch (align) {case "left" -> 2.065; case "right" -> -2.065; default -> 0;} : 0;
+                check(Math.abs(x - expected) < .05,
+                        "native hyphens sustained across unlabeled attacks honor the melisma alignment");
+            }
+        }
+        String otherVoice = "<voice>" + bare + end + bare + bare + "</voice>";
+        var poly = nativeScore(source.formatted("left", start, bare, end, bare, otherVoice));
+        var rows = new LyricLayout(poly.staves().get(0));
+        var first = poly.staves().get(0).get(0).events().get(0);
+        check(!rows.implicitMelisma(0, first, first.style().lyrics().get(0)),
+                "the matching next verse in another voice prevents a false implicit melisma alignment");
+    }
+
+    private static void nativeMultilineLyrics() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style><lyricsLineHeight>1.5</lyricsLineHeight></Style>
+                  <Staff id="1"><Measure><voice><Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><placement>%s</placement>%s<text>first%ssecond line</text></Lyrics>
+                    %s</Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        for (String separator : List.of("\n", "<br/>")) for (boolean above : new boolean[] {false, true}) {
+            String placement = above ? "above" : "below";
+            String frame = "<frameType>1</frameType><framePadding>.3</framePadding><frameWidth>.1</frameWidth>";
+            var score = nativeScore(source.formatted(placement, frame, separator, ""));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            var geometry = caption.lyricFrame();
+            check(geometry.lines().size() == 2 && Math.abs(geometry.width() - 10.872) < .12
+                            && Math.abs(geometry.height() - 4.643) < .12,
+                    "native lyric frames measure the widest line and the complete text block");
+            String svg = Svg.render(scene, new byte[0]);
+            var root = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+            var text = root.getElementsByTagName("text");
+            double first = Double.NaN, second = Double.NaN, x = Double.NaN;
+            for (int i = 0; i < text.getLength(); i++) {
+                var node = (org.w3c.dom.Element) text.item(i);
+                if (node.getTextContent().equals("first")) { first = Double.parseDouble(node.getAttribute("y")); x = Double.parseDouble(node.getAttribute("x")); }
+                if (node.getTextContent().equals("second line")) {
+                    second = Double.parseDouble(node.getAttribute("y"));
+                    check(Math.abs(Double.parseDouble(node.getAttribute("x")) - x) < .001,
+                            "multiline lyric runs share one center");
+                }
+            }
+            check(Math.abs(second - first - 2.42) < .001,
+                    "native multiline lyric baselines use their font spacing independently of verse spacing");
+            String other = "<Lyrics><no>1</no><placement>" + placement + "</placement><text>third</text></Lyrics>";
+            var pair = nativeScore(source.formatted(placement, "", separator, other));
+            var paired = Layout.pages(pair, pair.paper()).get(0).scene();
+            var labels = Scene.leaves(paired.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            var block = labels.stream().filter(c -> Lyric.lines(c.content()).size() == 2).findFirst().orElseThrow();
+            var single = labels.stream().filter(c -> c.text().equals("third")).findFirst().orElseThrow();
+            var inkLast = NativeFrameMetrics.measure(Lyric.lines(block.content()).get(1), block.size());
+            var inkSingle = NativeFrameMetrics.measure(single.content(), single.size());
+            check(single.y() - inkSingle.rise() > block.y() + Lyric.lineStep(block.size()) + inkLast.drop() + .25,
+                    "adjacent verses remain separated even beside a multiline lyric block");
+        }
+    }
+
+    private static void nativeUnforcedMelismaSpacing() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style><lyricsMelismaForce>%d</lyricsMelismaForce></Style>
+                <Staff id="1"><Measure><voice>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><ticks_f>1/4</ticks_f><text>storms</text></Lyrics></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><text>will</text></Lyrics></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (int force : new int[] {0, 1}) {
+            var score = nativeScore(source.formatted(force));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var notes = scene.anchors();
+            double firstGap = notes.get(1).x() - notes.get(0).x();
+            double secondGap = notes.get(2).x() - notes.get(1).x();
+            double expected = force == 0 ? 3.5 : 3.802;
+            check(Math.abs(firstGap - expected) < .05 && Math.abs(secondGap - expected) < .05,
+                    "native forced melisma reservation spans the written endpoint, never the first attack alone");
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            check(labels.get(1).x() - labels.get(0).x() >= labels.get(0).halfWidth() + labels.get(1).halfWidth() + .24,
+                    "native melismas protect the next lyric from overlap");
+            var lines = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(line -> line.role() == Scene.LineRole.PLAIN && Math.abs(line.y() - line.endY()) < .001
+                            && Math.abs(line.y() - labels.get(0).y() + .05) < .02).toList();
+            check(force == 0 ? lines.isEmpty() : lines.size() == 1 && Math.abs(lines.get(0).endX() - lines.get(0).x() - 1) < .001,
+                    "a forced native melisma prints its minimum stroke when the sung note is beneath the lyric");
+        }
+        var longerSpan = nativeScore(source.formatted(1).replace("<ticks_f>1/4</ticks_f>", "<ticks_f>1/2</ticks_f>"));
+        var enough = Layout.pages(longerSpan, longerSpan.paper()).get(0).scene().anchors();
+        for (int i = 1; i < enough.size(); i++)
+            check(Math.abs(enough.get(i).x() - enough.get(i - 1).x() - 3.5) < .001,
+                    "a forced native melisma with sufficient endpoint clearance retains the rhythmic spring");
+        var longWord = nativeScore(source.formatted(0).replace("<text>storms</text>", "<text>a long syllable</text>"));
+        var notes = Layout.pages(longWord, longWord.paper()).get(0).scene().anchors();
+        for (int i = 1; i < notes.size(); i++)
+            check(Math.abs(notes.get(i).x() - notes.get(i - 1).x() - 4.844) < .12,
+                    "native lyric reserves distribute across the intervening rhythmic springs");
+    }
+
+    private static void nativeRestLyricsAndTimedAlignment() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Staff id="1"><Measure><voice>
+                  <%s><durationType>quarter</durationType>%s
+                    <Lyrics><ticks_f>%s</ticks_f><placement>below</placement><text>spoken</text></Lyrics></%s>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String tag : List.of("Chord", "Rest")) for (String span : List.of("1/8", "1/4")) {
+            var score = nativeScore(source.formatted(tag, tag.equals("Chord") ? "<Note><pitch>67</pitch></Note>" : "", span, tag));
+            var event = score.staves().get(0).get(0).events().get(0);
+            check(event.style().lyrics().size() == 1 && event.style().lyrics().get(0).extension() == Lyric.Extension.TIMED,
+                    "native rest or pitched event retains its source lyric and raw timed span");
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            double advance = caption.x() - scene.anchors().get(0).headX();
+            check(span.equals("1/8") ? Math.abs(advance) < .001 : advance > 1,
+                    "native lyrics center sub-event spans and align meaningful melismas to the written event");
+        }
+        var poly = nativeScore("""
+                <museScore version="4.70"><Score><Staff id="1"><Measure>
+                  <voice><Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><ticks_f>1/2</ticks_f><text>spoken</text></Lyrics></Chord></voice>
+                  <voice><Chord><durationType>quarter</durationType><Note><pitch>55</pitch></Note></Chord>
+                    <Chord><durationType>quarter</durationType><Note><pitch>55</pitch></Note></Chord></voice>
+                </Measure></Staff></Score></museScore>
+                """);
+        var voices = Layout.pages(poly, poly.paper()).get(0).scene();
+        var word = Scene.leaves(voices.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+        var sung = voices.anchors().stream().filter(a -> !poly.staves().get(a.staff()).get(a.bar()).events().get(a.index())
+                .style().lyrics().isEmpty()).findFirst().orElseThrow();
+        check(Math.abs(word.x() - sung.x()) < .001, "another voice's later attacks cannot prolong a native lyric's melisma");
+        String restDocument = """
+                <museScore version="4.70"><Score><Style><createMultiMeasureRests>1</createMultiMeasureRests></Style>
+                  <Staff id="1">%s</Staff></Score></museScore>
+                """;
+        String restMeasure = """
+                <Measure><voice><Rest><durationType>measure</durationType><duration>1/1</duration>
+                  <Lyrics>%s<text>spelled across silence</text></Lyrics>
+                </Rest></voice></Measure>
+                """;
+        var score = nativeScore(restDocument.formatted(restMeasure.formatted("<ticks_f>1/1</ticks_f>")));
+        var scene = Layout.pages(score, score.paper()).get(0).scene();
+        var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+        var anchor = scene.anchors().get(0);
+        check(Math.abs(caption.x() - anchor.headX()) < .001 && Math.abs(anchor.headX() - anchor.x()) > 1,
+                "a terminal measure-rest lyric centers on the rest without moving its playback onset");
+        var many = nativeScore(restDocument.formatted(restMeasure.formatted("").repeat(5)));
+        int labels = 0;
+        for (var page : Layout.pages(many, many.paper())) {
+            var row = Scene.leaves(page.scene().ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            labels += row.size();
+            for (int i = 0; i < row.size(); i++) for (int j = i + 1; j < row.size(); j++) {
+                var a = row.get(i);
+                var b = row.get(j);
+                if (Math.abs(a.y() - b.y()) < .001)
+                    check(Math.abs(a.x() - b.x()) >= a.halfWidth() + b.halfWidth() + .1,
+                            "adjacent centered measure-rest lyrics retain word clearance");
+            }
+        }
+        check(labels == 5, "native lyric-bearing measures never disappear into a multimeasure rest");
+        var xml = parse("""
+                <measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+                  <note><rest measure="yes"/><duration>16</duration><type>whole</type>
+                    <lyric><text>spoken</text></lyric></note></measure>
+                """);
+        var xmlScene = Layout.pages(xml, xml.paper()).get(0).scene();
+        var xmlLyric = Scene.leaves(xmlScene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+        check(Math.abs(xmlLyric.x() - xmlScene.anchors().get(0).headX()) < .001,
+                "MusicXML measure-rest lyrics share the printed rest center");
+    }
+
     private static void nativeLyricConnectionColors() throws Exception {
         String source = """
                 <museScore version="4.70"><Score><Style>%s</Style><Staff id="1"><Measure><voice>
@@ -780,6 +982,38 @@ final class TextLayoutTest {
         check(Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
                         .anyMatch(line -> line.argb() == expected),
                 "MusicXML lyric connections inherit the originating lyric object color");
+    }
+
+    private static void nativeSharedLyricHyphens() throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>%d</pitch></Note>%s</Chord>";
+        String source = """
+                <museScore version="4.70"><Score><Staff id="1"><Measure>
+                  <voice>%s%s%s%s</voice><voice>%s%s%s%s</voice>
+                </Measure></Staff></Score></museScore>
+                """;
+        String first = note.formatted(67, "<Lyrics><syllabic>begin</syllabic><text>I</text></Lyrics>");
+        String bare = note.formatted(67, ""), low = note.formatted(55, "");
+        String own = note.formatted(67, "<Lyrics><syllabic>end</syllabic><text>own</text></Lyrics>");
+        String other = note.formatted(55, "<Lyrics><syllabic>end</syllabic><text>word</text></Lyrics>");
+        for (boolean sameVoiceFirst : new boolean[] {false, true}) {
+            var score = nativeScore(source.formatted(first, bare, sameVoiceFirst ? own : bare, bare, low, low, low, other));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            double y = labels.get(0).y();
+            check(labels.stream().allMatch(c -> Math.abs(c.y() - y) < .001),
+                    "untimed native hyphenated lyrics in alternating voices share a readable verse row");
+            var rows = new LyricLayout(score.staves().get(0));
+            var sung = score.staves().get(0).get(0).events().stream().filter(e -> !e.style().lyrics().isEmpty()).findFirst().orElseThrow();
+            var raw = sung.style().lyrics().get(0);
+            check(raw.hyphen() && rows.rendered(0, sung, raw).hyphen() == sameVoiceFirst,
+                    "native lyric cross-voice transitions suppress only their own printed connector");
+            long dashes = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(line -> line.role() == Scene.LineRole.PLAIN && Math.abs(line.y() - line.endY()) < .001
+                                    && Math.abs(line.y() - y + .47) < .02 && Math.abs(line.thickness() - .1) < .02).count();
+            check(sameVoiceFirst ? dashes > 0 : dashes == 0,
+                    "same-voice native hyphens survive and false cross-voice dashes disappear");
+        }
     }
 
     private static void nativeSharedLyricVoices() throws Exception {

@@ -64,11 +64,14 @@ and was checked in SVG and PDF. The MuseScore 4.7.5 command-line import timed ou
 no native reference comparison for this file.
 
 [`Navigation`](../src/org/scoreengraver/Navigation.java) draws segno and coda signs from
-MusicXML directions and barlines, MuseScore markers and embedded staff symbols. It aligns return
-instructions such as D.S. al Coda and D.C. al Fine to the end of the bar. Modern native markers
-and jumps use their authored measure placement, named text style and literal music signs. Mixed
-text and symbols share a baseline and reserve space together. MusicXML sound attributes alone add no printed
-instructions. Playback anchors stay in written order.
+MusicXML directions and barlines, MuseScore markers and embedded staff symbols. MusicXML direction
+signs and return instructions keep their written beat, color and positioning. Barline signs use
+full-size repeat glyphs. Native markers and jumps preserve named text styles, local offsets,
+frames and literal music signs. Marker types retain their opening or closing
+barline placement. Files written before native format 4.60 infer the type from the saved label;
+modern untyped markers attach to the closing barline. Mixed text and
+symbols follow their authored formatting and reserve space together. MusicXML sound attributes
+alone add no printed instructions. Playback anchors stay in written order.
 
 ## Instruments and durations
 
@@ -165,19 +168,25 @@ octave until the next key change.
 [`LyricLayout`](../src/org/scoreengraver/LyricLayout.java) carries syllables, word hyphens and
 sustained syllables across systems. A verse can override the note’s print-lyric setting,
 including on an invisible note. Underlay tracks staff, verse and side. Alternating native voices
-can share an unconnected verse row when their syllables occur at different onsets. Coincident or
-linked voice streams retain independent rows. Missing native verse ordinals reserve their row
-space. Chord diagrams have their own rows.
+can share a verse row when untimed syllables occur at different onsets. A hyphen connects its
+own voice, and a syllable from another voice on the shared row can terminate that connection.
+Coincident and independently timed voice streams retain separate rows. Missing native verse
+ordinals reserve their row space. Lyrics on centered measure rests follow the printed rest.
+Chord diagrams have their own rows.
 
 **Syllable spacing.** During line breaking and justification, only labels in the same row need
 to clear one another. The [two-verse example](../examples/verses.musicxml) shows how the rows
 share note positions. A centered syllable can extend below the staff header or into unused space
 before a barline. A hyphen carried across a break can share that margin with its syllable.
+Native syllables with internal line breaks form a centered block with a single enclosing frame.
 
 **Extenders.** Sustained syllables and chord diagrams retain their clearance. Native integer
 and fractional melisma durations end on the last applicable sung attack, with connection colors
-inherited from the originating syllable. TextMetrics estimates Latin lyric advances by letter
-width, positions hyphens and reserves vertical clearance for the staff below.
+inherited from the originating syllable. A native hyphenated syllable can use melisma alignment
+when an intervening sung attack has no syllable. Native unforced extenders reserve space at the
+lyric endpoints and preserve intermediate attacks. Forced extenders retain their minimum line
+length. TextMetrics estimates Latin lyric advances by letter width, positions hyphens and
+reserves vertical clearance for the staff below.
 
 [`StyledText`](../src/org/scoreengraver/StyledText.java) keeps changes of weight, italics and
 numeric point size within a syllable. MusicXML text and elision elements and MuseScore inline
@@ -650,8 +659,12 @@ keep bold, italic and point-size changes within a line. Heading converts points 
 for the selected paper, wraps at whitespace and scales an oversized word as a unit. Titles
 default to regular weight. MusicXML `default-x` and `default-y` include corresponding relative
 offsets. The page margins constrain horizontal placement. Upper-half anchors reserve room above
-the music, and overlapping lines move down to clear earlier text. Font families still depend on
-the output device. Rights text follows the final system.
+the music, and overlapping lines move down to clear earlier text. MusicXML credit symbols and
+native title or running-field music glyphs retain their individual point sizes, colors and
+placement alongside ordinary text. Running fields also preserve bold, italic and size changes.
+Native superscript and subscript text retain their scaled baseline, including independent
+music-glyph sizing. Styled MusicXML credit text follows its written script styling.
+Font families still depend on the output device. Rights text follows the final system.
 
 [MuseScore frames](../examples/sections.mscx) on the first staff use `VBox` and `TBox` positions
 in the measure sequence. A frame between measures starts a system and stays with its opening
@@ -698,7 +711,9 @@ Native measure labels preserve local alternate styles, framed numbers and alignm
 barline or the measure content. Automatic label placement clears group hooks, opening signs and
 nearby notation, including labels below the staff. Running page headers and footers can frame
 individual fields; multiline borders reserve vertical clearance for the music. Authored running
-text offsets follow the field's physical or score-dependent font scope.
+text offsets follow the field's physical or score-dependent font scope. Native linked system
+objects follow their designated printed staff, and duplicate links arriving on the same staff
+share one printed mark.
 
 ## Horizontal spacing and visibility
 
@@ -707,6 +722,9 @@ MuseScore measure stretch. MuseScore reads `measureSpacing` from embedded and pa
 Doubling a duration multiplies its nominal gap by this ratio, from uniform spacing (1) to
 proportional spacing (2). The default is 1.5. Whole-measure rests and isolated sustained
 notes use their natural duration springs while preserving the written minimum measure width.
+A centered measure rest contributes its full footprint to the final-system fill decision and
+retains the duration spring when a written minimum limits compression. A conventional final
+rule fits within the rest measure of a ragged system.
 [`SustainedAttackSpacing`](../src/org/scoreengraver/SustainedAttackSpacing.java) accounts for
 ordinary noteheads, augmentation dots, and standard native accidental and bar clearances.
 Native `spacingDensity` contracts or expands the natural rhythmic springs, including authored
@@ -735,7 +753,10 @@ and first-system settings. Staff labels and brackets follow the visible staves. 
 keeps its event coordinates on a visible staff for playback. Open slurs, hairpins, octave lines
 and lyric continuations keep their staff visible.
 [`TimedStaffDisplay`](../src/org/scoreengraver/TimedStaffDisplay.java) preserves MusicXML
-staff-details visibility and spacing changes at their written rhythmic positions. A partially
+staff-details visibility and spacing changes at their written rhythmic positions. MusicXML
+exports from MuseScore that contain only empty-system display hints recover automatic
+empty-staff placement, so later music returns even when a matching show hint is absent. Explicit
+cutaway spacing and intentional display choices retain their authored scope. A partially
 printed staff retains the allocated row, its full musical timing and playback anchors, with
 separate staff-rule runs and visible attack groups. Local slurs, hairpins, octave and other
 line fragments retain their shapes with ink clipped across the hidden intervals. See [Between the Lines](../examples/timed-cutaway.musicxml).
@@ -799,7 +820,9 @@ space. Initial time signatures contribute their own right margin.
 **Meter changes and repeats.** Later meter changes and opening repeats retain their clearance.
 The adjustment redistributes space after line breaks are chosen. On expanded lines, short
 tuplets and thirty-second notes follow the rhythmic ratio once the gap clears the noteheads. The
-minimum clearance stays fixed as the line stretches.
+minimum clearance stays fixed as the line stretches. A fully justified, unobstructed line at
+high density can recover the original springs of ordinary short subdivisions when their heads
+still clear the minimum collision distances.
 
 **Accidental and dot spacing.** Accidentals and dots share part of the rhythmic gap. On an even
 run with room for an accidental, the sign fits inside the beat. Narrow gaps expand to protect
@@ -821,6 +844,8 @@ line in the new meter.
 immediately by another warning at the end of the line. SystemLayout reads MusicXML system
 margins, top and inter-system distances, and gaps between staves. A print override applies to
 the system beginning at that measure. The next system uses the score defaults again.
+A saved continuation page with an authored top and every inter-system distance retains those
+gaps in source mode, with clearance for colliding ink and compression on crowded pages.
 
 **Margins and page turns.** Margins leave room for instrument names. Page layout treats vertical
 distances as preferences, expanding for ink clearance and tightening on crowded pages. With
@@ -1002,7 +1027,9 @@ left control point and a one-space translation each produced the same
 relative coordinate changes in both engines. [MusicXML authored slurs](../examples/xml-slur-coordinates.musicxml)
 sample absolute and relative tip positions, separate incoming and outgoing
 Bézier controls, orientation, and an intermediate point inside a system.
-The same coordinate model applies to ties. Controls use tenths relative
+Matching vertical handles also establish the attachment side when orientation is omitted.
+A slur with written handles and free vertical tips can move its attachments outward to clear
+a neighboring tie while keeping the handle offsets. The same coordinate model applies to ties. Controls use tenths relative
 to their respective tips, with positive MusicXML y directed upward.
 An explicit intermediate point joins adjacent curves and inherits the
 preceding line style when unspecified. Plain continuation tags retain the

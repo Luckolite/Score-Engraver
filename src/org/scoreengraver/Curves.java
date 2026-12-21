@@ -17,7 +17,8 @@ final class Curves {
     private record Span(Point from, Point to, Endpoint mark, Endpoint stop, int direction) {}
     private record Pair(Point from, Point to) {}
     private record Continuation(Span span, int direction, double height, int fragment) {}
-    private record DeferredSlur(Continuation item, Anchor from, Anchor to, int inkIndex, int obstacleIndex) {}
+    private record DeferredSlur(Continuation item, Anchor from, Anchor to, int inkIndex, int obstacleIndex,
+                                boolean automatic, double scale) {}
     record SystemLine(double left, double right, double top, double height, double spacing,
                       List<Anchor> notes, List<Ink> obstacles, double tieLeft) {
         SystemLine(double left, double right, double top, double height, double spacing,
@@ -115,6 +116,10 @@ final class Curves {
                         int direction = start.direction;
                         if ((end.kind() == CurveKind.TIE || end.kind() == CurveKind.SLUR)
                                 && start.mark.direction() == 0 && end.direction() != 0) direction = end.direction();
+                        if (end.kind() == CurveKind.SLUR) {
+                            int side = SlurPlacement.controlDirection(start.mark, end);
+                            if (side != 0) direction = side;
+                        }
                         var span = new Span(start.point, point, start.mark, end, direction);
                         if (end.kind() == CurveKind.BEND) {
                             var source = bars.get(start.point.bar).events().get(start.point.event);
@@ -255,10 +260,13 @@ final class Curves {
                                     : tip(to, span.stop.slurPlacement(), line, first, end));
                 var weights = curve.kind() == CurveKind.SLUR ? layout.slurs() : layout.ties();
                 curve = weights.apply(curve, curveScale).withColor(span.mark.appearance().argb());
-                if (span.mark.kind() == CurveKind.SLUR && automaticPlacement(span, from, to, opening)
-                        && !bars.get(from.bar()).events().get(from.index()).grace()) {
-                    if (deferred == null) deferred = new ArrayList<>();
-                    deferred.add(new DeferredSlur(item, from, to, ink.size(), line.obstacles.size()));
+                if (span.mark.kind() == CurveKind.SLUR && !bars.get(span.from.bar()).events().get(span.from.event()).grace()) {
+                    boolean automatic = automaticPlacement(span, from, to, opening);
+                    boolean unplaced = span.mark.slurPlacement().equals(SlurPlacement.NONE) && span.stop.slurPlacement().equals(SlurPlacement.NONE);
+                    if (automatic || unplaced || SlurPlacement.controlsWithFreeVerticalTips(span.mark, span.stop)) {
+                        if (deferred == null) deferred = new ArrayList<>();
+                        deferred.add(new DeferredSlur(item, from, to, ink.size(), line.obstacles.size(), automatic, curveScale));
+                    }
                 }
                 ink.add(curve);
                 line.obstacles.add(curve);
@@ -272,6 +280,7 @@ final class Curves {
         if (deferred != null) {
             clearLateTies(ink, line, deferred);
             if (recorder != null) for (var pending : deferred) {
+                if (!pending.automatic) continue;
                 Curve curve = (Curve) ink.get(pending.inkIndex);
                 recorder.add(line, pending.from, pending.to, pending.item.direction, curve);
             }
@@ -296,20 +305,24 @@ final class Curves {
         // tie gets another fit against all of the settled tie fragments.
         for (var pending : deferred) {
             Curve original = (Curve) ink.get(pending.inkIndex);
-            if (!CurveGeometry.overlaps(ties, original)) continue;
+            double clearance = .075 * pending.scale();
+            if (!CurveGeometry.overlaps(ties, original, clearance)) continue;
             if (line.obstacles.get(pending.obstacleIndex) != original) continue;
             line.obstacles.remove(pending.obstacleIndex);
             var span = pending.item.span;
-            Curve candidate = SlurFit.fit(line, pending.from, pending.to, pending.item.direction,
-                    span.direction == 0, false, true);
-            if (candidate != null) {
-                candidate = layout.slurs().apply(candidate.withStroke(span.mark.stroke()), pending.from.staffScale())
+            Curve candidate = null;
+            if (pending.automatic && CurveGeometry.overlaps(ties, original)) {
+                candidate = SlurFit.fit(line, pending.from, pending.to, pending.item.direction,
+                        span.direction == 0, false, true);
+                if (candidate != null) candidate = layout.slurs().apply(candidate.withStroke(span.mark.stroke()), pending.from.staffScale())
                         .withColor(span.mark.appearance().argb());
-                if (!CurveGeometry.overlaps(line.obstacles, candidate)) {
-                    ink.set(pending.inkIndex, candidate);
-                    line.obstacles.add(pending.obstacleIndex, candidate);
-                    continue;
-                }
+            }
+            if (candidate == null || CurveGeometry.overlaps(line.obstacles, candidate, clearance))
+                candidate = SlurTieClearance.fit(original, line.obstacles, pending.scale());
+            if (candidate != null && !CurveGeometry.overlaps(line.obstacles, candidate, clearance)) {
+                ink.set(pending.inkIndex, candidate);
+                line.obstacles.add(pending.obstacleIndex, candidate);
+                continue;
             }
             line.obstacles.add(pending.obstacleIndex, original);
         }

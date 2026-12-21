@@ -25,6 +25,7 @@ final class PageLayoutTest {
         modernFrameOverflow();
         nativeSystemClearance();
         xmlSystemClearance();
+        savedXmlContinuationPage();
         lyricOuterSpacing();
         ensembleOverflow();
         nativeWeightedEnsemble();
@@ -237,6 +238,24 @@ final class PageLayoutTest {
         var rules = Scene.leaves(scene.ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
                 .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
         check(rules.get(5) - rules.get(4) < 7, "authored small MusicXML system distance is respected");
+    }
+
+    private static void savedXmlContinuationPage() throws Exception {
+        String note = "<note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        var score = parse("<measure>" + note + "</measure><measure>"
+                + "<print new-page='yes'><system-layout><top-system-distance>70</top-system-distance></system-layout></print>" + note
+                + "</measure><measure><print new-system='yes'><system-layout><system-distance>210</system-distance>"
+                + "</system-layout></print>" + note + "</measure>");
+        var pages = Layout.pages(score, score.paper());
+        check(pages.size() == 2, "saved continuation page stays on its authored turn");
+        var rules = Scene.leaves(pages.get(1).scene().ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        check(rules.size() == 10 && Math.abs(rules.get(5) - rules.get(4) - 21) < .01,
+                "fully measured continuation page keeps its written system gap without extra vertical spread");
+        var justified = Layout.pages(score, score.paper(), Pagination.Fill.JUSTIFY);
+        var spread = Scene.leaves(justified.get(1).scene().ink()).filter(op -> op instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        check(spread.get(5) - spread.get(4) > 21, "explicit justify can redistribute a saved page");
     }
 
     private static void generatedPageOverflow() {

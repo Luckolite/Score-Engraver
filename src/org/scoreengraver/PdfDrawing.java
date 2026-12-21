@@ -237,7 +237,7 @@ final class PdfDrawing extends Drawing {
         var style = run.style();
         var families = style.families();
         int flags = (style.bold() ? Font.BOLD : 0) | (style.italic() ? Font.ITALIC : 0);
-        float size = (float) (EM * style.size());
+        float size = (float) (EM * style.printedSize());
         String text = run.text();
         int index = 0;
         String name = null;
@@ -272,13 +272,13 @@ final class PdfDrawing extends Drawing {
             var style = run.style();
             int end = start + run.text().length();
             if (style.families().isEmpty()) {
-                Font face = font(new Type(style.size(), style.bold(), style.italic()));
-                value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.size())), start, end);
+                Font face = font(new Type(style.printedSize(), style.bold(), style.italic()));
+                value.addAttribute(TextAttribute.FONT, face.deriveFont((float) (EM * style.printedSize())), start, end);
             } else assignFamilies(value, start, run);
             start = end;
         }
         TextLayout layout = content.hasNativeMusic() ? nativeLayout(content, value, music, CONTEXT, EM)
-                : layoutRuns(content.value(), value);
+                : layoutRuns(content.value(), value, content);
         int uniform = content.runs().get(0).style().argb();
         if (content.runs().stream().allMatch(run -> run.style().argb() == uniform)) {
             if (uniform != NoteColors.BLACK) color(uniform);
@@ -298,7 +298,7 @@ final class PdfDrawing extends Drawing {
                                    FontRenderContext context, double em) {
         String text = content.value();
         for (int i = 0; i < text.length(); i++) {
-            var glyph = content.inline(text.charAt(i));
+            var glyph = content.inlineAt(i);
             if (glyph == null) continue;
             if (!music.canDisplay(text.charAt(i)))
                 throw new IllegalArgumentException("Missing native text glyph U+" + Integer.toHexString(text.charAt(i)));
@@ -307,21 +307,42 @@ final class PdfDrawing extends Drawing {
             value.addAttribute(TextAttribute.FONT, font, i, i + 1);
             if (glyph.baselineShift() != 0)
                 value.addAttribute(TextAttribute.CHAR_REPLACEMENT,
-                        new ShiftedMusic(font, context, text.charAt(i), em * glyph.baselineShift()), i, i + 1);
+                        new ShiftedInk(font.createGlyphVector(context, new char[]{text.charAt(i)}), em * glyph.baselineShift()), i, i + 1);
+        }
+        return scriptLayout(content, value, context, em);
+    }
+
+    static TextLayout scriptLayout(StyledText content, AttributedString value, FontRenderContext context, double em) {
+        int start = 0;
+        for (var run : content.runs()) {
+            int end = start + run.text().length();
+            double shift = run.style().baselineShift();
+            if (shift != 0) {
+                var part = new AttributedString(value.getIterator(), start, end);
+                var layout = new TextLayout(part.getIterator(), context);
+                value.addAttribute(TextAttribute.CHAR_REPLACEMENT,
+                        new ShiftedInk(layout.getOutline(null), layout.getAdvance(), shift * em), start, start + 1);
+                if (end > start + 1)
+                    value.addAttribute(TextAttribute.CHAR_REPLACEMENT, new ShiftedInk(new java.awt.geom.Path2D.Double(), 0, 0), start + 1, end);
+            }
+            start = end;
         }
         return new TextLayout(value.getIterator(), context);
     }
 
-    /** A shifted music glyph keeps its original advance and exact optical text baseline. */
-    private static final class ShiftedMusic extends java.awt.font.GraphicAttribute {
+    /** Preserve a positioned glyph or shaped run, including its horizontal advance. */
+    private static final class ShiftedInk extends java.awt.font.GraphicAttribute {
         private final java.awt.Shape outline;
         private final float advance;
 
-        ShiftedMusic(Font font, FontRenderContext context, char code, double shift) {
+        ShiftedInk(java.awt.font.GlyphVector vector, double shift) {
+            this(vector.getOutline(), vector.getGlyphMetrics(0).getAdvance(), shift);
+        }
+
+        ShiftedInk(Shape shape, float advance, double shift) {
             super(ROMAN_BASELINE);
-            var vector = font.createGlyphVector(context, new char[]{code});
-            outline = AffineTransform.getTranslateInstance(0, shift).createTransformedShape(vector.getOutline());
-            advance = vector.getGlyphMetrics(0).getAdvance();
+            outline = AffineTransform.getTranslateInstance(0, shift).createTransformedShape(shape);
+            this.advance = advance;
         }
 
         @Override public float getAscent() { return (float) Math.max(0, -outline.getBounds2D().getMinY()); }
@@ -337,6 +358,10 @@ final class PdfDrawing extends Drawing {
     }
 
     private TextLayout layoutRuns(String text, AttributedString value) {
+        return layoutRuns(text, value, null);
+    }
+
+    private TextLayout layoutRuns(String text, AttributedString value, StyledText styled) {
         var runs = Metronome.MUSIC.matcher(text);
         while (runs.find()) {
             for (int i = runs.start(); i < runs.end(); i++)
@@ -344,7 +369,7 @@ final class PdfDrawing extends Drawing {
                     throw new IllegalArgumentException("Missing metronome glyph U+" + Integer.toHexString(text.charAt(i)));
             value.addAttribute(TextAttribute.FONT, music.deriveFont((float) (EM * Metronome.SIZE)), runs.start(), runs.end());
         }
-        return new TextLayout(value.getIterator(), CONTEXT);
+        return styled == null ? new TextLayout(value.getIterator(), CONTEXT) : scriptLayout(styled, value, CONTEXT, EM);
     }
 
     private void drawColoredText(StyledText content, TextLayout layout, double x, double y, Align align) {
@@ -389,10 +414,11 @@ final class PdfDrawing extends Drawing {
                         min = Math.min(min, point[0]);
                         max = Math.max(max, point[0]);
                     } else if (kind == PathIterator.SEG_CLOSE && max > min) {
-                        double a = left + min / EM, b = left + max / EM, size = run.style().size();
-                        rules(a, b, y + .13 * size, size, rules.underline(), 1);
-                        rules(a, b, y - .83 * size, size, rules.overline(), -1);
-                        rules(a, b, y - .31 * size, size, rules.strike(), 1);
+                        double a = left + min / EM, b = left + max / EM, size = run.style().printedSize();
+                        double baseline = y + run.style().baselineShift();
+                        rules(a, b, baseline + .13 * size, size, rules.underline(), 1);
+                        rules(a, b, baseline - .83 * size, size, rules.overline(), -1);
+                        rules(a, b, baseline - .31 * size, size, rules.strike(), 1);
                     }
                     path.next();
                 }

@@ -10,6 +10,9 @@ import static org.scoreengraver.Xml.*;
 final class Navigation {
     private Navigation() {}
 
+    // Pure music split by formatting tags uses the music-text line baseline.
+    private static final double FORMATTED_MUSIC_LINE_SIZE = 2.367;
+
     // Some conversions keep only staff text at the closing beat.
     private static final java.util.regex.Pattern INSTRUCTION = java.util.regex.Pattern.compile(
             "(?i)(?:Fine|To\\s+Coda|D\\.?\\s*[CS]\\.?(?:\\s+al\\s+(?:Fine|Coda))?)\\.?");
@@ -43,23 +46,64 @@ final class Navigation {
         return false;
     }
 
-    static Direction musicXml(Element item, Time time, boolean below, boolean closing) {
+    private static String xmlSymbol(Element item) {
         String name = item.getAttribute("smufl");
         String value = symbol(name.startsWith(item.getTagName()) ? name : "");
-        if (value.isEmpty()) value = symbol(item.getTagName());
-        return new Direction(time, closing ? Mark.JUMP : Mark.SIGN, value, below);
+        return value.isEmpty() ? symbol(item.getTagName()) : value;
     }
 
-    static boolean nativeMark(Mark mark) { return mark == Mark.REPEAT_MARKER || mark == Mark.REPEAT_JUMP; }
+    /** A barline sign belongs to the boundary; its full-size repeat glyph is independent of text size. */
+    static Direction musicXml(Element item, Time time, boolean below, boolean closing) {
+        String value = xmlSymbol(item);
+        TextStyle style = new TextStyle(false, false, 2).withColor(NoteColors.color(item, NoteColors.BLACK));
+        var words = new StyledText(value, List.of(new StyledText.Run(value, style))).nativeNavigationMusic();
+        var source = LabelPlacement.musicXml(item);
+        double x = source.x() + (source.measureX() == null ? 0 : source.measureX());
+        var position = new LabelPlacement(null, source.staffY(), x, source.y(), Align.CENTER,
+                source.vertical(), false, true, .5);
+        return new Direction(time, closing ? Mark.REPEAT_MARKER : Mark.REPEAT_OPEN_MARKER, words,
+                below, style, -1, null).positioned(position);
+    }
 
-    static boolean closing(Mark mark) { return nativeMark(mark) || mark == Mark.JUMP; }
+    /** A direction-type sign is staff text attached to the written beat, not a barline marker. */
+    static Direction musicXmlDirection(Element item, Time time, boolean below) {
+        String value = xmlSymbol(item);
+        TextStyle style = new TextStyle(false, false, 2).withColor(NoteColors.color(item, NoteColors.BLACK));
+        var words = new StyledText(value, List.of(new StyledText.Run(value, style))).nativeMusic(false);
+        return new Direction(time, Mark.WORDS, words, below, style, -1, null)
+                .positioned(musicXmlTextPosition(item, below, .5));
+    }
+
+    static LabelPlacement musicXmlWordsPosition(Element item, boolean below) {
+        return musicXmlTextPosition(item, below, .555);
+    }
+
+    private static LabelPlacement musicXmlTextPosition(Element item, boolean below, double clearance) {
+        var source = LabelPlacement.musicXml(item);
+        boolean defaultBelow = below && source.staffY() == null;
+        return new LabelPlacement(source.measureX(), defaultBelow ? Double.valueOf(2.5) : source.staffY(),
+                source.x() + (source.measureX() == null ? .10 : 0), source.y(), source.align(),
+                defaultBelow ? LabelPlacement.Vertical.TOP : source.vertical(), defaultBelow, true, clearance);
+    }
+
+    static boolean nativeMark(Mark mark) { return mark == Mark.REPEAT_MARKER || mark == Mark.REPEAT_OPEN_MARKER || mark == Mark.REPEAT_JUMP; }
+
+    static boolean closing(Mark mark) { return mark == Mark.REPEAT_MARKER || mark == Mark.REPEAT_JUMP || mark == Mark.JUMP; }
+
+    static boolean opening(Mark mark) { return mark == Mark.SIGN || mark == Mark.REPEAT_OPEN_MARKER; }
+
+    private static double format(Element root) {
+        try { return Double.parseDouble(root.getAttribute("version")); }
+        catch (NumberFormatException ignored) { return 0; }
+    }
 
     static void nativeItem(Element item, boolean below, List<Direction> result, Element defaults) {
         var root = item.getOwnerDocument().getDocumentElement();
-        boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
-        if (modern) {
+        double format = format(root);
+        boolean typed = format >= 3 && (!text(root, "programVersion").isEmpty() || format >= 4.60);
+        if (typed) {
             if (item.getParentNode() instanceof Element parent && parent.getTagName().equals("voice")) return;
-            nativeRepeat(item, below, result, defaults);
+            nativeRepeat(item, below, result, defaults, format < 4.60);
             return;
         }
         boolean jump = item.getTagName().equals("Jump");
@@ -81,11 +125,14 @@ final class Navigation {
         result.add(new Direction(Time.ZERO, mark, words, below, style, -1, null));
     }
 
-    private static void nativeRepeat(Element item, boolean below, List<Direction> result, Element defaults) {
+    private static void nativeRepeat(Element item, boolean below, List<Direction> result, Element defaults, boolean oldAnchor) {
         boolean jump = item.getTagName().equals("Jump");
-        Mark mark = jump ? Mark.REPEAT_JUMP : Mark.REPEAT_MARKER;
-        var named = NativeAnnotationStyle.named(item);
-        String prefix = named == null ? jump ? "repeatRight" : "repeatLeft" : named.prefix();
+        String type = oldAnchor ? text(item, "label") : text(item, "markerType");
+        boolean typed = oldAnchor || !type.isBlank();
+        boolean right = type.equals("coda") || type.equals("fine");
+        Mark mark = jump ? Mark.REPEAT_JUMP : typed && !right ? Mark.REPEAT_OPEN_MARKER : Mark.REPEAT_MARKER;
+        var named = oldAnchor || typed && !afterMarkerType(item, "style") ? null : NativeAnnotationStyle.named(item);
+        String prefix = named == null ? jump || typed && right ? "repeatRight" : "repeatLeft" : named.prefix();
         TextStyle style = named == null ? new TextStyle(false, false, 2) : named.appearance();
         if (defaults != null) {
             style = NativeText.font(defaults, prefix + "Font", style, false)
@@ -95,22 +142,82 @@ final class Navigation {
         style = Enclosure.nativeItem(item, style);
         var words = NativeText.readAnnotation(item, style, true);
         if (words.value().isBlank()) {
-            String label = text(item, "label");
-            String fallback = jump ? jumpText(item) : switch (label) {
-                case "fine" -> "Fine";
-                case "tocoda" -> "To Coda";
-                case "codab" -> symbol("coda");
-                default -> symbol(label);
-            };
+            if (jump || !typed || !oldAnchor && afterMarkerType(item, "text")) return;
+            String fallback = defaultMarker(type);
             if (fallback.isEmpty()) return;
             words = new StyledText(fallback);
         }
         if (words.runs().isEmpty()) words = words.withRuns(List.of(new StyledText.Run(words.value(), style)));
         var dependent = StyledText.NativeScale.Scope.SCORE;
         var inherited = named == null ? NativeTextSizing.scope(defaults, prefix, dependent) : named.scope(defaults, dependent);
-        words = words.nativeScope(NativeTextSizing.localScope(item, inherited, dependent)).nativeNavigationMusic();
+        words = normalizeText(words, style).nativeScope(NativeTextSizing.localScope(item, inherited, dependent)).nativeNavigationMusic();
+        if (named != null && !prefix.equals("repeatLeft") && !prefix.equals("repeatRight"))
+            words = NativeText.musicSize(words, defaults, prefix, named.musicPoints(), 18);
         var position = LabelPlacement.nativeRepeat(item, defaults, prefix, below);
         result.add(new Direction(Time.ZERO, mark, words, below, style, -1, null).positioned(position));
+    }
+
+    private static boolean afterMarkerType(Element item, String property) {
+        boolean typeSeen = false;
+        for (Element child : children(item, null)) {
+            if (child.getTagName().equals("markerType")) typeSeen = true;
+            else if (typeSeen && child.getTagName().equals(property)) return true;
+        }
+        return false;
+    }
+
+    private static String defaultMarker(String type) {
+        return switch (type) {
+            case "segno" -> symbol("segno");
+            case "varsegno" -> symbol("segnoSerpent1");
+            case "coda" -> "To Coda";
+            case "varcoda" -> symbol("codaSquare");
+            case "codab" -> symbol("coda");
+            case "codetta" -> symbol("coda") + symbol("coda");
+            case "fine" -> "Fine";
+            default -> "";
+        };
+    }
+
+    private static boolean music(char c) { return NativeTextSymbol.inline(c, false) != null; }
+
+    /** Repeat text typeset music glyphs at a common baseline regardless of inline text font tags. */
+    private static StyledText normalizeText(StyledText source, TextStyle base) {
+        String value = source.value();
+        if (!value.chars().anyMatch(c -> music((char) c))) return source;
+        boolean text = value.chars().anyMatch(c -> !Character.isWhitespace(c) && !music((char) c));
+        double size = text ? source.runs().stream().filter(run -> run.text().chars()
+                        .anyMatch(c -> !Character.isWhitespace(c) && !music((char) c)))
+                .findFirst().map(run -> run.style().size()).orElse(base.size())
+                : source.runs().size() > 1 ? FORMATTED_MUSIC_LINE_SIZE : base.size();
+        boolean[] omit = new boolean[value.length()];
+        for (int i = 1; i + 1 < value.length(); i++) {
+            if (!music(value.charAt(i - 1)) || value.charAt(i) != ' ') continue;
+            int end = i;
+            while (end < value.length() && value.charAt(end) == ' ') end++;
+            if (end < value.length() && music(value.charAt(end))) java.util.Arrays.fill(omit, i, end, true);
+        }
+        var runs = new java.util.ArrayList<StyledText.Run>();
+        var result = new StringBuilder();
+        int offset = 0;
+        for (var run : source.runs()) {
+            var part = new StringBuilder();
+            for (int i = 0; i < run.text().length(); i++) {
+                if (!omit[offset + i]) part.append(run.text().charAt(i));
+            }
+            offset += run.text().length();
+            for (int i = 0; i < part.length();) {
+                boolean glyphs = music(part.charAt(i));
+                int end = i + 1;
+                while (end < part.length() && glyphs == music(part.charAt(end))) end++;
+                String fragment = part.substring(i, end);
+                if (!glyphs && !fragment.isBlank()) size = run.style().size();
+                runs.add(new StyledText.Run(fragment, glyphs ? run.style().withSize(size) : run.style()));
+                result.append(fragment);
+                i = end;
+            }
+        }
+        return new StyledText(result.toString(), runs);
     }
 
     private static String jumpText(Element item) {
@@ -144,17 +251,20 @@ final class Navigation {
     }
 
     static int pathCount(StyledText text) {
+        if (text.runs().isEmpty()) return text.value().isBlank() ? 0 : 1;
         int count = 0;
-        boolean words = false;
-        for (int i = 0; i < text.value().length(); i++) {
-            char c = text.value().charAt(i);
-            if (text.inline(c) != null) {
-                if (words) count++;
-                words = false;
-                count++;
-            } else if (!Character.isWhitespace(c)) words = true;
+        for (var run : text.runs()) {
+            boolean music = false, visible = false;
+            for (int i = 0; i < run.text().length(); i++) {
+                char c = run.text().charAt(i);
+                if (Character.isWhitespace(c)) continue;
+                boolean glyph = text.inline(c) != null;
+                if (!visible || glyph != music) count++;
+                visible = true;
+                music = glyph;
+            }
         }
-        return count + (words ? 1 : 0);
+        return count;
     }
 
     private static Block layout(Direction d) {
@@ -218,10 +328,12 @@ final class Navigation {
         double x = placement.left(at, at, Double.NaN, width,
                 d.mark() == Mark.REPEAT_JUMP ? Align.RIGHT : Align.LEFT);
         if (content.hasNativeMusic()) {
-            for (int i = 0; i < d.value().length(); i++) {
+            boolean pureSign = content.runs().size() == 1 && d.value().chars().allMatch(c -> sign((char) c));
+            if (pureSign) x = at + placement.x() - width / 2;
+            else for (int i = 0; i < d.value().length(); i++) {
                 char code = d.value().charAt(i);
                 if (!sign(code)) continue;
-                var glyph = content.inline(code);
+                var glyph = content.inlineAt(i);
                 if (glyph == null) continue;
                 var prefix = content.slice(0, i);
                 double leading = prefix.width(style.size(), TextMetrics::instrumentEms);
@@ -230,9 +342,10 @@ final class Navigation {
                 break;
             }
         }
-        x = Math.max(left - 1, x);
-        double natural = top + (d.below() ? height + 2 / staffScale : -2 / staffScale) + placement.y();
-        double y = natural + placement.verticalInset(rise, drop);
+        if (d.mark() != Mark.REPEAT_OPEN_MARKER) x = Math.max(left - 1, x);
+        double anchor = placement.staffY() == null ? (d.below() ? height + 2 / staffScale : -2 / staffScale)
+                : (placement.staffBottom() ? height : 0) + placement.staffY();
+        double y = top + anchor + placement.y() + placement.verticalInset(rise, drop);
         if (placement.automatic()) {
             double gap = placement.minimumDistance(.5);
             double edge = Expressions.localEdge(ranges, x - margin, x + width + margin, d.below(), top, height);

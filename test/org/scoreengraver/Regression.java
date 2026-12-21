@@ -29,6 +29,10 @@ public final class Regression {
         UserTextStyleTest.run();
         Formats.run();
         RunningFrameTest.run();
+        CreditSymbolTest.run();
+        NativePageSymbolTest.run();
+        NativeScriptTextTest.run();
+        NativeLinkedSpanTest.run();
         DrumMapTest.main(new String[0]);
         HarmonyTest.main(new String[0]);
         SystemDirectionTest.verify();

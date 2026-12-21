@@ -210,15 +210,15 @@ absolute errors in staff spaces. Dense nested curves can produce ambiguous pairs
 A missing, unreadable or reversed output slur outline fails the shape check
 when encountered. Use SpanAudit to detect omitted segments.
 
-In the current 184-score run, all 4,308 slur outlines passed. Of the 2,239
+In the current 262-score run, all 6,845 slur outlines passed. Of the 4,362
 slurs at least four spaces wide, none exceeded a mean tip angle of 50°.
 The paired comparison against MuseScore measured a mean absolute arch-height error
-of 0.091 staff spaces across 3,946 slurs on 699 comparable pages. A high arch
+of 0.084 staff spaces across 6,347 slurs on 1,246 comparable pages. A high arch
 can be necessary to clear intervening notes.
 
 Use `python tools/slurs.py build/references.tsv --matched --ties` to compare paired tie
-outlines without let-ring marks. Across the same 699 pages, 4,319 paired
-ties have a mean absolute arch-height error of 0.045 staff spaces.
+outlines without let-ring marks. Across the same 1,246 pages, 13,176 paired
+ties have a mean absolute arch-height error of 0.046 staff spaces.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at
 dot and accidental centres and flags level tie crests within 0.15 staff spaces

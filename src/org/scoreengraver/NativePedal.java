@@ -86,12 +86,60 @@ final class NativePedal {
         }
     }
 
+    /** Linked diagonal pedal changes at a system opening print a short incoming fragment. */
+    static java.util.Set<String> linkedDownbeatEnds(Score score) {
+        var openings = new java.util.HashMap<String, Direction>();
+        for (var staff : score.staves()) for (var bar : staff) for (var direction : bar.directions()) {
+            var e = direction.extension();
+            if (e != null && e.kind().family() == Extension.Kind.PEDAL && e.action() == Extension.Action.START
+                    && e.nativePositions().fallback() != null && e.text().visible()) openings.put(e.number(), direction);
+        }
+        if (openings.isEmpty()) return java.util.Set.of();
+        var result = new java.util.HashSet<String>();
+        for (var staff : score.staves()) for (var bar : staff) {
+            var directions = bar.directions();
+            for (int i = 0; i < directions.size(); i++) {
+                Direction stop = directions.get(i);
+                var e = stop.extension();
+                if (e == null || e.kind().family() != Extension.Kind.PEDAL || e.action() != Extension.Action.END
+                        || !stop.time().equals(Time.ZERO)) continue;
+                Direction opening = openings.get(e.number());
+                if (opening == null) continue;
+                var line = opening.extension().line();
+                var continuation = opening.extension().nativePositions().continuation();
+                for (int j = i + 1; j < directions.size(); j++) {
+                    Direction next = directions.get(j);
+                    if (!next.time().equals(stop.time())) break;
+                    if (joins(opening, line, continuation, next)) { result.add(e.number()); break; }
+                }
+            }
+        }
+        return java.util.Set.copyOf(result);
+    }
+
+    static boolean linkedClose(Direction d, java.util.Set<String> linked) {
+        var e = d.extension();
+        return e != null && e.kind().family() == Extension.Kind.PEDAL && e.action() == Extension.Action.END
+                && linked.contains(e.number());
+    }
+
+    static boolean joins(Direction opening, DirectionLine line, Extension.NativePosition position, Direction next) {
+        var e = next.extension();
+        return e != null && e.kind() == Extension.Kind.PEDAL_HOOK && e.action() == Extension.Action.START
+                && next.below() == opening.below() && e.line().start().inset() > 0 && !line.end().arrow()
+                && e.line().start().equals(line.end()) && e.line().stroke().equals(line.stroke())
+                && e.line().width() == line.width() && e.line().argb() == line.argb()
+                && java.util.Objects.equals(position, e.nativePositions().segment(0));
+    }
+
     private record Part(String text, TextStyle style, InstrumentDirection.Symbol symbol,
                         double width, double ascent, double descent, double sx, double sy, double baselineShift) {
         static Part text(String value, TextStyle style) {
-            double size = style.size();
+            double size = style.printedSize();
+            double shift = style.baselineShift();
             return new Part(value, style, null, TextMetrics.instrumentEms(value) * size * (style.bold() ? 1.1 : 1),
-                    TextMetrics.inkAscent(value) * size, Math.max(.04, TextMetrics.inkDescent(value)) * size, 0, 0, 0);
+                    Math.max(0, TextMetrics.inkAscent(value) * size - shift),
+                    Math.max(0, Math.max(.04, TextMetrics.inkDescent(value)) * size + shift), 0, 0, 0);
         }
 
         static Part music(InstrumentDirection.Symbol symbol, TextStyle style, double scale) {
@@ -117,15 +165,17 @@ final class NativePedal {
             };
             horizontal *= scale;
             vertical *= scale;
-            shift *= scale;
+            shift = shift * scale + 4 * scale * style.script().musicOffset;
             return new Part("", style, symbol, symbol.width() * horizontal,
                     (symbol.height() - symbol.descent()) * vertical - shift,
                     symbol.descent() * vertical + shift, horizontal, vertical, shift);
         }
 
         void draw(List<Ink> ink, double x, double baseline) {
-            if (symbol == null) ink.add(new Label(Mark.EXTENSION, text, x, baseline, style));
-            else ink.add(new Glyph(symbol.code(), x - symbol.left() * sx, baseline + baselineShift, sx, false, sy, style.argb()));
+            if (symbol == null) {
+                if (style.script() == TextStyle.Script.NONE) ink.add(new Label(Mark.EXTENSION, text, x, baseline, style));
+                else ink.add(new Label(Mark.EXTENSION, new StyledText(text, List.of(new StyledText.Run(text, style))), x, baseline, style));
+            } else ink.add(new Glyph(symbol.code(), x - symbol.left() * sx, baseline + baselineShift, sx, false, sy, style.argb()));
         }
     }
 

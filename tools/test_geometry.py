@@ -60,10 +60,20 @@ class GeometryTest(unittest.TestCase):
         space = .8 * geometry.MUSESCORE_SPACE
         ledgers = ''.join(f'<polyline class="LedgerLine" points="60,{y * space} 140,{y * space}"/>'
                           for y in (5, 6, 7))
-        svg = page([(7, 1)], (0, 8.34)).getvalue().replace('</svg>', ledgers + '</svg>')
+        for height in (7, 6.9945):
+            with self.subTest(height=height):
+                svg = page([(height, 1)], (0, 8.34)).getvalue().replace('</svg>', ledgers + '</svg>')
+                rows, _ = geometry.extract(io.StringIO(svg), True)
+                self.assertFalse(rows[1])
+                self.assertAlmostEqual(rows[0][0].y, height)
+
+    def test_ledger_chain_takes_precedence_over_cross_staff_stem(self):
+        space = .8 * geometry.MUSESCORE_SPACE
+        ledger = f'<polyline class="LedgerLine" points="60,{-space} 140,{-space}"/>'
+        svg = page([(-1.498, 1)], (0, 11), (-1.332, 8)).getvalue().replace('</svg>', ledger + '</svg>')
         rows, _ = geometry.extract(io.StringIO(svg), True)
         self.assertFalse(rows[1])
-        self.assertAlmostEqual(rows[0][0].y, 7)
+        self.assertAlmostEqual(rows[0][0].y, -1.498)
 
     def test_ledger_chain_resolves_nearer_wrong_grid(self):
         rules = "".join(f'<path stroke-width="0.11" d="M0 {top + i} L20 {top + i}"/>'
