@@ -232,6 +232,10 @@ final class CrossSlurs {
                 curve = TieFit.fit(line, bar, a, b, pitch - line.top(), direction, automatic);
             } else curve = SlurFit.fit(line, opening ? null : a, b, direction,
                     automatic && a != null && b != null && !opening, a != null && span.from.event.grace());
+            if (!tie && automatic && a != null && b != null && !opening && !closing && !span.from.event.grace()
+                    && span.from.mark.slurPlacement().equals(SlurPlacement.NONE)
+                    && span.to.mark.slurPlacement().equals(SlurPlacement.NONE))
+                curve = CrossSlurFit.fit(line, a, b, curve);
             int fragment = fragments.getOrDefault(span, 0);
             if (curve != null) {
                 double sourceScale = score.systemLayout().staffSize(span.from.staff, first);

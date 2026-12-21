@@ -9,7 +9,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits AmbitusMark, TremoloBarStroke, Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
+    public sealed interface Ink permits SymbolMark, AmbitusMark, TremoloBarStroke, Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
     /** Image rectangle in staff spaces. The source pixels are immutable. */
     public record Raster(double x, double y, double width, double height, RasterAsset asset, boolean pageCredit) implements Ink {
         public Raster(double x, double y, double width, double height, RasterAsset asset) {
@@ -60,6 +60,9 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record AmbitusMark(List<Ink> parts, double left, double right, double top, double bottom) implements Ink {
         public AmbitusMark { parts = List.copyOf(parts); }
     }
+
+    /** Independently placed glyph; its shape is not a played note or articulation. */
+    public record SymbolMark(Glyph glyph, double left, double right, double top, double bottom) implements Ink {}
 
     public record TremoloBarStroke(double x, double y, TremoloBar graph) implements Ink {
         double left() { return x + graph.left(); }

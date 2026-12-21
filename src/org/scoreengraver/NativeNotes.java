@@ -176,7 +176,7 @@ final class NativeNotes {
             if (item.getTagName().equals("Note")) {
                 if (visible(item) && has(item, "Symbol"))
                     for (Element symbol : children(item, "Symbol")) {
-                        if (!visible(symbol)) continue;
+                        if (!visible(symbol) || NativeSymbol.literalAttached(symbol)) continue;
                         String side = text(symbol, "placement");
                         if (side.isBlank()) side = text(symbol, "direction");
                         String mark = Articulations.explicit(text(symbol, "name"), side);

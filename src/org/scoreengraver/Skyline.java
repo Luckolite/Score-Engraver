@@ -6,6 +6,7 @@ import java.util.Arrays;
 final class Skyline {
     private static final int COLUMNS = 256, PRECISE_COLUMNS = 512;
     private final double[] upper, lower;
+    private double[] lyricLower;
     private final boolean precise;
     private double scale;
     private double offset;
@@ -85,6 +86,27 @@ final class Skyline {
         }
     }
 
+    // Below-staff lyrics retain the authored minimum distance from the next system.
+    void includeLyric(double left, double right, double top, double bottom, double gap) {
+        include(left, right, top, bottom);
+        if (gap == 0) return;
+        if (lyricLower == null) {
+            lyricLower = new double[lower.length];
+            Arrays.fill(lyricLower, Double.NEGATIVE_INFINITY);
+        }
+        int last = lastColumn(right);
+        for (int i = firstColumn(left); i <= last; i++) lyricLower[i] = Math.max(lyricLower[i], bottom + gap);
+    }
+
+    double lyricSeparation(Skyline next) {
+        if (lyricLower == null) return Double.POSITIVE_INFINITY;
+        int columns = Math.max(upper.length, next.upper.length);
+        int shiftA = upper.length == columns ? 0 : 1, shiftB = next.upper.length == columns ? 0 : 1;
+        double distance = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < columns; i++) distance = Math.min(distance, next.upper[i >> shiftB] - lyricLower[i >> shiftA]);
+        return distance + next.offset - offset;
+    }
+
     void include(Expressions.Range range) {
         if (precise && !range.preciseParts().isEmpty()) {
             for (var part : range.preciseParts()) include(part);
@@ -108,6 +130,7 @@ final class Skyline {
         for (int i = 0; i < upper.length; i++) {
             upper[i] *= factor;
             lower[i] *= factor;
+            if (lyricLower != null) lyricLower[i] *= factor;
         }
         offset *= factor;
         scale /= factor;
@@ -117,6 +140,10 @@ final class Skyline {
         for (int i = 0; i < upper.length; i++) {
             upper[i] = Math.min(upper[i], other.upper[i]);
             lower[i] = Math.max(lower[i], other.lower[i]);
+        }
+        if (other.lyricLower != null) {
+            if (lyricLower == null) lyricLower = other.lyricLower.clone();
+            else for (int i = 0; i < lower.length; i++) lyricLower[i] = Math.max(lyricLower[i], other.lyricLower[i]);
         }
         if (other.ledgers != null) {
             if (ledgers == null) ledgers = other.ledgers.clone();

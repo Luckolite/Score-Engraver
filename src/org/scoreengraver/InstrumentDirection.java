@@ -234,9 +234,6 @@ final class InstrumentDirection {
                 return true;
             }
             symbol = pedals(item, true);
-        } else if (item.getTagName().equals("Symbol")) {
-            symbol = text(item, "name");
-            if (find(symbol) == null) return false;
         } else {
             List<Element> fields = children(item, "text");
             if (fields.size() != 1) return false;

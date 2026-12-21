@@ -146,7 +146,7 @@ public final class HarmonyTest {
             var scene = Layout.engrave(score, 100);
             var label = chordLabel(scene);
             var anchor = scene.anchors().get(0);
-            double width = HarmonyLayout.width(label.value(), label.stacks(), label.style());
+            double width = HarmonyLayout.metrics(label.value(), label.stacks(), label.style(), label.harmonyStructure()).width();
             if (Math.abs(label.y() - anchor.top() - heights[i]) > .001
                     || Math.abs(label.x() + width / 2 - anchor.x() - (i == 0 ? 0 : 2)) > .001)
                 throw new AssertionError("Native chord baseline and authored offset survive the harmony transform");
@@ -326,6 +326,11 @@ public final class HarmonyTest {
         FretDiagramTest.run();
         nativeNumbers();
         nativeNumberPolychords();
+        nativeNumberTypography();
+        nativeRomanFonts();
+        nativeRomanAliases();
+        nativeRomanCompactGeometry();
+        nativeChartNamedWidths();
         ChordSpellingTest.run();
         alteredDegrees();
         microtonalHarmony();
@@ -1381,15 +1386,18 @@ public final class HarmonyTest {
                 .map(Scene.Diagram.class::cast).findFirst().orElseThrow();
         var frame = label.style().enclosure();
         var legend = board.frame().legend().chordStyle();
-        var circle = HarmonyLayout.frame(board.name(), board.stacks(), legend);
+        var circle = HarmonyLayout.frame(board.name(), board.stacks(), legend, board.frame().legend().structure());
         if (frame.shape() != Enclosure.Shape.RECTANGLE || frame.roundness() != 50 || frame.padding() != .3
                 || legend.enclosure().shape() != Enclosure.Shape.CIRCLE || circle.width() != circle.height()
                 || board.frame().gridTop(board.name()) <= circle.height()
                 || board.frame().halfWidth(board.name()) < circle.width() / 2)
             throw new AssertionError("Reserve the chord frame around each name and above the board");
         String svg = Svg.render(scene, new byte[0]);
-        if (svg.split("class='enclosure'").length != 3 || svg.split(">7</text>").length != 3)
-            throw new AssertionError("Framed chords keep independent raised extensions");
+        var framedTexts = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8))).getElementsByTagName("text");
+        List<String> printed = new java.util.ArrayList<>();
+        for (int i = 0; i < framedTexts.getLength(); i++) printed.add(framedTexts.item(i).getTextContent());
+        if (svg.split("class='enclosure'").length != 3 || !printed.containsAll(List.of("7", "5m7")))
+            throw new AssertionError("Framed chord and number-chart glyphs retain independent typography");
 
         String local = source.replace("<Harmony><root>", """
                 <Harmony><size>15</size><family>Georgia</family><fontStyle>5</fontStyle>
@@ -1400,7 +1408,7 @@ public final class HarmonyTest {
         var second = directions.get(1).diagram().legend().chordStyle();
         if (!first.bold() || first.decoration().underline() != 1 || !first.families().equals(List.of("Georgia"))
                 || first.enclosure().visible() || Math.abs(HarmonyFonts.scale(first) - 1.5) > .001
-                || !second.enclosure().equals(legend.enclosure()) || Math.abs(HarmonyFonts.scale(second) - .75) > .001)
+                || !second.enclosure().equals(legend.enclosure()) || Math.abs(HarmonyFonts.scale(second) - .9) > .001)
             throw new AssertionError("Local chord and diagram settings override only the requested fields");
     }
 
@@ -1426,8 +1434,8 @@ public final class HarmonyTest {
         var grid = directions.get(1).diagram();
         var svg = Svg.render(Layout.engrave(score, 110), new byte[0]);
         if (!style.bold() || !style.italic() || !style.equals(grid.legend().chordStyle()) || grid.scale() != 1
-                || !svg.contains("italic bold") || svg.split("scale\\(1.5\\)").length != 3
-                || !svg.contains("scale(0.75)") || !svg.contains("scale(1.25)"))
+                || !svg.contains("italic bold") || Math.abs(HarmonyFonts.scale(directions.get(2).style()) - .9) > .001
+                || Math.abs(HarmonyFonts.scale(directions.get(3).style()) - 1.5) > .001)
             throw new AssertionError("Independent chord, diagram, numeral and number-chart scales");
         double width = HarmonyLayout.width("Cm7", List.of(), style);
         if (Math.abs(grid.halfWidth("Cm7") - width / 2) > 1e-6
@@ -1447,7 +1455,8 @@ public final class HarmonyTest {
                 HarmonyFonts.BASE.withFamilies(List.of("monospace"))))
             throw new AssertionError("Named fixed-pitch chords need full-width Roman numerals");
         if (!family.equals(directions.get(0).style()) || !family.equals(directions.get(1).diagram().legend().chordStyle())
-                || !directions.get(2).style().equals(HarmonyFonts.BASE.withFamilies(List.of("Times New Roman")))
+                || !directions.get(2).style().families().equals(List.of("Times New Roman"))
+                || Math.abs(HarmonyFonts.scale(directions.get(2).style()) - 1.2) > .001
                 || !directions.get(3).style().families().equals(List.of("Arial")))
             throw new AssertionError("Independent native font families with and without size overrides");
 
@@ -1477,6 +1486,160 @@ public final class HarmonyTest {
         if (!labels.equals(List.of("C7(♭9♯11)", "5m7♭5", "CClub5", "7b9")))
             throw new AssertionError("Native degree accidentals: " + labels);
         check("C7b9", "<root><root-step>C</root-step></root><kind text='7b9'>dominant</kind>");
+    }
+
+    private static void nativeRomanFonts() throws Exception {
+        String template = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff><Measure><voice>
+                  <Harmony><harmonyType>1</harmonyType><harmonyInfo><name>V65</name></harmonyInfo>%s</Harmony>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String[][] controls = {
+                {"", "", "default"},
+                {"<romanNumeralFontFace>Campania</romanNumeralFontFace>", "", "Campania"},
+                {"<romanNumeralFontFace>Arial</romanNumeralFontFace>", "", "Arial"},
+                {"<romanNumeralFontFace>Courier New</romanNumeralFontFace>", "", "Courier New"},
+                {"<romanNumeralFontFace>Campania</romanNumeralFontFace>", "<family>Times New Roman</family>", "Times New Roman"}
+        };
+        for (String[] control : controls) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(template.formatted(control[0], control[1])
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var direction = score.staves().get(0).get(0).directions().get(0);
+            boolean text = !control[2].equals("default") && !control[2].equals("Campania");
+            if (!"V65".equals(direction.value()) || (direction.harmonyStructure().typography() == HarmonyStructure.Typography.NATIVE_CHART_TEXT) != text)
+                throw new AssertionError("Native Roman typography follows the authored font");
+            String svg = Svg.render(Layout.engrave(score, 80), new byte[0]);
+            if (control[2].equals("Arial") && !svg.contains("Arial&quot;,sans-serif")
+                    || control[2].equals("Courier New") && !svg.contains("Courier New&quot;,monospace"))
+                throw new AssertionError("Keep native chart font fallback metric-compatible");
+            var document = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+            var texts = document.getElementsByTagName("text");
+            List<String> printed = new java.util.ArrayList<>();
+            for (int j = 0; j < texts.getLength(); j++) printed.add(texts.item(j).getTextContent());
+            if (text ? !printed.contains("V65") : !printed.containsAll(List.of("V", "6", "5")))
+                throw new AssertionError("Roman inversion uses the selected font's text or compact figure layout: " + control[2]);
+        }
+    }
+
+    private static void nativeRomanAliases() throws Exception {
+        String[] sourceNames = {"bII6", "#iv65", "viio7", "viio", "V7/bII", "Cad64", "V6/5", "VIIb6"};
+        List<String> expected = List.of("♭II6", "♯iv65", "vii°7", "vii°", "V7/♭II", "Cad64", "V6/5", "VIIb6");
+        StringBuilder measures = new StringBuilder();
+        for (String name : sourceNames) measures.append("""
+                <Measure><voice><Harmony><harmonyType>1</harmonyType><harmonyInfo><name>%s</name></harmonyInfo></Harmony>
+                  <Rest><durationType>whole</durationType></Rest></voice></Measure>
+                """.formatted(name));
+        String template = "<museScore version='4.70'><Score><Style>%s</Style><Staff>%s</Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(template.formatted("", measures).getBytes(StandardCharsets.UTF_8))), null);
+        var labels = score.staves().get(0).stream().flatMap(b -> b.directions().stream()).map(Score.Direction::value).toList();
+        if (!labels.equals(expected) || !RomanHarmony.root("Cad"))
+            throw new AssertionError("Native compact Roman aliases and cadential figures: " + labels);
+        var svg = Svg.render(Layout.engrave(score, 100), new byte[0]);
+        var texts = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8))).getElementsByTagName("text");
+        List<String> printed = new java.util.ArrayList<>();
+        for (int j = 0; j < texts.getLength(); j++) printed.add(texts.item(j).getTextContent());
+        if (!printed.containsAll(List.of("Cad", "6", "4", "vii", Character.toString(0xe870), "7", "/5")))
+            throw new AssertionError("Compact cadential figures and diminished aliases use structured Roman runs: " + printed);
+        score = MuseScore.read(Xml.parse(new ByteArrayInputStream(template.formatted("<romanNumeralFontFace>Arial</romanNumeralFontFace>", measures)
+                .getBytes(StandardCharsets.UTF_8))), null);
+        labels = score.staves().get(0).stream().flatMap(b -> b.directions().stream()).map(Score.Direction::value).toList();
+        if (!labels.equals(List.of(sourceNames))) throw new AssertionError("Literal Roman fonts retain their authored ASCII spelling");
+    }
+
+    private static void nativeRomanCompactGeometry() throws Exception {
+        String template = """
+                <museScore version="4.70"><Score><Staff><Measure><voice>
+                  <Harmony><harmonyType>1</harmonyType><harmonyInfo><name>%s</name></harmonyInfo></Harmony>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        record Special(String value, int glyph) {}
+        for (var control : List.of(new Special("viih7", 0xe261), new Special("vii07", 0xe871),
+                new Special("VIIb6", 0xe260), new Special("VII#6", 0xe262),
+                new Special("bII6", 0xe260), new Special("#iv65", 0xe262),
+                new Special("V+6", 0xe872))) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(template.formatted(control.value)
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            String svg = Svg.render(Layout.engrave(score, 80), new byte[0]);
+            if (!svg.contains("&#" + control.glyph + ";"))
+                throw new AssertionError("Native Roman aliases print their musical signs: " + control.value);
+        }
+        for (String value : List.of("V6/5", "V65", "Vaug6")) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(template.formatted(value).getBytes(StandardCharsets.UTF_8))), null);
+            var document = Xml.parse(new ByteArrayInputStream(Svg.render(Layout.engrave(score, 80), new byte[0])
+                    .getBytes(StandardCharsets.UTF_8)));
+            var texts = document.getElementsByTagName("text");
+            var positions = new java.util.HashMap<String, double[]>();
+            for (int j = 0; j < texts.getLength(); j++) {
+                Element text = (Element) texts.item(j);
+                positions.put(text.getTextContent(), textPosition(text));
+            }
+            String lower = value.equals("V6/5") ? "/5" : value.equals("V65") ? "5" : "aug";
+            if (!positions.keySet().containsAll(List.of("V", "6", lower))
+                    || Math.abs(positions.get("V")[1] - positions.get(lower)[1]) > .001
+                    || positions.get("6")[1] >= positions.get("V")[1] - .5)
+                throw new AssertionError("Native Roman figures distinguish the upper number from the baseline text: " + value);
+        }
+    }
+
+    private static void nativeChartNamedWidths() {
+        record Control(String family, String value, double measuredInk, double allowance) {}
+        var controls = List.of(
+                new Control("Arial", "V65", 4.19, .85),
+                new Control("Courier New", "V65", 4.09, .85),
+                new Control("Edwin", "V65", 4.32, .40),
+                new Control("Georgia", "V65", 4.20, 1.00),
+                new Control("Times New Roman", "V65", 3.98, .90),
+                new Control("Arial", "V7/IV", 5.89, 1.15),
+                new Control("Edwin", "V7/IV", 6.69, .40),
+                new Control("Times New Roman", "ii7", 2.39, .75));
+        for (var control : controls) {
+            var style = HarmonyFonts.BASE.withSize(HarmonyFonts.BASE.size() * 1.2).withFamilies(List.of(control.family));
+            var structure = HarmonyStructure.nativeTypography(control.value, HarmonyStructure.Typography.NATIVE_CHART_TEXT);
+            double width = HarmonyLayout.metrics(control.value, List.of(), style, structure).width();
+            if (width < control.measuredInk || width > control.measuredInk + control.allowance)
+                throw new AssertionError("Native chart font needs measured proportional clearance: " + control.family + " " + control.value);
+        }
+    }
+
+    private static void nativeNumberTypography() throws Exception {
+        String template = """
+                <museScore version="4.70"><Score><Staff><Measure><voice>
+                  <Harmony><harmonyType>2</harmonyType><harmonyInfo>%s</harmonyInfo></Harmony>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String[][] controls = {
+                {"<root>14</root><name>7</name>", "17"},
+                {"<root>14</root><name>m7</name>", "1m7"},
+                {"<root>14</root><name>7</name><bass>16</bass>", "17/2"}
+        };
+        for (String[] control : controls) {
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(template.formatted(control[0])
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var direction = score.staves().get(0).get(0).directions().get(0);
+            if (!control[1].equals(direction.value()) || direction.harmonyStructure().typography() != HarmonyStructure.Typography.NATIVE_CHART_TEXT
+                    || !direction.style().families().equals(List.of("Edwin", "serif"))
+                    || Math.abs(HarmonyFonts.scale(direction.style()) - 1.2) > .001)
+                throw new AssertionError("Native number charts preserve their full-size text font and spelling");
+            var document = Xml.parse(new ByteArrayInputStream(Svg.render(Layout.engrave(score, 80), new byte[0])
+                    .getBytes(StandardCharsets.UTF_8)));
+            var texts = document.getElementsByTagName("text");
+            boolean complete = false;
+            for (int j = 0; j < texts.getLength(); j++)
+                complete |= texts.item(j).getTextContent().equals(control[1]);
+            if (!complete) throw new AssertionError("Native number chart suffixes and slash bass share the root baseline");
+        }
+        String nested = template.formatted("<root>21</root><name>7</name>")
+                .replace("<Harmony>", "<FretDiagram><Harmony>").replace("</Harmony>", "</Harmony></FretDiagram>")
+                .replace("</voice>", "</voice><voice><KeySig><concertKey>7</concertKey><mode>major</mode></KeySig>"
+                        + "<Rest><durationType>whole</durationType></Rest></voice>");
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(nested.getBytes(StandardCharsets.UTF_8))), null);
+        var direction = score.staves().get(0).get(0).directions().get(0);
+        if (!direction.value().equals("17") || direction.diagram() == null
+                || !direction.harmonyStructure().equals(direction.diagram().legend().structure()))
+            throw new AssertionError("A nested number chart resolves the final key before replacing its diagram ranges");
     }
 
     private static void nativeNumberPolychords() throws Exception {
@@ -1530,9 +1693,11 @@ public final class HarmonyTest {
         var labels = scene.ink().stream().filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
                 .filter(l -> l.mark() == HARMONY).map(Scene.Label::value).toList();
         var svg = Svg.render(scene, new byte[0]);
-        if (!labels.equals(List.of("♭77/3♭", "♯57/1♯", "5m", "6sus4"))
-                || !svg.contains(">/</text>") || !svg.contains(">7</text>"))
-            throw new AssertionError("Key-relative chord numbers: " + labels);
+        var texts = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8))).getElementsByTagName("text");
+        List<String> printed = new java.util.ArrayList<>();
+        for (int i = 0; i < texts.getLength(); i++) printed.add(texts.item(i).getTextContent());
+        if (!labels.equals(List.of("♭77/3♭", "♯57/1♯", "5m", "6sus4")) || !printed.containsAll(labels))
+            throw new AssertionError("Key-relative chord numbers: " + labels + " printed " + printed);
     }
 
     private static void nativeSides(String style, List<String> below) throws Exception {
@@ -1612,7 +1777,7 @@ public final class HarmonyTest {
         count = 0;
         for (var item : scene.ink()) {
             if (!(item instanceof Scene.Label label) || label.mark() != HARMONY) continue;
-            double center = label.x() + HarmonyLayout.width(label.value(), label.stacks(), label.style()) / 2;
+            double center = label.x() + HarmonyLayout.metrics(label.value(), label.stacks(), label.style(), label.harmonyStructure()).width() / 2;
             if (Math.abs(center - scene.anchors().get(count++).x()) > .001)
                 throw new AssertionError("Center native chord names and resolved numbers over the beat");
         }

@@ -221,6 +221,13 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         };
     }
 
+    static Symbol nativeGlyph(String name) {
+        String id = nativeMark(name);
+        Symbol mark = id == null ? null : SYMBOLS.get(id);
+        if (mark == null || mark.ornament() || mark.lift() || mark.arpeggio() || !name.endsWith("Below")) return mark;
+        return symbol(mark.code() + 1);
+    }
+
     // A lower articulation uses a separate, reflected glyph. Ornaments keep
     // the same glyph and its original bearing on either side of the staff.
     private static final Symbol[] ARTICULATIONS = new Symbol[0x20];

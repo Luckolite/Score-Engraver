@@ -62,7 +62,7 @@ final class EnsembleSpacing {
         var authored = score.paper().spacing();
         var spacing = geometry(authored);
         var hints = score.systemLayout();
-        boolean writtenPiano = score.staves().size() == 2 && authored.groupSpread() == null && score.braced(0, 1)
+        boolean writtenPiano = score.staves().size() == 2 && score.braced(0, 1)
                 && score.staves().get(0).stream().skip(1).anyMatch(bar -> bar.before() == Score.Break.PAGE);
         if (!sourcePaper || spacing == null || score.staves().size() < 3 && !writtenPiano
                 || authored.groupSpread() == null && score.groups().isEmpty()
@@ -105,7 +105,9 @@ final class EnsembleSpacing {
         return end;
     }
 
-    record Partition(int first, int end, int page) {}
+    record Partition(int first, int end, int page, boolean requireSpareHeight) {
+        Partition(int first, int end, int page) { this(first, end, page, false); }
+    }
 
     private static List<Partition> partitions(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints,
                                               PageNumbers pageNumbers) {
@@ -138,11 +140,15 @@ final class EnsembleSpacing {
     static boolean fixedEligible(List<Pagination.SystemBox> rows, Paper paper) {
         boolean source = paper.spacing().groupSpread() != null || paper.spacing().staves() == null
                 && rows.stream().skip(1).anyMatch(Pagination.SystemBox::pageBreak)
-                && rows.stream().allMatch(r -> r.ensemble() != null && r.ensemble().staves() == 2
-                        && !r.ensemble().hidden() && r.ensemble().gaps().get(0).braced());
+                && pianoPair(rows);
         return source && rows.size() > 1
                 && rows.stream().allMatch(r -> r.ordinaryStaves() > 1
                         && r.ensemble() != null && r.ensemble().level() == null);
+    }
+
+    private static boolean pianoPair(List<Pagination.SystemBox> rows) {
+        return rows.stream().allMatch(r -> r.ensemble() != null && r.ensemble().staves() == 2
+                && !r.ensemble().hidden() && r.ensemble().gaps().get(0).braced());
     }
 
     static List<Partition> fixedPlan(List<Pagination.SystemBox> rows, List<Pagination.SourceTurn> turns,
@@ -150,7 +156,7 @@ final class EnsembleSpacing {
         if (!fixedEligible(rows, paper)) return List.of();
         var result = new ArrayList<Partition>();
         boolean generated = rows.stream().anyMatch(Pagination.SystemBox::automaticBreak);
-        boolean xmlPiano = paper.spacing().groupSpread() == null;
+        boolean sparsePiano = pianoPair(rows);
         int priorCount = 0;
         for (var turn : turns) {
             var section = rows.subList(turn.first(), turn.end());
@@ -158,10 +164,11 @@ final class EnsembleSpacing {
             // on its own sheet. Retain the existing plan for its fuller neighbours.
             boolean sparseContinuation = section.size() == 1 && section.get(0).automaticBreak()
                     && (turn.end() == rows.size() || rows.get(turn.end()).pageBreak());
-            if ((!generated || sparseContinuation)
-                    && (!xmlPiano || turn.end() == rows.size() && section.size() < priorCount)
+            // For a piano pair, only an ending with genuine spare page height
+            // needs the extra weighted source spread.
+            if ((!generated || sparseContinuation) && (!sparsePiano || turn.end() == rows.size())
                     && eligible(section, paper, hints, true))
-                result.add(new Partition(turn.first(), turn.end(), turn.page()));
+                result.add(new Partition(turn.first(), turn.end(), turn.page(), sparsePiano && section.size() >= priorCount));
             priorCount = section.size();
         }
         return result;
@@ -212,7 +219,7 @@ final class EnsembleSpacing {
         for (var partition : plan) {
             var section = rows.subList(partition.first, partition.end);
             if (section.get(0).ensemble().level() == null) continue;
-            Double level = fit(section, paper.side(pageNumbers.side(partition.page)), hints);
+            Double level = fit(section, paper.side(pageNumbers.side(partition.page)), hints, partition.requireSpareHeight());
             if (level != null) {
                 if (result == null) result = prior == null ? new Pagination.StaffAdjustment[rows.size()] : prior.clone();
                 var spread = new Pagination.StaffAdjustment(0, 0, true, spacing.staves(), level);
@@ -238,7 +245,7 @@ final class EnsembleSpacing {
         return cost;
     }
 
-    private static Double fit(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints) {
+    private static Double fit(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints, boolean requireSpareHeight) {
         var spacing = geometry(paper.spacing());
         double level = spacing.staves().minimum();
         int staves = 0;
@@ -255,7 +262,9 @@ final class EnsembleSpacing {
         double minimum = cost(rows, spacing, hints, spacing.staves().minimum());
         if (available < minimum - .25) return null;
         int shares = staves + (first.first() == 0 && first.above() > spacing.upper() ? 1 : 0);
-        double budget = Math.min(available, cost(rows, spacing, hints, level) + spacing.fill() * shares);
+        double sourceBudget = cost(rows, spacing, hints, level) + spacing.fill() * shares;
+        if (requireSpareHeight && available <= sourceBudget + .25) return null;
+        double budget = Math.min(available, sourceBudget);
         double low = spacing.staves().minimum(), high = Math.max(level + spacing.fill(), spacing.staves().maximum());
         // A single generated system gets one page-fill increment per staff
         // boundary, with the native brace cap and group boundary weights.

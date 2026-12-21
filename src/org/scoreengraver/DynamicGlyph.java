@@ -1,41 +1,42 @@
 package org.scoreengraver;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
 
 /** SMuFL dynamics with rounded Bravura ink bounds in staff spaces, relative to the baseline. */
 enum DynamicGlyph {
-    P("p", 0xe520, -.36, 1.47, 1.10, .57, 1.649, new EdgeProfile(0.23, 1.00, 0.00, 0.63)),
-    M("m", 0xe521, -.08, 1.79, 1.10, .04, 1.525, new EdgeProfile(0.01, 0.97, 0.00, 1.00)),
-    F("f", 0xe522, -.57, 1.46, 1.78, .61, 1.886, new EdgeProfile(0.79, 1.00, 0.00, 0.36)),
-    R("r", 0xe523, -.08, 1.11, 1.10, 0, 0.969, new EdgeProfile(0.09, 1.00, 0.00, 0.40)),
-    S("s", 0xe524, 0, .92, 1.10, .04, 0.833, new EdgeProfile(0.60, 0.99, 0.01, 0.88)),
-    Z("z", 0xe525, -.12, .98, 1.08, .04, 1.125, new EdgeProfile(0.28, 0.98, 0.00, 0.90)),
-    N("n", 0xe526, -.10, 1.24, 1.10, .04, 1.069, new EdgeProfile(0.06, 0.97, 0.00, 0.95)),
-    PPPPPP("pppppp", 0xe527, -.41, 8.52, 1.10, .57, 8.136, new EdgeProfile(0.00, 1.00, 0.00, 1.00)),
-    PPPPP("ppppp", 0xe528, -.41, 7.10, 1.10, .57, 6.838, new EdgeProfile(0.00, 1.00, 0.00, 1.00)),
-    PPPP("pppp", 0xe529, -.41, 5.68, 1.10, .57, 5.541, new EdgeProfile(0.00, 1.00, 0.00, 1.00)),
-    PPP("ppp", 0xe52a, -.37, 4.30, 1.10, .57, 4.244, new EdgeProfile(0.00, 1.00, 0.00, 0.69)),
-    PP("pp", 0xe52b, -.33, 2.92, 1.10, .57, 2.947, new EdgeProfile(0.03, 1.00, 0.00, 0.69)),
-    MP("mp", 0xe52c, -.08, 3.30, 1.10, .57, 2.815, new EdgeProfile(0.00, 0.67, 0.00, 0.69)),
-    MF("mf", 0xe52d, -.08, 3.28, 1.73, .66, 2.863, new EdgeProfile(0.26, 0.73, 0.00, 0.37)),
-    PF("pf", 0xe52e, -.29, 3.08, 1.78, .61, 3.167, new EdgeProfile(0.29, 0.99, 0.00, 0.37)),
-    FF("ff", 0xe52f, -.54, 2.44, 1.78, .61, 2.903, new EdgeProfile(0.29, 1.00, 0.00, 0.36)),
-    FFF("fff", 0xe530, -.62, 3.32, 1.78, .61, 3.904, new EdgeProfile(0.29, 1.00, 0.00, 0.51)),
-    FFFF("ffff", 0xe531, -.62, 4.28, 1.78, .61, 4.905, new EdgeProfile(0.21, 1.00, 0.00, 0.72)),
-    FFFFF("fffff", 0xe532, -.62, 5.24, 1.78, .61, 5.906, new EdgeProfile(0.08, 1.00, 0.00, 0.87)),
-    FFFFFF("ffffff", 0xe533, -.62, 6.20, 1.78, .61, 6.907, new EdgeProfile(0.02, 1.00, 0.00, 0.95)),
-    FP("fp", 0xe534, -.57, 2.48, 1.78, .61, 2.875, new EdgeProfile(0.29, 1.00, 0.28, 0.77)),
-    FZ("fz", 0xe535, -.57, 1.99, 1.78, .61, 2.402, new EdgeProfile(0.79, 1.00, 0.29, 0.77)),
-    SF("sf", 0xe536, 0, 2.42, 1.78, .61, 2.27, new EdgeProfile(0.28, 0.98, 0.00, 0.36)),
-    SFP("sfp", 0xe537, 0, 3.38, 1.78, .61, 3.259, new EdgeProfile(0.28, 1.00, 0.28, 0.77)),
-    SFPP("sfpp", 0xe538, 0, 4.80, 1.78, .61, 4.556, new EdgeProfile(0.28, 1.00, 0.28, 0.99)),
-    SFZ("sfz", 0xe539, 0, 2.94, 1.78, .61, 2.795, new EdgeProfile(0.28, 1.00, 0.05, 0.77)),
-    SFZP("sfzp", 0xe53a, 0, 4.31, 1.78, .61, 3.492, new EdgeProfile(0.27, 0.81, 0.27, 0.81)),
-    SFFZ("sffz", 0xe53b, 0, 3.86, 1.78, .61, 3.803, new EdgeProfile(0.28, 1.00, 0.00, 0.77)),
-    RF("rf", 0xe53c, -.08, 2.50, 1.78, .61, 2.394, new EdgeProfile(0.28, 0.75, 0.00, 0.36)),
-    RFZ("rfz", 0xe53d, -.08, 2.98, 1.78, .61, 2.915, new EdgeProfile(0.28, 0.97, 0.01, 0.77));
+    P("p", 0xe520, -.36, 1.47, 1.10, .57, 1.649, new EdgeProfile(0.23, 1.00, 0.01, 1.00, 0.00, 1.00, 0.00, 0.69, 0.00, 0.63)),
+    M("m", 0xe521, -.08, 1.79, 1.10, .04, 1.525, new EdgeProfile(0.01, 0.97, 0.00, 0.97, 0.00, 0.97, 0.00, 1.00, 0.00, 1.00)),
+    F("f", 0xe522, -.57, 1.46, 1.78, .61, 1.886, new EdgeProfile(0.79, 1.00, 0.30, 1.00, 0.07, 0.88, 0.00, 0.52, 0.00, 0.36)),
+    R("r", 0xe523, -.08, 1.11, 1.10, 0, 0.969, new EdgeProfile(0.09, 1.00, 0.00, 1.00, 0.00, 0.78, 0.00, 0.39, 0.00, 0.40)),
+    S("s", 0xe524, 0, .92, 1.10, .04, 0.833, new EdgeProfile(0.60, 0.98, 0.03, 1.00, 0.00, 1.00, 0.00, 0.98, 0.01, 0.87)),
+    Z("z", 0xe525, -.12, .98, 1.08, .04, 1.125, new EdgeProfile(0.28, 0.97, 0.00, 0.97, 0.01, 1.00, 0.03, 1.00, 0.00, 0.90)),
+    N("n", 0xe526, -.10, 1.24, 1.10, .04, 1.069, new EdgeProfile(0.07, 0.97, 0.00, 0.97, 0.00, 1.00, 0.00, 1.00, 0.00, 0.95)),
+    PPPPPP("pppppp", 0xe527, -.41, 8.52, 1.10, .57, 8.136, new EdgeProfile(0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00)),
+    PPPPP("ppppp", 0xe528, -.41, 7.10, 1.10, .57, 6.838, new EdgeProfile(0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00)),
+    PPPP("pppp", 0xe529, -.41, 5.68, 1.10, .57, 5.541, new EdgeProfile(0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00)),
+    PPP("ppp", 0xe52a, -.37, 4.30, 1.10, .57, 4.244, new EdgeProfile(0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 0.69)),
+    PP("pp", 0xe52b, -.33, 2.92, 1.10, .57, 2.947, new EdgeProfile(0.03, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 0.69)),
+    MP("mp", 0xe52c, -.08, 3.30, 1.10, .57, 2.815, new EdgeProfile(0.00, 0.66, 0.00, 0.69, 0.00, 1.00, 0.00, 1.00, 0.00, 0.69)),
+    MF("mf", 0xe52d, -.08, 3.28, 1.73, .66, 2.863, new EdgeProfile(0.26, 0.73, 0.26, 0.93, 0.26, 1.00, 0.03, 0.94, 0.00, 0.36)),
+    PF("pf", 0xe52e, -.29, 3.08, 1.78, .61, 3.167, new EdgeProfile(0.30, 0.99, 0.28, 0.99, 0.28, 1.00, 0.03, 0.95, 0.00, 0.36)),
+    FF("ff", 0xe52f, -.54, 2.44, 1.78, .61, 2.903, new EdgeProfile(0.30, 1.00, 0.08, 1.00, 0.00, 1.00, 0.00, 0.87, 0.00, 0.36)),
+    FFF("fff", 0xe530, -.62, 3.32, 1.78, .61, 3.904, new EdgeProfile(0.30, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 0.51)),
+    FFFF("ffff", 0xe531, -.62, 4.28, 1.78, .61, 4.905, new EdgeProfile(0.21, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 0.72)),
+    FFFFF("fffff", 0xe532, -.62, 5.24, 1.78, .61, 5.906, new EdgeProfile(0.08, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 0.87)),
+    FFFFFF("ffffff", 0xe533, -.62, 6.20, 1.78, .61, 6.907, new EdgeProfile(0.02, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 1.00, 0.00, 0.95)),
+    FP("fp", 0xe534, -.57, 2.48, 1.78, .61, 2.875, new EdgeProfile(0.30, 1.00, 0.07, 0.97, 0.00, 0.99, 0.00, 0.99, 0.28, 0.76)),
+    FZ("fz", 0xe535, -.57, 1.99, 1.78, .61, 2.402, new EdgeProfile(0.79, 1.00, 0.19, 0.99, 0.00, 0.75, 0.00, 0.77, 0.29, 0.77)),
+    SF("sf", 0xe536, 0, 2.42, 1.78, .61, 2.27, new EdgeProfile(0.29, 0.98, 0.28, 1.00, 0.16, 0.98, 0.00, 0.70, 0.00, 0.36)),
+    SFP("sfp", 0xe537, 0, 3.38, 1.78, .61, 3.259, new EdgeProfile(0.28, 1.00, 0.23, 1.00, 0.00, 0.99, 0.00, 0.99, 0.28, 0.77)),
+    SFPP("sfpp", 0xe538, 0, 4.80, 1.78, .61, 4.556, new EdgeProfile(0.28, 1.00, 0.00, 0.99, 0.00, 0.99, 0.28, 0.99, 0.28, 0.98)),
+    SFZ("sfz", 0xe539, 0, 2.94, 1.78, .61, 2.795, new EdgeProfile(0.28, 1.00, 0.28, 1.00, 0.02, 0.89, 0.00, 0.76, 0.05, 0.77)),
+    SFZP("sfzp", 0xe53a, 0, 4.31, 1.78, .61, 3.492, new EdgeProfile(0.28, 0.81, 0.03, 1.00, 0.00, 0.81, 0.28, 1.00, 0.28, 0.81)),
+    SFFZ("sffz", 0xe53b, 0, 3.86, 1.78, .61, 3.803, new EdgeProfile(0.28, 1.00, 0.10, 1.00, 0.00, 1.00, 0.00, 0.78, 0.00, 0.77)),
+    RF("rf", 0xe53c, -.08, 2.50, 1.78, .61, 2.394, new EdgeProfile(0.28, 0.75, 0.28, 1.00, 0.29, 1.00, 0.01, 0.80, 0.00, 0.36)),
+    RFZ("rfz", 0xe53d, -.08, 2.98, 1.78, .61, 2.915, new EdgeProfile(0.28, 0.96, 0.28, 1.00, 0.05, 0.95, 0.00, 0.76, 0.01, 0.77));
 
     final String text;
     final int code;
@@ -115,17 +116,22 @@ enum DynamicGlyph {
         return dynamic == null ? fallback : dynamic.text;
     }
 
-    private record EdgeProfile(double leftTop, double leftBottom, double rightTop, double rightBottom) {}
+    // Pairs of normalized top and bottom outline limits, conservatively
+    // rounded for each fifth of the Bravura glyph's visible width.
+    private record EdgeProfile(double... edges) {}
     record Band(double left, double right, double top, double bottom) {}
 
-    // Three conservative horizontal bands retain the main ink box without
-    // assigning its full height to the curved edges of a dynamic glyph.
     List<Band> bands(double x, double y, Score.TextStyle style) {
         double scale = scale(style);
         double width = width(style) * scale, top = y - ascent * scale, height = (ascent + descent) * scale;
-        return List.of(new Band(x, x + .2 * width, top + edges.leftTop * height, top + edges.leftBottom * height),
-                new Band(x + .2 * width, x + .8 * width, top, top + height),
-                new Band(x + .8 * width, x + width, top + edges.rightTop * height, top + edges.rightBottom * height));
+        double[] contour = edges.edges();
+        int count = contour.length / 2;
+        var bands = new ArrayList<Band>(count);
+        for (int i = 0; i < count; i++) {
+            double left = x + width * i / count, right = x + width * (i + 1) / count;
+            bands.add(new Band(left, right, top + contour[2 * i] * height, top + contour[2 * i + 1] * height));
+        }
+        return List.copyOf(bands);
     }
 
     double width() { return right - left; }

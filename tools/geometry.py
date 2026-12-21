@@ -60,8 +60,8 @@ MUSESCORE_SPACE = 1200 * 1.75 / 25.4
 
 def staff_coordinates(item, x=0.0, y=0.0, scale=1.0):
     """Apply the engraver's uniform staff transforms before comparing the grid."""
-    # Range signs have notehead and ledger shapes but no rhythmic attacks.
-    if item.get("class") == "Ambitus":
+    # Range signs and free symbols can contain note shapes but no rhythmic attacks.
+    if item.get("class") in ("Ambitus", "Symbol"):
         return
     if item.get("data-staff-scale"):
         dx, dy, factor = numbers(item.attrib["transform"])

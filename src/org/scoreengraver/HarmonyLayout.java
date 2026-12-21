@@ -108,20 +108,88 @@ final class HarmonyLayout {
         }
     }
 
+    // Ordinary native Roman and Nashville fonts use proportional text advances,
+    // unlike compact Roman figures and conservatively spaced generic chord runs.
+    private enum ChartFace {
+        NONE(""), EDWIN("serif"), SANS("sans-serif"), SERIF("serif"), GEORGIA("serif"), MONO("monospace");
+
+        final String fallback;
+        ChartFace(String fallback) { this.fallback = fallback; }
+
+        static ChartFace of(List<String> families) {
+            if (families.isEmpty()) return NONE;
+            ChartFace face = switch (families.get(0).toLowerCase(java.util.Locale.ROOT)) {
+                case "edwin" -> EDWIN;
+                case "arial", "helvetica", "liberation sans", "sans-serif", "system-ui" -> SANS;
+                case "times new roman", "times", "liberation serif", "serif" -> SERIF;
+                case "georgia" -> GEORGIA;
+                case "courier new", "courier", "liberation mono", "monospace" -> MONO;
+                default -> NONE;
+            };
+            for (int i = 1; i < families.size(); i++)
+                if (!families.get(i).equals(face.fallback)) return NONE;
+            return face;
+        }
+
+        double advance(char c) {
+            if (this == MONO) return .62;
+            if (this == EDWIN) return switch (c) {
+                case 'V' -> .76;
+                case 'I' -> .39;
+                case 'v' -> .55;
+                case '/' -> .27;
+                default -> nativeSerifAdvance(c);
+            };
+            if (this == SANS) return switch (c) {
+                case 'V' -> .72;
+                case 'I' -> .30;
+                case 'i', 'j', 'l' -> .28;
+                case 'v', 's', 'c', 'x' -> .57;
+                case 'a', 'o', 'u', 'n' -> .61;
+                case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> .60;
+                case '/' -> .34;
+                case '♭', '♯' -> .58;
+                default -> nativeSerifAdvance(c);
+            };
+            return switch (c) {
+                case 'V' -> this == GEORGIA ? .78 : .76;
+                case 'I' -> this == GEORGIA ? .40 : .38;
+                case 'i', 'j', 'l' -> this == GEORGIA ? .34 : .31;
+                case 'v' -> .56;
+                case 'o' -> .56;
+                case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> this == GEORGIA ? .60 : .55;
+                case '/' -> this == GEORGIA ? .40 : .34;
+                case '♭', '♯' -> .58;
+                default -> nativeSerifAdvance(c);
+            };
+        }
+
+        TextStyle withFallback(TextStyle style) {
+            if ((this != SANS && this != MONO) || style.families().contains(fallback)) return style;
+            List<String> families = new ArrayList<>(style.families());
+            families.add(fallback);
+            return style.withFamilies(families);
+        }
+    }
+
     private record Profile(double weight, double slashAdvance, boolean fixed, boolean fixedFallback, boolean serif,
-                           boolean nativeDefault) {
+                           boolean nativeDefault, ChartFace chart, boolean nativeRoman) {
         static Profile of(TextStyle style, HarmonyStructure.Typography typography) {
             boolean fixed = !style.families().isEmpty() && style.families().get(0).equals("monospace");
             boolean serif = !fixed && !style.families().isEmpty() && !style.families().contains("sans-serif")
                     && !style.families().contains("system-ui");
-            boolean nativeDefault = typography == HarmonyStructure.Typography.NATIVE_STANDARD
+            boolean nativeDefault = typography.baselineText()
                     && !style.families().isEmpty() && style.families().get(0).equalsIgnoreCase("Edwin");
             double slash = nativeDefault ? .27 : style.families().isEmpty() ? .29 : serif ? .48 : .35;
             boolean fixedFallback = !fixed && !style.families().isEmpty() && fixedPitch(style.families());
-            return new Profile(style.bold() ? 1.1 : 1, slash, fixed, fixedFallback, serif, nativeDefault);
+            ChartFace chart = typography == HarmonyStructure.Typography.NATIVE_CHART_TEXT ? ChartFace.of(style.families()) : ChartFace.NONE;
+            return new Profile(style.bold() ? 1.1 : 1, slash, fixed, fixedFallback, serif, nativeDefault, chart,
+                    typography == HarmonyStructure.Typography.NATIVE_ROMAN);
         }
 
         double ems(char c) {
+            if (chart != ChartFace.NONE) return chart.advance(c);
+            if (nativeRoman) return nativeRomanAdvance(c);
             if (fixed) return .65;
             if (c == '/') return fixedFallback ? .65 : slashAdvance;
             double width = nativeDefault ? nativeSerifAdvance(c) : serif ? serifAdvance(c) : advance(c);
@@ -129,6 +197,8 @@ final class HarmonyLayout {
         }
 
         double fallback(String text) {
+            if (chart != ChartFace.NONE) return text.chars().mapToDouble(c -> chart.advance((char) c)).sum();
+            if (nativeRoman) return text.chars().mapToDouble(c -> nativeRomanAdvance((char) c)).sum();
             double ems = TextMetrics.ems(text);
             if (fixed || fixedFallback) {
                 double mono = .65 * text.codePointCount(0, text.length());
@@ -159,7 +229,7 @@ final class HarmonyLayout {
             this.typography = typography;
             this.measureOptical = measureOptical;
             this.musicalParentheses = musicalParentheses;
-            if (typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
+            if (typography.baselineText()) {
                 rise = .05;
                 drop = .05;
             }
@@ -278,7 +348,7 @@ final class HarmonyLayout {
             if (runs != null) runs.add(new Run(text, type, start + dx + absoluteX(range), lift + absoluteLift(range),
                     appearance, origin(range), lift, width - start, 0));
             if (dx != 0) extend(start + dx, width + dx);
-            if (typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
+            if (typography.baselineText()) {
                 rise = Math.max(rise, lift + TextMetrics.inkAscent(text) * type.size() + .05);
                 drop = Math.max(drop, TextMetrics.inkDescent(text) * type.size() - lift + .05);
             } else if (factor != 1 || dy != 0) {
@@ -367,7 +437,7 @@ final class HarmonyLayout {
                             origin(range), lift + dy, sign.width() * scale, sign.left() * scale));
                     if (dx != 0) extend(width + dx, width + dx + sign.width() * scale);
                     width += sign.width() * scale + .08;
-                    if (factor != 1 || dy != 0 || typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
+                    if (factor != 1 || dy != 0 || typography.baselineText()) {
                         rise = Math.max(rise, origin + sign.ascent() * scale);
                         drop = Math.max(drop, sign.descent() * scale - origin);
                     }
@@ -393,10 +463,12 @@ final class HarmonyLayout {
         }
 
         private boolean roman(String name, int source) {
+            boolean nativeRoman = typography == HarmonyStructure.Typography.NATIVE_ROMAN;
             String[] parts = RomanHarmony.SECONDARY.split(name, -1);
             var symbols = new Matcher[parts.length];
+            var pattern = nativeRoman ? RomanHarmony.NATIVE_FIGURED : RomanHarmony.FIGURED;
             for (int i = 0; i < parts.length; i++) {
-                symbols[i] = RomanHarmony.FIGURED.matcher(parts[i]);
+                symbols[i] = pattern.matcher(parts[i]);
                 if (!symbols[i].matches()) return false;
             }
             int at = source;
@@ -404,19 +476,83 @@ final class HarmonyLayout {
                 if (i > 0) slash(at++);
                 var m = symbols[i];
                 group(m, 1, QUALITY, 0, at, true);
-                group(m, 2, ROOT, 0, at, true);
-                group(m, 3, QUALITY, 0, at, false);
+                if (nativeRoman) {
+                    romanRoot(m.group(2), at + m.start(2));
+                    romanQuality(m.group(3), at + m.start(3));
+                } else {
+                    group(m, 2, ROOT, 0, at, true);
+                    group(m, 3, QUALITY, 0, at, false);
+                }
                 String figures = m.group(4);
                 if (figures != null) {
                     double left = width;
                     int position = at + m.start(4);
                     add(figures.substring(0, 1), FIGURE, .89, position);
+                    double upperEnd = width;
                     width = left;
-                    add(figures.substring(1), FIGURE, -.12, position + 1);
+                    add(figures.substring(1), FIGURE, nativeRoman ? 0 : -.12, position + 1);
+                    width = Math.max(width, upperEnd);
+                } else if (nativeRoman && m.group(5) != null && m.group(5).contains("/")) {
+                    int position = at + m.start(5);
+                    String figure = m.group(5);
+                    add(figure.substring(0, 1), EXTENSION, .66, position);
+                    add(figure.substring(1), ROOT, 0, position + 1);
                 } else group(m, 5, EXTENSION, .66, at, true);
                 at += parts[i].length();
             }
             return true;
+        }
+
+        private void romanRoot(String root, int source) {
+            int prefix = 0;
+            while (prefix < root.length() && (root.charAt(prefix) == '♭' || root.charAt(prefix) == '♯')) prefix++;
+            if (prefix > 0) romanAccidentals(root.substring(0, prefix), 1.45, .78);
+            altered(root.substring(prefix), ROOT, 0, source + prefix);
+        }
+
+        private void romanQuality(String quality, int source) {
+            if (quality.isEmpty()) return;
+            char first = quality.charAt(0);
+            if (first == 'b' || first == '#' || first == 'h') {
+                romanAccidentals(quality, .95, first == 'h' ? 1 : 1.26);
+            } else {
+                var component = switch (quality) {
+                    case "0" -> HarmonyStructure.QualitySymbol.HALF_DIMINISHED;
+                    case "°" -> HarmonyStructure.QualitySymbol.DIMINISHED;
+                    case "+" -> HarmonyStructure.QualitySymbol.AUGMENTED;
+                    default -> null;
+                };
+                if (component == null) add(quality, QUALITY, 0, source);
+                else {
+                    var symbol = InstrumentDirection.find(component.smufl);
+                    boolean augmented = component == HarmonyStructure.QualitySymbol.AUGMENTED;
+                    romanGlyph(symbol.code(), symbol.left(), symbol.width(), symbol.height() - symbol.descent(), symbol.descent(),
+                            augmented ? .95 : .75, augmented ? .95 : 1.02);
+                }
+            }
+        }
+
+        private void romanAccidentals(String signs, double height, double center) {
+            for (int i = 0; i < signs.length(); i++) {
+                char sign = signs.charAt(i);
+                var accidental = Accidental.explicit(switch (sign) {
+                    case 'b', '♭' -> "flat";
+                    case '#', '♯' -> "sharp";
+                    default -> "natural";
+                });
+                int code = accidental.code();
+                romanGlyph(code, 0, Accidental.inkWidth(code), accidental.inkReach(-1), accidental.inkReach(1), height, center);
+            }
+        }
+
+        private void romanGlyph(int code, double left, double inkWidth, double ascent, double descent, double height, double center) {
+            double scale = height / (ascent + descent);
+            double origin = center + (descent - ascent) * scale / 2;
+            if (runs != null) runs.add(new Run(Character.toString(code), new Type(Face.MUSIC, 4 * scale, false, false),
+                    width - left * scale, origin, null, null, center, inkWidth * scale, left * scale));
+            width += inkWidth * scale + .06;
+            rise = Math.max(rise, origin + ascent * scale);
+            drop = Math.max(drop, descent * scale - origin);
         }
 
         void stack(DegreeStack column, String source) {
@@ -480,7 +616,7 @@ final class HarmonyLayout {
 
         void chord(String name, int source) {
             if (name.isEmpty()) return;
-            if (typography == HarmonyStructure.Typography.NATIVE_STANDARD) {
+            if (typography.baselineText()) {
                 altered(name, ROOT, 0, source);
                 return;
             }
@@ -609,6 +745,17 @@ final class HarmonyLayout {
         };
     }
 
+    private static double nativeRomanAdvance(int c) {
+        return switch (c) {
+            case 'V' -> .74;
+            case 'I' -> .38;
+            case 'v' -> .54;
+            case 'i', 'j', 'l' -> .30;
+            case '/' -> .27;
+            default -> nativeSerifAdvance(c);
+        };
+    }
+
     // Default native standard chord advances use measured proportional-serif
     // chord outlines. A small reserve accounts for fallback faces and bearings.
     private static double nativeSerifAdvance(int c) {
@@ -717,7 +864,7 @@ final class HarmonyLayout {
         double padding = DegreeStack.padding(local);
         var line = layout(name.substring(from, to), painting, local, style, localStyles(structure.styles(), from, to),
                 structure.typography(), structure.musicalParentheses(), measureOptical);
-        return structure.typography() == HarmonyStructure.Typography.NATIVE_STANDARD ? Block.leaf(line, line.rise + padding, line.drop + padding)
+        return structure.typography().baselineText() ? Block.leaf(line, line.rise + padding, line.drop + padding)
                 : Block.leaf(line, Math.max(ASCENT + padding, line.rise), Math.max(.65 + padding, line.drop));
     }
 
@@ -1161,6 +1308,10 @@ final class HarmonyLayout {
         for (Run run : line.runs) {
             Type type = run.type;
             TextStyle appearance = run.appearance == null ? style : run.appearance;
+            if (line.typography == HarmonyStructure.Typography.NATIVE_CHART_TEXT) {
+                ChartFace chart = run.appearance == null ? line.profile.chart : ChartFace.of(appearance.families());
+                appearance = chart.withFallback(appearance);
+            }
             if (appearance.families().isEmpty() && appearance.decoration().visible()) appearance = appearance.withFamilies(List.of("sans-serif"));
             boolean ownColor = appearance.argb() != style.argb();
             if (ownColor) pen.color(appearance.argb());

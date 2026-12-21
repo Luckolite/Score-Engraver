@@ -37,7 +37,7 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
     boolean visible() { return shape != Shape.NONE; }
 
     static TextStyle musicXml(Element item, boolean rehearsal) {
-        var style = TextMetrics.musicXmlStyle(item, rehearsal ? 2.3 : 1.8);
+        var style = TextMetrics.musicXmlStyle(item, rehearsal ? 2.8 : 1.8);
         Shape shape = rehearsal ? Shape.RECTANGLE : Shape.NONE;
         if (item.hasAttribute("enclosure")) {
             try {
@@ -46,13 +46,14 @@ public record Enclosure(Shape shape, double padding, double stroke, double round
                 // Unknown extensions inherit the element's default enclosure.
             }
         }
-        boolean bold = style.bold() || rehearsal && !item.hasAttribute("font-weight");
+        boolean bold = style.bold();
         return new TextStyle(bold, style.italic(), style.size(),
-                shape == Shape.NONE ? NONE : new Enclosure(shape, .45, .13, 0), style.families(), style.decoration(), style.argb());
+                shape == Shape.NONE ? NONE : new Enclosure(shape, rehearsal ? .5 : .45, rehearsal ? .16 : .13, 0), style.families(), style.decoration(), style.argb());
     }
 
-    static TextStyle rehearsalStyle(Element styles) {
+    static TextStyle rehearsalStyle(Element styles, boolean modern) {
         var base = TextStyle.standard(Score.Mark.REHEARSAL);
+        if (modern) base = base.withSize(2.8);
         for (Element style : children(styles, "Style")) {
             base = NativeText.font(style, "rehearsalMarkFont", base, false)
                     .withEnclosure(nativeFrame(style, "rehearsalMarkFrame", base.enclosure()));

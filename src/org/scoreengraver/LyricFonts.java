@@ -93,7 +93,8 @@ final class LyricFonts {
                     : NativeLinePositions.coordinate(item, "y");
             var ordered = new LabelPlacement(null, y, 0, 0, null, LabelPlacement.Vertical.BASELINE, !above, true);
             return new Lyric.Position(ordered, decimal(style, "lyricsMinTopDistance", fallback.musicGap()),
-                    decimal(style, "lyricsLineHeight", fallback.lineHeight()));
+                    decimal(style, "lyricsLineHeight", fallback.lineHeight()),
+                    decimal(style, "lyricsMinBottomDistance", fallback.outerGap()));
         }
 
         Lyric.Position position(Element node, boolean isAbove) {
@@ -105,7 +106,7 @@ final class LyricFonts {
                     : NativeLinePositions.coordinate(offset, "y");
             if (offset != null && !automatic) y += (isAbove ? -1 : 1) * base.musicGap();
             var requested = new LabelPlacement(null, y, 0, 0, null, LabelPlacement.Vertical.BASELINE, !isAbove, automatic);
-            return new Lyric.Position(requested, base.musicGap(), base.lineHeight());
+            return new Lyric.Position(requested, base.musicGap(), base.lineHeight(), base.outerGap());
         }
 
         TextStyle base(Element node, int verse) {

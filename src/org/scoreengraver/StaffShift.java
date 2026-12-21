@@ -25,6 +25,8 @@ final class StaffShift {
         if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame(), d.stacks());
         if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx,
                 r.centerY() + dy, r.numberY() + dy, r.wholeY() + dy, r.style(), r.symbols());
+        if (op instanceof SymbolMark s) return new SymbolMark(s.glyph().placed(s.glyph().x() + dx, s.glyph().y() + dy, 1),
+                s.left() + dx, s.right() + dx, s.top() + dy, s.bottom() + dy);
         if (op instanceof AmbitusMark a) return new AmbitusMark(
                 a.parts().stream().map(part -> shift(part, dx, dy)).collect(JavaCompat.immutableList()),
                 a.left() + dx, a.right() + dx, a.top() + dy, a.bottom() + dy);

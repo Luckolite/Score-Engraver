@@ -48,7 +48,8 @@ final class PercussionTest {
                 </voice></Measure></Staff></Score></museScore>""";
         var nativeRoot = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
         var nativeScene = Layout.engrave(MuseScore.read(nativeRoot, null), 80);
-        if (!symbols(nativeScene).stream().map(Glyph::code).toList().equals(List.of(0xe6a0, 0xe7ab)))
+        if (!symbols(nativeScene).stream().map(Glyph::code).toList().equals(List.of(0xe6a0))
+                || Scene.leaves(nativeScene.ink()).noneMatch(op -> op instanceof SymbolMark mark && mark.glyph().code() == 0xe7ab))
             throw new AssertionError("Native percussion staff symbols");
     }
 }

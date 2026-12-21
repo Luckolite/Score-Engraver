@@ -51,7 +51,11 @@ final class ChordSpellingTest {
         if (!labels.equals(List.of(minor, flat, seventh, "57")))
             throw new AssertionError("Chord spelling " + spelling + ": " + labels);
         var svg = Svg.render(Layout.engrave(score, 120), new byte[0]);
-        if (svg.split(">7</text>").length != 5 || svg.split(">/</text>").length != 4)
-            throw new AssertionError("Raised extensions and slash bass after spelling " + spelling);
+        var texts = Xml.parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8))).getElementsByTagName("text");
+        var printed = new java.util.ArrayList<String>();
+        for (int i = 0; i < texts.getLength(); i++) printed.add(texts.item(i).getTextContent());
+        if (java.util.Collections.frequency(printed, "7") != 3 || java.util.Collections.frequency(printed, "/") != 3
+                || !printed.contains("57"))
+            throw new AssertionError("Raised chord extensions, slash bass and full-size native numbers after spelling " + spelling + ": " + printed);
     }
 }

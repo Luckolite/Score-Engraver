@@ -25,6 +25,7 @@ final class PageLayoutTest {
         modernFrameOverflow();
         nativeSystemClearance();
         xmlSystemClearance();
+        lyricOuterSpacing();
         ensembleOverflow();
         nativeWeightedEnsemble();
         xmlWeightedEnsemble();
@@ -32,6 +33,8 @@ final class PageLayoutTest {
         nativeGeneratedEnsembleContinuation();
         xmlAutomaticEnsembleTurns();
         xmlSparsePianoEnding();
+        nativeSparsePianoEnding();
+        xmlSparePianoEnding();
     }
 
     private static final String XML_PAPER = "<defaults><page-layout><page-height>1600</page-height><page-width>1200</page-width>"
@@ -301,6 +304,41 @@ final class PageLayoutTest {
                 "source overflow can turn earlier to keep adjacent systems together");
     }
 
+    private static void lyricOuterSpacing() throws Exception {
+        String sung = "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note>"
+                + "<Lyrics><text>la</text></Lyrics></Chord>";
+        String high = "<StaffText><text>Solo</text></StaffText>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>96</pitch><tpc>14</tpc></Note></Chord>";
+        String bar = "<Measure><voice>%s</voice><LayoutBreak><subtype>%s</subtype></LayoutBreak></Measure>";
+        String tail = "<Measure><voice>" + sung + "</voice></Measure>";
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <pageHeight>11</pageHeight><pageWidth>8.5</pageWidth><pagePrintableWidth>7.5</pagePrintableWidth>
+                <enableVerticalSpread>1</enableVerticalSpread><maxPageFillSpread>0</maxPageFillSpread>
+                <lyricsPosBelow y="6"/><lyricsMinBottomDistance>%s</lyricsMinBottomDistance></Style>
+                <Staff id="1">%s</Staff></Score></museScore>
+                """;
+        String measures = bar.formatted(sung, "line") + bar.formatted(high, "line")
+                + bar.formatted(sung, "page") + tail;
+        var compact = nativeScore(xml.formatted(0, measures));
+        var spaced = nativeScore(xml.formatted(3, measures));
+        check(spaced.staves().get(0).get(0).events().get(0).style().lyrics().get(0).position().outerGap() == 3,
+                "native lyric outer spacing retains its authored minimum distance");
+        var before = Layout.prepare(compact, compact.paper());
+        var after = Layout.prepare(spaced, spaced.paper());
+        check(before.pages().stream().map(Pagination.Page::end).toList().equals(List.of(3, 4))
+                && after.pages().stream().map(Pagination.Page::end).toList().equals(List.of(3, 4)),
+                "local lyric clearance preserves written page intervals");
+        check(before.boxes().get(1).lyricSpread() == 0 && after.boxes().get(1).lyricSpread() > .2,
+                "only the extra clearance from the lyric changes its source spread");
+        var a = Scene.leaves(before.pages().get(0).scene().ink()).filter(i -> i instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        var b = Scene.leaves(after.pages().get(0).scene().ink()).filter(i -> i instanceof Scene.Line l && l.role() == Scene.LineRole.STAFF)
+                .map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        check(b.get(5) - b.get(4) > a.get(5) - a.get(4) + .2,
+                "the following system clears the lyric's authored outer minimum");
+    }
+
     private static void ensembleOverflow() {
         var paper = new Paper(100, 173.5, 4, 4, 7, 7, 1.75, null, Paper.VerticalSpacing.DEFAULT);
         var scene = new Scene(100, 173.5, List.of(), List.of());
@@ -504,6 +542,56 @@ final class PageLayoutTest {
                 + measure.formatted(line).repeat(4) + measure.formatted("<print new-page='yes'/>")
                 + measure.formatted(line).repeat(2));
         var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        sparsePianoEnding(score);
+    }
+
+    private static void nativeSparsePianoEnding() throws Exception {
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String measure = "<Measure><voice>" + note + "</voice>%s</Measure>";
+        String bar = measure.formatted("");
+        String line = measure.formatted("<LayoutBreak><subtype>line</subtype></LayoutBreak>");
+        String page = measure.formatted("<LayoutBreak><subtype>page</subtype></LayoutBreak>");
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <pageHeight>11</pageHeight><pageWidth>8.5</pageWidth><pagePrintableWidth>7.5</pagePrintableWidth>
+                <enableVerticalSpread>1</enableVerticalSpread><maxPageFillSpread>6</maxPageFillSpread>
+                </Style><Part><Staff id="1"><StaffType group="pitched"/><bracket type="1" span="2" col="0"/></Staff>
+                <Staff id="2"><StaffType group="pitched"/></Staff></Part>
+                <Staff id="1">%s</Staff><Staff id="2">%s</Staff></Score></museScore>
+                """.formatted(line.repeat(4) + page + line.repeat(2) + bar, bar.repeat(8));
+        sparsePianoEnding(nativeScore(xml));
+    }
+
+    private static void xmlSparePianoEnding() throws Exception {
+        String note = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration>"
+                + "<type>whole</type><staff>%d</staff></note>";
+        String voice = note.formatted(1) + "<backup><duration>4</duration></backup>" + note.formatted(2);
+        String measure = "<measure>%s" + voice + "</measure>";
+        String line = "<print new-system='yes'/>";
+        String xml = """
+                <score-partwise><defaults><page-layout><page-height>%d</page-height><page-width>1200</page-width>
+                <page-margins type="both"><left-margin>40</left-margin><right-margin>40</right-margin>
+                <top-margin>60</top-margin><bottom-margin>60</bottom-margin></page-margins></page-layout></defaults>
+                <part-list><score-part id="P"><part-name>Piano</part-name></score-part></part-list>
+                <part id="P">%s</part></score-partwise>
+                """;
+        String measures = measure.formatted("<attributes><divisions>1</divisions><staves>2</staves></attributes>")
+                + measure.formatted(line).repeat(3) + measure.formatted("<print new-page='yes'/>")
+                + measure.formatted(line).repeat(3);
+        for (int height : new int[]{1400, 1700}) {
+            var score = MusicXml.read(new ByteArrayInputStream(xml.formatted(height, measures).getBytes(StandardCharsets.UTF_8)));
+            var layout = Layout.prepare(score, score.paper());
+            check(layout.pages().stream().map(Pagination.Page::end).toList().equals(List.of(4, 8)),
+                    "equal-system-count piano pages retain written turns");
+            var ending = layout.boxes().get(4).ensemble();
+            check((ending.level() != null) == (height == 1700),
+                    "same-density piano ending uses source spread only with spare physical height");
+            if (ending.level() != null) check(Math.abs(ending.gaps().get(0).measured() - 6.5) < .08,
+                    "spare piano ending preserves the measured brace cap");
+        }
+    }
+
+    private static void sparsePianoEnding(Score score) {
         var layout = Layout.prepare(score, score.paper());
         check(layout.pages().stream().map(Pagination.Page::end).toList().equals(List.of(5, 8)),
                 "written piano pages retain their measure intervals when the final sheet is sparse");

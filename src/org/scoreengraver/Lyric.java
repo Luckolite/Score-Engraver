@@ -24,10 +24,13 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     }
 
     /** Staff-relative lyric baseline and clearance and the spacing between verse rows. */
-    public record Position(LabelPlacement coordinates, double musicGap, double lineHeight) {
+    public record Position(LabelPlacement coordinates, double musicGap, double lineHeight, double outerGap) {
+        public Position(LabelPlacement coordinates, double musicGap, double lineHeight) {
+            this(coordinates, musicGap, lineHeight, 1.5);
+        }
         public Position {
             java.util.Objects.requireNonNull(coordinates);
-            if (!Double.isFinite(musicGap + lineHeight) || musicGap < 0 || lineHeight <= 0)
+            if (!Double.isFinite(musicGap + lineHeight + outerGap) || musicGap < 0 || lineHeight <= 0 || outerGap < 0)
                 throw new IllegalArgumentException("Invalid lyric placement");
         }
 
@@ -42,7 +45,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             Double y = source.staffY() == null ? normal.coordinates.staffY() : source.staffY();
             var position = new LabelPlacement(null, y, 0, source.y(), null, LabelPlacement.Vertical.BASELINE,
                     source.staffY() == null && !above, true);
-            return new Position(position, normal.musicGap, normal.lineHeight);
+            return new Position(position, normal.musicGap, normal.lineHeight, normal.outerGap);
         }
     }
 

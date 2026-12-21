@@ -209,7 +209,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | MuseScore slur shape | **3,946 paired curves**<br>Mean absolute arch-height error 0.091 staff spaces across comparable curves on 699 pages. 120 curves in each output are unpaired |
 | Tie geometry | **4,739/4,739 passed**<br>Same curve checks plus proximity to dots, accidentals and staff lines |
 | MuseScore tie shape | **4,319 paired curves**<br>Mean absolute arch-height error 0.045 staff spaces across comparable curves on 699 pages. 31 curves in each output are unpaired |
-| Polyphonic clearance | **940 generated scores and 184 library scores**<br>No detected collisions in the measured outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
+| Polyphonic clearance | **940 generated scores and 184 library scores**<br>No detected collisions in measured rhythmic, articulation, tuplet or slur outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
 | Curve-to-curve clearance | **9,047 original and 9,063 reflow curves**<br>Zero detected outline intersections |
 
 #### PDF and Android
@@ -236,7 +236,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | --- | --- |
 | MuseScore noteheads | **140,716/140,716 matched**<br>Counts by staff row, height and size class in 164 comparable files |
 | MuseScore horizontal placement | **0.2268% mean absolute difference, 0.1379% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
-| MuseScore staff placement | **0.367 staff spaces mean absolute difference, 0.092 median**<br>7,199 staff rows across 164 aligned scores |
+| MuseScore staff placement | **0.349 staff spaces mean absolute difference, 0.098 median**<br>7,199 staff rows across 164 aligned scores |
 | MuseScore note order | **180/180 comparable files matched**<br>144,376 noteheads across line and page breaks. Four files were untraced |
 
 Two scores differ in overall symbol counts. MuseScore's MusicXML import
@@ -244,6 +244,10 @@ omits four grace-note slides in one file. Score Engraver keeps all 33.
 In the other, two notes in a chord specify the same fermata. MuseScore
 exports two identical paths at the same position. Score Engraver draws
 one sign. The comparison counts both reference paths.
+
+The other eight page-layout differences occur where the reference adds system
+breaks. Score Engraver preserves every written system and page break in those
+scores. The strict comparison still reports the different pagination.
 
 The [geometry check](docs/verification.md#staff-and-notehead-geometry) aligned 164 scores.
 It excluded two tablature files and 18 scores with different staff row counts.

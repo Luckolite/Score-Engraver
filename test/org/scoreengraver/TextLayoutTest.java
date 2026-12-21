@@ -9,6 +9,7 @@ import static org.scoreengraver.TestScores.*;
 final class TextLayoutTest {
     static void run() throws Exception {
         rehearsalLabels();
+        rehearsalAppearance();
         expressions();
         textDecorations();
         textColors();
@@ -64,6 +65,45 @@ final class TextLayoutTest {
             check(labels.size() == 4 && labels.stream().filter(l -> l.mark() == Mark.REHEARSAL).count() == 1
                     && labels.stream().filter(l -> l.mark() == Mark.WORDS && l.value().equals("B")).count() == 2
                     && labels.stream().anyMatch(l -> l.value().equals("B7")), "merge only coincident rehearsal text");
+        }
+    }
+
+    private static void rehearsalAppearance() throws Exception {
+        var source = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Style>%s</Style><Division>480</Division>
+                <Part><Staff id="1"/><Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                <RehearsalMark><text>A</text>%s</RehearsalMark>
+                <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String[] control : new String[][]{
+                {"", "", "0", "-2.56"},
+                {"", "<offset x='.4' y='-6'/><autoplace>0</autoplace>", ".4", "-6"},
+                {"<rehearsalMarkPosAbove x='2' y='-6'/>", "<align>right,baseline</align>", "2", "-6"},
+                {"", "<placement>below</placement>", "0", "8.90"}}) {
+            var score = nativeScore(source.formatted(control[0], control[1]));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var rule = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(line -> line.role() == Scene.LineRole.STAFF).findFirst().orElseThrow();
+            var label = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(item -> item.mark() == Mark.REHEARSAL).findFirst().orElseThrow();
+            var frame = TextFrame.rehearsal(label.content(), label.style());
+            check(label.style().size() == 2.8 && label.style().bold() && Math.abs(frame.width() - 3.42) < .10
+                    && Math.abs(frame.height() - 3.24) < .08, "native rehearsal font and enclosure");
+            check(Math.abs(label.x() + frame.width() / 2 - rule.x() - Double.parseDouble(control[2])) < .07
+                    && Math.abs(label.y() - rule.y() - Double.parseDouble(control[3])) < .10,
+                    "native rehearsal measure anchor and authored placement");
+        }
+        for (String weight : new String[]{"", " font-weight='bold'"}) {
+            var score = parse("<measure><direction><direction-type><rehearsal" + weight
+                    + ">A</rehearsal></direction-type></direction><note><rest/><duration>1</duration></note></measure>");
+            var direction = score.staves().get(0).get(0).directions().get(0);
+            var frame = TextFrame.rehearsal(direction.content(), direction.style());
+            check(direction.style().size() == 2.8 && direction.style().bold() == !weight.isEmpty()
+                    && Math.abs(frame.width() - (weight.isEmpty() ? 3.25 : 3.42)) < .10,
+                    "XML rehearsal defaults and authored bold");
         }
     }
 

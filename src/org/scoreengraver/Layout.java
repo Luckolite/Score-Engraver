@@ -184,14 +184,34 @@ public final class Layout {
             } else if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
                 boolean opening = d.mark() == Mark.LEFT_FERMATA;
                 at = barlines.center(opening ? i : i + 1, opening, staff) / factor;
-            } else if (d.mark() == Mark.INSTRUMENT_CHANGE && !bar.tab()) {
+            } else if (d.mark() == Mark.FREE_SYMBOL && d.eventIndex() >= 0) {
+                Anchor note = null;
+                for (Anchor anchor : notes) if (anchor.index() == d.eventIndex()) {
+                    note = anchor;
+                    break;
+                }
+                if (note == null) continue;
+                at = NativeSymbol.noteLeft(bar, bar.events().get(note.index()), note);
+                d = NativeSymbol.atNote(d, note, top);
+            } else if (d.mark() == Mark.FREE_SYMBOL || !bar.tab() && (d.mark() == Mark.INSTRUMENT_CHANGE
+                    || d.mark() == Mark.REHEARSAL && d.placement().minimumDistance() != null
+                    && !d.time().equals(Time.ZERO))) {
                 double firstHead = Double.POSITIVE_INFINITY;
                 for (Anchor anchor : notes) {
                     Event note = bar.events().get(anchor.index());
-                    if (note.visible() && !note.grace() && note.step() != null && note.onset().equals(d.time()))
-                        firstHead = Math.min(firstHead, anchor.headX() - note.printedHeadRadius() * note.headScale());
+                    if (note.visible() && !note.grace() && note.onset().equals(d.time())) {
+                        if (d.mark() == Mark.FREE_SYMBOL && (note.step() != null || !bar.tab()))
+                            firstHead = Math.min(firstHead, NativeSymbol.noteLeft(bar, note, anchor));
+                        else if (note.step() != null)
+                            firstHead = Math.min(firstHead, anchor.headX() - note.printedHeadRadius() * note.headScale());
+                    }
                 }
-                if (Double.isFinite(firstHead)) at = firstHead + .5;
+                if (Double.isFinite(firstHead))
+                    at = firstHead + switch (d.mark()) {
+                        case FREE_SYMBOL -> 0;
+                        case REHEARSAL -> Expressions.REHEARSAL_NOTE_OFFSET;
+                        default -> .5;
+                    };
             } else if (d.mark() == Mark.FERMATA && d.eventIndex() < 0) {
                 // Native fermatas precede the event at the cursor. A full rest
                 // has a printed centre independent of its playback column.
@@ -251,10 +271,15 @@ public final class Layout {
         return count;
     }
 
-    private static boolean currentSectionHasAmbitus(List<Bar> bars, int first, int end) {
-        for (int i = first; i < end; i++)
-            for (Signature signature : bars.get(i).signatures().values())
+    private static boolean currentSectionHasHeaderMarks(List<Bar> bars, int first, int end) {
+        for (int i = first; i < end; i++) {
+            Bar bar = bars.get(i);
+            for (Signature signature : bar.signatures().values())
                 if (signature.ambitus() != null) return true;
+            for (Direction direction : bar.directions())
+                if (direction.mark() == Mark.REHEARSAL && direction.time().equals(Time.ZERO)
+                        && direction.placement().minimumDistance() != null) return true;
+        }
         return false;
     }
 
@@ -357,6 +382,8 @@ public final class Layout {
         double y = 10, previousBottom = 0, previousRule = 0;
         Skyline previous = null;
         int count = score.staves().size();
+        boolean writtenSoloLyrics = sourcePaper && paged && count == 1 && lyrics.get(0).below()
+                && grids.stream().skip(1).anyMatch(grid -> grid.before() == Break.PAGE);
         List<Expressions> expressions = new ArrayList<>();
         for (int i = 0; i < count; i++) expressions.add(new Expressions());
         Paper priorArea = null;
@@ -388,11 +415,11 @@ public final class Layout {
             }
             int firstInk = ink.size(), firstAnchor = anchors.size();
             Pagination.FrameInk frameInk = null;
-            double inkTop = y, minimumGap = 0, placementGap = 0;
+            double inkTop = y, minimumGap = 0, placementGap = 0, lyricSpread = 0;
             int flexibleGaps = 0;
             var adjustment = adjustments == null ? null : adjustments[boxes.size()];
             boolean measuredHeader = adjustment != null && adjustment.measuredHeader();
-            boolean preciseSkyline = measuredHeader && (score.paper().spacing().continuationClearance() != null
+            boolean preciseSkyline = writtenSoloLyrics || measuredHeader && (score.paper().spacing().continuationClearance() != null
                     || adjustment != null && adjustment.spreadLevel() != null);
             double headerPadding = measuredHeader ? 1 : Expressions.HEADER_PADDING;
             double tighten = compression == null ? 0 : compression[boxes.size()];
@@ -617,7 +644,7 @@ public final class Layout {
                         if (section == first && curves.get(staff).continues() && Barlines.opening(score.form(), first) == 0)
                             tieLeft = TieFit.entry(ink, afterRules, inkStart, tieLeft);
                         var fragment = finishSection(bars, staff, sections, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
-                                top, width / factor, tempoRight / factor, tieLeft, inkStart, measuredHeader || currentSectionHasAmbitus(bars, section, stop) ? afterRules : inkStart, headerPadding, sectionAnchor,
+                                top, width / factor, tempoRight / factor, tieLeft, inkStart, measuredHeader || currentSectionHasHeaderMarks(bars, section, stop) ? afterRules : inkStart, headerPadding, sectionAnchor,
                                 (section == first ? left : sectionLeft) / factor,
                                 (stop == end ? right + nativeChordTrim : x) / factor, preciseSkyline, tuplets, marks, lyrics.get(staff), curves.get(staff));
                         if (printed && section == first && stop == end) extent = fragment;
@@ -698,6 +725,11 @@ public final class Layout {
                         double placementFloor = Math.min(ruleFloor, Math.max(0, requested - tighten));
                         double systemClearance = sourceSpacing == null ? .5 : sourceSpacing.clearance();
                         placementGap = Math.max(placementFloor - padding, Math.max(.1, systemClearance - tighten) - extra);
+                        if (writtenSoloLyrics) {
+                            double lyricGap = edge - previousBottom - previous.lyricSeparation(skyline);
+                            lyricSpread = Math.max(0, lyricGap - Math.max(placementGap, requested - padding));
+                            placementGap = Math.max(placementGap, lyricGap);
+                        }
                         minimumGap = Math.max(minimumGap, placementGap);
                     }
                 }
@@ -806,7 +838,7 @@ public final class Layout {
                     first > 0 && grids.get(first).before() == Break.AUTO,
                     ordinaryStaves(first, end, occupied, sourcePaper), null, systemSpacers, pageAreas.local() ? sheet : null,
                     frameInk, placementGap, EnsembleSpacing.profile(score, occupied, first, end, sourcePaper, tops, bottoms,
-                            adjustment == null ? null : adjustment.spreadLevel())));
+                            adjustment == null ? null : adjustment.spreadLevel()), lyricSpread));
             previousRule = bottomLine;
             y = bottomLine + 16;
             if (end == grids.size()) {

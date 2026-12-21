@@ -10,7 +10,10 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
                     boolean musicalParentheses, boolean stackModifiers, double stackedModifierScale, double bassScale, boolean staggerBass,
                     HarmonyStructure.Divider divider, HarmonyStructure.JazzStyle jazzStyle) {
     static final TextStyle BASE = TextStyle.standard(Mark.HARMONY);
-    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, Typography.STANDARD, false, false, .75, 1, false, HarmonyStructure.Divider.NATIVE, HarmonyStructure.JazzStyle.STANDARD);
+    // Native number and Roman chart defaults are 12pt on the same 10pt chord scale.
+    private static final TextStyle ROMAN = BASE.withSize(BASE.size() * 1.2).withFamilies(java.util.List.of("Campania", "serif"));
+    private static final TextStyle NASHVILLE = ROMAN.withFamilies(java.util.List.of("Edwin", "serif"));
+    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, ROMAN, NASHVILLE, Typography.STANDARD, false, false, .75, 1, false, HarmonyStructure.Divider.NATIVE, HarmonyStructure.JazzStyle.STANDARD);
 
     static HarmonyFonts read(Element style) {
         String description = text(style, "chordDescriptionFile").replace('\\', '/');
@@ -21,23 +24,23 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
             default -> Typography.STANDARD;
         };
         TextStyle chord = switch (typography) {
-            case NATIVE_STANDARD -> BASE.withFamilies(java.util.List.of("Edwin", "serif"));
+            case NATIVE_STANDARD, NATIVE_CHART_TEXT -> BASE.withFamilies(java.util.List.of("Edwin", "serif"));
             case JAZZ -> BASE.withFamilies(java.util.List.of("MuseJazz Text", "cursive", "Comic Sans MS", "sans-serif"));
-            case STANDARD -> BASE;
+            case STANDARD, NATIVE_ROMAN -> BASE;
         };
         double stackedSize = decimal(style, "chordStackedModifierMag", .75);
         // The native standard preset fixes stacked modifiers at three-quarter size.
         if (typography == Typography.NATIVE_STANDARD && !"custom".equals(text(style, "chordStyle"))) stackedSize = .75;
         if (!(stackedSize > .1 && stackedSize <= 2 && Double.isFinite(stackedSize))) stackedSize = .75;
-        return new HarmonyFonts(read(style, "chordSymbolA", 10, chord), read(style, "chordSymbolB", 10, chord),
-                read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE), typography,
+        return new HarmonyFonts(read(style, "chordSymbolA", chord), read(style, "chordSymbolB", chord),
+                read(style, "romanNumeral", ROMAN), read(style, "nashvilleNumber", NASHVILLE), typography,
                 number(style, "harmonyParenUseSmuflSym", 0) != 0, number(style, "verticallyStackModifiers", 0) != 0, stackedSize,
                 bassScale(decimal(style, "chordBassNoteScale", 1), 1), number(style, "chordBassNoteStagger", 0) != 0,
                 HarmonyStructure.Divider.nativeStyle(decimal(style, "polychordDividerThickness", .11),
                         decimal(style, "polychordDividerSpacing", .4)), jazzStyle(style, typography));
     }
 
-    private static TextStyle read(Element item, String prefix, double standard, TextStyle inherited) {
+    private static TextStyle read(Element item, String prefix, TextStyle inherited) {
         boolean local = prefix.isEmpty();
         double points = TextMetrics.points(text(item, local ? "size" : prefix + "FontSize"), 0);
         int flags = number(item, local ? "fontStyle" : prefix + "FontStyle", -1);
@@ -48,7 +51,7 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
                 && color == inherited.argb()) return inherited;
         return new TextStyle(flags < 0 ? inherited.bold() : (flags & 1) != 0,
                 flags < 0 ? inherited.italic() : (flags & 2) != 0,
-                points == 0 ? inherited.size() : BASE.size() * (points / standard), frame,
+                points == 0 ? inherited.size() : BASE.size() * (points / 10), frame,
                 face.isEmpty() ? inherited.families() : face,
                 flags < 0 ? inherited.decoration() : TextDecoration.nativeFlags(flags), color);
     }
@@ -61,7 +64,15 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
         };
     }
 
-    Typography typography(Element item) { return prefix(item).startsWith("chordSymbol") ? typography : Typography.STANDARD; }
+    Typography typography(Element item, TextStyle style) {
+        String type = prefix(item);
+        if (type.equals("nashvilleNumber")) return Typography.NATIVE_CHART_TEXT;
+        // Campania supplies compact harmonic figures. Ordinary text fonts print
+        // the authored Roman spelling without that font's ligature arrangement.
+        if (type.equals("romanNumeral")) return !style.families().isEmpty()
+                && !style.families().get(0).equalsIgnoreCase("Campania") ? Typography.NATIVE_CHART_TEXT : Typography.NATIVE_ROMAN;
+        return type.startsWith("chordSymbol") ? typography : Typography.STANDARD;
+    }
 
     java.util.List<DegreeStack> stacks(Element item, String root, String suffix) {
         if (!stackModifiers || !prefix(item).startsWith("chordSymbol") || number(item, "harmonyDoNotStackModifiers", 0) != 0)
@@ -90,10 +101,10 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
 
     TextStyle forItem(Element item) {
         return switch (prefix(item)) {
-            case "romanNumeral" -> read(item, "", 12, roman);
-            case "nashvilleNumber" -> read(item, "", 12, nashville);
-            case "chordSymbolB" -> read(item, "", 10, alternate);
-            default -> read(item, "", 10, chord);
+            case "romanNumeral" -> read(item, "", roman);
+            case "nashvilleNumber" -> read(item, "", nashville);
+            case "chordSymbolB" -> read(item, "", alternate);
+            default -> read(item, "", chord);
         };
     }
 

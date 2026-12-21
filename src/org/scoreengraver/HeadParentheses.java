@@ -40,7 +40,8 @@ public record HeadParentheses(boolean left, boolean right, int group) {
         if ("both".equals(side) || number(note, "ghost", 0) != 0) return BOTH;
         boolean left = side.equals("left"), right = side.equals("right");
         for (Element symbol : children(note, "Symbol")) {
-            if (text(symbol, "visible").equals("0")) continue;
+            if (text(symbol, "visible").equals("0") || NativeSymbol.literalAttached(symbol)) continue;
+            if (NativeSymbol.legacyParenthesis(symbol)) return BOTH;
             String name = text(symbol, "name");
             left |= name.equals("noteheadParenthesisLeft");
             right |= name.equals("noteheadParenthesisRight");

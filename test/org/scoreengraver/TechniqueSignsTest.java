@@ -171,7 +171,8 @@ final class TechniqueSignsTest {
                 </Chord></voice></Measure></Staff></Score></museScore>""";
         var root = Xml.parse(new ByteArrayInputStream(nativeXml.getBytes(StandardCharsets.UTF_8)));
         var imported = Layout.engrave(MuseScore.read(root, null), 100);
-        if (!signs(imported).stream().map(Glyph::code).toList().containsAll(List.of(0xe8cc, 0xe849, 0xe66d))
+        if (!signs(imported).stream().map(Glyph::code).toList().containsAll(List.of(0xe849, 0xe66d))
+                || Scene.leaves(imported.ink()).noneMatch(i -> i instanceof SymbolMark symbol && symbol.glyph().code() == 0xe8cc)
                 || Scene.leaves(imported.ink()).noneMatch(i -> i instanceof Label l && l.value().equals("try \uee84")))
             throw new AssertionError("Native playing signs " + signs(imported));
     }

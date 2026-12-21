@@ -52,24 +52,17 @@ final class CrossLocalSlurs {
             var original = request.original;
             double f = request.factor, dy = tops[request.staff] - request.line.top() * f;
             var inverse = new Scaled(0, -dy / f, 1 / f, List.of());
-            boolean intersectsCross = false;
+            List<Ink> crossRhythm = new ArrayList<>();
             for (Ink item : cross) {
                 if (!(item instanceof Line l && l.stem()) && !(item instanceof Beam)) continue;
                 Ink local = ScaledObstacles.place(item, inverse);
-                if (overlap(original, local)) {
-                    intersectsCross = true;
-                    break;
-                }
+                if (withinSpan(local, original)) crossRhythm.add(local);
             }
-            if (!intersectsCross) continue;
+            if (crossRhythm.stream().noneMatch(item -> CurveGeometry.rhythmicContact(original, item))) continue;
             // Keep every local obstacle and the actual shafts in this phrase's corridor.
             var obstacles = new ArrayList<>(request.line.obstacles());
             obstacles.removeIf(Curve.class::isInstance);
-            for (Ink item : cross) {
-                if (!(item instanceof Line l && l.stem()) && !(item instanceof Beam)) continue;
-                Ink local = ScaledObstacles.place(item, inverse);
-                if (within(local, request.line, original)) obstacles.add(local);
-            }
+            for (Ink item : crossRhythm) if (within(item, request.line, original)) obstacles.add(item);
             var originalLine = request.line;
             List<Ink> surrounding = new ArrayList<>();
             for (Ink item : system) {
@@ -99,7 +92,9 @@ final class CrossLocalSlurs {
                 Curve candidate = SlurFit.fit(line, request.from, request.to, direction, false, false, false);
                 if (candidate != null) {
                     var offenders = new ArrayList<Ink>();
-                    for (Ink item : surrounding) if (overlap(candidate, item)) offenders.add(item);
+                    for (Ink item : surrounding) if (CurveGeometry.rhythmicContact(candidate, item)) offenders.add(item);
+                    for (Ink item : crossRhythm)
+                        if (!obstacles.contains(item) && CurveGeometry.rhythmicContact(candidate, item)) offenders.add(item);
                     if (!offenders.isEmpty()) {
                         var adjusted = new ArrayList<>(obstacles);
                         adjusted.addAll(offenders);
@@ -110,8 +105,9 @@ final class CrossLocalSlurs {
                 }
                 if (candidate == null) continue;
                 final Curve proposed = candidate;
-                if (obstacles.stream().anyMatch(item -> overlap(proposed, item))
-                        || surrounding.stream().anyMatch(item -> overlap(proposed, item))
+                if (obstacles.stream().anyMatch(item -> CurveGeometry.rhythmicContact(proposed, item))
+                        || surrounding.stream().anyMatch(item -> CurveGeometry.rhythmicContact(proposed, item))
+                        || crossRhythm.stream().anyMatch(item -> CurveGeometry.rhythmicContact(proposed, item))
                         || CurveGeometry.overlaps(currentCurves, candidate)) continue;
                 double score = Math.abs(candidate.y() - request.from.y()) + Math.abs(candidate.endY() - request.to.y())
                         + .5 * (Math.abs(candidate.leftLift()) + Math.abs(candidate.rightLift()));
@@ -120,7 +116,18 @@ final class CrossLocalSlurs {
                     cost = score;
                 }
             }
-            if (best == null) continue;
+            if (best == null) {
+                var complete = new ArrayList<>(obstacles);
+                for (Ink item : crossRhythm) if (!complete.contains(item)) complete.add(item);
+                complete.addAll(surrounding);
+                for (Ink item : currentCurves) if (!complete.contains(item)) complete.add(item);
+                var route = new Curves.SystemLine(line.left(), line.right(), line.top(), line.height(), line.spacing(),
+                        line.notes(), complete, line.tieLeft());
+                Curve candidate = CrossSlurFit.fit(route, request.from, request.to, original);
+                if (candidate == original || complete.stream().anyMatch(item -> CurveGeometry.rhythmicContact(candidate, item))
+                        || CurveGeometry.overlaps(currentCurves, candidate)) continue;
+                best = candidate;
+            }
             best = new Curve(best.kind(), best.x(), best.y(), best.endX(), best.endY(), best.leftLift(), best.rightLift(),
                     original.thickness(), original.stroke(), best.explicitArm(), best.explicitRightArm(), original.strokeWidth(), original.argb());
             int begin = rows.getOrDefault(request.staff, crossStart), end = rows.getOrDefault(request.staff + 1, crossStart);
@@ -174,31 +181,11 @@ final class CrossLocalSlurs {
         return false;
     }
 
-    static boolean overlap(Curve curve, Ink item) {
-        if (item instanceof Glyph glyph && Notehead.radius(glyph.code()) > 0) {
-            double radius = Notehead.radius(glyph.code()) * glyph.scale();
-            for (int i = -4; i <= 4; i++) {
-                double u = i * .2, x = glyph.x() + radius * (1 + u);
-                if (x < curve.x() || x > curve.endX()) continue;
-                double dy = (curve.yAtX(x) - glyph.y()) / (.48 * glyph.scale());
-                if (u * u + dy * dy < 1) return true;
-            }
-            return false;
-        }
-        if (item instanceof Line stem && stem.stem()) {
-            if (stem.x() <= curve.x() || stem.x() >= curve.endX()) return false;
-            double y = curve.yAtX(stem.x());
-            return y > Math.min(stem.y(), stem.endY()) && y < Math.max(stem.y(), stem.endY());
-        }
-        if (item instanceof Beam beam) {
-            double left = Math.max(curve.x(), Math.min(beam.x(), beam.endX()));
-            double right = Math.min(curve.endX(), Math.max(beam.x(), beam.endX()));
-            if (left >= right) return false;
-            for (double x = left; x <= right; x += .1) {
-                double y = curve.yAtX(x), edge = beam.yAt(x);
-                if (y >= Math.min(edge, edge + beam.thickness()) && y <= Math.max(edge, edge + beam.thickness())) return true;
-            }
-        }
+    private static boolean withinSpan(Ink item, Curve curve) {
+        double left = curve.x() - 1, right = curve.endX() + 1;
+        if (item instanceof Line stem) return stem.x() > left && stem.x() < right;
+        if (item instanceof Beam beam) return Math.min(beam.x(), beam.endX()) < right && Math.max(beam.x(), beam.endX()) > left;
         return false;
     }
+
 }

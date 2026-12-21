@@ -84,11 +84,10 @@ public final class SlurAudit {
 
     private static void check(Scene scene, Counts counts) {
         List<Ink> obstacles = new ArrayList<>();
-        for (Ink op : scene.ink())
-            if (op instanceof Scaled staff)
-                check(new Scene(scene.width() / staff.factor(), scene.height() / staff.factor(),
-                        staff.parts(), List.of()), counts);
-        for (Ink op : ScaledObstacles.collect(scene.ink())) {
+        // Test every phrase in page space, including local curves inside a
+        // reduced staff that may meet a beam or shaft from another row.
+        List<Ink> flattened = ScaledObstacles.collect(scene.ink());
+        for (Ink op : flattened) {
             if (op instanceof Glyph g && (Notehead.radius(g.code()) > 0
                     || counts.ties && (g.code() == 0xe1e7 || g.accidental()))
                     || op instanceof Line l && (l.x() == l.endX() && (l.stem() || l.thickness() <= .12)
@@ -96,7 +95,7 @@ public final class SlurAudit {
                     || op instanceof Beam) obstacles.add(op);
         }
         var seen = new java.util.HashSet<Curve>();
-        for (Ink op : scene.ink()) {
+        for (Ink op : flattened) {
             if (!(op instanceof Curve c)) continue;
             if (counts.ties ? c.kind() != Score.CurveKind.TIE && c.kind() != Score.CurveKind.LET_RING
                     : c.kind() != Score.CurveKind.SLUR) continue;

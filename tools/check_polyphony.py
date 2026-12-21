@@ -315,7 +315,7 @@ def main():
         manifest = directory / 'scores.txt'
         manifest.write_text(''.join(f'{path}\n' for path in scores), encoding='utf-8')
         subprocess.run((jdk_tool('java'), '-cp', args.classpath, 'org.scoreengraver.InkAudit',
-                        args.font.resolve(), manifest), cwd=ROOT, check=True)
+                        args.font.resolve(), manifest, '--slur-rhythm'), cwd=ROOT, check=True)
         subprocess.run((jdk_tool('java'), '-cp', args.classpath, 'org.scoreengraver.CurvePairAudit',
                         manifest), cwd=ROOT, check=True)
         # The local phrases in these deterministic cross-staff cases must clear

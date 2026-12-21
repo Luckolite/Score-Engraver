@@ -19,6 +19,7 @@ public final class Reference {
         if (ink instanceof Raster) return "Image";
         if (ink instanceof Diagram d) return d.name().isBlank() ? "" : "Harmony";
         if (ink instanceof TremoloBarStroke) return "TremoloBar";
+        if (ink instanceof SymbolMark) return "Symbol";
         if (ink instanceof Arpeggio) return "Arpeggio";
         if (ink instanceof BendStroke b && b.shape() != BendStroke.Shape.LOCAL) return "GuitarBendSegment";
         if (ink instanceof Slide s) return s.style().shape() == Score.SlideStyle.Shape.GLISSANDO ? "GlissandoSegment" : "ChordLine";
@@ -351,7 +352,7 @@ public final class Reference {
                 "StaffText", "PlayTechAnnotation", "StringTunings", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "TremoloBar", "Ambitus", "Arpeggio", "MMRest", "Image"};
         if (nativeInput && !tagged) {
             String[] nativeSymbols = {"TrillSegment", "VibratoSegment", "LetRingSegment", "PalmMuteSegment",
-                    "RasgueadoSegment", "HarmonicMarkSegment", "GradualTempoChangeSegment"};
+                    "RasgueadoSegment", "HarmonicMarkSegment", "GradualTempoChangeSegment", "Symbol"};
             int original = symbols.length;
             symbols = java.util.Arrays.copyOf(symbols, original + nativeSymbols.length);
             System.arraycopy(nativeSymbols, 0, symbols, original, nativeSymbols.length);

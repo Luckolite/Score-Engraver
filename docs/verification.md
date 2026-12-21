@@ -60,7 +60,8 @@ anchor bounds and rhythmic alignment. Keep private scores and renders outside Gi
 Run `python -B tools/check_polyphony.py --font Bravura.otf` to generate 940
 deterministic scores with multiple voices, chords, mixed subdivisions, cross-staff beams,
 tuplets, dotted rhythms, grace notes and articulations. The audit checks printed outlines
-and curve pairs, then checks local slur clearance in four cross-staff cases.
+including slur edges against noteheads, stems and beams, as well as curve pairs.
+It also checks local slur clearance in four cross-staff cases.
 Shared shafts and flags on the same printed shaft are reported separately from collisions.
 
 ## Check your own scores
@@ -102,6 +103,9 @@ between two heads only inside a shared stem. The audit also compares beam
 polygons with glyphs (including clefs) and short horizontal ledger rules
 with each other, upward flags and accidentals. It does not check text or
 the distance between nonintersecting shapes.
+
+Append `--slur-rhythm` to check the actual tapered slur outline against
+noteheads, stems and beam strips, including reduced-size staves.
 
 Run `java -cp build org.scoreengraver.CurvePairAudit build/paths.txt` to
 check curve-to-curve clearance on a separate score corpus. The audit uses

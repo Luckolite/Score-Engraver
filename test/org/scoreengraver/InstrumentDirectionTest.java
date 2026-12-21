@@ -9,7 +9,86 @@ import static org.scoreengraver.Scene.*;
 
 final class InstrumentDirectionTest {
     private static List<Glyph> glyphs(Scene scene) {
-        return Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        return Scene.leaves(scene.ink()).flatMap(op -> {
+            if (op instanceof Glyph glyph) return java.util.stream.Stream.of(glyph);
+            if (op instanceof SymbolMark symbol) return java.util.stream.Stream.of(symbol.glyph());
+            return java.util.stream.Stream.<Glyph>empty();
+        }).toList();
+    }
+
+    private static void freeSymbols() throws Exception {
+        var score = TestScores.nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Part><Staff id="1"/><Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                <Symbol><name>miscEyeglasses</name><offset x="1" y="-5"/><color r="255" g="0" b="0"/></Symbol>
+                <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                <Symbol><name>pictXyl</name><mag>2</mag></Symbol>
+                <Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                <Symbol><name>noteheadBlack</name><pos x=".5" y="1"/></Symbol>
+                <Symbol><name>noteheadHalf</name><visible>0</visible></Symbol>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                <Symbol><name>restQuarter</name></Symbol><Rest><durationType>quarter</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var scene = Layout.engrave(score, 105);
+        var symbols = Scene.leaves(scene.ink()).filter(SymbolMark.class::isInstance).map(SymbolMark.class::cast).toList();
+        TestScores.check(symbols.size() == 4, "visible free symbols retain independent scene operations");
+        for (int i = 0; i < symbols.size(); i++) {
+            var mark = symbols.get(i);
+            var anchor = scene.anchors().get(i);
+            var note = score.staves().get(0).get(0).events().get(anchor.index());
+            double reach = note.step() == null ? Chord.restOrigin(note) * note.chordScale() : note.printedHeadRadius() * note.headScale();
+            double left = anchor.headX() - reach;
+            double x = left + new double[]{1, 0, .5, 0}[i], y = anchor.top() + new double[]{-5, 0, 1, 0}[i];
+            TestScores.check(Math.abs(mark.glyph().x() - x) < 1e-8 && Math.abs(mark.glyph().y() - y) < 1e-8
+                            && mark.glyph().scale() == 1, "free symbols use note-left and staff-top origins");
+        }
+        TestScores.check(symbols.get(0).glyph().argb() == 0xffff0000, "authored symbol color");
+        var inventory = new java.util.TreeMap<String, Integer>();
+        Reference.count(scene, inventory);
+        TestScores.check(inventory.getOrDefault("Symbol", 0) == 4 && inventory.getOrDefault("Note", 0) == 3,
+                "free notehead is not a played note in the inventory");
+        String svg = Svg.render(scene, new byte[0]);
+        TestScores.check(svg.split("class='Symbol'", -1).length - 1 == 4, "semantic free symbol SVG groups");
+    }
+
+    private static void attachedFreeSymbols() throws Exception {
+        String source = """
+                <museScore version="%s"><programVersion>%s</programVersion><Score>
+                <Part><Staff id="1"/><Instrument><longName>Solo</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice>
+                <Chord><durationType>quarter</durationType><small>1</small>
+                  <Note><pitch>60</pitch><tpc>14</tpc><Symbol><name>articStaccatoBelow</name><offset x="1" y="2"/></Symbol></Note>
+                  <Note><pitch>64</pitch><tpc>18</tpc><Symbol><name>miscEyeglasses</name><offset x="-2" y="-1"/></Symbol></Note>
+                  <Note><pitch>67</pitch><tpc>15</tpc><Symbol><name>noteheadParenthesisRight</name></Symbol>
+                  <Symbol><name>noteheadBlack</name><visible>0</visible></Symbol></Note>
+                </Chord><Rest><durationType>half</durationType></Rest><Rest><durationType>quarter</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String[] version : new String[][]{{"3.60", "3.6.2"}, {"4.70", "4.7.0"}}) {
+            var score = TestScores.nativeScore(source.formatted(version[0], version[1]));
+            var bar = score.staves().get(0).get(0);
+            boolean legacy = version[0].startsWith("3.");
+            TestScores.check(bar.directions().stream().filter(d -> d.mark() == Score.Mark.FREE_SYMBOL)
+                            .map(Score.Direction::eventIndex).sorted().toList().equals(legacy ? List.of(0, 1) : List.of(0, 1, 2)),
+                    "literal note symbols retain their own event index");
+            TestScores.check(bar.events().stream().limit(3).allMatch(e -> e.marks().isEmpty())
+                            && bar.events().get(2).style().parentheses().present() == legacy,
+                    "literal symbols do not turn into automatic chord signs");
+            var scene = Layout.engrave(score, 105);
+            var marks = Scene.leaves(scene.ink()).filter(SymbolMark.class::isInstance).map(SymbolMark.class::cast).toList();
+            TestScores.check(marks.size() == (legacy ? 2 : 3), "visible literal note symbols");
+            for (int i = 0; i < marks.size(); i++) {
+                int index = i, code = new int[]{0xe4a3, 0xec62, 0xe0f6}[i];
+                var symbol = marks.stream().filter(m -> m.glyph().code() == code).findFirst().orElseThrow();
+                var note = scene.anchors().stream().filter(a -> a.index() == index).findFirst().orElseThrow();
+                double x = NativeSymbol.noteLeft(bar, bar.events().get(note.index()), note) + new double[]{1, -2, 0}[i];
+                double y = note.y() + new double[]{2, -1, 0}[i];
+                TestScores.check(Math.abs(symbol.glyph().x() - x) < 1e-8 && Math.abs(symbol.glyph().y() - y) < 1e-8
+                        && symbol.glyph().scale() == 1, "literal note symbol uses its full-size note-local origin");
+            }
+        }
     }
 
     private static void instrumentChangeAppearance() throws Exception {
@@ -70,6 +149,8 @@ final class InstrumentDirectionTest {
     }
 
     static void run() throws Exception {
+        freeSymbols();
+        attachedFreeSymbols();
         denseSymbols();
         instrumentChangeAppearance();
         analyticalAndConductorSymbols();

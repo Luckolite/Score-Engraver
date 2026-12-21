@@ -77,7 +77,11 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
         this(arrangement, groups, styles, Typography.STANDARD);
     }
 
-    public enum Typography { STANDARD, NATIVE_STANDARD, JAZZ }
+    public enum Typography {
+        STANDARD, NATIVE_STANDARD, JAZZ, NATIVE_CHART_TEXT, NATIVE_ROMAN;
+
+        boolean baselineText() { return this == NATIVE_STANDARD || this == NATIVE_CHART_TEXT; }
+    }
     public enum Baselines { DEFAULT, ALIGNED, INDEPENDENT }
 
     public enum QualitySymbol {

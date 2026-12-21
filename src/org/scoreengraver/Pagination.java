@@ -39,7 +39,17 @@ public final class Pagination {
                      int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves,
                      double above, double below, int flexibleGaps, boolean automaticBreak, int ordinaryStaves,
                      List<SystemLayout.Frame> localFrames, StaffSpacers.Edge edge, Paper area, FrameInk frameInk,
-                     double placementGap, EnsembleSpacing.Profile ensemble) {
+                     double placementGap, EnsembleSpacing.Profile ensemble, double lyricSpread) {
+        SystemBox(int first, int end, boolean pageBreak, double top, double bottom, double minimumGap,
+                  int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves,
+                  double above, double below, int flexibleGaps, boolean automaticBreak, int ordinaryStaves,
+                  List<SystemLayout.Frame> localFrames, StaffSpacers.Edge edge, Paper area, FrameInk frameInk,
+                  double placementGap, EnsembleSpacing.Profile ensemble) {
+            this(first, end, pageBreak, top, bottom, minimumGap, firstInk, endInk, firstAnchor, endAnchor,
+                    visibleStaves, above, below, flexibleGaps, automaticBreak, ordinaryStaves, localFrames, edge, area,
+                    frameInk, placementGap, ensemble, 0);
+        }
+
         SystemBox(int first, int end, boolean pageBreak, double top, double bottom, double minimumGap,
                   int firstInk, int endInk, int firstAnchor, int endAnchor, int visibleStaves,
                   double above, double below, int flexibleGaps, boolean automaticBreak, int ordinaryStaves,
@@ -493,6 +503,8 @@ public final class Pagination {
         double[] gaps = new double[rows.size() - 1];
         if (gaps.length == 0) return new SystemGaps(gaps, priorGap);
         double minimum = 0, requested = 0;
+        double natural = spacing.systemGap();
+        boolean solo = !automaticBook && ordinaryStaves(rows) == 1;
         for (int i = 0; i < gaps.length; i++) {
             SystemBox next = rows.get(i + 1);
             double padding = rows.get(i).below + next.above;
@@ -501,6 +513,8 @@ public final class Pagination {
             minimum += gaps[i];
             Double distance = next.fixedGap(rows.get(i)) == null ? next.distance(spacing, hints) : null;
             if (distance != null) requested += Math.max(0, distance - gaps[i]);
+            if (solo && distance == null && next.fixedGap(rows.get(i)) == null && next.spacerGap(rows.get(i)) == 0)
+                natural = Math.max(natural, spacing.systemGap() + next.lyricSpread());
         }
         // Written distances are preferred minima. Relax only the excess over
         // the skyline floor when the available page height is insufficient.
@@ -513,7 +527,7 @@ public final class Pagination {
             }
         }
         double limit = switch (fill) {
-            case SOURCE -> spreadLimit(rows, spacing, automaticBook, lastPage, spreadOverflow, automaticEnsemble, budget);
+            case SOURCE -> spreadLimit(rows, spacing, automaticBook, lastPage, spreadOverflow, automaticEnsemble, budget, natural);
             case JUSTIFY -> Double.POSITIVE_INFINITY;
             case RAGGED -> spacing.systemGap();
             case BALANCED -> lastPage ? Math.max(spacing.systemGap(), priorGap) : Double.POSITIVE_INFINITY;
@@ -539,7 +553,7 @@ public final class Pagination {
     }
 
     private static double spreadLimit(List<SystemBox> rows, Paper.VerticalSpacing spacing,
-                                      boolean automaticBook, boolean lastPage, boolean spreadOverflow, boolean automaticEnsemble, double availableGap) {
+                                      boolean automaticBook, boolean lastPage, boolean spreadOverflow, boolean automaticEnsemble, double availableGap, double natural) {
         // On a sparse page, limit expansion by the number of staff rows.
         // A title block contributes one additional share on the first page.
         double limit = spacing.maxGap();
@@ -569,7 +583,7 @@ public final class Pagination {
             double bonus = Math.max(0, spacing.systemWeight() - (lastPage ? 1 : 0));
             double weight = Math.min(spacing.systemWeight(), (double) shares / (rows.size() - 1))
                     + bonus * inner / rows.size();
-            limit = Math.min(limit, spacing.systemGap() + spacing.fill() * weight);
+            limit = Math.min(limit, natural + spacing.fill() * weight);
         }
         if (spreadOverflow) {
             double staffGap = rows.stream().mapToDouble(row ->

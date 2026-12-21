@@ -61,6 +61,10 @@ abstract class Drawing {
                 restore();
             } else if (op instanceof ExtensionFragment span) {
                 drawItems(span.parts());
+            } else if (op instanceof SymbolMark symbol) {
+                beginSemanticGroup("Symbol");
+                drawItems(java.util.List.of(symbol.glyph()));
+                endSemanticGroup();
             } else if (op instanceof AmbitusMark a) {
                 beginSemanticGroup("Ambitus");
                 drawItems(a.parts());
@@ -537,6 +541,7 @@ abstract class Drawing {
                 || label.mark() != Score.Mark.HARMONY && label.style().enclosure().visible()) {
             var frame = label.mark() == Score.Mark.INSTRUMENT_CHANGE
                     ? TextFrame.instrumentChange(label.content(), label.style())
+                    : label.mark() == Score.Mark.REHEARSAL ? TextFrame.rehearsal(label.content(), label.style())
                     : TextFrame.measure(label.content(), label.style());
             frame.draw(this, label);
             return;

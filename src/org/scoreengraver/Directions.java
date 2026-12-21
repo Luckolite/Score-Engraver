@@ -238,6 +238,10 @@ final class Directions {
             if (!(child instanceof Element item)) continue;
             if (item.getTagName().equals("Fingering") && fingers.shows(item)) nativeItem(item, time, result);
             else if (item.getTagName().equals("Symbol") && !"0".equals(text(item, "visible"))) {
+                if (NativeSymbol.literalAttached(item)) {
+                    NativeSymbol.read(item, time, result);
+                    continue;
+                }
                 String placement = text(item, "placement");
                 if (placement.isBlank()) placement = text(item, "direction");
                 String name = text(item, "name");
@@ -257,7 +261,7 @@ final class Directions {
             boolean savedModern = document.getAttribute("version").startsWith("4.")
                     && !text(document, "programVersion").isEmpty();
             boolean numbers = style == null ? savedModern : number(style, "ottavaNumbersOnly", savedModern ? 1 : 0) != 0;
-            return new NativeStyle(Enclosure.rehearsalStyle(styles), numbers,
+            return new NativeStyle(Enclosure.rehearsalStyle(styles, savedModern), numbers,
                     WedgeStyle.Defaults.read(styles, savedModern),
                     style != null && text(style, "dynamicsPlacement").equals("0"),
                     style == null ? Enclosure.NONE : Enclosure.nativeFrame(style, "dynamicsFrame", Enclosure.NONE),
@@ -348,7 +352,8 @@ final class Directions {
                         below(INSTRUMENT_CHANGE, placement)));
                 return;
             }
-            case "Symbol", "HarpPedalDiagram" -> InstrumentDirection.nativeItem(item, time, result, placement);
+            case "Symbol" -> NativeSymbol.read(item, time, result);
+            case "HarpPedalDiagram" -> InstrumentDirection.nativeItem(item, time, result, placement);
             case "Expression", "StaffText", "PlayTechAnnotation", "SystemText" -> {
                 if (InstrumentDirection.nativeItem(item, time, result, placement)) return;
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
@@ -381,7 +386,15 @@ final class Directions {
             }
             case "RehearsalMark" -> {
                 var base = Enclosure.nativeItem(item, defaults.rehearsal);
+                var root = item.getOwnerDocument().getDocumentElement();
+                boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
+                if (modern && (placement.isBlank() || placement.equals("auto")) && defaults.style != null
+                        && number(defaults.style, "rehearsalMarkPlacement", 0) == 1) placement = "below";
                 addWords(result, time, REHEARSAL, NativeText.read(item, base), placement, base);
+                if (modern) {
+                    placeLabels(result, start, LabelPlacement.nativeRehearsal(item, defaults.style, below(REHEARSAL, placement)));
+                    return;
+                }
             }
             case "Ottava" -> nativeOctave(item, time, result, defaults, item.getAttribute("id"), true);
             case "Spanner" -> {

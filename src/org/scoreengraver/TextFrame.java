@@ -21,7 +21,7 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
         return fit(frame, w, h, (capitals ? .34 : .27) * size - span / 2, leading, lines);
     }
 
-    static double instrumentChangeWidth(StyledText text, TextStyle style) {
+    static double proportionalWidth(StyledText text, TextStyle style) {
         double width = 0;
         for (var line : text.lines()) {
             double w = line.width(style.size(), TextMetrics::instrumentEms);
@@ -32,6 +32,14 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
     }
 
     static TextFrame instrumentChange(StyledText text, TextStyle style) {
+        return opticalText(text, style, true);
+    }
+
+    static TextFrame rehearsal(StyledText text, TextStyle style) {
+        return opticalText(text, style, false);
+    }
+
+    private static TextFrame opticalText(StyledText text, TextStyle style, boolean instrument) {
         var enclosure = style.enclosure();
         // The requested padding measures to the inner edge of the printed border.
         var frame = new Enclosure(enclosure.shape(), enclosure.padding() + enclosure.stroke() / 2,
@@ -39,11 +47,12 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
         var lines = text.lines();
         double leading = 1.25 * text.height(style.size()), rise = 0, drop = 0;
         for (int i = 0; i < lines.size(); i++) {
-            var bounds = TextMetrics.instrumentChangeBounds(lines.get(i), style);
+            var bounds = instrument ? TextMetrics.instrumentChangeBounds(lines.get(i), style)
+                    : TextMetrics.inkBounds(lines.get(i), style.size());
             rise = Math.max(rise, bounds.rise() - i * leading);
             drop = Math.max(drop, bounds.drop() + i * leading);
         }
-        return fit(frame, instrumentChangeWidth(text, style), rise + drop, (rise - drop) / 2, leading, lines);
+        return fit(frame, proportionalWidth(text, style), rise + drop, (rise - drop) / 2, leading, lines);
     }
 
     static TextFrame fit(Enclosure frame, double w, double h, double baseline, double leading, List<StyledText> lines) {

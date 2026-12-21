@@ -81,4 +81,103 @@ final class CurveGeometry {
                 curve.rightY() - side * spread.y, curve.endY(), (low + high) / 2);
     }
 
+    static boolean intersectsRhythm(Curve curve, Ink item) {
+        if (item instanceof Glyph glyph && Notehead.radius(glyph.code()) > 0) {
+            double radius = Notehead.radius(glyph.code()) * glyph.scale();
+            for (int i = -4; i <= 4; i++) {
+                double u = i * .2, x = glyph.x() + radius * (1 + u);
+                if (x < curve.x() || x > curve.endX()) continue;
+                double dy = (curve.yAtX(x) - glyph.y()) / (.48 * glyph.scale());
+                if (u * u + dy * dy < 1) return true;
+            }
+            return false;
+        }
+        if (item instanceof Line stem && stem.stem()) {
+            if (stem.x() <= curve.x() || stem.x() >= curve.endX()) return false;
+            double y = curve.yAtX(stem.x());
+            return y > Math.min(stem.y(), stem.endY()) && y < Math.max(stem.y(), stem.endY());
+        }
+        if (item instanceof Beam beam) {
+            double left = Math.max(curve.x(), Math.min(beam.x(), beam.endX()));
+            double right = Math.min(curve.endX(), Math.max(beam.x(), beam.endX()));
+            if (left >= right) return false;
+            for (double x = left; x <= right; x += .1) {
+                double y = curve.yAtX(x), edge = beam.yAt(x);
+                if (y >= Math.min(edge, edge + beam.thickness()) && y <= Math.max(edge, edge + beam.thickness())) return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean rhythmicContact(Curve curve, Ink item) {
+        return intersectsRhythm(curve, item) || intersectsRhythmOutline(curve, item);
+    }
+
+    /** Test the tapered slur outline against the written shaft, strip, or measured head. */
+    static boolean intersectsRhythmOutline(Curve curve, Ink item) {
+        double margin = curve.thickness() + curve.strokeWidth();
+        double top = Math.min(Math.min(curve.y(), curve.endY()), Math.min(curve.leftY(), curve.rightY())) - margin;
+        double bottom = Math.max(Math.max(curve.y(), curve.endY()), Math.max(curve.leftY(), curve.rightY())) + margin;
+        if (item instanceof Line stem && stem.stem()) {
+            double low = Math.min(stem.y(), stem.endY()), high = Math.max(stem.y(), stem.endY());
+            if (high < top || low > bottom) return false;
+            double half = stem.thickness() / 2;
+            return intersects(verticalRange(curve, stem.x() - half, stem.x() + half), low, high);
+        }
+        if (item instanceof Beam beam) {
+            if (beam.bottom() < top || beam.top() > bottom) return false;
+            double left = Math.max(curve.x(), Math.min(beam.x(), beam.endX()));
+            double right = Math.min(curve.endX(), Math.max(beam.x(), beam.endX()));
+            if (left >= right) return false;
+            int steps = Math.max(1, (int) Math.ceil((right - left) / .075));
+            var spread = spread(curve);
+            var previous = range(curve, spread, left);
+            double previousY = beam.yAt(left);
+            for (int i = 1; i <= steps; i++) {
+                double x = left + (right - left) * i / steps;
+                double y = beam.yAt(x);
+                var current = range(curve, spread, x);
+                double slope = Math.max(Math.abs(current.top - previous.top), Math.abs(current.bottom - previous.bottom))
+                        * steps / (right - left);
+                // The normal stroke radius projects to a larger vertical
+                // section along a steep edge than along a horizontal edge.
+                double pad = .015 + curve.strokeWidth() / 2 * (Math.hypot(1, slope) - 1);
+                double beamTop = Math.min(y, previousY) + Math.min(0, beam.thickness()) - pad;
+                double beamBottom = Math.max(y, previousY) + Math.max(0, beam.thickness()) + pad;
+                if (Math.min(previous.top, current.top) < beamBottom
+                        && Math.max(previous.bottom, current.bottom) > beamTop) return true;
+                previous = current;
+                previousY = y;
+            }
+        }
+        if (item instanceof Glyph head && Notehead.radius(head.code()) > 0) {
+            double low = head.y() - Notehead.verticalReach(head.code(), -1) * head.verticalScale();
+            double high = head.y() + Notehead.verticalReach(head.code(), 1) * head.verticalScale();
+            if (high < top || low > bottom) return false;
+            double radius = Notehead.protrusionRadius(head.code()) * head.scale();
+            double center = head.x() + Notehead.radius(head.code()) * head.scale();
+            if (center + radius < curve.x() || center - radius > curve.endX()) return false;
+            var profile = HeadContour.measured(head.code());
+            double step = 2 * radius / HeadContour.BANDS;
+            for (int i = 0; i < HeadContour.BANDS; i++) {
+                double from = center - radius + i * step, to = from + step;
+                double bandTop, bandBottom;
+                if (profile != null) {
+                    bandTop = head.y() - profile.ink(-1, i) * head.verticalScale();
+                    bandBottom = head.y() + profile.ink(1, i) * head.verticalScale();
+                } else {
+                    double u = Math.max(0, Math.max((from - center) / radius, (center - to) / radius));
+                    double fraction = Math.sqrt(Math.max(0, 1 - u * u));
+                    bandTop = head.y() - (head.y() - low) * fraction;
+                    bandBottom = head.y() + (high - head.y()) * fraction;
+                }
+                if (intersects(verticalRange(curve, from, to), bandTop, bandBottom)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean intersects(Range range, double top, double bottom) {
+        return range != null && range.top() < bottom && range.bottom() > top;
+    }
 }

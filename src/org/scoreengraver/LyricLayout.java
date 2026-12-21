@@ -29,15 +29,19 @@ final class LyricLayout {
     }
     private final Map<Lane, Link> links = new LinkedHashMap<>();
     private final List<Item> items = new ArrayList<>();
-    private final boolean active;
+    private final boolean active, below;
 
     LyricLayout(List<Bar> staff) {
-        active = staff.stream().flatMap(bar -> bar.events().stream()).anyMatch(e -> !e.style().lyrics().isEmpty());
+        var syllables = staff.stream().flatMap(bar -> bar.events().stream()).flatMap(e -> e.style().lyrics().stream())
+                .collect(JavaCompat.immutableList());
+        active = !syllables.isEmpty();
+        below = syllables.stream().anyMatch(lyric -> !lyric.above());
     }
 
     private Time start = Time.ZERO;
 
     boolean active() { return active; }
+    boolean below() { return below; }
 
     boolean continues() { return !links.isEmpty(); }
 
@@ -115,7 +119,9 @@ final class LyricLayout {
                 var coordinates = placements.get(i - first).coordinates();
                 double baseline = coordinates.automatic() ? y : coordinates.baseline(y, staffTop, height, !above, 0, 0);
                 ink.set(i, StaffShift.shift(item, 0, baseline));
-                extent.skyline().include(bounds.left, bounds.right, baseline + bounds.top, baseline + bounds.bottom);
+                if (above) extent.skyline().include(bounds.left, bounds.right, baseline + bounds.top, baseline + bounds.bottom);
+                else extent.skyline().includeLyric(bounds.left, bounds.right, baseline + bounds.top, baseline + bounds.bottom,
+                        placements.get(i - first).outerGap());
                 top = Math.min(top, baseline + bounds.top);
                 bottom = Math.max(bottom, baseline + bounds.bottom);
                 outer = above ? Math.min(outer, baseline) : Math.max(outer, baseline);

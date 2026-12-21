@@ -147,6 +147,11 @@ final class HeadContour {
         };
     }
 
+    static Profile measured(int code) {
+        Profile special = glyph(code);
+        return special == null ? standard(code) : special;
+    }
+
     private static double ink(Profile profile, int code, int side, int band) {
         return profile == null ? Notehead.verticalReach(code, side) : profile.ink(side, band);
     }

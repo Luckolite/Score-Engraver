@@ -312,7 +312,11 @@ final class StaffLayoutTest {
         var glyph = DynamicGlyph.MF;
         var style = TextStyle.standard(Mark.DYNAMIC).withMusicFont("Leland");
         var bands = glyph.bands(20, 6, style);
-        check(bands.get(2).bottom() < bands.get(1).bottom(), "curved dynamic edge has lower ink reach");
+        var last = bands.get(bands.size() - 1);
+        check(last.bottom() < bands.get(bands.size() / 2).bottom(), "curved dynamic edge has lower ink reach");
+        var forte = DynamicGlyph.F.bands(20, 6, style);
+        check(forte.get(3).bottom() + .4 < forte.get(2).bottom(),
+                "forte descender clears the right interior of the glyph");
         var precise = new Skyline(100, 0, 4, .055, true);
         var bounds = new Expressions.Range(19.75, 20 + glyph.width(style) + .25, 6 - glyph.ascent, 6 + glyph.descent);
         precise.include(bounds.withPreciseParts(bands.stream().map(b ->
@@ -320,7 +324,7 @@ final class StaffLayoutTest {
                 .collect(JavaCompat.immutableList())));
         var broad = new Skyline(100, 0, 4);
         broad.include(bounds);
-        double right = bands.get(2).right();
+        double right = last.right();
         check(precise.lower(right + .15, right + .2) < broad.lower(right + .15, right + .2),
                 "measured skyline leaves room at curved glyph edge");
     }

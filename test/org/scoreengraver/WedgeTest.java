@@ -24,6 +24,7 @@ final class WedgeTest {
     static void run() throws Exception {
         coloredWedge();
         authoredPositions();
+        measuredSkyline();
         nativeSegmentPositions();
         nativeWedgeStylePositions();
         continuations();
@@ -80,6 +81,28 @@ final class WedgeTest {
         var sign = Scene.leaves(Layout.engrave(plain, 90).ink()).filter(Hairpin.class::isInstance)
                 .map(Hairpin.class::cast).findFirst().orElseThrow();
         require(!sign.niente() && sign.leftGap() == .6 && sign.rightGap() == 0 && sign.stroke().solid());
+    }
+
+    private static void measuredSkyline() throws Exception {
+        for (String type : List.of("crescendo", "diminuendo")) {
+            var score = TestScores.parse("""
+                    <measure><direction placement="below"><direction-type><wedge type="%s" spread="36"/>
+                    </direction-type></direction><note><rest/><duration>1</duration><type>quarter</type></note>
+                    <direction placement="below"><direction-type><wedge type="stop" spread="36"/>
+                    </direction-type></direction></measure>
+                    """.formatted(type));
+            var directions = score.staves().get(0).get(0).directions();
+            var marks = new Expressions();
+            marks.add(directions.get(0), 20);
+            marks.add(directions.get(1), 40);
+            var ink = new ArrayList<Ink>();
+            var extent = marks.finish(ink, 0, 8, 50, 20, 4, 60, 50, 1, false, 7, true);
+            var wedge = ink.stream().filter(Hairpin.class::isInstance).map(Hairpin.class::cast).findFirst().orElseThrow();
+            double left = extent.skyline().lower(wedge.x() + .4, wedge.x() + .6);
+            double right = extent.skyline().lower(wedge.endX() - .6, wedge.endX() - .4);
+            require(type.equals("crescendo") ? right - left > 1.4 : left - right > 1.4);
+            require(Math.max(left, right) < wedge.y() + Math.max(wedge.leftGap(), wedge.rightGap()) + .2);
+        }
     }
 
     private static void authoredPositions() throws Exception {

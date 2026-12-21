@@ -236,8 +236,8 @@ final class Harmony {
                     : HarmonyStructure.nativeTypography(value, source.typography(), source.baselines(), source.musicalParentheses());
             directions.set(index, new Direction(original.time(), Mark.HARMONY, new StyledText(value), original.below(),
                     original.style(), original.eventIndex(), original.diagram(), null, null, original.stacks(),
-                    WedgeStyle.PLAIN, original.harmonyAlign()).positioned(original.placement())
-                    .withHarmonyStructure(structure.withSpacing(source.minimumSpacing())));
+                    WedgeStyle.PLAIN, original.harmonyAlign(), original.placement(), null, null, null,
+                    FigureStyle.STANDARD, structure.withSpacing(source.minimumSpacing())));
         }
     }
 
@@ -286,6 +286,8 @@ final class Harmony {
             numbers.add(new Nashville(result.size(), values));
         }
         TextStyle style = defaults.fonts().forItem(item);
+        if ("1".equals(text(item, "harmonyType")) && defaults.fonts().typography(item, style) == HarmonyStructure.Typography.NATIVE_ROMAN)
+            chords.replaceAll(chord -> chord.withName(RomanHarmony.nativeSpelling(chord.name)));
         if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
         LabelPlacement position = diagram != null ? LabelPlacement.AUTO
                 : nestedPosition != null ? nestedPosition : defaults.positions().forItem(item, below);
@@ -295,6 +297,10 @@ final class Harmony {
 
     private record NativeChord(int root, int bassTpc, int rootCase, int bassCase, String pitch, String name, String bass) {
         String value() { return pitch + name + (bass.isEmpty() ? "" : "/" + bass); }
+
+        NativeChord withName(String value) {
+            return name.equals(value) ? this : new NativeChord(root, bassTpc, rootCase, bassCase, pitch, value, bass);
+        }
 
         String capo(Defaults defaults) {
             if (root < -1) return value();
@@ -330,7 +336,7 @@ final class Harmony {
     private static NativeLabel nativeLabel(Element item, List<NativeChord> chords, Defaults defaults, TextStyle style, boolean letterChord) {
         HarmonyFonts fonts = defaults.fonts();
         var bass = chords.stream().anyMatch(chord -> !chord.bass.isEmpty()) ? fonts.bass(item) : HarmonyStructure.NativeBass.STANDARD;
-        var typography = fonts.typography(item);
+        var typography = fonts.typography(item, style);
         var baselines = defaults.positions().baselines();
         StringBuilder label = new StringBuilder();
         StringJoiner capo = new StringJoiner(" | ");

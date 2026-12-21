@@ -21,9 +21,15 @@ public final class InkAudit {
     private record Symbol(String kind, Ink source, Shape shape, Rectangle2D bounds) {
         Symbol(String kind, Ink source, Shape shape) { this(kind, source, shape, shape.getBounds2D()); }
 
-        boolean comparesWith(Symbol other) {
-            if (source instanceof Curve || other.source instanceof Curve)
-                return kind.equals("mark") || other.kind.equals("mark");
+        boolean comparesWith(Symbol other, boolean slurRhythm) {
+            if (source instanceof Curve || other.source instanceof Curve) {
+                if (kind.equals("mark") || other.kind.equals("mark")) return true;
+                if (!slurRhythm) return false;
+                Symbol curve = source instanceof Curve ? this : other;
+                Symbol rhythm = curve == this ? other : this;
+                return ((Curve) curve.source).kind() == Score.CurveKind.SLUR
+                        && (rhythm.kind.equals("head") || rhythm.kind.equals("stem") || rhythm.kind.equals("beam"));
+            }
             if (kind.equals("mark") || other.kind.equals("mark")) return true;
             if (source instanceof TupletMark || other.source instanceof TupletMark) return true;
             if (source instanceof Beam beam) return other.source instanceof Glyph
@@ -72,7 +78,10 @@ public final class InkAudit {
     private int contacts, collisions;
     private SystemLayout.StaffLines lines;
 
-    private InkAudit(Path file) throws Exception {
+    private final boolean slurRhythm;
+
+    private InkAudit(Path file, boolean slurRhythm) throws Exception {
+        this.slurRhythm = slurRhythm;
         font = Font.createFont(Font.TRUETYPE_FONT, file.toFile()).deriveFont(4000f);
         drawing = new OutlineDrawing(font);
     }
@@ -164,7 +173,7 @@ public final class InkAudit {
                 Symbol b = symbols.get(j);
                 if (b.bounds.getMinX() >= a.bounds.getMaxX()) break;
                 if (!a.bounds.intersects(b.bounds) || a.kind.equals("rule") && b.kind.equals("rule")) continue;
-                if (!a.comparesWith(b) || !b.comparesWith(a)) continue;
+                if (!a.comparesWith(b, slurRhythm) || !b.comparesWith(a, slurRhythm)) continue;
                 if (a.attachesTo(b, lines.extension()) || b.attachesTo(a, lines.extension())) continue;
                 var overlap = new Area(a.shape);
                 overlap.intersect(new Area(b.shape));
@@ -184,7 +193,7 @@ public final class InkAudit {
 
     public static void main(String[] args) throws Exception {
         var reflow = List.of(args).contains("--reflow") ? Reflow.ALL : Reflow.SOURCE;
-        var audit = new InkAudit(Path.of(args[0]));
+        var audit = new InkAudit(Path.of(args[0]), List.of(args).contains("--slur-rhythm"));
         int count = 0;
         for (String file : Files.readAllLines(Path.of(args[1]))) {
             if (file.isBlank()) continue;

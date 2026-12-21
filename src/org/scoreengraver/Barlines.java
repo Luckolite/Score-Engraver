@@ -122,9 +122,11 @@ final class Barlines {
                 Double middle = inlineCenter(bar, staff, d.time());
                 if (middle != null) at = middle / factor;
             }
-            if (d.mark() == Score.Mark.REHEARSAL && d.time().equals(Score.Time.ZERO)
-                    && forward(bar - first))
-                at = center(bar, true, staff) / factor + Expressions.REHEARSAL_NOTE_OFFSET;
+            if (d.mark() == Score.Mark.REHEARSAL && d.time().equals(Score.Time.ZERO)) {
+                if (forward(bar - first)) at = center(bar, true, staff) / factor + Expressions.REHEARSAL_NOTE_OFFSET;
+                else if (d.placement().minimumDistance() != null)
+                    at = measureStart / factor + Expressions.REHEARSAL_NOTE_OFFSET;
+            }
             if (d.tremoloBar() != null) d = d.withTremoloBar(d.tremoloBar().staffCoordinates(factor));
             marks.addAtMeasure(d, at, measureStart / factor);
             return;
