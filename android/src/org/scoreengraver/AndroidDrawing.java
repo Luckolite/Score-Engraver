@@ -167,6 +167,8 @@ final class AndroidDrawing extends Drawing {
     }
 
     private StaticLayout shapeNative(SpannableString value, StyledText content) {
+        for (var segment : NativeTextAdvance.segments(content))
+            value.setSpan(new MeasuredTextSpan(segment), segment.start(), segment.end(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         for (int i = 0; i < value.length(); i++) {
             var glyph = content.inlineAt(i);
             if (glyph == null) continue;
@@ -179,11 +181,42 @@ final class AndroidDrawing extends Drawing {
                 @Override public void updateMeasureState(TextPaint paint) {
                     paint.setTypeface(music);
                     paint.setTextSize((float) (EM * glyph.fontSize()));
+                    paint.setTextScaleX(1);
                     paint.baselineShift += (int) Math.round(EM * glyph.baselineShift());
                 }
             }, i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return staticLayout(value);
+    }
+
+    /** Match native text advances through a Canvas transform; old PDF backends corrupt Paint text scaling. */
+    private final class MeasuredTextSpan extends ReplacementSpan {
+        private final NativeTextAdvance.Segment segment;
+        MeasuredTextSpan(NativeTextAdvance.Segment segment) { this.segment = segment; }
+
+        private Paint measuredPaint(Paint original) {
+            var result = new Paint(original);
+            result.setTypeface(face(segment.style()));
+            result.setTextSize((float) (EM * segment.style().printedSize()));
+            result.setColor(segment.style().argb());
+            return result;
+        }
+
+        @Override public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
+            if (metrics != null) measuredPaint(paint).getFontMetricsInt(metrics);
+            return (int) Math.round(EM * segment.advance());
+        }
+
+        @Override public void draw(Canvas target, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            var font = measuredPaint(paint);
+            double measured = font.measureText(text, start, end);
+            if (measured <= 0) return;
+            int saved = target.save();
+            target.translate(x, y);
+            target.scale((float) (EM * segment.advance() / measured), 1);
+            target.drawText(text, start, end, 0, 0, font);
+            target.restoreToCount(saved);
+        }
     }
 
     /** Draw the optical aspect on the Canvas, including Android's PDF Canvas. */
@@ -279,7 +312,7 @@ final class AndroidDrawing extends Drawing {
             span(block, at, end, new FontRun(face(style), (float) (EM * style.printedSize()), style.argb(), (int) Math.round(EM * style.baselineShift())));
             at = end;
         }
-        var layout = content.hasNativeMusic() ? shapeNative(block, content) : shape(block);
+        var layout = content.hasNativeMusic() || NativeTextAdvance.applies(content) ? shapeNative(block, content) : shape(block);
         print(layout, x, y, align);
         double left = x - offset(align, advance(layout) / EM);
         at = 0;

@@ -24,6 +24,7 @@ final class CurveLayoutTest {
         mixedStemSlurs();
         voiceSlurSides();
         phraseHeight();
+        longStemSidePhrase();
         tallHeadClearance();
     }
 
@@ -583,6 +584,29 @@ final class CurveLayoutTest {
                     "full-system phrase gains a broader arch while a short slur stays compact");
             check(longArc.y() == longArc.endY(), "phrase height preserves level continuation tips");
         }
+    }
+
+    private static void longStemSidePhrase() throws Exception {
+        String[] steps = {"G", "A", "B", "C", "B", "A", "G", "F"};
+        StringBuilder xml = new StringBuilder();
+        for (int i = 0; i < steps.length; i++) {
+            if (i % 4 == 0) xml.append("<measure>");
+            xml.append("<note><pitch><step>").append(steps[i]).append("</step><octave>")
+                    .append(i == 3 ? 5 : 4).append("</octave></pitch><duration>1</duration>")
+                    .append("<type>quarter</type><stem>").append(i == 3 ? "down" : "up").append("</stem>");
+            if (i == 0 || i == 7) xml.append("<notations><slur placement='above' type='")
+                    .append(i == 0 ? "start" : "stop").append("'/></notations>");
+            xml.append("</note>");
+            if (i % 4 == 3) xml.append("</measure>");
+        }
+        var scene = Layout.engrave(parse(xml.toString()).withLastSystemFillLimit(0), 110);
+        var arc = scene.ink().stream().filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).findFirst().orElseThrow();
+        check(scene.anchors().get(0).y() - arc.y() > 3.5
+                && scene.anchors().get(7).y() - arc.endY() > 3.5,
+                "long stem-side phrase attaches beyond its endpoint stems");
+        check(Math.abs(arc.leftLift()) < 5 && Math.abs(arc.rightLift()) < 5 && SlurAudit.clear(scene),
+                "long stem-side phrase keeps a shallow, clear arch");
     }
 
     private static void slurClearance() throws Exception {

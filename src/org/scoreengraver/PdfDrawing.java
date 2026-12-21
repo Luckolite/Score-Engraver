@@ -277,7 +277,7 @@ final class PdfDrawing extends Drawing {
             } else assignFamilies(value, start, run);
             start = end;
         }
-        TextLayout layout = content.hasNativeMusic() ? nativeLayout(content, value, music, CONTEXT, EM)
+        TextLayout layout = content.hasNativeMusic() || NativeTextAdvance.applies(content) ? nativeLayout(content, value, music, CONTEXT, EM)
                 : layoutRuns(content.value(), value, content);
         int uniform = content.runs().get(0).style().argb();
         if (content.runs().stream().allMatch(run -> run.style().argb() == uniform)) {
@@ -297,6 +297,18 @@ final class PdfDrawing extends Drawing {
     static TextLayout nativeLayout(StyledText content, AttributedString value, Font music,
                                    FontRenderContext context, double em) {
         String text = content.value();
+        for (var segment : NativeTextAdvance.segments(content)) {
+            var iterator = value.getIterator();
+            iterator.setIndex(segment.start());
+            var font = (Font) iterator.getAttribute(TextAttribute.FONT);
+            if (font == null) continue;
+            double actual = font.getStringBounds(text, segment.start(), segment.end(), context).getWidth();
+            if (actual > 0) {
+                double ratio = em * segment.advance() / actual;
+                value.addAttribute(TextAttribute.FONT, font.deriveFont(AffineTransform.getScaleInstance(ratio, 1)),
+                        segment.start(), segment.end());
+            }
+        }
         for (int i = 0; i < text.length(); i++) {
             var glyph = content.inlineAt(i);
             if (glyph == null) continue;

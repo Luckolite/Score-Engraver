@@ -134,9 +134,13 @@ final class SlurFit {
         // Keep small arches intact. On longer slurs reconsider shoulders
         // rising more than about 49 degrees above a horizontal baseline.
         double span = endX - x;
-        if (span < 4 || (left + right) / 2 <= 1.15 * armRatio * span) return;
-        double a = stemTip(line, from, start);
-        double b = stemTip(line, to, end);
+        double averageLift = (left + right) / 2;
+        // A long phrase can have shallow tangents and still needlessly arch
+        // across stems. Move stem-side tips before raising both shoulders.
+        boolean tallLongPhrase = span >= 20 && averageLift > natural + .6;
+        if (span < 4 || averageLift <= 1.15 * armRatio * span && !tallLongPhrase) return;
+        double a = stemTip(line, from, start, tallLongPhrase);
+        double b = stemTip(line, to, end, tallLongPhrase);
         // A later obstacle can move the tips far enough to make an earlier
         // lift redundant. Refit once at the settled tips without letting them drift.
         boolean fixed = a == start && b == end;
@@ -190,7 +194,7 @@ final class SlurFit {
 
     // A slur on the stem side may arch over several stems. Leave the tip
     // beside its own stem instead of taking the entire rise in the handle.
-    private double stemTip(SystemLine line, Anchor tip, double current) {
+    private double stemTip(SystemLine line, Anchor tip, double current, boolean tallLongPhrase) {
         if (tip == null || tip.stem() != -sign) return current;
         double axis = tip.stemX();
         for (Ink op : line.obstacles()) {
@@ -199,6 +203,7 @@ final class SlurFit {
                     && Math.abs(stem.x() - axis) < .01 && sign * (stem.endY() - stem.y()) > 2
                     && Math.abs(stem.y() - tip.y()) < .01) {
                 double edge = sign * stem.endY();
+                if (tallLongPhrase && edge - current > .3) return avoidRule(line, edge + .6);
                 if (edge - current > 1.5) return avoidRule(line, edge - .35);
             }
         }

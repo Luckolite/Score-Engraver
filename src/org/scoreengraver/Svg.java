@@ -72,18 +72,27 @@ public final class Svg extends Drawing {
     }
 
     private void inlineNative(StyledText content, String value, Score.TextStyle style) {
+        boolean measured = NativeTextAdvance.applies(content);
         int start = 0;
         for (int i = 0; i < value.length(); i++) {
             var glyph = content.inline(value.charAt(i), style);
             if (glyph == null) continue;
-            escaped(value.substring(start, i));
+            nativePlain(value.substring(start, i), style, measured);
             out.append("<tspan style='font:").append(glyph.fontSize()).append("px music'");
             if (glyph.baselineShift() != 0) out.append(" baseline-shift='").append(-glyph.baselineShift()).append("'");
             if (glyph.aspect() != 1) out.append(" textLength='").append(glyph.advance()).append("' lengthAdjust='spacingAndGlyphs'");
             out.append(">&#").append((int) value.charAt(i)).append(";</tspan>");
             start = i + 1;
         }
-        escaped(value.substring(start));
+        nativePlain(value.substring(start), style, measured);
+    }
+
+    private void nativePlain(String value, Score.TextStyle style, boolean measured) {
+        if (value.isEmpty()) return;
+        if (measured) out.append("<tspan textLength='").append(NativeTextAdvance.advance(value, style))
+                .append("' lengthAdjust='spacingAndGlyphs'>");
+        escaped(value);
+        if (measured) out.append("</tspan>");
     }
 
     @Override void raster(Raster image) {
@@ -118,7 +127,7 @@ public final class Svg extends Drawing {
             var rules = style.decoration();
             int spans = decoration("underline", rules.underline())
                     + decoration("overline", rules.overline()) + decoration("line-through", rules.strike());
-            if (content.hasNativeMusic()) inlineNative(content, run.text(), style);
+            if (content.hasNativeMusic() || NativeTextAdvance.applies(content)) inlineNative(content, run.text(), style);
             else inline(run.text());
             for (int i = 0; i < spans; i++) out.append("</tspan>");
             out.append("</tspan>");

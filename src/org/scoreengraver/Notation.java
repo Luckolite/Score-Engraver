@@ -449,30 +449,22 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                 if (!stem.rest() && sign * stem.edge(sign) <= outer + 1e-8) { slope = 0; break; }
             }
         }
-        double baseline = sign * Double.POSITIVE_INFINITY;
+        if (standard && slope != 0 && !shape.expanded() && !shape.wide()
+                && shape.width(1) == .5 && shape.left() == 1 && shape.right() == 1) {
+            double space = measure.pitchedSpacing() * from.staffScale();
+            double span = last.axis() - first.axis() + (first.width() + last.width()) / 2;
+            if (span > 0) {
+                double maximum = maximumBeamTilt(span / space) * space / span;
+                slope = Math.copySign(Math.min(Math.abs(slope), maximum), slope);
+            }
+        }
         double beamSize = first.size;
         int depth = 0;
         for (Stem s : group) {
             beamSize = Math.max(beamSize, s.size);
             if (!s.rest()) depth = Math.max(depth, levels(s));
         }
-        for (Stem s : group) {
-            double length;
-            if (s.rest()) {
-                var rest = new Glyph(s.note.restGlyph(), 0, 0, s.size);
-                length = rest.reach(-sign) + .35 * s.size + shape.depth(depth, beamSize);
-            } else if (measure != null && measure.tab()) {
-                length = TabRhythm.beamLength(measure, s, top, beamSize, levels(s), shape, group.size() > 1);
-            } else {
-                length = Math.max(stemLength(s, group.size() > 1, top, measure),
-                        TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
-                if (!pair && group.size() > 1 && (shape.expanded() || shape.wide()))
-                    length = Math.max(length, 1.85 * s.size + shape.depth(levels(s), beamSize));
-            }
-            length = Math.max(length, StemAttachment.minimum(s, group.size() > 1));
-            double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
-            baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
-        }
+        double baseline = automaticBeamBaseline(group, top, measure, shape, beamSize, depth, pair, sign, start, slope);
         double inset = group.size() > 1 && !pair ? sign * shape.width(beamSize) / 2 : 0;
         var stemTips = shape.heights() == null ? StemTips.authored(group, top, start, slope, inset, sign) : null;
         if (stemTips != null) {
@@ -484,10 +476,27 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             double inwardLimit = top + (2 + sign * (.25 - (depth > 2 ? .5 * (depth - 1) : 0))) * space - inset;
             double firstOffset = slope * (from.axis() - start), lastOffset = slope * (to.axis() - start);
             double inwardOffset = sign > 0 ? Math.max(firstOffset, lastOffset) : Math.min(firstOffset, lastOffset);
+            double span = to.axis() - from.axis();
+            // A beam crossing toward the middle of the staff flattens as the
+            // number of adjacent strips increases, preserving the staff-rule gaps.
+            double maxTilt = space * switch (depth) {
+                case 1 -> .5;
+                case 2 -> .25;
+                case 3 -> .125;
+                default -> 0;
+            };
+            if (span > 0 && sign * (baseline + inwardOffset - inwardLimit) > 0 && Math.abs(slope * span) > maxTilt) {
+                slope = Math.copySign(maxTilt / span, slope);
+                baseline = automaticBeamBaseline(group, top, measure, shape, beamSize, depth, pair, sign, start, slope);
+                firstOffset = slope * (from.axis() - start);
+                lastOffset = slope * (to.axis() - start);
+                inwardOffset = sign > 0 ? Math.max(firstOffset, lastOffset) : Math.min(firstOffset, lastOffset);
+            }
             baseline = sign > 0 ? Math.min(baseline, inwardLimit - inwardOffset) : Math.max(baseline, inwardLimit - inwardOffset);
-            if (Math.abs(slope) < 1e-9 && depth <= 3 && shape.width(1) == .5) {
-                Double center = flatBeamCenter(group, top, space, sign, depth);
-                if (center != null) baseline = center - inset;
+            if (depth <= 3 && shape.width(1) == .5
+                    && (Math.abs(slope) < 1e-9 || shape.left() == 1 && shape.right() == 1)) {
+                Double preferred = preferredBeamBaseline(group, top, space, sign, depth, start, slope, inset);
+                if (preferred != null) baseline = preferred;
             }
         }
         if (group.size() == 1 && measure != null && stemTips == null)
@@ -541,28 +550,69 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
         group.clear();
     }
 
-    private static Double flatBeamCenter(List<Stem> stems, double top, double space, int sign, int depth) {
+    /** Maximum automatic visible beam tilt, in spaces, for its horizontal span. */
+    static double maximumBeamTilt(double span) {
+        if (span < 3) return .25;
+        if (span < 5) return .5;
+        if (span < 7) return .75;
+        if (span < 10) return 1;
+        if (span < 15) return 1.25;
+        if (span < 20) return 1.5;
+        return 1.75;
+    }
+
+    private static double automaticBeamBaseline(List<Stem> group, double top, Bar measure, BeamShape shape,
+                                                double beamSize, int depth, boolean pair, int sign, double start, double slope) {
+        Stem first = group.get(0);
+        double baseline = sign * Double.POSITIVE_INFINITY;
+        for (Stem s : group) {
+            double length;
+            if (s.rest()) {
+                var rest = new Glyph(s.note.restGlyph(), 0, 0, s.size);
+                length = rest.reach(-sign) + .35 * s.size + shape.depth(depth, beamSize);
+            } else if (measure != null && measure.tab()) {
+                length = TabRhythm.beamLength(measure, s, top, beamSize, levels(s), shape, group.size() > 1);
+            } else {
+                length = Math.max(stemLength(s, group.size() > 1, top, measure),
+                        TremoloLayout.minimum(pair ? first : s, group.size() > 1, pair) * s.size);
+                if (!pair && group.size() > 1 && (shape.expanded() || shape.wide()))
+                    length = Math.max(length, 1.85 * s.size + shape.depth(levels(s), beamSize));
+            }
+            length = Math.max(length, StemAttachment.minimum(s, group.size() > 1));
+            double ideal = s.edge(sign) - sign * length - slope * (s.axis() - start);
+            baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
+        }
+        return baseline;
+    }
+
+    private static Double preferredBeamBaseline(List<Stem> stems, double top, double space, int sign, int depth,
+                                                double start, double slope, double inset) {
         // Measure in staff spaces facing the beam. Reflect downward stems around the middle line.
-        double note = Double.POSITIVE_INFINITY;
+        double baseline = sign * Double.POSITIVE_INFINITY;
+        double outermost = Double.POSITIVE_INFINITY;
         for (Stem stem : stems) {
             if (stem.rest() || stem.note.style().tremolo() != null || !stem.attachments().isEmpty()
                     || stem.note.style().placement().stemExtension() != 0) return null;
             double position = 2 + sign * ((stem.edge(sign) - top) / space - 2);
-            double gridPosition = Math.rint(position * 2) / 2;
-            if (Math.abs(position - gridPosition) > 1e-7) return null;
-            note = Math.min(note, gridPosition);
+            double note = Math.rint(position * 2) / 2;
+            if (Math.abs(position - note) > 1e-7) return null;
+            outermost = Math.min(outermost, note);
+            double length;
+            if (depth == 1) {
+                if (note >= 3) length = 3 + (note == Math.floor(note) ? 0 : .25);
+                else length = note >= 1.5 ? 2.75 : 2.5;
+            } else if (depth == 2) {
+                length = 3 + (note >= 2.5 && note != Math.floor(note) ? .25 : 0);
+            } else {
+                length = note >= 1.5 ? 3.75 : 3.5;
+            }
+            double center = Math.min(note - length, depth == 3 ? 1.25 : 2.25);
+            double ideal = top + (2 + sign * (center - 2)) * space - inset - slope * (stem.axis() - start);
+            baseline = sign > 0 ? Math.min(baseline, ideal) : Math.max(baseline, ideal);
         }
-        double length;
-        if (depth == 1) {
-            if (note >= 3) length = 3 + (note == Math.floor(note) ? 0 : .25);
-            else length = note >= 1.5 ? 2.75 : 2.5;
-        } else if (depth == 2) {
-            length = 3 + (note >= 2.5 && note != Math.floor(note) ? .25 : 0);
-        } else {
-            length = note >= 1.5 ? 3.75 : 3.5;
-        }
-        double center = Math.min(note - length, depth == 3 ? 1.25 : 2.25);
-        return top + (2 + sign * (center - 2)) * space;
+        // Sloping beams pointing into the inner staff retain the natural
+        // stem envelope. Flat-beam lengths overextend their interior tips.
+        return Math.abs(slope) >= 1e-9 && outermost > 3 ? null : baseline;
     }
 
     private static boolean conventionalBeam(List<Stem> stems, Bar measure, Stem first) {

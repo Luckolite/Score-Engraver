@@ -243,6 +243,40 @@ final class BeamShapeTest {
                 "MusicXML inward chord beam reaches the middle rules");
     }
 
+    private static void automaticSlopeCaps() throws Exception {
+        double[] spans = {2.5, 3, 4.9, 5, 6.9, 7, 9.9, 10, 14.9, 15, 19.9, 20, 25};
+        double[] limits = {.25, .5, .5, .75, .75, 1, 1, 1.25, 1.25, 1.5, 1.5, 1.75, 1.75};
+        for (int i = 0; i < spans.length; i++) close(Notation.maximumBeamTilt(spans[i]), limits[i], "visible beam tilt limit");
+        String[] durations = {"eighth", "16th", "32nd"};
+        for (int i = 0; i < durations.length; i++) {
+            var beam = ordinaryBeam(durations[i], "up", new int[]{72, 77, 81, 86}, new int[]{14, 13, 17, 16});
+            double tilt = Math.abs(beam.endY() - beam.y()), span = beam.endX() - beam.x();
+            if (tilt < .4 || tilt > Notation.maximumBeamTilt(span) + .03)
+                throw new AssertionError("Outward beam tilt follows the melody within its visible span: " + tilt);
+            double upCenter = beam.endY() + beam.thickness() / 2;
+            var down = ordinaryBeam(durations[i], "down", new int[]{60, 55, 52, 48}, new int[]{14, 15, 18, 14});
+            double downCenter = down.endY() + down.thickness() / 2;
+            if (Math.abs(upCenter - (-5 - .5 * i)) > .03 || Math.abs(downCenter - (11 + .5 * i)) > .03)
+                throw new AssertionError("Sloped outermost shaft uses the calibrated primary beam height");
+        }
+    }
+
+    private static void inwardBeamSlopes() throws Exception {
+        String[] values = {"eighth", "16th", "32nd", "64th", "128th"};
+        double[] limits = {.5, .25, .125, 0, 0};
+        for (int i = 0; i < values.length; i++) {
+            var up = ordinaryBeam(values[i], "up", new int[]{48, 50, 52, 53}, new int[]{14, 16, 18, 13});
+            var down = ordinaryBeam(values[i], "down", new int[]{84, 86, 88, 89}, new int[]{14, 16, 18, 13});
+            for (var beam : List.of(up, down)) {
+                double tilt = Math.abs(beam.endY() - beam.y());
+                if (tilt < limits[i] - .02 || tilt > limits[i] + .03)
+                    throw new AssertionError("Inward beam has excessive staff-interior slope: " + tilt);
+            }
+        }
+        var outward = ordinaryBeam("eighth", "up", new int[]{72, 74, 76, 79}, new int[]{14, 16, 18, 15});
+        if (Math.abs(outward.endY() - outward.y()) < .6) throw new AssertionError("Outward beam still follows melodic contour");
+    }
+
     private static void rhythmAuditTags() throws Exception {
         var scene = nativeRhythm("", false, "16th", "16th", "16th", "16th");
         String ordinary = Svg.render(scene, new byte[0]);
@@ -254,6 +288,8 @@ final class BeamShapeTest {
 
     static void run() throws Exception {
         rhythmAuditTags();
+        inwardBeamSlopes();
+        automaticSlopeCaps();
         ordinaryBeamGeometry();
         authoredHooks();
         frenchStyle();

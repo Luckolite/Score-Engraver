@@ -199,6 +199,9 @@ reserves vertical clearance for the staff below.
 numeric point size within a syllable. MusicXML text and elision elements and MuseScore inline
 tags produce the same runs. SVG uses a single anchored text element with spans. PDF shapes the
 full syllable as one attributed string. The tallest run in each verse sets its clearance.
+MusicXML elisions retain written text and whitespace or use the named SMuFL elision glyph.
+Native inline music glyphs retain verse-specific musical-symbol size and per-lyric overrides
+independently of the lyric's ordinary text size.
 MusicXML lyric-font defaults can select a verse by number or name. Native scores supply odd and
 even verse styles, including legacy named odd/even text styles. Font family, size, weight,
 italics and text decorations follow the run
@@ -326,9 +329,10 @@ and prints shared marks once.
 Single-note tremolo strokes can sit on an ordinary beam without taking that attack out of the group.
 
 Free stems shorten near the middle line. Conventional pitched beams flatten when an interior
-head reaches their beamward extreme. Inward beams from distant ledger notes extend toward the
-middle line, with room for stacked beam strips. Flat beams use a staff-relative grid; authored
-fragment heights and nonstandard spacing retain their own geometry. Downward flags fit the
+head reaches their beamward extreme. The horizontal beam span limits the maximum tilt, and
+inward beams from distant ledger notes flatten further as their stacked strip count increases.
+Flat and ordinary outward-sloped beams use calibrated staff-relative stem lengths and beam centers.
+Authored fragment heights and nonstandard spacing retain their own geometry. Downward flags fit the
 space between the stem tip and the lowest head. Upward
 flags reserve horizontal space before the next attack. Mixed percussion heads align their edges
 to the shaft attached to the outermost head. MuseScore `userLen` moves a free tip and its flag
@@ -399,6 +403,8 @@ dotted and dashed stroke widths. Their dash lengths and gaps scale with the stro
 recalculate both shoulders against the obstacles. Once the tips clear a beam, a second fit
 checks whether the stems still require extra height. A crest near a staff line can move together
 with both tips if the new attachments stay clear of the staff lines.
+Long stem-side phrases can move their tips beyond obstructing stem ends before refitting the arc.
+This keeps broad phrases from gaining excessive height even when their endpoint angles are shallow.
 
 **Let-ring ties.** Explicit MusicXML let-ring ties and native LaissezVib marks taper into open
 space. Outer arcs fan away from a chord and inner arcs clear the dots. A visible tie start on
@@ -523,6 +529,8 @@ custom separators and the alignment of individual chords in horizontal and verti
 Native chord symbols retain manual baselines, the vertical alignment style, and score-wide or
 local minimum clearance, plus authored horizontal chord spacing. Authored SMuFL tall chord
 parentheses retain their glyph rendering and baseline scale.
+Ordinary automatic MusicXML letter chords share a staff-relative baseline. Their measured
+ink rise and drop let the row move only as far as nearby music requires.
 
 **Capos and anchor points.** Native capo display adds the correctly transposed fingering chord
 and spelled slash bass alongside the original symbol, without changing its semantic pitch.
@@ -960,12 +968,16 @@ its musical onset. Manually placed expressions preserve their authored offsets.
 Native tempo text uses the printed meter's left edge when both share a beat, including opening
 and inline meters. Otherwise it follows the left edge of the note. Authored tempo offsets
 retain their spacing and the musical beat remains unchanged.
+[`NativeTextAdvance`](../src/org/scoreengraver/NativeTextAdvance.java) supplies measured advances
+for supported native staff text and numeric tempo runs. SVG, PDF and Android share those advances
+so the placement and printed width agree when the local text face differs from the source face.
 
 **Rehearsal marks and labels.** A rehearsal mark at an opening repeat is centered over the
 repeat sign. Instrument symbols use the same spacing rule in a separate set of rows. Long,
 unframed single-line directions near the right edge wrap at word boundaries to keep the first
 line close to its beat. A wrapped Scene.Label retains its original content and stores the
-display rows and line spacing separately.
+display rows and line spacing separately. Native staff text on a short final system can use
+the available printable width beyond the last barline before wrapping.
 
 **Lines and clearance.** Dynamics, hairpins, pedal and instruction lines, trill extensions and
 octave shifts retain authored colors. Native octave lines retain explicit start and continuation

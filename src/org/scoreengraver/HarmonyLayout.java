@@ -285,13 +285,13 @@ final class HarmonyLayout {
         }
 
         private void optical(double rise, double drop) {
-            if (!measureOptical || !profile.nativeDefault()) return;
+            if (!measureOptical || !profile.nativeDefault() && typography != HarmonyStructure.Typography.STANDARD) return;
             opticalRise = Math.max(opticalRise, rise);
             opticalDrop = Math.max(opticalDrop, drop);
         }
 
         private void opticalText(String text, Type type, double lift, Profile metrics) {
-            if (!measureOptical || !profile.nativeDefault()) return;
+            if (!measureOptical || !profile.nativeDefault() && typography != HarmonyStructure.Typography.STANDARD) return;
             double ascent = 0, descent = 0;
             if (metrics.nativeDefault()) {
                 for (int i = 0; i < text.length();) {
@@ -318,6 +318,11 @@ final class HarmonyLayout {
             } else {
                 ascent = TextMetrics.inkAscent(text) * type.height();
                 descent = TextMetrics.inkDescent(text) * type.height();
+                if (typography == HarmonyStructure.Typography.STANDARD
+                        && text.codePoints().anyMatch(code -> "♭♯♮#()[]/".indexOf(code) >= 0)) {
+                    ascent = Math.max(ascent, .85 * type.height());
+                    descent = Math.max(descent, .10 * type.height());
+                }
             }
             optical(lift + ascent, descent - lift);
         }
@@ -1216,6 +1221,19 @@ final class HarmonyLayout {
     // Reserve the slightly deeper descenders of metric-compatible fallback serif faces.
     static double opticalDropForClearance(Metrics nominal, Metrics optical, double scale) {
         return Math.max(optical.drop(), Math.min(optical.drop() + .08, nominal.drop() - .05 * scale));
+    }
+
+    static boolean plainLetterChord(String name) {
+        var match = CHORD.matcher(name);
+        return match.matches() && Character.isLetter(match.group(2).codePointBefore(match.group(2).length()));
+    }
+
+    /** Ink bounds for an ordinary, unarranged chord in the generic text face. */
+    static Metrics plainOpticalMetrics(String name, TextStyle style) {
+        var line = layout(name, false, List.of(), style, List.of(), HarmonyStructure.Typography.STANDARD, false, true);
+        double scale = HarmonyFonts.scale(style);
+        // Retain a small allowance for platform fallback sans glyphs.
+        return new Metrics(line.width * scale, (line.opticalRise + .12) * scale, (line.opticalDrop + .12) * scale);
     }
 
     static Metrics opticalMetrics(String name, List<DegreeStack> stacks, TextStyle style, HarmonyStructure structure) {

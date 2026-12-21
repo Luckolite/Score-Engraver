@@ -217,7 +217,8 @@ when encountered. Use SpanAudit to detect omitted segments.
 In the current 262-score run, all 6,845 slur outlines passed. Of the 4,361
 slurs at least four spaces wide, none exceeded a mean tip angle of 50°.
 The paired comparison against MuseScore measured a mean absolute arch-height error
-of 0.095 staff spaces across 6,523 slurs on 1,248 comparable pages. A high arch
+of 0.084 staff spaces across 6,523 slurs on 1,248 comparable pages. The 211 slurs
+spanning 40 or more spaces have a mean absolute error of 0.162 staff spaces. A high arch
 can be necessary to clear intervening notes.
 
 Use `python tools/slurs.py build/references.tsv --matched --ties` to compare paired tie

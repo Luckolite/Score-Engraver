@@ -17,6 +17,8 @@ final class TextLayoutTest {
         pdfGlyphFallback();
         styledDirections();
         styledLyrics();
+        musicXmlElisionGlyphs();
+        nativeLyricSymbolSizing();
         lyricPlacement();
         authoredLyricPlacement();
         authoredLyricDashes();
@@ -443,6 +445,83 @@ final class TextLayoutTest {
             String svg = Svg.render(page, new byte[0]);
             check(svg.contains("font:bold 2.0px serif'>Day</tspan>")
                     && svg.contains("font:italic 3.0px serif'>break &amp; dawn</tspan>"), "styled SVG runs");
+        }
+    }
+
+    private static void musicXmlElisionGlyphs() throws Exception {
+        String[] elisions = {"<elision/>", "<elision> </elision>", "<elision>&#160;</elision>",
+                "<elision>_</elision>", "<elision>&#8255;</elision>",
+                "<elision smufl=\"lyricsElisionNarrow\"/>",
+                "<elision smufl=\"lyricsElision\"/>",
+                "<elision smufl=\"lyricsElisionWide\"/>",
+                "<elision smufl=\"lyricsElisionWide\">_</elision>",
+                "<elision smufl=\"lyricsUnknown\"/>",
+                "<elision smufl=\"lyricsElisionWide\" color=\"#C02016\" font-size=\"14\"/>"};
+        String[] expected = {"\u203f", " ", "\u00a0", "_", "\u203f", "\ue550", "\ue551", "\ue552",
+                "_", "\u203f", "\ue552"};
+        double previous = 0;
+        for (int i = 0; i < elisions.length; i++) {
+            var score = parse("""
+                    <measure><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type>
+                    <lyric><text>one</text>%s<text>two</text></lyric></note></measure>
+                    """.formatted(elisions[i]));
+            var lyric = score.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+            check(lyric.text().equals("one" + expected[i] + "two"), "authored MusicXML elision " + i);
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var label = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(caption -> caption.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            if (i >= 5 && i <= 7 || i == 10) {
+                var glyph = label.content().inlineAt(3);
+                check(glyph != null && glyph.metrics().code() == expected[i].charAt(0),
+                        "elision retains its SMuFL glyph through layout");
+                if (i <= 7) {
+                    check(glyph.width() > previous, "narrow, ordinary and wide elision widths increase");
+                    previous = glyph.width();
+                } else {
+                    check(Math.abs(glyph.fontSize() - 2.8) < .001 && label.content().runs().get(1).style().argb() == 0xffc02016,
+                            "authored elision color and text font size");
+                    String svg = Svg.render(scene, new byte[0]);
+                    check(svg.contains("font:2.8px music") && svg.contains("fill:#c02016") && svg.contains("&#58706;"),
+                            "inline MusicXML elision glyph renders in the music font");
+                }
+            } else check(label.content().inlineAt(3) == null, "explicit ordinary elision has no music glyph context");
+        }
+    }
+
+    private static void nativeLyricSymbolSizing() throws Exception {
+        String[] glyphs = {"lyricsElisionNarrow", "lyricsElision", "lyricsElisionWide", "gClef",
+                "dynamicForte", "csymAccidentalSharp"};
+        double[] observedWidths = {.719, 1.010, 1.333, 1.084, 1.820, .737};
+        for (int i = 0; i < glyphs.length; i++) {
+            String source = """
+                    <museScore version="4.70"><Score><Style><Spatium>1.75</Spatium>
+                    <lyricsOddFontSize>20</lyricsOddFontSize><lyricsOddMusicalSymbolSize>10</lyricsOddMusicalSymbolSize>
+                    <lyricsEvenFontSize>10</lyricsEvenFontSize><lyricsEvenMusicalSymbolSize>20</lyricsEvenMusicalSymbolSize>
+                    </Style><Staff id="1"><Measure><voice><Chord><durationType>whole</durationType>
+                    <Note><pitch>60</pitch><tpc>14</tpc></Note>
+                    <Lyrics><text>one<sym>%s</sym>two</text></Lyrics>
+                    <Lyrics><no>1</no><text>one<sym>%s</sym>two</text></Lyrics>
+                    <Lyrics><no>2</no><musicSymbolSize>15</musicSymbolSize><text>one<sym>%s</sym>two</text></Lyrics>
+                    </Chord></voice></Measure></Staff></Score></museScore>
+                    """.formatted(glyphs[i], glyphs[i], glyphs[i]);
+            var root = Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+            var score = MuseScore.read(root, null);
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(caption -> caption.role() == Credits.Role.LYRIC)
+                    .sorted(java.util.Comparator.comparingDouble(Scene.Caption::y)).toList();
+            check(labels.size() == 3, "three authored native music lyric verses");
+            double[] factors = {1, 2, 1.5};
+            for (int verse = 0; verse < labels.size(); verse++) {
+                var glyph = labels.get(verse).content().inlineAt(3);
+                check(glyph != null && SmuflGlyphs.name(glyph.metrics().code()).equals(glyphs[i]),
+                        "native lyric retains its literal symbol");
+                check(Math.abs(glyph.width() - observedWidths[i] * factors[verse]) < .005,
+                        "native global and local lyric symbol sizes are independent of lyric text font");
+            }
+            String svg = Svg.render(scene, new byte[0]);
+            check(svg.contains("px music") && svg.contains("one") && svg.contains("two"),
+                    "literal lyric music and ordinary text share a rendered caption");
         }
     }
 

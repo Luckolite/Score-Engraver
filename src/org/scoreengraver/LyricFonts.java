@@ -55,7 +55,7 @@ final class LyricFonts {
 
     record Native(TextStyle odd, TextStyle even, Lyric.Position above, Lyric.Position below, Lyric.DashStyle dash,
                   StyledText.NativeScale.Scope oddScope, StyledText.NativeScale.Scope evenScope, boolean defaultAbove,
-                  Lyric.MelismaStyle melisma, Enclosure oddFrame, Enclosure evenFrame) {
+                  Lyric.MelismaStyle melisma, Enclosure oddFrame, Enclosure evenFrame, double oddMusicPoints, double evenMusicPoints) {
         static Native read(Element styles) {
             String version = styles.getOwnerDocument().getDocumentElement().getAttribute("version");
             boolean modern = version.startsWith("4.");
@@ -71,6 +71,7 @@ final class LyricFonts {
             var melisma = authoredNative ? Lyric.MelismaStyle.NATIVE : Lyric.MelismaStyle.DEFAULT;
             var oddFrame = new Enclosure(Enclosure.Shape.NONE, .2, .1, 0, NoteColors.BLACK, 0);
             var evenFrame = oddFrame;
+            double oddMusicPoints = 10, evenMusicPoints = 10;
             for (Element style : children(styles, "Style")) {
                 if (version.startsWith("2.")) {
                     for (Element legacy : children(style, "TextStyle")) {
@@ -88,6 +89,8 @@ final class LyricFonts {
                 }
                 odd = apply(style, "lyricsOddFont", odd);
                 even = apply(style, "lyricsEvenFont", even);
+                oddMusicPoints = NativeText.musicPoints(style, "lyricsOddMusicalSymbolSize", oddMusicPoints);
+                evenMusicPoints = NativeText.musicPoints(style, "lyricsEvenMusicalSymbolSize", evenMusicPoints);
                 if (has(style, "lyricsOddFontSpatiumDependent"))
                     oddScope = NativeTextSizing.scope(style, "lyricsOdd", StyledText.NativeScale.Scope.STAFF);
                 if (has(style, "lyricsEvenFontSpatiumDependent"))
@@ -104,7 +107,7 @@ final class LyricFonts {
                     default -> defaultAbove;
                 };
             }
-            return new Native(odd, even, above, below, dash, oddScope, evenScope, defaultAbove, melisma, oddFrame, evenFrame);
+            return new Native(odd, even, above, below, dash, oddScope, evenScope, defaultAbove, melisma, oddFrame, evenFrame, oddMusicPoints, evenMusicPoints);
         }
 
         private static Lyric.MelismaStyle melisma(Element style, Lyric.MelismaStyle fallback) {
@@ -174,6 +177,10 @@ final class LyricFonts {
         StyledText.NativeScale.Scope scope(Element node, int verse) {
             var inherited = verse % 2 == 0 ? evenScope : oddScope;
             return NativeTextSizing.localScope(node, inherited, StyledText.NativeScale.Scope.STAFF);
+        }
+
+        double musicSize(Element node, int verse) {
+            return NativeText.musicPoints(node, "musicSymbolSize", verse % 2 == 0 ? evenMusicPoints : oddMusicPoints) / 5;
         }
 
         TextStyle base(Element node, int verse) {

@@ -20,6 +20,9 @@ public final class Regression {
         NativeItalicContourTest.run();
         NativePlainExpressionTest.run();
         NativeTempoAnchorTest.run();
+        NativeTempoNumericTextTest.run();
+        NativeStaffTextAdvanceTest.run();
+        NativeStaffTextOverhangTest.run();
         NativeFrameTest.run();
         NativeTitleEnclosureTest.run();
         StaffLayoutTest.run();

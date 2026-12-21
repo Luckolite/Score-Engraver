@@ -539,7 +539,39 @@ public final class HarmonyTest {
                 * scene.anchors().get(0).staffScale() * paper.spaceMm();
     }
 
+    private static void automaticLetterChordBaseline() throws Exception {
+        record Control(String[] pitches, String placement, double expected) {}
+        var controls = List.of(
+                new Control(new String[]{"G4","G4","G4","G4"}, "", -2.50),
+                new Control(new String[]{"C4","C4","C4","C4"}, "", -2.50),
+                new Control(new String[]{"G4","A5","G4","G4"}, "", -2.50),
+                new Control(new String[]{"G4","C6","G4","G4"}, "", -3.04),
+                new Control(new String[]{"G4","G4","G4","G4"}, "placement='below'", 7.50),
+                new Control(new String[]{"C4","C4","C4","C4"}, "placement='below'", 7.65),
+                new Control(new String[]{"G4","G4","G4","G4"}, "default-y='30'", -3.00));
+        for (var control : controls) {
+            var music = new StringBuilder();
+            for (String pitch : control.pitches()) music.append("""
+                    <harmony %s><root><root-step>C</root-step></root><kind>major</kind></harmony>
+                    <note><pitch><step>%s</step><octave>%s</octave></pitch><duration>4</duration><type>quarter</type></note>
+                    """.formatted(control.placement(), pitch.substring(0, 1), pitch.substring(1)));
+            String source = """
+                    <score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+                    <part id="P1"><measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+                    <clef><sign>G</sign><line>2</line></clef></attributes>%s</measure></part></score-partwise>
+                    """.formatted(music);
+            var score = MusicXml.read(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            double top = scene.anchors().get(0).top();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(label -> label.mark() == HARMONY).toList();
+            if (labels.size() != 4 || labels.stream().anyMatch(label -> Math.abs(label.y() - top - control.expected()) > .02))
+                throw new AssertionError("Automatic chord row baseline: " + control + " / " + labels);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        automaticLetterChordBaseline();
         authoredHarmonyPositions();
         nativeHarmonyVerticalAlignment();
         nativeScoreOffsets();

@@ -207,7 +207,7 @@ At default settings, all 886 written page turns were preserved and additional tu
 | --- | --- |
 | Spans across systems | **262/262 scores checked**<br>Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
 | Slur geometry | **6,845/6,845 passed**<br>Outline shape, arch height and clearance from noteheads, stems and beams |
-| MuseScore slur shape | **6,523 paired curves**<br>Mean absolute arch-height error 0.095 staff spaces across comparable curves on 1,248 pages. 57 curves in each output are initially unpaired |
+| MuseScore slur shape | **6,523 paired curves**<br>Mean absolute arch-height error 0.084 staff spaces across comparable curves on 1,248 pages; 0.162 spaces for 211 phrases spanning 40 or more spaces. 57 curves in each output are initially unpaired |
 | Tie geometry | **13,735/13,735 passed**<br>Same curve checks plus proximity to dots, accidentals and staff lines |
 | MuseScore tie shape | **13,226 paired curves**<br>Mean absolute arch-height error 0.046 staff spaces across comparable curves on 1,248 pages. 46 curves in each output are initially unpaired |
 | Curve direction | **19,852/19,852 comparable curves matched sides**<br>19,749 strict pairs and 103 approximate pairs from the broader direction audit |
@@ -223,7 +223,7 @@ At default settings, all 886 written page turns were preserved and additional tu
 | --- | --- |
 | Vector PDF | **262/262 parsed**<br>Page count and paper dimensions across 1,289 pages |
 | Native running text | **1,027 captioned pages, zero ink overlaps**<br>Actual header and footer outlines checked against notation |
-| Android renderer | **71/71 fixtures matched**<br>69 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 74 pages and 1,111 anchors on Android API 26 and 35; 28 additional notation, framing, tablature and layout fixtures passed on both |
+| Android renderer | **71/71 fixtures matched**<br>69 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 74 pages and 1,111 anchors on Android API 26 and 35; 40 additional notation, framing, tablature and layout fixtures passed on both |
 
 #### Symbol counts and lyrics
 
@@ -236,6 +236,8 @@ At default settings, all 886 written page turns were preserved and additional tu
 | Lyric spacing | **8,109 syllables checked**<br>No overlap between neighboring syllables in the same verse across 171 pages in Chrome and the local PDF font |
 | Measure-number clearance | **6,356/6,356 labels clear**<br>Zero detected intersections, including opening bracket hooks |
 | Staff text clearance | **4,892/4,892 labels clear**<br>Directions, tempo marks, expressions, rehearsal marks and system text |
+| Native staff text width | **0.274 staff spaces mean absolute difference, 0.067 median**<br>2,040 paired labels with supported text styles |
+| Chord symbol clearance | **690/690 labels clear**<br>Original and reflowed pages checked against the surrounding notation and page bounds |
 | Vocal score | **7/7 pages matched**<br>Per-page symbol counts against MuseScore |
 
 #### Note and staff positions
@@ -244,9 +246,9 @@ At default settings, all 886 written page turns were preserved and additional tu
 | --- | --- |
 | MuseScore noteheads | **321,202/321,202 matched**<br>Counts by staff row, height and size class in 241 comparable files |
 | MuseScore horizontal placement | **0.1881% mean absolute difference, 0.1168% median**<br>Measured as a fraction of staff width across 321,202 matched heads |
-| MuseScore staff placement | **0.472 staff spaces mean absolute difference, 0.052 median**<br>17,378 staff rows across 240 aligned scores |
+| MuseScore staff placement | **0.470 staff spaces mean absolute difference, 0.052 median**<br>17,378 staff rows across 240 aligned scores |
 | MuseScore stem direction | **243,091/243,091 matched**<br>Pitch-matched shaft pairs on aligned pages, including 131,849 beamed shafts |
-| MuseScore beam position | **0.179 staff spaces mean absolute difference, 0.129 median**<br>Center of the beam at the shaft attachment across 131,849 paired shafts |
+| MuseScore beam position | **0.069 staff spaces mean absolute difference, 0.003 median**<br>Center of the beam at the shaft attachment across 131,849 paired shafts |
 | MuseScore note order | **260/260 pitched files matched**<br>253,319 noteheads across line and page breaks, plus 77,512 on aligned visible staff rows |
 | MuseScore notehead types | **330,831/330,831 matched**<br>Whole, half, filled and cross noteheads in 260 pitched files |
 | MuseScore tablature | **1,390/1,390 frets matched**<br>Fret numbers in printed string order across two files |

@@ -74,7 +74,12 @@ final class NativeFrameMetrics {
                 || style.families().get(0).equalsIgnoreCase("serif");
     }
 
-    private static double italicAdvance(char c) {
+    static double regularAdvance(char c) {
+        String measured = " abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;!?\'()-[]";
+        return measured.indexOf(c) < 0 ? 0 : glyph(c).advance;
+    }
+
+    static double italicAdvance(char c) {
         return switch (c) {
             case 'a', 'p' -> .581;
             case 'b', 'q', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' -> .562;

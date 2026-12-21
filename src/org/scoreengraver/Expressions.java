@@ -634,7 +634,9 @@ final class Expressions {
                     };
                     boolean nativeExpression = d.mark() == EXPRESSION && d.placement().minimumDistance() != null;
                     boolean nativeTempo = d.mark() == TEMPO && d.placement().minimumDistance() != null;
-                    double textRight = d.mark() == INSTRUMENT_CHANGE || nativeExpression || nativeTempo ? Math.max(right, tempoRight) : right;
+                    boolean nativeStaffText = d.mark() == WORDS && d.placement().minimumDistance() != null;
+                    double textRight = d.mark() == INSTRUMENT_CHANGE || nativeExpression || nativeTempo || nativeStaffText
+                            ? Math.max(right, tempoRight) : right;
                     double frameInset = framed && d.mark() == INSTRUMENT_CHANGE
                             ? (frame.width() - TextFrame.proportionalWidth(d.content(), d.style())) / 2 : 0;
                     boolean nativeMusic = d.content().hasNativeMusic();
@@ -765,6 +767,12 @@ final class Expressions {
                             belowRise = Math.max(rise, harmonyEdges.belowRise());
                         }
                         y = d.below() ? edge + belowRise + .1 : edge - aboveDrop - .35;
+                    }
+                    if (plainAutomaticHarmony(d)) {
+                        var optical = HarmonyLayout.plainOpticalMetrics(d.value(), d.style());
+                        // Ordinary letter chords share the default row baseline, rising further only for local notation.
+                        y = d.below() ? Math.max(top + height + 3.5, edge + .18 + Math.max(optical.rise(), harmonyEdges.belowRise()))
+                                : Math.min(top - 2.5, edge - .18 - Math.max(optical.drop(), harmonyEdges.aboveDrop()));
                     }
                     double placementRise = rise, placementDrop = drop;
                     if (d.mark() == HARMONY && nativeHarmonyVertical(d)) {
@@ -913,7 +921,7 @@ final class Expressions {
                 default -> TextMetrics::ems;
             };
             double width = line.width(textSize(d), metrics);
-            if (!line.hasNativeMusic())
+            if (!line.hasNativeMusic() && !NativeTextAdvance.applies(line))
                 for (var run : line.runs()) width += InstrumentDirection.extraWidth(run.text(), run.style().size());
             return width;
         }
@@ -938,6 +946,13 @@ final class Expressions {
     }
 
     private record HarmonyVertical(double rise, double drop, double aboveClearance, double belowClearance) {}
+
+    private static boolean plainAutomaticHarmony(Direction d) {
+        return d.mark() == HARMONY && d.diagram() == null && !d.harmonyStructure().arranged() && d.stacks().isEmpty()
+                && !d.style().hasExplicitAppearance() && d.style().size() == TextStyle.standard(HARMONY).size()
+                && d.placement().staffY() == null && d.placement().y() == 0 && d.placement().automatic()
+                && d.placement().vertical() == LabelPlacement.Vertical.BASELINE && HarmonyLayout.plainLetterChord(d.value());
+    }
 
     private static boolean nativeHarmonyVertical(Direction d) {
         return d.harmonyStructure().baselines() != HarmonyStructure.Baselines.DEFAULT
@@ -995,7 +1010,11 @@ final class Expressions {
                     }
                 }
                 double width = HarmonyLayout.width(d.value(), d.stacks(), d.style(), d.harmonyStructure());
-                if (d.harmonyStructure().typography().baselineText() && !nativeHarmonyVertical(d)) {
+                if (plainAutomaticHarmony(d)) {
+                    var optical = HarmonyLayout.plainOpticalMetrics(d.value(), d.style());
+                    if (d.below()) belowRise = Math.max(belowRise, optical.rise());
+                    else aboveDrop = Math.max(aboveDrop, optical.drop());
+                } else if (d.harmonyStructure().typography().baselineText() && !nativeHarmonyVertical(d)) {
                     var metrics = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
                     if (d.below()) belowRise = Math.max(belowRise, metrics.rise());
                     else aboveDrop = Math.max(aboveDrop, metrics.drop());

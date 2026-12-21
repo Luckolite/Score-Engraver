@@ -86,6 +86,8 @@ public final class AndroidSmoke extends Activity {
         }
         verifyHorizontalClip(renderer, directory);
         verifyNativeMusicText(renderer, directory);
+        verifyNativeTempoNumeric(renderer, directory);
+        verifyNativeStaffTextAdvance(renderer, directory);
         verifyEntities(directory);
         Files.write(directory.resolve("fingerprints.txt"), fingerprints.toString().getBytes(StandardCharsets.UTF_8));
     }
@@ -154,6 +156,91 @@ public final class AndroidSmoke extends Activity {
         } finally {
             bitmap.recycle();
         }
+    }
+
+    private static void verifyNativeTempoNumeric(AndroidRenderer renderer, Path directory) throws Exception {
+        String xml = "<museScore version='4.70'><programVersion>4.7.5</programVersion><Score><Style>"
+                + "<tempoFontFace>Edwin</tempoFontFace><tempoFontSize>12</tempoFontSize><tempoFontStyle>1</tempoFontStyle>"
+                + "</Style><Staff id='1'><Measure><voice><Tempo><tempo>2</tempo><followText>1</followText>"
+                + "<text><sym>metNoteQuarterUp</sym> = 120</text></Tempo>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var tempo = Scene.leaves(Layout.pages(score, score.paper()).get(0).scene().ink())
+                .filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(label -> label.mark() == Score.Mark.TEMPO).findFirst().orElseThrow();
+        var label = new Scene.Label(tempo.mark(), tempo.content(), 2, 6, tempo.style());
+        var scene = new Scene(15, 10, java.util.List.of(label), java.util.List.of());
+        int pixels = 40;
+        var bitmap = Bitmap.createBitmap(15 * pixels, 10 * pixels, Bitmap.Config.ARGB_8888);
+        try {
+            var canvas = new Canvas(bitmap);
+            canvas.drawColor(Color.WHITE);
+            renderer.draw(canvas, scene, pixels);
+            verifySourceTextInk(bitmap, pixels, 7.973, "numeric source tempo");
+            Path pdf = directory.resolve("native-numeric-tempo.pdf");
+            try (var output = Files.newOutputStream(pdf)) {
+                renderer.pdf(java.util.List.of(new Pagination.Page(0, 0, scene)), 25.4 * pixels / 72, output);
+            }
+            bitmap.eraseColor(Color.WHITE);
+            try (var descriptor = ParcelFileDescriptor.open(pdf.toFile(), ParcelFileDescriptor.MODE_READ_ONLY);
+                 var reader = new PdfRenderer(descriptor); var page = reader.openPage(0)) {
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                verifySourceTextInk(bitmap, pixels, 7.973, "numeric source tempo");
+            }
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private static void verifyNativeStaffTextAdvance(AndroidRenderer renderer, Path directory) throws Exception {
+        double[] widths = {15.903, 17.294, 15.678};
+        int pixels = 40;
+        for (int flags = 0; flags < widths.length; flags++) {
+            String xml = "<museScore version='4.70'><programVersion>4.7.5</programVersion><Score><Style>"
+                    + "<staffTextFontFace>Edwin</staffTextFontFace><staffTextFontSize>12</staffTextFontSize>"
+                    + "<staffTextFontStyle>" + flags + "</staffTextFontStyle></Style><Staff id='1'><Measure><voice>"
+                    + "<StaffText><text>3:15   Brightly</text></StaffText>"
+                    + "<Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>"
+                    + "</voice></Measure></Staff></Score></museScore>";
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+            var annotation = Scene.leaves(Layout.pages(score, score.paper()).get(0).scene().ink())
+                    .filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(label -> label.mark() == Score.Mark.WORDS).findFirst().orElseThrow();
+            var label = new Scene.Label(annotation.mark(), annotation.content(), 2, 6, annotation.style());
+            var scene = new Scene(25, 10, java.util.List.of(label), java.util.List.of());
+            var bitmap = Bitmap.createBitmap(25 * pixels, 10 * pixels, Bitmap.Config.ARGB_8888);
+            try {
+                var canvas = new Canvas(bitmap);
+                canvas.drawColor(Color.WHITE);
+                renderer.draw(canvas, scene, pixels);
+                verifySourceTextInk(bitmap, pixels, widths[flags], "native staff text flags=" + flags);
+                Path pdf = directory.resolve("native-staff-text-" + flags + ".pdf");
+                try (var output = Files.newOutputStream(pdf)) {
+                    renderer.pdf(java.util.List.of(new Pagination.Page(0, 0, scene)), 25.4 * pixels / 72, output);
+                }
+                bitmap.eraseColor(Color.WHITE);
+                try (var descriptor = ParcelFileDescriptor.open(pdf.toFile(), ParcelFileDescriptor.MODE_READ_ONLY);
+                     var reader = new PdfRenderer(descriptor); var page = reader.openPage(0)) {
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    verifySourceTextInk(bitmap, pixels, widths[flags], "native staff text flags=" + flags);
+                }
+            } finally {
+                bitmap.recycle();
+            }
+        }
+    }
+    private static void verifySourceTextInk(Bitmap bitmap, int pixels, double expectedWidth, String label) {
+        int left = bitmap.getWidth(), right = 0;
+        for (int y = 0; y < bitmap.getHeight(); y++) for (int x = 0; x < bitmap.getWidth(); x++) {
+            if (Color.red(bitmap.getPixel(x, y)) > 160) continue;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+        }
+        double width = (right - left + 1) / (double) pixels;
+        if (Math.abs(width - expectedWidth) > .40)
+            throw new AssertionError(label + " optical width: " + width);
+        Log.i("ScoreEngraverProbe", label + " optical width=" + width);
     }
 
     private static void verifyNativeGlyphPixels(Bitmap bitmap, int pixels, int code, int baseline) {

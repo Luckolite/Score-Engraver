@@ -396,6 +396,8 @@ final class Directions {
                         words = words.nativeMusic(mark == PLAY_TECHNIQUE);
                         if (mark != PLAY_TECHNIQUE)
                             words = NativeText.musicSize(words, defaults.style, prefix, named == null ? 10 : named.musicPoints(), 10);
+                        if (mark == WORDS && item.getTagName().equals("StaffText") && !base.enclosure().visible())
+                            words = words.nativeStaffAdvance();
                         if (mark == EXPRESSION && (placement.isBlank() || placement.equals("auto"))) placement = "below";
                     }
                 }

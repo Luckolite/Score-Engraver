@@ -158,7 +158,7 @@ final class OutlineDrawing extends Drawing {
             PdfDrawing.assignFamilies(attributed, start, run);
             start += run.text().length();
         }
-        if (content.hasNativeMusic())
+        if (content.hasNativeMusic() || NativeTextAdvance.applies(content))
             addTextLayout(PdfDrawing.nativeLayout(content, attributed, music, CONTEXT, EM), x, y, align);
         else textRuns(content.value(), attributed, x, y, align, content);
     }

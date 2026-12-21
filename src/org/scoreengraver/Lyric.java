@@ -192,7 +192,12 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         var lines = lines(text);
         double leading = lineStep(size), width = 0, rise = 0, drop = 0;
         for (int i = 0; i < lines.size(); i++) {
-            var metrics = NativeFrameMetrics.measure(lines.get(i), size);
+            var line = lines.get(i);
+            NativeFrameMetrics.Metrics metrics;
+            if (line.hasNativeMusic()) {
+                var bounds = TextMetrics.inkBounds(line, size);
+                metrics = new NativeFrameMetrics.Metrics(line.width(size, TextMetrics::lyricEms), bounds.rise(), bounds.drop());
+            } else metrics = NativeFrameMetrics.measure(line, size);
             width = Math.max(width, metrics.width());
             rise = Math.max(rise, metrics.rise() - i * leading);
             drop = Math.max(drop, metrics.drop() + i * leading);
@@ -312,11 +317,19 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             String syllabic = "";
             Extension extension = Extension.NONE;
             int connectionColor = base.argb();
+            boolean musicalElision = false;
             for (Element item : children(node, null)) {
                 switch (item.getTagName()) {
                     case "text", "elision" -> {
                         String value = item.getTextContent();
-                        if (item.getTagName().equals("elision") && value.isBlank()) value = "\u203f";
+                        if (item.getTagName().equals("elision") && value.isEmpty()) {
+                            String name = item.getAttribute("smufl");
+                            var glyph = name.startsWith("lyrics") ? SmuflGlyphs.find(name) : null;
+                            if (glyph != null) {
+                                value = Character.toString(glyph.code());
+                                musicalElision = true;
+                            } else value = "\u203f";
+                        }
                         words.append(value, LyricFonts.MusicXml.run(item, base));
                     }
                     case "syllabic" -> syllabic = item.getTextContent().strip();
@@ -336,7 +349,8 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             var coordinates = LabelPlacement.musicXml(node);
             double requestedY = (coordinates.staffY() == null ? 0 : coordinates.staffY()) + coordinates.y();
             boolean above = "above".equals(placement) || placement.isBlank() && requestedY < 0;
-            result.add(new Lyric(verse, above, words.build(PLAIN), joins(syllabic), extension, Time.ZERO,
+            var content = musicalElision ? words.buildLine().strip().musicXmlLyric() : words.build(PLAIN);
+            result.add(new Lyric(verse, above, content, joins(syllabic), extension, Time.ZERO,
                     Position.musicXml(coordinates, above), DashStyle.DEFAULT, MelismaStyle.DEFAULT, connectionColor));
         }
         return result;
@@ -354,7 +368,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
                 default -> fonts.defaultAbove();
             };
             var base = fonts.base(node, verse);
-            var content = NativeText.read(node, "text", base, PLAIN).nativeScope(fonts.scope(node, verse));
+            var content = NativeText.readLyric(node, base, PLAIN, fonts.musicSize(node, verse)).nativeScope(fonts.scope(node, verse));
             result.add(new Lyric(Integer.toString(verse), above, content,
                     joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span,
                     fonts.position(node, above, verse), fonts.dash(), fonts.melisma(), base.argb()));

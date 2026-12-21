@@ -63,6 +63,16 @@ final class NativeText {
         return words.build(inherited);
     }
 
+    /** Native lyrics have an independent inline music-symbol size in staff spaces. */
+    static StyledText readLyric(Element item, TextStyle base, TextStyle inherited, double musicSize) {
+        base = base.withColor(NoteColors.nativeColor(item, base.argb()));
+        var words = new StyledText.Builder();
+        for (Element text : children(item, "text")) append(text, base, words, false, true, musicSize);
+        var content = words.build(inherited);
+        return content.value().chars().anyMatch(code -> code >= 0xe000 && code <= 0xf8ff && SmuflGlyphs.find(code) != null)
+                ? words.buildLine().strip().nativeLyricMusic() : content;
+    }
+
     /** Score styles may store native inline markup as escaped XML text. */
     static StyledText styleField(Element style, String field, TextStyle base) {
         return styleField(style, field, base, base);

@@ -7,7 +7,7 @@ import static org.scoreengraver.Score.TextStyle;
 
 /** One aligned text block. An empty run list inherits the enclosing caption style. */
 public record StyledText(String value, List<Run> runs, MusicContext musicContext, NativeScale nativeScale) {
-    public enum MusicContext { DEFAULT, NATIVE_TEXT, NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO, NATIVE_NAVIGATION, PAGE_CREDIT, NATIVE_PAGE_CREDIT }
+    public enum MusicContext { DEFAULT, NATIVE_STAFF_ADVANCE, NATIVE_TEXT, NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO, NATIVE_NAVIGATION, PAGE_CREDIT, NATIVE_PAGE_CREDIT, MUSIC_XML_LYRIC, NATIVE_LYRIC }
 
     /** Native text sizes follow the local staff, score staff space, or physical points. */
     public record NativeScale(Scope scope, double glyphFactor) {
@@ -75,6 +75,11 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
         return new StyledText(value, runs, playTechnique ? MusicContext.NATIVE_PLAY_TECHNIQUE : MusicContext.NATIVE_TEXT, nativeScale);
     }
 
+    StyledText nativeStaffAdvance() {
+        return NativeTextAdvance.staffEligible(this)
+                ? new StyledText(value, runs, MusicContext.NATIVE_STAFF_ADVANCE, nativeScale) : this;
+    }
+
     StyledText nativeTempoMusic() {
         if (!value.chars().anyMatch(code -> NativeTextSymbol.inline(code, false) != null)) return this;
         return new StyledText(value, runs, MusicContext.NATIVE_TEMPO, nativeScale);
@@ -85,6 +90,10 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
         return new StyledText(value, runs, MusicContext.NATIVE_NAVIGATION, nativeScale);
     }
 
+    StyledText nativeLyricMusic() { return new StyledText(value, runs, MusicContext.NATIVE_LYRIC, nativeScale); }
+
+    StyledText musicXmlLyric() { return new StyledText(value, runs, MusicContext.MUSIC_XML_LYRIC, nativeScale); }
+
     StyledText creditMusic() { return new StyledText(value, runs, MusicContext.PAGE_CREDIT, nativeScale); }
 
     StyledText nativePageMusic() {
@@ -92,14 +101,15 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
     }
 
     boolean hasCreditMusic() { return musicContext == MusicContext.PAGE_CREDIT || musicContext == MusicContext.NATIVE_PAGE_CREDIT; }
-    boolean hasNativeMusic() { return musicContext != MusicContext.DEFAULT; }
+    boolean hasNativeMusic() { return musicContext != MusicContext.DEFAULT && musicContext != MusicContext.NATIVE_STAFF_ADVANCE; }
     boolean hasScript() { return runs.stream().anyMatch(run -> run.style().script() != TextStyle.Script.NONE); }
 
     NativeTextSymbol.Inline inline(int code, TextStyle style) {
         NativeTextSymbol.Inline glyph = switch (musicContext) {
             case NATIVE_NAVIGATION -> NativeTextSymbol.navigationInline(code, musicScale(), style.size());
             case NATIVE_PAGE_CREDIT -> NativeTextSymbol.nativePageInline(code, style.size());
-            case PAGE_CREDIT -> NativeTextSymbol.creditInline(code, style.size());
+            case PAGE_CREDIT, MUSIC_XML_LYRIC -> NativeTextSymbol.creditInline(code, style.size());
+            case NATIVE_LYRIC -> NativeTextSymbol.inline(code, false, style.size() / 2);
             default -> inline(code);
         };
         return glyph == null || style.script() == TextStyle.Script.NONE ? glyph
@@ -129,7 +139,7 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
     }
 
     NativeTextSymbol.Inline inline(int code) {
-        if (hasCreditMusic()) {
+        if (hasCreditMusic() || musicContext == MusicContext.MUSIC_XML_LYRIC || musicContext == MusicContext.NATIVE_LYRIC) {
             double size = runs.stream().filter(run -> run.text().indexOf(code) >= 0).findFirst()
                     .map(run -> run.style().size()).orElse(2.0);
             return inline(code, new TextStyle(false, false, size));
@@ -169,10 +179,11 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
     }
 
     double width(double fallback, ToDoubleFunction<String> ems) {
-        if (hasNativeMusic()) {
-            if (runs.isEmpty()) return nativeWidth(value, new TextStyle(false, false, fallback), ems);
+        boolean measuredAdvance = NativeTextAdvance.applies(this);
+        if (hasNativeMusic() || measuredAdvance) {
+            if (runs.isEmpty()) return nativeWidth(value, new TextStyle(false, false, fallback), ems, false);
             double width = 0;
-            for (Run run : runs) width += nativeWidth(run.text(), run.style(), ems);
+            for (Run run : runs) width += nativeWidth(run.text(), run.style(), ems, measuredAdvance);
             return width;
         }
         if (runs.isEmpty()) return ems.applyAsDouble(value) * fallback;
@@ -181,15 +192,16 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
         return width;
     }
 
-    private double nativeWidth(String value, TextStyle style, ToDoubleFunction<String> ems) {
+    private double nativeWidth(String value, TextStyle style, ToDoubleFunction<String> ems, boolean measuredAdvance) {
         double width = 0;
         double size = style.printedSize() * (style.bold() ? 1.1 : 1);
         boolean mono = !style.families().isEmpty() && style.families().get(0).equals("monospace");
         for (int i = 0; i < value.length();) {
             int code = value.codePointAt(i);
             var glyph = inline(code, style);
-            width += glyph == null ? (mono ? .65 : ems.applyAsDouble(value.substring(i, i + Character.charCount(code)))) * size
-                    : glyph.width();
+            if (glyph != null) width += glyph.width();
+            else if (measuredAdvance) width += NativeTextAdvance.ems((char) code, style) * style.printedSize();
+            else width += (mono ? .65 : ems.applyAsDouble(value.substring(i, i + Character.charCount(code)))) * size;
             i += Character.charCount(code);
         }
         return width;
