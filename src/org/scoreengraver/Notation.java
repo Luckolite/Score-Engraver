@@ -264,7 +264,9 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
             if (adjusted != null) chords = adjusted;
         }
-        for (var marks : pending) marks.draw(ink, first, chords, top, measure.height(), position, measureEnd);
+        var recorder = bridging.isEmpty() ? null : cross.markRecorder(staff, bar, top, factor);
+        for (var marks : pending)
+            marks.draw(ink, first, chords, top, measure.height(), position, measureEnd, bridging, recorder);
         tuplets.collect(measure, chords, position);
     }
 
@@ -476,8 +478,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     private static Line crossShaft(Stem stem, Bar bar) {
-        double tip = stem.direction() > 0 ? Math.min(stem.high() - 3 * stem.size(), -4)
-                : Math.max(stem.low() + 3 * stem.size(), bar.height() + 4);
+        double tip = CrossBeams.previewTip(stem, 0, bar.height());
         return Line.stem(stem.axis(), stem.base(), tip, stem.width(), stem.note());
     }
 

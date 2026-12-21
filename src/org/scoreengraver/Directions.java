@@ -79,7 +79,15 @@ final class Directions {
                                 WedgeStyle.musicXml(item, mark), LabelPlacement.musicXml(item));
                     }
                 }
-                if (result.size() > start) placeLabels(result, start, LabelPlacement.musicXml(item));
+                if (result.size() > start) {
+                    var position = LabelPlacement.musicXml(item);
+                    if (item.getTagName().equals("dynamics") && position.equals(LabelPlacement.AUTO)) {
+                        boolean below = below(DYNAMIC, placement);
+                        position = new LabelPlacement(null, below ? 2.0 : -1.0, 0, 0, null,
+                                LabelPlacement.Vertical.BASELINE, below, true, .5);
+                    }
+                    placeLabels(result, start, position);
+                }
             }
         }
     }
@@ -115,8 +123,9 @@ final class Directions {
         if (position.equals(LabelPlacement.AUTO)) return;
         for (int i = start; i < result.size(); i++) {
             Direction d = result.get(i);
-            if (d.modulation() == null && (d.mark() == WORDS || d.mark() == EXPRESSION
-                    || d.mark() == TEMPO || d.mark() == REHEARSAL || d.mark() == SYSTEM_TEXT || d.mark() == DYNAMIC))
+            if (d.modulation() == null && (d.mark() == WORDS || d.mark() == PLAY_TECHNIQUE || d.mark() == EXPRESSION
+                    || d.mark() == TEMPO || d.mark() == REHEARSAL || d.mark() == SYSTEM_TEXT || d.mark() == DYNAMIC
+                    || d.mark() == INSTRUMENT_CHANGE))
                 result.set(i, d.positioned(position));
         }
     }
@@ -323,21 +332,37 @@ final class Directions {
                 return;
             }
             case "InstrumentChange" -> {
-                TextStyle base = TextStyle.standard(INSTRUMENT_CHANGE);
+                TextStyle base = TextStyle.standard(INSTRUMENT_CHANGE).withFlags(true, false);
+                Element root = item.getOwnerDocument().getDocumentElement();
+                if (root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty())
+                    base = base.withSize(2);
+                if (defaults.style != null) {
+                    base = NativeText.font(defaults.style, "instrumentChangeFont", base, false)
+                            .withEnclosure(Enclosure.nativeFrame(defaults.style, "instrumentChangeFrame", base.enclosure()));
+                    if ((placement.isBlank() || placement.equals("auto"))
+                            && number(defaults.style, "instrumentChangePlacement", 0) == 1) placement = "below";
+                }
+                base = Enclosure.nativeItem(item, base);
                 addWords(result, time, INSTRUMENT_CHANGE, NativeText.read(item, base), placement, base);
+                placeLabels(result, start, LabelPlacement.nativeInstrumentChange(item, defaults.style,
+                        below(INSTRUMENT_CHANGE, placement)));
+                return;
             }
             case "Symbol", "HarpPedalDiagram" -> InstrumentDirection.nativeItem(item, time, result, placement);
-            case "Expression", "StaffText", "SystemText" -> {
+            case "Expression", "StaffText", "PlayTechAnnotation", "SystemText" -> {
                 if (InstrumentDirection.nativeItem(item, time, result, placement)) return;
                 Mark mark = item.getTagName().equals("Expression") ? EXPRESSION
+                        : item.getTagName().equals("PlayTechAnnotation") ? PLAY_TECHNIQUE
                         : item.getTagName().equals("SystemText") || text(item, "style").equals("System")
                         ? SYSTEM_TEXT : WORDS;
                 TextStyle base = nativeStaffTextStyle(item, defaults.style, mark);
                 StyledText words = NativeText.read(item, base);
-                if (Navigation.hasSign(words.value())) mark = SIGN;
-                else if (Navigation.instruction(time, words.value())) mark = JUMP;
+                if (mark != PLAY_TECHNIQUE) {
+                    if (Navigation.hasSign(words.value())) mark = SIGN;
+                    else if (Navigation.instruction(time, words.value())) mark = JUMP;
+                }
                 addWords(result, time, mark, words, placement, base);
-                if (result.size() > start && (mark == WORDS || mark == SYSTEM_TEXT)) {
+                if (result.size() > start && (mark == WORDS || mark == PLAY_TECHNIQUE || mark == SYSTEM_TEXT)) {
                     var root = item.getOwnerDocument().getDocumentElement();
                     if (root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty()) {
                         placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style,

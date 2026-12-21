@@ -877,8 +877,64 @@ final class GuitarTest {
             throw new AssertionError("Small staves retain the physical horizontal graph width");
     }
 
+    private static void nativePlayingTechnique(Path file) throws Exception {
+        String score = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
+                <Style><staffTextFontSize>15</staffTextFontSize><staffTextFontStyle>3</staffTextFontStyle>
+                <staffTextPosAbove x=".5" y="-3"/></Style><Part><Staff/></Part><Staff><Measure><voice>
+                <%s><text>pizz.</text><color r="30" g="90" b="160"/>%s</%s>
+                <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String style = "<offset x='.4' y='-.6'/>";
+        var staff = find(render(file, score.formatted("StaffText", style, "StaffText")), Label.class)
+                .stream().filter(l -> l.mark() == Mark.WORDS).findFirst().orElseThrow();
+        var play = find(render(file, score.formatted("PlayTechAnnotation", style, "PlayTechAnnotation")), Label.class)
+                .stream().filter(l -> l.mark() == Mark.PLAY_TECHNIQUE).findFirst().orElseThrow();
+        if (!play.content().equals(staff.content()) || !play.style().equals(staff.style())
+                || play.x() != staff.x() || play.y() != staff.y() || play.style().argb() != 0xff1e5aa0)
+            throw new AssertionError("Native playing-technique labels must share staff-text typography and placement");
+        if (find(render(file, score.formatted("PlayTechAnnotation", "<visible>0</visible>", "PlayTechAnnotation")), Label.class)
+                .stream().anyMatch(l -> l.mark() == Mark.PLAY_TECHNIQUE))
+            throw new AssertionError("Hidden playing-technique text");
+        if (find(render(file, score.formatted("PlayTechAnnotation", "<playTechType>2</playTechType>", "PlayTechAnnotation")
+                .replace("<text>pizz.</text>", "")), Label.class).stream().anyMatch(l -> l.mark() == Mark.PLAY_TECHNIQUE))
+            throw new AssertionError("Playback-only playing technique should have no printed text");
+    }
+
+    private static void nativeStringTunings(Path file) throws Exception {
+        String source = Files.readString(Path.of("examples/lettered-tab.mscx")).replaceFirst("<Chord>", "%s<Chord>");
+        String data = "<StringData><frets>24</frets><string>38</string><string>45</string><string>50</string>"
+                + "<string>55</string><string>59</string><string>66</string></StringData>";
+        String tuning = "<StringTunings><visibleStrings>%s</visibleStrings>" + data + "%s</StringTunings>";
+        var scene = render(file, source.formatted(tuning.formatted("0,1,2,3,4,5", "")));
+        var label = find(scene, Label.class).stream().filter(l -> l.mark() == Mark.STRING_TUNINGS).findFirst().orElseThrow();
+        String[] rows = label.value().split("\n");
+        if (rows.length != 3 || rows[0].split("\t").length != 2 || !rows[0].contains("F\u266f")
+                || !rows[2].contains("D\u266e") || !rows[0].startsWith("\ue834") || !rows[2].contains("\ue839"))
+            throw new AssertionError("Tuning diagram must retain the string numbers, pitches and column order");
+        double staffLeft = find(scene, Line.class).stream().filter(l -> l.role() == LineRole.STAFF)
+                .mapToDouble(Line::x).min().orElseThrow();
+        if (Math.abs(label.x() - staffLeft - 1) > 1e-8)
+            throw new AssertionError("Native tuning diagram belongs at the opening of its bar");
+        var styled = render(file, source.formatted(tuning.formatted("0,5", "<size>15</size><color r='30' g='90' b='160'/>"
+                + "<offset x='.4' y='-.6'/>")));
+        var subset = find(styled, Label.class).stream().filter(l -> l.mark() == Mark.STRING_TUNINGS).findFirst().orElseThrow();
+        if (subset.value().contains("\t") || subset.value().split("\n").length != 2 || subset.style().size() != 3
+                || subset.style().argb() != 0xff1e5aa0 || Math.abs(subset.x() - staffLeft - 1.4) > 1e-8)
+            throw new AssertionError("Native tuning selection and authored appearance");
+        var empty = render(file, source.formatted(tuning.formatted("", "")));
+        if (!Svg.render(empty, new byte[0]).contains("class='StringTunings'"))
+            throw new AssertionError("Empty native tuning annotation needs the tuning-fork sign");
+        if (find(render(file, source.formatted(tuning.formatted("0,5", "<visible>0</visible>"))), Label.class)
+                .stream().anyMatch(l -> l.mark() == Mark.STRING_TUNINGS))
+            throw new AssertionError("Hidden tuning annotation");
+    }
+
     static void run(Path file) throws Exception {
         nativeTabStyle(file);
+        nativePlayingTechnique(file);
+        nativeStringTunings(file);
         nativeTremoloBar(file);
         fretFonts(file);
         fretFamilies(file);

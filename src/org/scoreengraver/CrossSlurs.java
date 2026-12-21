@@ -164,6 +164,8 @@ final class CrossSlurs {
         for (int i = rowStart[tops.length]; i < ink.size(); i++) {
             Ink item = ink.get(i);
             if (item instanceof Beam beam && beam.y() >= tops[low] - 2 && beam.y() <= tops[high] + 6
+                    || item instanceof Line stem && stem.stem() && Math.max(stem.y(), stem.endY()) >= tops[low] - 2
+                    && Math.min(stem.y(), stem.endY()) <= tops[high] + 6
                     || item instanceof Curve c && c.y() >= tops[low] - 2 && c.y() <= tops[high] + 6
                     || item instanceof TupletMark t && t.y() >= tops[low] - 2 && t.y() <= tops[high] + 6)
                 obstacles.add(item);
@@ -171,8 +173,11 @@ final class CrossSlurs {
         return obstacles;
     }
 
+    private record PlacedCurve(int low, int high, Curve curve) {}
+
     void draw(Score score, int first, int end, double left, double right, double[] tops,
               List<Anchor> notes, List<Ink> ink) {
+        List<PlacedCurve> placed = new ArrayList<>();
         for (var span : spans) {
             if (!span.intersects(first, end)) continue;
             Anchor a = span.from.find(notes), b = span.to.find(notes);
@@ -185,6 +190,8 @@ final class CrossSlurs {
             int high = Math.max(span.from.staff, span.to.staff);
             if (a == null || b == null) low = high = staff;
             var obstacles = rowObstacles(ink, tops, low, high);
+            for (var prior : placed)
+                if (prior.low <= high && prior.high >= low && !obstacles.contains(prior.curve)) obstacles.add(prior.curve);
             double factor = score.systemLayout().staffSize(staff, first);
             var line = new Curves.SystemLine(left, right, tops[staff], bar.height() * factor,
                     bar.ruleSpacing() * factor, notes, obstacles);
@@ -237,7 +244,9 @@ final class CrossSlurs {
                             closing ? boundaryTip(score, span.to, staff, end - 1, curve.endX(), curve.endY(), tops[staff], factor)
                                     : xmlTip(score, b, span.to.mark.slurPlacement(), notes, first, end, left, right));
                 var weights = tie ? score.systemLayout().ties() : score.systemLayout().slurs();
-                ink.add(weights.apply(curve, sourceScale).withColor(span.from.mark.appearance().argb()));
+                curve = weights.apply(curve, sourceScale).withColor(span.from.mark.appearance().argb());
+                ink.add(curve);
+                placed.add(new PlacedCurve(low, high, curve));
             }
             if (!span.from.mark.slurPlacement().segments().isEmpty()) {
                 if (span.to.bar >= end) fragments.put(span, fragment + 1);

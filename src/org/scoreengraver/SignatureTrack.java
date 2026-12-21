@@ -13,6 +13,7 @@ final class SignatureTrack {
         boolean showClef = true, showKey = true, showMeter = true;
         boolean afterBarline;
         List<AdditionalClef> additional = List.of();
+        Ambitus ambitus;
 
         List<AdditionalClef> cues() {
             if (additional.isEmpty()) additional = new java.util.ArrayList<>();
@@ -36,6 +37,9 @@ final class SignatureTrack {
     Courtesy defaults = Courtesy.ALL;
     private Courtesy carried = Courtesy.ALL;
     private List<AdditionalClef> closingClefs = List.of();
+    private Ambitus closingAmbitus;
+
+    void ambitus(Time time, Ambitus range) { change(time).ambitus = range; }
 
     void additional(Time time, AdditionalClef clef) { change(time).cues().add(clef); }
 
@@ -125,6 +129,11 @@ final class SignatureTrack {
             change(Time.ZERO).cues().addAll(0, closingClefs);
             closingClefs = List.of();
         }
+        if (closingAmbitus != null) {
+            Change first = change(Time.ZERO);
+            if (first.ambitus == null) first.ambitus = closingAmbitus;
+            closingAmbitus = null;
+        }
         Courtesy opening = carried;
         carried = Courtesy.ALL;
         for (var entry : pending.entrySet()) {
@@ -143,9 +152,12 @@ final class SignatureTrack {
             Signature next = change.apply(current);
             Signature visible = printed(next);
             // A clef at the closing barline belongs to the next measure.
-            if (!change.additional.isEmpty()) {
-                if (closing) closingClefs = change.additional;
-                else result.put(entry.getKey(), new Signature(visible.clef(), visible.key(), visible.meter(), change.additional));
+            if (!change.additional.isEmpty() || change.ambitus != null) {
+                if (closing) {
+                    closingClefs = change.additional;
+                    closingAmbitus = change.ambitus;
+                } else result.put(entry.getKey(), new Signature(visible.clef(), visible.key(), visible.meter(),
+                        change.additional, change.ambitus));
             } else if (!visible.equals(printed(current)) && !closing) result.put(entry.getKey(), visible);
             current = next;
         }

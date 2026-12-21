@@ -153,7 +153,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see 
 - **[Guitar bends](examples/bends.mscx)** — Follow MuseScore bends through partial and full releases on tablature and standard staves.
 - **[Figured bass](examples/continuo.musicxml)** — Stack figures above or below the bass, including changes during held notes.
 - **[Functional harmony](examples/functional-harmony.musicxml)** — Read secondary dominants and stacked inversion figures alongside Roman numerals. Follow [number charts and local keys](examples/number-chart.musicxml).
-- **[Chord symbols](examples/chord-symbols.musicxml)** — Place chord names, extensions, [stacked degrees](examples/stacked-degrees.musicxml) and inversions above the music.
+- **[Chord symbols](examples/chord-symbols.musicxml)** — Place chord names, extensions, [stacked degrees](examples/stacked-degrees.musicxml) and inversions above the music. Preserve native stacked modifiers, adjustable jazz typography, staggered or scaled bass notes, and polychords with adjustable dividers.
 - **[Chord diagrams](examples/frames.musicxml)** — Draw vertical or horizontal grids with open and muted strings, custom position labels on either side, fingerings and barres. Keep native dot shapes, spacing and scale, and honor MusicXML grid width and height.
 - **[Lyrics](examples/verses.musicxml)** — Space each verse independently, center styled syllables on notes and carry hyphens and sustained syllables across page turns.
 

@@ -185,6 +185,10 @@ final class Curves {
     }
 
     void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks) {
+        draw(line, first, end, ink, marks, null);
+    }
+
+    void draw(SystemLine line, int first, int end, List<Ink> ink, Expressions marks, CrossLocalSlurs.Recorder recorder) {
         if (active.isEmpty() && (pending.isEmpty() || pending.peek().from.bar >= end)) return;
         Map<Point, Anchor> notes = new HashMap<>();
         Map<Integer, List<Chord>> future = new HashMap<>();
@@ -263,7 +267,13 @@ final class Curves {
                 }
             }
         }
-        if (deferred != null) clearLateTies(ink, line, deferred);
+        if (deferred != null) {
+            clearLateTies(ink, line, deferred);
+            if (recorder != null) for (var pending : deferred) {
+                Curve curve = (Curve) ink.get(pending.inkIndex);
+                recorder.add(line, pending.from, pending.to, pending.item.direction, curve);
+            }
+        }
         active.removeIf(item -> item.span.to.bar < end);
         active.replaceAll(item -> item.span.mark.slurPlacement().segments().isEmpty()
                 && item.span.mark.slide().placement().segments().isEmpty()

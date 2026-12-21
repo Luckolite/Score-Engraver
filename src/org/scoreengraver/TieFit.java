@@ -281,6 +281,10 @@ record TieFit(double top, double spacing, int lines) {
                     double x = first + (last - first) * i / 8;
                     if (Math.abs(tie.yAtX(x) - tab.centerY()) < tab.halfHeight() + .08) return true;
                 }
+            } else if (op instanceof Glyph g && Articulations.symbol(g.code()) != null) {
+                var box = BeamClearance.bounds(g, true);
+                var range = CurveGeometry.verticalRange(tie, box.x(), box.endX());
+                if (range != null && range.top() < box.bottom() && range.bottom() > box.top()) return true;
             } else if (op instanceof Glyph g && g.x() < tie.endX() && (g.x() + 2 > tie.x() || g.headLabel() != null)) {
                 boolean dot = g.code() == 0xe1e7;
                 double radius = (dot ? .2 : Notehead.radius(g.code())) * g.scale();

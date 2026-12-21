@@ -19,8 +19,8 @@ record BeamClearance(double x, double endX, double top, double bottom, boolean t
                 right == left ? 0 : (beam.yAt(right) - y) / (right - left));
     }
 
-    private double topAt(double at) { return top + slope * (at - x); }
-    private double bottomAt(double at) { return bottom + slope * (at - x); }
+    double topAt(double at) { return top + slope * (at - x); }
+    double bottomAt(double at) { return bottom + slope * (at - x); }
 
     static List<BeamClearance> collect(List<Ink> ink, int first) {
         return collect(ink, first, false);
@@ -59,6 +59,13 @@ record BeamClearance(double x, double endX, double top, double bottom, boolean t
             width = VoiceClearance.flagRight(g) - g.x();
             above = g.reach(-1);
             below = g.reach(1);
+        } else if (Articulations.symbol(g.code()) != null) {
+            var mark = Articulations.symbol(g.code());
+            width = mark.width() * g.scale();
+            double bearing = .08 * g.scale();
+            return new BeamClearance(g.x() - bearing, g.x() + width + bearing,
+                    g.y() - mark.ascent() * g.verticalScale() - gap,
+                    g.y() + mark.descent() * g.verticalScale() + gap, true);
         } else if (g.code() == 0xe1e7) {
             width = .4 * g.scale();
             above = below = .2 * g.scale();

@@ -325,6 +325,7 @@ public final class HarmonyTest {
         chordAlignment();
         FretDiagramTest.run();
         nativeNumbers();
+        nativeNumberPolychords();
         ChordSpellingTest.run();
         alteredDegrees();
         microtonalHarmony();
@@ -333,11 +334,15 @@ public final class HarmonyTest {
         musicXmlComponentPositions();
         harmonyGroupAlignment();
         nativeJazzTypography();
+        nativeJazzProfiles();
         nativeMusicalParentheses();
         nativeCapoChords();
         nativeChordSpacing();
         nativeTerminalChord();
         nativeDefaultChordWidths();
+        nativeStackedModifiers();
+        nativeBassProfiles();
+        nativePolychords();
         nativeJazzSuffixes();
         explicitChordGlyphs();
         absoluteHarmonyComponents();
@@ -636,6 +641,153 @@ public final class HarmonyTest {
             throw new AssertionError("Authored non-default serif faces retain their separate advance profile");
     }
 
+    private static void nativePolychords() throws Exception {
+        String style = "<chordStyle>std</chordStyle><chordDescriptionFile>chords_std.xml</chordDescriptionFile>";
+        String source = "<museScore version='4.70'><Score><Style>" + style + "%s</Style><Staff><Measure><voice>"
+                + "<Harmony>%s</Harmony><Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note>"
+                + "</Chord></voice></Measure></Staff></Score></museScore>";
+        String group = "<harmonyInfo><root>%d</root><name>%s</name>%s</harmonyInfo>";
+        String pair = group.formatted(14, "7", "") + group.formatted(16, "m7", "");
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("", pair).getBytes(StandardCharsets.UTF_8))), null);
+        var d = score.staves().get(0).get(0).directions().get(0);
+        var metrics = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
+        if (!d.value().equals("C7 | Dm7") || d.harmonyStructure().groups().size() != 2
+                || d.harmonyStructure().arrangement() != HarmonyStructure.Arrangement.VERTICAL
+                || Math.abs(metrics.width() - 4.38) > .3 || Math.abs(metrics.height() - 3.89) > .45)
+            throw new AssertionError("Repeated native harmonyInfo elements form one measured vertical polychord: " + metrics);
+        String wide = "<polychordDividerThickness>0.5</polychordDividerThickness><polychordDividerSpacing>1.2</polychordDividerSpacing>";
+        var custom = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(wide, pair).getBytes(StandardCharsets.UTF_8))), null);
+        var c = custom.staves().get(0).get(0).directions().get(0);
+        double enlarged = HarmonyLayout.metrics(c.value(), c.stacks(), c.style(), c.harmonyStructure()).height();
+        if (Math.abs(enlarged - metrics.height() - 1.99) > .02)
+            throw new AssertionError("Native divider spacing and stroke thickness reserve the authored ink gap");
+        String font = "<chordSymbolAFontSize>20</chordSymbolAFontSize>";
+        var large = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(font, pair).getBytes(StandardCharsets.UTF_8))), null);
+        var largeCustom = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(font + wide, pair).getBytes(StandardCharsets.UTF_8))), null);
+        var l = large.staves().get(0).get(0).directions().get(0);
+        var lc = largeCustom.staves().get(0).get(0).directions().get(0);
+        double change = HarmonyLayout.metrics(lc.value(), lc.stacks(), lc.style(), lc.harmonyStructure()).height()
+                - HarmonyLayout.metrics(l.value(), l.stacks(), l.style(), l.harmonyStructure()).height();
+        if (Math.abs(change - 1.99) > .02) throw new AssertionError("Divider staff-space settings are independent of chord font size");
+        String triple = pair + group.formatted(18, "maj7", "");
+        var three = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted("", triple).getBytes(StandardCharsets.UTF_8))), null);
+        var t = three.staves().get(0).get(0).directions().get(0);
+        var m = HarmonyLayout.metrics(t.value(), t.stacks(), t.style(), t.harmonyStructure());
+        String svg = Svg.render(Layout.engrave(three, 100), new byte[0]);
+        if (t.harmonyStructure().groups().size() != 3 || Math.abs(m.width() - 5.93) > .3 || Math.abs(m.height() - 6.64) > .5
+                || svg.split("HarmonySeparator", -1).length - 1 != 2)
+            throw new AssertionError("Three native chords share two divider rules and a common column width");
+        String noDivider = "<polychordDividerThickness>0</polychordDividerThickness>";
+        var zero = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(noDivider, pair).getBytes(StandardCharsets.UTF_8))), null);
+        if (Svg.render(Layout.engrave(zero, 100), new byte[0]).contains("HarmonySeparator"))
+            throw new AssertionError("An authored zero-width native divider remains invisible");
+        String stacked = group.formatted(14, "7#9b13", "<bass>18</bass>") + group.formatted(16, "m7#9b13", "<bass>15</bass>");
+        String capo = "<displayCapoChords>1</displayCapoChords><capoPosition>2</capoPosition><verticallyStackModifiers>1</verticallyStackModifiers>";
+        var stackedScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(capo, stacked).getBytes(StandardCharsets.UTF_8))), null);
+        var n = stackedScore.staves().get(0).get(0).directions().get(0);
+        var groups = n.harmonyStructure().groups();
+        if (n.stacks().size() != 2 || groups.get(0).capoShape().isBlank() || groups.get(1).capoShape().isBlank()
+                || n.stacks().get(1).start() < groups.get(1).start())
+            throw new AssertionError("Each native poly chord retains its own stacked range and capo transposition");
+        String capoSvg = Svg.render(Layout.engrave(stackedScore, 100), new byte[0]);
+        int rules = capoSvg.split("HarmonySeparator", -1).length - 1;
+        int parentheses = capoSvg.split("DegreeFrame", -1).length - 1;
+        if (rules != 1 || parentheses != 4)
+            throw new AssertionError("Two wrapped capo shapes share one polychord divider: " + rules + " rules, " + parentheses + " sides");
+    }
+
+    private static void nativeBassProfiles() throws Exception {
+        String style = "<chordStyle>std</chordStyle><chordDescriptionFile>chords_std.xml</chordDescriptionFile>";
+        String source = "<museScore version='4.70'><Score><Style>" + style + "%s</Style><Staff><Measure><voice>"
+                + "<Harmony><harmonyInfo><root>14</root><name>%s</name><bass>18</bass></harmonyInfo>%s</Harmony>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        String[] profiles = {"", "<chordBassNoteScale>0.5</chordBassNoteScale>",
+                "<chordBassNoteScale>0.6</chordBassNoteScale>", "<chordBassNoteStagger>1</chordBassNoteStagger>",
+                "<chordBassNoteStagger>1</chordBassNoteStagger><chordBassNoteScale>0.5</chordBassNoteScale>"};
+        double[] scales = {1, .5, .8, 1, .5};
+        double[] widths = {8.27, 7.32, 7.89, 8.07, 7.22};
+        for (int i = 0; i < profiles.length; i++) {
+            String item = i == 2 ? "<harmonyBassScale>0.8</harmonyBassScale>" : "";
+            var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(profiles[i], "m7b5", item)
+                    .getBytes(StandardCharsets.UTF_8))), null);
+            var d = score.staves().get(0).get(0).directions().get(0);
+            var bass = d.harmonyStructure().nativeBass();
+            var metrics = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
+            if (!d.value().equals("Cm7♭5/E") || bass.scale() != scales[i] || bass.stagger() != (i >= 3)
+                    || Math.abs(metrics.width() - widths[i]) > .3)
+                throw new AssertionError("Native bass profile retains spelling and authored size: " + bass + ": " + metrics);
+            if (i >= 3 && Math.abs(metrics.drop() - 2.01 * scales[i]) > .2)
+                throw new AssertionError("Staggered bass must reserve its measured lower baseline");
+        }
+        String stacked = "<verticallyStackModifiers>1</verticallyStackModifiers><chordBassNoteStagger>1</chordBassNoteStagger>"
+                + "<chordBassNoteScale>0.6</chordBassNoteScale>";
+        var stackedScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(stacked, "7#9b13", "")
+                .getBytes(StandardCharsets.UTF_8))), null);
+        var d = stackedScore.staves().get(0).get(0).directions().get(0);
+        var metrics = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
+        if (d.stacks().size() != 1 || Math.abs(metrics.width() - 6.23) > .3 || metrics.rise() < 2.2 || metrics.drop() < 1.15)
+            throw new AssertionError("A staggered bass must share the complete stacked chord envelope");
+        String capo = stacked + "<displayCapoChords>1</displayCapoChords><capoPosition>2</capoPosition>";
+        var capoScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(capo, "7#9b13", "")
+                .getBytes(StandardCharsets.UTF_8))), null);
+        var svg = Svg.render(Layout.engrave(capoScore, 100), new byte[0]);
+        if (svg.split("HarmonySeparator", -1).length - 1 != 2)
+            throw new AssertionError("Both sounding and capo chord shapes use the same staggered bass separator");
+    }
+
+    private static void nativeStackedModifiers() throws Exception {
+        String style = "<chordStyle>std</chordStyle><chordDescriptionFile>chords_std.xml</chordDescriptionFile>";
+        String stacked = "<verticallyStackModifiers>1</verticallyStackModifiers><chordStackedModifierMag>0.5</chordStackedModifierMag>";
+        String measure = "<Measure><voice><Harmony><harmonyInfo><root>14</root><name>%s</name></harmonyInfo>%s</Harmony>"
+                + "<Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord></voice></Measure>";
+        String xml = "<museScore version='4.70'><Score><Style>%s</Style><Staff>%s</Staff></Score></museScore>";
+        var source = xml.formatted(style + stacked, measure.formatted("7#9b13", ""));
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var d = score.staves().get(0).get(0).directions().get(0);
+        if (!d.value().equals("C7♯9♭13") || d.stacks().size() != 1
+                || !d.stacks().get(0).degrees().equals(List.of("♯9", "♭13")) || d.stacks().get(0).nativeScale() != .75)
+            throw new AssertionError("Native standard preset stacks complete authored modifiers at 75% without changing the label");
+        var metrics = HarmonyLayout.metrics(d.value(), d.stacks(), d.style(), d.harmonyStructure());
+        double inline = HarmonyLayout.width(d.value(), List.of(), d.style(), d.harmonyStructure());
+        if (Math.abs(metrics.width() - 5.05) > .35 || metrics.width() >= inline - 2 || metrics.rise() < 2.2 || metrics.drop() < .4)
+            throw new AssertionError("Measured stacked modifier width and optical vertical clearance");
+        for (String suffix : List.of("m7b5", "7add9", "6/9")) {
+            String single = xml.formatted(style + stacked, measure.formatted(suffix, ""));
+            var plain = MuseScore.read(Xml.parse(new ByteArrayInputStream(single.getBytes(StandardCharsets.UTF_8))), null);
+            if (!plain.staves().get(0).get(0).directions().get(0).stacks().isEmpty())
+                throw new AssertionError("Do not stack a single modifier or main extension");
+        }
+        String disabled = xml.formatted(style + stacked, measure.formatted("7#9b13", "<harmonyDoNotStackModifiers>1</harmonyDoNotStackModifiers>"));
+        var plain = MuseScore.read(Xml.parse(new ByteArrayInputStream(disabled.getBytes(StandardCharsets.UTF_8))), null);
+        if (!plain.staves().get(0).get(0).directions().get(0).stacks().isEmpty())
+            throw new AssertionError("An individual native chord can suppress the score's stacking style");
+        String framed = xml.formatted(style + stacked, measure.formatted("7(b9,#11)", ""));
+        var frameScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(framed.getBytes(StandardCharsets.UTF_8))), null);
+        var frame = frameScore.staves().get(0).get(0).directions().get(0);
+        if (frame.stacks().get(0).frame() != DegreeStack.Frame.ROUND || !frame.stacks().get(0).degrees().equals(List.of("♭9", ",♯11")))
+            throw new AssertionError("Keep authored parentheses and separators with stacked native modifiers");
+        String adds = xml.formatted(style + stacked, measure.formatted("add9no5", ""));
+        var addScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(adds.getBytes(StandardCharsets.UTF_8))), null);
+        var add = addScore.staves().get(0).get(0).directions().get(0);
+        if (!add.stacks().get(0).degrees().equals(List.of("add9", "no5")))
+            throw new AssertionError("Keep each spelled modifier together in its own row");
+        if (!NativeChordModifiers.stacks("C", "omit3add9", .75).get(0).degrees().equals(List.of("omit3", "add9")))
+            throw new AssertionError("An omitted degree is a modifier rather than the diminished-quality shorthand");
+        String capo = xml.formatted(style + stacked + "<displayCapoChords>1</displayCapoChords><capoPosition>2</capoPosition>",
+                measure.formatted("7#9b13", ""));
+        var capoScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(capo.getBytes(StandardCharsets.UTF_8))), null);
+        var shape = capoScore.staves().get(0).get(0).directions().get(0);
+        if (!shape.harmonyStructure().capo().equals("B♭7♯9♭13")
+                || HarmonyLayout.width(shape.value(), shape.stacks(), shape.style(), shape.harmonyStructure())
+                >= HarmonyLayout.width(shape.value(), List.of(), shape.style(), shape.harmonyStructure()) - 3)
+            throw new AssertionError("Relocate the same stacked modifier range when transposing the capo shape");
+        String jazz = xml.formatted(style.replace("std", "jazz") + stacked, measure.formatted("7#9b13", ""));
+        var jazzScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(jazz.getBytes(StandardCharsets.UTF_8))), null);
+        if (jazzScore.staves().get(0).get(0).directions().get(0).stacks().get(0).nativeScale() != .5)
+            throw new AssertionError("A nonstandard preset retains the authored stacked modifier magnification");
+    }
+
     private static void nativeTerminalChord() throws Exception {
         String measure = """
                 <Measure><voice><Harmony><harmonyInfo><root>14</root></harmonyInfo></Harmony>
@@ -819,6 +971,70 @@ public final class HarmonyTest {
             if (signs != enabled * 2)
                 throw new AssertionError("Render each authored native chord parenthesis with its tall SMuFL counterpart");
         }
+    }
+
+    private static void nativeJazzProfiles() throws Exception {
+        String jazz = "<chordStyle>jazz</chordStyle><chordDescriptionFile>chords_jazz.xml</chordDescriptionFile>";
+        String source = "<museScore version='4.70'><Score><Style>%s</Style><Staff><Measure><voice>"
+                + "<Harmony>%s</Harmony><Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>"
+                + "</voice></Measure></Staff></Score></museScore>";
+        String chord = "<harmonyInfo><root>14</root><name>7#9b13</name></harmonyInfo>";
+        String combined = "<chordExtensionMag>0.6</chordExtensionMag><chordExtensionAdjust>-0.7</chordExtensionAdjust>"
+                + "<chordModifierMag>0.6</chordModifierMag><chordModifierAdjust>0.5</chordModifierAdjust>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(jazz + combined, chord)
+                .getBytes(StandardCharsets.UTF_8))), null);
+        var d = score.staves().get(0).get(0).directions().get(0);
+        var ranges = d.harmonyStructure().styles();
+        if (ranges.size() != 2 || ranges.get(0).start() != 1 || ranges.get(0).end() != 2
+                || ranges.get(1).start() != 2 || ranges.get(1).end() != d.value().length()
+                || Math.abs(ranges.get(0).style().size() / d.style().size() - .6) > 1e-6
+                || Math.abs(ranges.get(1).style().size() / d.style().size() - .6) > 1e-6)
+            throw new AssertionError("Native jazz size controls apply to the distinct written extension and modifier ranges");
+        var svg = Xml.parse(new ByteArrayInputStream(Svg.render(Layout.engrave(score, 100), new byte[0]).getBytes(StandardCharsets.UTF_8)));
+        double root = textY(svg, "C"), extension = textY(svg, "7"), modifiers = textY(svg, "♯9♭13");
+        if (Math.abs(extension - root + 1.015) > .01 || Math.abs(modifiers - root - .065) > .01)
+            throw new AssertionError("Native jazz extension and modifier shifts are independent and follow the measured staff-space baselines");
+        var suspension = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(jazz + "<chordModifierMag>0.6</chordModifierMag>",
+                chord.replace("7#9b13", "sus4")).getBytes(StandardCharsets.UTF_8))), null);
+        var susRange = suspension.staves().get(0).get(0).directions().get(0).harmonyStructure().styles().get(0);
+        if (susRange.start() != 1 || susRange.end() != 5)
+            throw new AssertionError("A native jazz suspended chord scales the sus word and interval together");
+        String stack = "<verticallyStackModifiers>1</verticallyStackModifiers>";
+        var scaled = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(jazz + stack + "<chordModifierMag>0.6</chordModifierMag>", chord)
+                .getBytes(StandardCharsets.UTF_8))), null);
+        var scaledSvg = Xml.parse(new ByteArrayInputStream(Svg.render(Layout.engrave(scaled, 100), new byte[0]).getBytes(StandardCharsets.UTF_8)));
+        if (Math.abs(textY(scaledSvg, "♭13") - textY(scaledSvg, "♯9") - .9225) > .02)
+            throw new AssertionError("A reduced native jazz modifier column also reduces its row spacing");
+        var plain = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(jazz.replace("jazz", "std") + combined, chord)
+                .getBytes(StandardCharsets.UTF_8))), null);
+        if (plain.staves().get(0).get(0).directions().get(0).harmonyStructure().jazzStyle().styled())
+            throw new AssertionError("The native standard preset keeps its unchanged extension/modifier sizing");
+        var large = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(jazz + combined + "<chordSymbolAFontSize>20</chordSymbolAFontSize>", chord)
+                .getBytes(StandardCharsets.UTF_8))), null);
+        if (Math.abs(large.staves().get(0).get(0).directions().get(0).harmonyStructure().styles().get(0).lift() - 2.03) > .03)
+            throw new AssertionError("Jazz offset controls follow the authored chord font magnification");
+        String poly = chord + "<harmonyInfo><root>16</root><name>m7#9b13</name></harmonyInfo>";
+        var polyScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(jazz + combined, poly)
+                .getBytes(StandardCharsets.UTF_8))), null);
+        var p = polyScore.staves().get(0).get(0).directions().get(0);
+        if (p.harmonyStructure().styles().size() != 4 || p.harmonyStructure().styles().get(2).start() < p.harmonyStructure().groups().get(1).start())
+            throw new AssertionError("Every native jazz poly chord retains its own modifier style ranges");
+        var capoScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.formatted(jazz + combined
+                + "<displayCapoChords>1</displayCapoChords><capoPosition>2</capoPosition>", chord).getBytes(StandardCharsets.UTF_8))), null);
+        var capoSvg = Xml.parse(new ByteArrayInputStream(Svg.render(Layout.engrave(capoScore, 100), new byte[0]).getBytes(StandardCharsets.UTF_8)));
+        var texts = capoSvg.getElementsByTagName("text");
+        int extensions = 0;
+        for (int i = 0; i < texts.getLength(); i++) if (texts.item(i).getTextContent().equals("7")) extensions++;
+        if (extensions != 2) throw new AssertionError("Capo shapes retain independent jazz extension styling after transposition");
+    }
+
+    private static double textY(Element svg, String value) {
+        var texts = svg.getElementsByTagName("text");
+        for (int i = 0; i < texts.getLength(); i++) {
+            Element t = (Element) texts.item(i);
+            if (t.getTextContent().equals(value)) return Double.parseDouble(t.getAttribute("y"));
+        }
+        throw new AssertionError("Missing expected harmony text run " + value);
     }
 
     private static void nativeJazzTypography() throws Exception {
@@ -1261,6 +1477,32 @@ public final class HarmonyTest {
         if (!labels.equals(List.of("C7(♭9♯11)", "5m7♭5", "CClub5", "7b9")))
             throw new AssertionError("Native degree accidentals: " + labels);
         check("C7b9", "<root><root-step>C</root-step></root><kind text='7b9'>dominant</kind>");
+    }
+
+    private static void nativeNumberPolychords() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Staff><Measure><voice>
+                  <Harmony><harmonyType>2</harmonyType>
+                    <harmonyInfo><root>14</root><name>7</name></harmonyInfo>
+                    <harmonyInfo><root>16</root><name>m7</name></harmonyInfo>
+                  </Harmony><Rest><durationType>whole</durationType></Rest>
+                </voice><voice><KeySig><concertKey>1</concertKey><mode>major</mode></KeySig>
+                  <Rest><durationType>whole</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8))), null);
+        var d = score.staves().get(0).get(0).directions().get(0);
+        if (!d.value().equals("47 | 5m7") || d.harmonyStructure().groups().size() != 2
+                || d.harmonyStructure().arrangement() != HarmonyStructure.Arrangement.VERTICAL)
+            throw new AssertionError("Every Nashville polychord row is resolved in the authored key: " + d.value());
+        String svg = Svg.render(Layout.engrave(score, 100), new byte[0]);
+        if (svg.split("HarmonySeparator", -1).length - 1 != 1)
+            throw new AssertionError("Native Nashville number polychords share one divider");
+        String roman = source.replace("<harmonyType>2</harmonyType>", "<harmonyType>1</harmonyType>")
+                .replace("<root>14</root><name>7</name>", "<name>V7</name>").replace("<root>16</root><name>m7</name>", "<name>ii</name>");
+        var romanScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(roman.getBytes(StandardCharsets.UTF_8))), null);
+        if (!romanScore.staves().get(0).get(0).directions().get(0).value().equals("V7"))
+            throw new AssertionError("Native Roman analysis keeps its single authored function");
     }
 
     private static void nativeNumbers() throws Exception {

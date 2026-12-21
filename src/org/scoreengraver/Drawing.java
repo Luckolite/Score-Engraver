@@ -12,6 +12,8 @@ abstract class Drawing {
     abstract void text(String value, double x, double y, Align align, Type type, boolean halo);
     abstract void styled(StyledText content, double x, double y, Align align);
     void raster(Raster image) {}
+    void beginSemanticGroup(String tag) {}
+    void endSemanticGroup() {}
     abstract void rotate(double x, double y, double angle);
     abstract void scale(double x, double y, double factor);
     abstract void color(int argb);
@@ -59,6 +61,10 @@ abstract class Drawing {
                 restore();
             } else if (op instanceof ExtensionFragment span) {
                 drawItems(span.parts());
+            } else if (op instanceof AmbitusMark a) {
+                beginSemanticGroup("Ambitus");
+                drawItems(a.parts());
+                endSemanticGroup();
             } else if (op instanceof Modulation m) {
                 rotate(m.x(), m.y(), 0);
                 drawItems(m.parts());
@@ -493,6 +499,10 @@ abstract class Drawing {
     }
 
     private void label(Label label) {
+        if (label.mark() == Score.Mark.STRING_TUNINGS) {
+            StringTunings.draw(this, label);
+            return;
+        }
         if (label.mark() == Score.Mark.FIGURED_BASS) {
             int color = label.style().argb();
             if (color != NoteColors.BLACK) color(color);
@@ -525,7 +535,10 @@ abstract class Drawing {
         }
         if (label.mark() == Score.Mark.REHEARSAL
                 || label.mark() != Score.Mark.HARMONY && label.style().enclosure().visible()) {
-            TextFrame.measure(label.content(), label.style()).draw(this, label);
+            var frame = label.mark() == Score.Mark.INSTRUMENT_CHANGE
+                    ? TextFrame.instrumentChange(label.content(), label.style())
+                    : TextFrame.measure(label.content(), label.style());
+            frame.draw(this, label);
             return;
         }
         if (!label.rows().isEmpty()) {
@@ -570,7 +583,7 @@ abstract class Drawing {
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
             case TEMPO -> new Type(1.85, true, false);
-            case SIGN, JUMP, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
+            case SIGN, JUMP, WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };
@@ -599,7 +612,7 @@ abstract class Drawing {
         }
     }
 
-    static boolean roundJoins(String tag) { return tag.equals("TremoloBar"); }
+    static boolean roundJoins(String tag) { return tag.equals("TremoloBar") || tag.equals("StringTunings"); }
 
     static boolean roundCaps(String tag) {
         return tag.equals("Arpeggio") || tag.equals("DottedSlide") || roundJoins(tag);

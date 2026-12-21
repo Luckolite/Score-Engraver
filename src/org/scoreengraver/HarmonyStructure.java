@@ -5,8 +5,56 @@ import java.util.Objects;
 
 /** Authored arrangement of chord and bass ranges over an unchanged harmonic label. */
 public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
-                               Baselines baselines, boolean musicalParentheses, String capo, double minimumSpacing) {
+                               Baselines baselines, boolean musicalParentheses, String capo, double minimumSpacing, NativeBass nativeBass,
+                               Divider nativeDivider, JazzStyle jazzStyle) {
     static final double DEFAULT_CHORD_SPACING = .5;
+
+    public record JazzStyle(double extensionScale, double extensionAdjust, double modifierScale, double modifierAdjust) {
+        static final JazzStyle STANDARD = new JazzStyle(1, 0, 1, 0);
+        public JazzStyle {
+            if (!(extensionScale > 0 && modifierScale > 0 && Double.isFinite(extensionScale + extensionAdjust + modifierScale + modifierAdjust)))
+                throw new IllegalArgumentException("Invalid native jazz sizing");
+        }
+        boolean styled() { return !equals(STANDARD); }
+    }
+
+    public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
+                            Baselines baselines, boolean musicalParentheses, String capo, double minimumSpacing,
+                            NativeBass nativeBass, Divider nativeDivider) {
+        this(arrangement, groups, styles, typography, baselines, musicalParentheses, capo, minimumSpacing, nativeBass,
+                nativeDivider, JazzStyle.STANDARD);
+    }
+
+    public record Divider(double thickness, double spacing) {
+        static final Divider NATIVE = new Divider(.11, .4);
+        public Divider {
+            if (!(thickness >= 0 && spacing >= 0 && Double.isFinite(thickness + spacing)))
+                throw new IllegalArgumentException("Invalid polychord divider");
+        }
+        static Divider nativeStyle(double thickness, double spacing) {
+            return new Divider(thickness >= 0 && Double.isFinite(thickness) ? thickness : NATIVE.thickness,
+                    spacing >= 0 && Double.isFinite(spacing) ? spacing : NATIVE.spacing);
+        }
+    }
+
+    public record NativeBass(double scale, boolean stagger) {
+        static final NativeBass STANDARD = new NativeBass(1, false);
+        public NativeBass {
+            if (!(scale > 0 && Double.isFinite(scale))) throw new IllegalArgumentException("Invalid native bass size");
+        }
+        boolean styled() { return scale != 1 || stagger; }
+    }
+
+    public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
+                            Baselines baselines, boolean musicalParentheses, String capo, double minimumSpacing, NativeBass nativeBass) {
+        this(arrangement, groups, styles, typography, baselines, musicalParentheses, capo, minimumSpacing, nativeBass, null);
+    }
+
+    public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
+                            Baselines baselines, boolean musicalParentheses, String capo, double minimumSpacing) {
+        this(arrangement, groups, styles, typography, baselines, musicalParentheses, capo, minimumSpacing, NativeBass.STANDARD);
+    }
+
 
     public HarmonyStructure(Arrangement arrangement, List<Group> groups, List<StyleRange> styles, Typography typography,
                             Baselines baselines, boolean musicalParentheses, String capo) {
@@ -99,18 +147,25 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
     static final HarmonyStructure NONE = new HarmonyStructure(Arrangement.DEFAULT, List.of());
 
     public record Group(int start, int end, int separatorStart, int bassStart, Arrangement bassArrangement,
-                        boolean textSeparator, Scene.Align align, LabelPlacement.Vertical vertical) {
+                        boolean textSeparator, Scene.Align align, LabelPlacement.Vertical vertical, String capoShape) {
+        public Group(int start, int end, int separatorStart, int bassStart, Arrangement bassArrangement,
+                     boolean textSeparator, Scene.Align align, LabelPlacement.Vertical vertical) {
+            this(start, end, separatorStart, bassStart, bassArrangement, textSeparator, align, vertical, "");
+        }
         public Group(int start, int end, int separatorStart, int bassStart, Arrangement bassArrangement, boolean textSeparator) {
             this(start, end, separatorStart, bassStart, bassArrangement, textSeparator, null, null);
         }
         public Group {
             Objects.requireNonNull(bassArrangement);
+            Objects.requireNonNull(capoShape);
             if (start < 0 || end <= start || (separatorStart < 0) != (bassStart < 0)
                     || separatorStart >= 0 && (separatorStart < start || bassStart < separatorStart || bassStart >= end))
                 throw new IllegalArgumentException("Invalid chord and bass ranges");
         }
 
         boolean arrangedBass() { return bassStart >= 0 && bassArrangement != Arrangement.DEFAULT; }
+        Group withCapoShape(String shape) { return new Group(start, end, separatorStart, bassStart, bassArrangement,
+                textSeparator, align, vertical, shape); }
     }
 
     public HarmonyStructure {
@@ -118,6 +173,8 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
         Objects.requireNonNull(typography);
         Objects.requireNonNull(baselines);
         Objects.requireNonNull(capo);
+        Objects.requireNonNull(nativeBass);
+        Objects.requireNonNull(jazzStyle);
         if (!(minimumSpacing >= 0 && Double.isFinite(minimumSpacing)))
             throw new IllegalArgumentException("Invalid chord spacing");
         if (!capo.isEmpty() && groups.isEmpty()) throw new IllegalArgumentException("Capo shape needs a printed chord");
@@ -151,9 +208,14 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
     }
 
     static HarmonyStructure nativeTypography(String value, Typography typography, Baselines baselines, boolean musicalParentheses) {
+        return nativeTypography(value, typography, baselines, musicalParentheses, false);
+    }
+
+    static HarmonyStructure nativeTypography(String value, Typography typography, Baselines baselines, boolean musicalParentheses,
+                                              boolean forceLayout) {
         if (value.isEmpty()) return NONE;
         boolean parentheses = musicalParentheses && (value.indexOf('(') >= 0 || value.indexOf(')') >= 0);
-        var groups = typography == Typography.STANDARD && !parentheses ? List.<Group>of()
+        var groups = typography == Typography.STANDARD && !parentheses && !forceLayout ? List.<Group>of()
                 : List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false));
         return new HarmonyStructure(Arrangement.DEFAULT, groups, List.of(), typography, baselines, musicalParentheses);
     }
@@ -162,12 +224,50 @@ public record HarmonyStructure(Arrangement arrangement, List<Group> groups, List
         if (shape.isBlank()) return this;
         var groups = this.groups.isEmpty()
                 ? List.of(new Group(0, value.length(), -1, -1, Arrangement.DEFAULT, false)) : this.groups;
-        return new HarmonyStructure(arrangement, groups, styles, typography, baselines, musicalParentheses, shape, minimumSpacing);
+        return new HarmonyStructure(arrangement, groups, styles, typography, baselines, musicalParentheses, shape, minimumSpacing, nativeBass, nativeDivider, jazzStyle);
     }
 
     HarmonyStructure withSpacing(double spacing) {
         return spacing == minimumSpacing ? this
-                : new HarmonyStructure(arrangement, groups, styles, typography, baselines, musicalParentheses, capo, spacing);
+                : new HarmonyStructure(arrangement, groups, styles, typography, baselines, musicalParentheses, capo, spacing, nativeBass, nativeDivider, jazzStyle);
+    }
+
+    HarmonyStructure withNativeBass(String value, int separator, Score.TextStyle style, NativeBass bass) {
+        if (!bass.styled() || separator < 0 || separator + 1 >= value.length()) return this;
+        var group = nativeGroup(0, value.length(), separator, bass);
+        var appearance = new java.util.ArrayList<>(styles);
+        nativeBassAppearance(appearance, group, style, bass);
+        return new HarmonyStructure(arrangement, List.of(group), appearance, typography, baselines,
+                musicalParentheses, capo, minimumSpacing, bass, nativeDivider, jazzStyle);
+    }
+
+    static Group nativeGroup(int start, int end, int separator, NativeBass bass) {
+        var arrangement = bass.stagger() && separator >= 0 ? Arrangement.DIAGONAL : Arrangement.DEFAULT;
+        return new Group(start, end, separator, separator < 0 ? -1 : separator + 1, arrangement, false);
+    }
+
+    private static void nativeBassAppearance(List<StyleRange> appearance, Group group, Score.TextStyle style, NativeBass bass) {
+        if (group.separatorStart() >= 0 && bass.scale() != 1)
+            appearance.add(new StyleRange(group.separatorStart() + (bass.stagger() ? 1 : 0), group.end(),
+                    style.withSize(style.size() * bass.scale()), 0, 0, null));
+    }
+
+    static HarmonyStructure nativePolychord(List<Group> groups, Score.TextStyle style, Typography typography, Baselines baselines,
+                                            boolean musicalParentheses, NativeBass bass, Divider divider) {
+        var appearance = new java.util.ArrayList<StyleRange>();
+        for (var group : groups) nativeBassAppearance(appearance, group, style, bass);
+        return new HarmonyStructure(Arrangement.VERTICAL, groups, appearance, typography, baselines,
+                musicalParentheses, "", DEFAULT_CHORD_SPACING, bass, divider);
+    }
+
+    HarmonyStructure withJazz(String value, Score.TextStyle style, JazzStyle profile) {
+        if (!profile.styled() || typography != Typography.JAZZ || groups.isEmpty()) return this;
+        var appearance = new java.util.ArrayList<>(styles);
+        for (Group group : groups)
+            appearance.addAll(HarmonyLayout.jazzStyles(value.substring(group.start(), group.end()), group.start(), style, profile));
+        appearance.sort(java.util.Comparator.comparingInt(StyleRange::start));
+        return new HarmonyStructure(arrangement, groups, appearance, typography, baselines, musicalParentheses,
+                capo, minimumSpacing, nativeBass, nativeDivider, profile);
     }
 
     boolean arranged() { return !groups.isEmpty(); }

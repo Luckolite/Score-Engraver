@@ -21,6 +21,31 @@ record TextFrame(double width, double height, double ascent, double leading, Lis
         return fit(frame, w, h, (capitals ? .34 : .27) * size - span / 2, leading, lines);
     }
 
+    static double instrumentChangeWidth(StyledText text, TextStyle style) {
+        double width = 0;
+        for (var line : text.lines()) {
+            double w = line.width(style.size(), TextMetrics::instrumentEms);
+            if (line.runs().isEmpty() && style.bold()) w *= 1.1;
+            width = Math.max(width, w);
+        }
+        return width;
+    }
+
+    static TextFrame instrumentChange(StyledText text, TextStyle style) {
+        var enclosure = style.enclosure();
+        // The requested padding measures to the inner edge of the printed border.
+        var frame = new Enclosure(enclosure.shape(), enclosure.padding() + enclosure.stroke() / 2,
+                enclosure.stroke(), enclosure.roundness());
+        var lines = text.lines();
+        double leading = 1.25 * text.height(style.size()), rise = 0, drop = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            var bounds = TextMetrics.instrumentChangeBounds(lines.get(i), style);
+            rise = Math.max(rise, bounds.rise() - i * leading);
+            drop = Math.max(drop, bounds.drop() + i * leading);
+        }
+        return fit(frame, instrumentChangeWidth(text, style), rise + drop, (rise - drop) / 2, leading, lines);
+    }
+
     static TextFrame fit(Enclosure frame, double w, double h, double baseline, double leading, List<StyledText> lines) {
         var shape = frame.shape();
         double padding = frame.visible() ? frame.padding() : 0;

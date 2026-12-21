@@ -24,6 +24,14 @@ final class Accidentals {
         return steps == (int) steps ? sign((int) steps) : Microtone.spelling(alteration);
     }
 
+    static void keyDefaults(double[] defaults, KeySignature key) {
+        Arrays.fill(defaults, 0);
+        int fifths = key.fifths();
+        for (int i = 0; i < Math.abs(fifths); i++)
+            defaults[Math.floorMod(fifths > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = Integer.signum(fifths);
+        for (KeyStep mark : key.steps()) defaults[mark.degree()] = mark.alteration();
+    }
+
     private static boolean carried(Event note) {
         return note.onset().equals(Time.ZERO) && !note.grace() && note.style().endpoints().stream()
                 .anyMatch(end -> end.kind() == CurveKind.TIE && !end.start());
@@ -92,14 +100,10 @@ final class Accidentals {
                 KeySignature incoming = next.getValue().key();
                 if (!incoming.sameKey(active)) {
                     active = incoming;
-                    int key = active.fifths();
                     changes.clear();
-                    Arrays.fill(defaults, 0);
-                    for (int i = 0; i < Math.abs(key); i++)
-                        defaults[Math.floorMod(key > 0 ? 3 + 4 * i : 6 - 4 * i, 7)] = Integer.signum(key);
+                    keyDefaults(defaults, active);
                     spellings = null;
                     for (KeyStep mark : active.steps()) {
-                        defaults[mark.degree()] = mark.alteration();
                         var micro = Microtone.glyph(mark.glyph());
                         if (micro != null) {
                             if (spellings == null) spellings = new HashMap<>();

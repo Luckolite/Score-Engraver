@@ -20,6 +20,22 @@ final class CrossBeams {
         return stem.edge(side) - side * reach;
     }
 
+    static double previewTip(Stem stem, double top, double height) {
+        return stem.direction() > 0 ? Math.min(stem.high() - 3 * stem.size(), top - 4)
+                : Math.max(stem.low() + 3 * stem.size(), top + height + 4);
+    }
+
+    private final CrossMarks marks = new CrossMarks();
+    private final CrossLocalSlurs slurs = new CrossLocalSlurs();
+
+    void startRow(int staff, int index) { marks.startRow(staff, index); slurs.startRow(staff, index); }
+    CrossLocalSlurs.Recorder slurRecorder(int staff, double factor) {
+        return groups.isEmpty() ? null : slurs.recorder(staff, factor);
+    }
+    CrossMarks.Recorder markRecorder(int staff, int bar, double top, double factor) {
+        return marks.recorder(staff, bar, top, factor);
+    }
+
     private final Map<Key, List<Placed>> groups = new LinkedHashMap<>();
 
     void add(int bar, int staff, double top, Stem stem, double factor) {
@@ -224,8 +240,12 @@ final class CrossBeams {
         return obstacles;
     }
 
-    void draw(List<Ink> ink, double[] tops, StaffSections sections) {
-        if (groups.isEmpty()) return;
+    CrossMarks.Extent draw(List<Ink> ink, double[] tops, StaffSections sections) {
+        int crossStart = ink.size();
+        if (groups.isEmpty()) {
+            slurs.reset();
+            return marks.place(ink, crossStart, tops, sections);
+        }
         List<BeamClearance> obstacles = obstacles(ink);
         for (var source : groups.entrySet()) {
             var group = visibleGroup(source.getValue(), sections, source.getKey().bar);
@@ -269,6 +289,10 @@ final class CrossBeams {
             }
         }
         groups.clear();
+        var curveExtent = slurs.place(ink, crossStart, tops);
+        var markExtent = marks.place(ink, crossStart, tops, sections);
+        return new CrossMarks.Extent(Math.min(curveExtent.top(), markExtent.top()),
+                Math.max(curveExtent.bottom(), markExtent.bottom()));
     }
 
     private static double fitSlope(List<Stem> stems) {

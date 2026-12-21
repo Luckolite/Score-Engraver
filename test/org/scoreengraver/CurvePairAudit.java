@@ -1,9 +1,7 @@
 package org.scoreengraver;
 
-import java.awt.BasicStroke;
 import java.awt.Shape;
 import java.awt.geom.Area;
-import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,20 +11,15 @@ import java.util.List;
 import static org.scoreengraver.Scene.*;
 
 /** Intersect the actual filled and stroked curve outlines produced by Drawing. */
-public final class CurvePairAudit extends Drawing {
+public final class CurvePairAudit {
     private record Outline(Curve curve, Shape shape, Rectangle2D bounds) {}
 
-    private Path2D.Double path;
-    private boolean filled;
-    private double width;
-    private StrokePattern pattern;
-    private Shape outline;
+    private final OutlineDrawing drawing = new OutlineDrawing(null);
     private int curves, sharedTips, collisions;
 
     private Outline outline(Curve curve) {
-        outline = null;
-        draw(new Scene(1, 1, List.of(curve), List.of()));
-        return new Outline(curve, outline, outline.getBounds2D());
+        Shape shape = drawing.outline(curve);
+        return new Outline(curve, shape, shape.getBounds2D());
     }
 
     private void page(Scene scene, int score, int page) {
@@ -79,43 +72,4 @@ public final class CurvePairAudit extends Drawing {
         if (count == 0 || audit.curves == 0 || audit.collisions != 0) throw new AssertionError("Curve overlap audit failed");
     }
 
-    @Override void begin(String tag, double stroke, boolean filled, StrokePattern pattern) {
-        path = new Path2D.Double(Path2D.WIND_EVEN_ODD);
-        width = stroke;
-        this.filled = filled;
-        this.pattern = pattern;
-    }
-
-    @Override void move(double x, double y) { path.moveTo(x, y); }
-    @Override void line(double x, double y) { path.lineTo(x, y); }
-    @Override void cubic(double ax, double ay, double bx, double by, double x, double y) {
-        path.curveTo(ax, ay, bx, by, x, y);
-    }
-    @Override void close() { path.closePath(); }
-
-    @Override void end() {
-        var area = filled ? new Area(path) : new Area();
-        if (width > 0) {
-            int cap = switch (pattern.cap()) {
-                case BUTT -> BasicStroke.CAP_BUTT;
-                case ROUND -> BasicStroke.CAP_ROUND;
-                case SQUARE -> BasicStroke.CAP_SQUARE;
-            };
-            float[] dash = pattern.solid() ? null : new float[]{(float) pattern.ink(), (float) pattern.gap()};
-            var stroke = new BasicStroke((float) width, cap, BasicStroke.JOIN_ROUND, 10, dash, 0);
-            area.add(new Area(stroke.createStrokedShape(path)));
-        }
-        outline = area;
-    }
-
-    @Override void color(int argb) {}
-    @Override void restore() {}
-    @Override void rotate(double x, double y, double angle) { throw new AssertionError("Unexpected transform"); }
-    @Override void scale(double x, double y, double factor) { throw new AssertionError("Unexpected transform"); }
-    @Override void text(String value, double x, double y, Align align, Type type, boolean halo) {
-        throw new AssertionError("Unexpected text in curve outline");
-    }
-    @Override void styled(StyledText content, double x, double y, Align align) {
-        throw new AssertionError("Unexpected styled text in curve outline");
-    }
 }

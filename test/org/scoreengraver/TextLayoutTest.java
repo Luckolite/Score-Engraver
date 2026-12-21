@@ -23,6 +23,7 @@ final class TextLayoutTest {
         nativeDynamicMusicFont();
         nativeCuePlacement();
         nativeDynamicClearance();
+        xmlDynamicClearance();
         localLyricClearance();
     }
 
@@ -493,6 +494,38 @@ final class TextLayoutTest {
                 check(Math.abs(edge - expected) < .08, "native dynamic preserves optical clearance at the actual note contour");
             }
         }
+    }
+
+    private static void xmlDynamicClearance() throws Exception {
+        String fixture = """
+                <measure><attributes><clef><sign>G</sign><line>2</line></clef></attributes>
+                <direction placement="%s"><direction-type><dynamics %s><%s/></dynamics></direction-type></direction>
+                <note><pitch><step>%s</step><octave>%d</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure>
+                """;
+        for (String placement : List.of("above", "below")) {
+            var score = parse(fixture.formatted(placement, "", "f", "B", 4));
+            var label = score.staves().get(0).get(0).directions().get(0);
+            check(label.placement().minimumDistance() == .5 && label.placement().staffBottom() == placement.equals("below"),
+                    "unpositioned XML dynamics receive staff-relative optical clearance");
+            var scene = Layout.engrave(score, 110);
+            double top = scene.anchors().get(0).top();
+            var sign = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                    .filter(mark -> mark.mark() == Mark.DYNAMIC).findFirst().orElseThrow();
+            var glyph = DynamicGlyph.measure(sign.value(), sign.style());
+            double gap = placement.equals("below") ? sign.y() - glyph.ascent() - top - 4 : top - sign.y() - glyph.descent();
+            check(Math.abs(gap - .555) < .04, "unpositioned XML forte uses the visible staff edge");
+        }
+        var authored = parse(fixture.formatted("below", "default-y='-75'", "f", "B", 4));
+        var position = authored.staves().get(0).get(0).directions().get(0).placement();
+        check(position.staffY() == 7.5 && position.minimumDistance() == null,
+                "authored MusicXML dynamic offsets remain independent of defaults");
+        var ledger = parse(fixture.formatted("below", "", "p", "A", 3));
+        var scene = Layout.engrave(ledger, 110);
+        var sign = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(mark -> mark.mark() == Mark.DYNAMIC).findFirst().orElseThrow();
+        double gap = sign.y() - DynamicGlyph.measure(sign.value(), sign.style()).ascent() - scene.anchors().get(0).top() - 4;
+        check(Math.abs(gap - 3.04) < .08, "XML piano sign clears the local ledger contour");
     }
 
     private static java.util.Map<String, Double> lyricBaselines(Score score) {

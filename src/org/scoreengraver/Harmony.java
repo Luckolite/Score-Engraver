@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.StringJoiner;
 import java.util.TreeMap;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
@@ -197,7 +198,10 @@ final class Harmony {
 
     // A later voice may supply the key for this timestamp. Resolve relative
     // numbers once the measure contains all its signature changes.
-    record Nashville(int index, int root, String quality, int bass) {
+    private record NashvilleChord(int root, String quality, int bass) {}
+
+    record Nashville(int index, List<NashvilleChord> chords) {
+        Nashville { chords = List.copyOf(chords); }
         private static String numeral(int tpc, int fifths, boolean bass) {
             if (tpc < -1) return "";
             int relative = tpc - fifths;
@@ -210,14 +214,30 @@ final class Harmony {
         void resolve(Bar bar, List<Direction> directions) {
             var original = directions.get(index);
             int fifths = bar.at(original.time()).key().fifths();
-            String value = numeral(root, fifths, false) + quality;
-            if (bass >= -1) value += "/" + numeral(bass, fifths, true);
+            StringBuilder label = new StringBuilder();
+            List<HarmonyStructure.Group> groups = new ArrayList<>();
+            for (NashvilleChord chord : chords) {
+                if (label.length() > 0) label.append(" | ");
+                int start = label.length();
+                label.append(numeral(chord.root, fifths, false)).append(chord.quality);
+                int separator = -1;
+                if (chord.bass >= -1) {
+                    separator = label.length();
+                    label.append('/').append(numeral(chord.bass, fifths, true));
+                }
+                if (label.length() > start) groups.add(HarmonyStructure.nativeGroup(start, label.length(), separator,
+                        HarmonyStructure.NativeBass.STANDARD));
+            }
+            String value = label.toString();
+            var source = original.harmonyStructure();
+            var structure = groups.size() > 1
+                    ? HarmonyStructure.nativePolychord(groups, original.style(), source.typography(), source.baselines(),
+                            source.musicalParentheses(), HarmonyStructure.NativeBass.STANDARD, source.nativeDivider())
+                    : HarmonyStructure.nativeTypography(value, source.typography(), source.baselines(), source.musicalParentheses());
             directions.set(index, new Direction(original.time(), Mark.HARMONY, new StyledText(value), original.below(),
                     original.style(), original.eventIndex(), original.diagram(), null, null, original.stacks(),
                     WedgeStyle.PLAIN, original.harmonyAlign()).positioned(original.placement())
-                    .withHarmonyStructure(HarmonyStructure.nativeTypography(value, original.harmonyStructure().typography(),
-                            original.harmonyStructure().baselines(), original.harmonyStructure().musicalParentheses())
-                            .withSpacing(original.harmonyStructure().minimumSpacing())));
+                    .withHarmonyStructure(structure.withSpacing(source.minimumSpacing())));
         }
     }
 
@@ -247,28 +267,37 @@ final class Harmony {
             }
         } else below = defaults.below(item);
         var nested = children(item, "harmonyInfo");
-        Element info = nested.isEmpty() ? item : nested.get(0);
-        String name = text(info, "name");
-        int normal = defaults.allCaps() ? 2 : 0;
-        int rootCase = defaults.automatic() ? (defaults.minorLower() && minorQuality(name) ? 1 : normal)
-                : number(item, "rootCase", 0);
-        int bassCase = defaults.automatic() ? (defaults.bassLower() ? 1 : normal) : number(item, "bassCase", 0);
-        int root = number(info, "root", -2);
-        String pitch = nativePitch(root, rootCase, defaults.spelling());
-        name = HarmonyLayout.nativeQuality(pitch, name);
-        // Older direct Harmony records spell the slash-bass field "base".
-        int bassTpc = number(info, nested.isEmpty() && !has(info, "bass") ? "base" : "bass", -2);
-        if ((root >= -1 || bassTpc >= -1) && "2".equals(text(item, "harmonyType")))
-            numbers.add(new Nashville(result.size(), root, name, bassTpc));
-        String bass = nativePitch(bassTpc, bassCase, defaults.spelling());
-        String value = pitch + name + (bass.isEmpty() ? "" : "/" + bass);
+        var entries = nested.isEmpty() ? List.of(item) : nested;
+        boolean letterChord = HarmonyFonts.prefix(item).startsWith("chordSymbol");
+        boolean numberChord = "2".equals(text(item, "harmonyType"));
+        if (!letterChord && !numberChord && entries.size() > 1) entries = entries.subList(0, 1);
+        List<NativeChord> chords = new ArrayList<>();
+        for (var info : entries) {
+            var chord = nativeChord(item, info, defaults);
+            if (entries.size() == 1 || !chord.value().isBlank()) chords.add(chord);
+        }
+        if (chords.isEmpty()) {
+            add(result, time, "", below, diagram, List.of());
+            return;
+        }
+        if (numberChord && chords.stream().anyMatch(chord -> chord.root >= -1 || chord.bassTpc >= -1)) {
+            var values = chords.stream().map(chord -> new NashvilleChord(chord.root, chord.name, chord.bassTpc))
+                    .collect(JavaCompat.immutableList());
+            numbers.add(new Nashville(result.size(), values));
+        }
         TextStyle style = defaults.fonts().forItem(item);
         if (diagram != null) diagram = diagram.withChordStyle(style).withChordSide(below);
         LabelPlacement position = diagram != null ? LabelPlacement.AUTO
                 : nestedPosition != null ? nestedPosition : defaults.positions().forItem(item, below);
-        var structure = HarmonyStructure.nativeTypography(value, defaults.fonts().typography(item), defaults.positions().baselines(),
-                defaults.fonts().musicalParentheses()).withSpacing(defaults.positions().minimumSpacing());
-        if (defaults.capoFret() > 0 && root >= -1 && HarmonyFonts.prefix(item).startsWith("chordSymbol")) {
+        var label = nativeLabel(item, chords, defaults, style, letterChord);
+        add(result, time, label.value, below, diagram, label.stacks, style, defaults.align(), position, label.structure);
+    }
+
+    private record NativeChord(int root, int bassTpc, int rootCase, int bassCase, String pitch, String name, String bass) {
+        String value() { return pitch + name + (bass.isEmpty() ? "" : "/" + bass); }
+
+        String capo(Defaults defaults) {
+            if (root < -1) return value();
             int capoRoot = capoTpc(root, defaults.capoFret());
             String shape = nativePitch(capoRoot, rootCase, defaults.spelling()) + name;
             if (bassTpc >= -1) {
@@ -278,9 +307,57 @@ final class Harmony {
                 while (capoBass > 33) capoBass -= 12;
                 shape += "/" + nativePitch(capoBass, bassCase, defaults.spelling());
             }
-            structure = structure.withCapo(value, shape);
+            return shape;
         }
-        add(result, time, value, below, diagram, List.of(), style, defaults.align(), position, structure);
+    }
+
+    private static NativeChord nativeChord(Element item, Element info, Defaults defaults) {
+        String name = text(info, "name");
+        int normal = defaults.allCaps() ? 2 : 0;
+        int rootCase = defaults.automatic() ? (defaults.minorLower() && minorQuality(name) ? 1 : normal)
+                : number(item, "rootCase", 0);
+        int bassCase = defaults.automatic() ? (defaults.bassLower() ? 1 : normal) : number(item, "bassCase", 0);
+        int root = number(info, "root", -2);
+        String pitch = nativePitch(root, rootCase, defaults.spelling());
+        name = HarmonyLayout.nativeQuality(pitch, name);
+        // Older direct Harmony records spell the slash-bass field "base".
+        int bassTpc = number(info, info == item && !has(info, "bass") ? "base" : "bass", -2);
+        return new NativeChord(root, bassTpc, rootCase, bassCase, pitch, name, nativePitch(bassTpc, bassCase, defaults.spelling()));
+    }
+
+    private record NativeLabel(String value, List<DegreeStack> stacks, HarmonyStructure structure) {}
+
+    private static NativeLabel nativeLabel(Element item, List<NativeChord> chords, Defaults defaults, TextStyle style, boolean letterChord) {
+        HarmonyFonts fonts = defaults.fonts();
+        var bass = chords.stream().anyMatch(chord -> !chord.bass.isEmpty()) ? fonts.bass(item) : HarmonyStructure.NativeBass.STANDARD;
+        var typography = fonts.typography(item);
+        var baselines = defaults.positions().baselines();
+        StringBuilder label = new StringBuilder();
+        StringJoiner capo = new StringJoiner(" | ");
+        List<DegreeStack> stacks = new ArrayList<>();
+        List<HarmonyStructure.Group> groups = new ArrayList<>();
+        boolean transpose = defaults.capoFret() > 0 && letterChord && chords.stream().anyMatch(chord -> chord.root >= -1);
+        for (NativeChord chord : chords) {
+            if (label.length() > 0) label.append(" | ");
+            int start = label.length();
+            label.append(chord.value());
+            for (DegreeStack stack : fonts.stacks(item, chord.pitch, chord.name)) stacks.add(stack.shifted(start));
+            int separator = chord.bass.isEmpty() ? -1 : start + chord.pitch.length() + chord.name.length();
+            String shape = transpose ? chord.capo(defaults) : "";
+            if (label.length() > start) groups.add(HarmonyStructure.nativeGroup(start, label.length(), separator, bass).withCapoShape(shape));
+            if (transpose) capo.add(shape);
+        }
+        String value = label.toString();
+        HarmonyStructure structure;
+        if (groups.size() > 1) {
+            structure = HarmonyStructure.nativePolychord(groups, style, typography, baselines, fonts.musicalParentheses(), bass, fonts.divider());
+        } else {
+            structure = HarmonyStructure.nativeTypography(value, typography, baselines, fonts.musicalParentheses(), !stacks.isEmpty());
+            if (!groups.isEmpty()) structure = structure.withNativeBass(value, groups.get(0).separatorStart(), style, bass);
+        }
+        structure = structure.withJazz(value, style, fonts.jazzStyle()).withSpacing(defaults.positions().minimumSpacing());
+        if (transpose) structure = structure.withCapo(value, capo.toString());
+        return new NativeLabel(value, List.copyOf(stacks), structure);
     }
 
     static void musicXml(Element item, Time cursor, Divisions divisions, List<Direction> result) {

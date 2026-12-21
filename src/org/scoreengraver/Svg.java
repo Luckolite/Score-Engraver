@@ -148,6 +148,12 @@ public final class Svg extends Drawing {
         out.append("</text>");
     }
 
+    @Override void beginSemanticGroup(String tag) {
+        out.append("<g class='").append(tag).append("'>");
+    }
+
+    @Override void endSemanticGroup() { out.append("</g>"); }
+
     @Override void rotate(double x, double y, double angle) {
         colorStates.push(colored);
         out.append("<g transform='translate(").append(x).append(' ').append(y)

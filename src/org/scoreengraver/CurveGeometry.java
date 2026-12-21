@@ -8,7 +8,7 @@ final class CurveGeometry {
     private CurveGeometry() {}
 
     record Spread(double x, double y) {}
-    private record Range(double top, double bottom) {}
+    record Range(double top, double bottom) {}
 
     static Spread spread(Curve curve) {
         double x = 0, y = curve.thickness() / 2;
@@ -41,6 +41,23 @@ final class CurveGeometry {
             }
         }
         return false;
+    }
+
+    static Range verticalRange(Curve curve, double left, double right) {
+        double radius = curve.strokeWidth() / 2;
+        if (right < curve.x() - radius || left > curve.endX() + radius) return null;
+        left = Math.max(curve.x(), Math.min(curve.endX(), left));
+        right = Math.max(curve.x(), Math.min(curve.endX(), right));
+        if (left > right) return null;
+        var spread = spread(curve);
+        double top = Double.POSITIVE_INFINITY, bottom = Double.NEGATIVE_INFINITY;
+        int steps = Math.max(1, (int) Math.ceil((right - left) / .1));
+        for (int i = 0; i <= steps; i++) {
+            var range = range(curve, spread, left + (right - left) * i / steps);
+            top = Math.min(top, range.top);
+            bottom = Math.max(bottom, range.bottom);
+        }
+        return new Range(top, bottom);
     }
 
     private static Range range(Curve curve, Spread spread, double x) {

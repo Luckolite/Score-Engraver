@@ -7,9 +7,10 @@ import static org.scoreengraver.Xml.*;
 
 /** Relative sizing keeps letter, numeral and number-chart defaults independent. */
 record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextStyle nashville, Typography typography,
-                    boolean musicalParentheses) {
+                    boolean musicalParentheses, boolean stackModifiers, double stackedModifierScale, double bassScale, boolean staggerBass,
+                    HarmonyStructure.Divider divider, HarmonyStructure.JazzStyle jazzStyle) {
     static final TextStyle BASE = TextStyle.standard(Mark.HARMONY);
-    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, Typography.STANDARD, false);
+    static final HarmonyFonts DEFAULT = new HarmonyFonts(BASE, BASE, BASE, BASE, Typography.STANDARD, false, false, .75, 1, false, HarmonyStructure.Divider.NATIVE, HarmonyStructure.JazzStyle.STANDARD);
 
     static HarmonyFonts read(Element style) {
         String description = text(style, "chordDescriptionFile").replace('\\', '/');
@@ -24,9 +25,16 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
             case JAZZ -> BASE.withFamilies(java.util.List.of("MuseJazz Text", "cursive", "Comic Sans MS", "sans-serif"));
             case STANDARD -> BASE;
         };
+        double stackedSize = decimal(style, "chordStackedModifierMag", .75);
+        // The native standard preset fixes stacked modifiers at three-quarter size.
+        if (typography == Typography.NATIVE_STANDARD && !"custom".equals(text(style, "chordStyle"))) stackedSize = .75;
+        if (!(stackedSize > .1 && stackedSize <= 2 && Double.isFinite(stackedSize))) stackedSize = .75;
         return new HarmonyFonts(read(style, "chordSymbolA", 10, chord), read(style, "chordSymbolB", 10, chord),
                 read(style, "romanNumeral", 12, BASE), read(style, "nashvilleNumber", 12, BASE), typography,
-                number(style, "harmonyParenUseSmuflSym", 0) != 0);
+                number(style, "harmonyParenUseSmuflSym", 0) != 0, number(style, "verticallyStackModifiers", 0) != 0, stackedSize,
+                bassScale(decimal(style, "chordBassNoteScale", 1), 1), number(style, "chordBassNoteStagger", 0) != 0,
+                HarmonyStructure.Divider.nativeStyle(decimal(style, "polychordDividerThickness", .11),
+                        decimal(style, "polychordDividerSpacing", .4)), jazzStyle(style, typography));
     }
 
     private static TextStyle read(Element item, String prefix, double standard, TextStyle inherited) {
@@ -54,6 +62,31 @@ record HarmonyFonts(TextStyle chord, TextStyle alternate, TextStyle roman, TextS
     }
 
     Typography typography(Element item) { return prefix(item).startsWith("chordSymbol") ? typography : Typography.STANDARD; }
+
+    java.util.List<DegreeStack> stacks(Element item, String root, String suffix) {
+        if (!stackModifiers || !prefix(item).startsWith("chordSymbol") || number(item, "harmonyDoNotStackModifiers", 0) != 0)
+            return java.util.List.of();
+        return NativeChordModifiers.stacks(root, suffix, stackedModifierScale);
+    }
+
+    private static HarmonyStructure.JazzStyle jazzStyle(Element style, Typography typography) {
+        if (typography != Typography.JAZZ) return HarmonyStructure.JazzStyle.STANDARD;
+        return new HarmonyStructure.JazzStyle(bassScale(decimal(style, "chordExtensionMag", 1), 1),
+                finite(decimal(style, "chordExtensionAdjust", 0)), bassScale(decimal(style, "chordModifierMag", 1), 1),
+                finite(decimal(style, "chordModifierAdjust", 0)));
+    }
+
+    private static double finite(double value) { return Double.isFinite(value) ? value : 0; }
+
+    private static double bassScale(double value, double fallback) {
+        return value > .05 && value <= 3 && Double.isFinite(value) ? value : fallback;
+    }
+
+    HarmonyStructure.NativeBass bass(Element item) {
+        return prefix(item).startsWith("chordSymbol")
+                ? new HarmonyStructure.NativeBass(bassScale(decimal(item, "harmonyBassScale", bassScale), bassScale), staggerBass)
+                : HarmonyStructure.NativeBass.STANDARD;
+    }
 
     TextStyle forItem(Element item) {
         return switch (prefix(item)) {

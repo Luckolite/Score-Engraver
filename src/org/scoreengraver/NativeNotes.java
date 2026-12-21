@@ -16,20 +16,26 @@ final class NativeNotes {
     private static final int[] NATURAL = {0, 2, 4, 5, 7, 9, 11};
     private static final int[] DEFAULT_TPC = {14, 21, 16, 11, 18, 13, 20, 15, 10, 17, 12, 19};
 
+    static int defaultTpc(int midi) { return DEFAULT_TPC[Math.floorMod(midi, 12)]; }
+
     /** Native pitches are sounding MIDI. Written spelling uses the inverse instrument interval. */
     static Pitch pitch(Element note, Interval written, boolean concert) throws SAXException {
         int midi = number(note, "pitch", -1);
         if (midi < 0 || midi > 127) throw new SAXException("Invalid MIDI pitch");
-        int tpc = number(note, "tpc", DEFAULT_TPC[midi % 12]);
+        int tpc = number(note, "tpc", defaultTpc(midi));
         int inferred = tpc + written.fifths();
         int spelling = concert ? tpc : number(note, "tpc2", inferred);
         midi -= written.chromatic();
+        return pitch(midi, spelling, spelling == inferred);
+    }
+
+    static Pitch pitch(int midi, int spelling, boolean strict) throws SAXException {
         int degree = Harmony.degree(spelling);
         int alter = Harmony.alteration(spelling);
         int c = midi - alter - NATURAL[degree];
         // A saved written spelling can survive moving an instrument change.
         // Keep that note on its written line, using MIDI only to choose the nearest octave.
-        if (c % 12 != 0 && spelling == inferred) throw new SAXException("Inconsistent tonal pitch class");
+        if (c % 12 != 0 && strict) throw new SAXException("Inconsistent tonal pitch class");
         return new Pitch(7 * (Math.floorDiv(c + 6, 12) - 1) + degree, alter, spelling);
     }
 

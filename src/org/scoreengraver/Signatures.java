@@ -42,7 +42,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (prior != null && b.courtesy().clefAfterBarline() && !start.clef().hidden()
                 && !prior.clef().equals(start.clef())) {
             late = start.clef();
-            start = new Signature(prior.clef(), start.key(), start.meter(), start.additional());
+            start = new Signature(prior.clef(), start.key(), start.meter(), start.additional(), start.ambitus());
         }
         return new Signatures(prior, start, system, b.height(), b.tab(),
                 rules.repeatClef(), rules.repeatKey() || changedKey, late, b.ruleSpacing());
@@ -80,13 +80,13 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     /** Shared columns on either side of a barline, including end-of-system warnings. */
-    record Boundary(double before, double keys, double time, boolean doubleRule, double entry, double naturals,
+    record Boundary(double before, double keys, double ambitus, double time, boolean doubleRule, double entry, double naturals,
                     double afterClef, double repeat, BarlineStyle strokes) {
-        static final Boundary EMPTY = new Boundary(0, 0, 0, false, 0, 0, 0, 0, BarlineStyle.DEFAULT);
+        static final Boundary EMPTY = new Boundary(0, 0, 0, 0, false, 0, 0, 0, 0, BarlineStyle.DEFAULT);
 
         static Boundary at(Score score, int end, boolean warning) {
             if (end == 0 || end == score.staves().get(0).size() || warning && score.systemLayout().sections().at(end)) return EMPTY;
-            double before = 0, keys = 0, time = 0, entryWidth = 0, naturals = 0, afterClef = 0;
+            double before = 0, keys = 0, ambitus = 0, time = 0, entryWidth = 0, naturals = 0, afterClef = 0;
             for (int staff = 0; staff < score.staves().size(); staff++) {
                 var bars = score.staves().get(staff);
                 double factor = score.systemLayout().staffSize(staff, warning ? end - 1 : end);
@@ -101,13 +101,14 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 double leading = s.beforeBarline() ? s.naturalWidth() : 0;
                 if (leading > 0) naturals = Math.max(naturals, (leading + GAP) * factor);
                 keys = Math.max(keys, (s.keyWidth() - leading) * factor);
+                ambitus = Math.max(ambitus, s.ambitusWidth() * factor);
                 time = Math.max(time, s.meterWidth() * factor);
             }
-            if (before + naturals + keys + time + entryWidth + afterClef == 0) return EMPTY;
+            if (before + naturals + keys + ambitus + time + entryWidth + afterClef == 0) return EMPTY;
             Form form = score.form();
             boolean extra = warning && !form.rules().containsKey(end)
                     && (keys > 0 && form.doubleKeyWarnings() || time > 0 && form.doubleMeterWarnings());
-            return new Boundary(before + naturals + (extra ? form.strokes().doubleSpace() : 0), keys, time, extra, entryWidth,
+            return new Boundary(before + naturals + (extra ? form.strokes().doubleSpace() : 0), keys, ambitus, time, extra, entryWidth,
                     naturals, afterClef, Barlines.opening(form, end), form.strokes());
         }
 
@@ -123,15 +124,15 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         private double warningInset() { return keys > 0 ? .8 : 0; }
 
         double after() {
-            if (time > 0) return warningInset() + keys + time;
-            return keys > 0 ? warningInset() + keys + GAP : 0;
+            if (time > 0) return warningInset() + keys + ambitus + time;
+            return keys + ambitus > 0 ? warningInset() + keys + ambitus + GAP : 0;
         }
 
-        double beforeRepeat() { return this == EMPTY ? 0 : before + keys + time + GAP + entry; }
+        double beforeRepeat() { return this == EMPTY ? 0 : before + keys + ambitus + time + GAP + entry; }
         double width() { return beforeRepeat() + afterClef; }
 
         void reentry(List<Ink> ink, List<Bar> bars, int bar, double left, double top, double factor) {
-            Signatures.entry(bars, bar).draw(ink, (left + before + keys + time + GAP) / factor, top);
+            Signatures.entry(bars, bar).draw(ink, (left + before + keys + ambitus + time + GAP) / factor, top);
         }
 
         void warning(List<Ink> ink, List<Bar> bars, int end, double right, double closing, double top, double factor) {
@@ -170,7 +171,8 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                 s.drawNaturals(ink, (clef + clefSpace()) / factor + GAP / 2, top);
                 s.drawFifths(ink, key / factor, top);
             } else s.drawKey(ink, key / factor, top);
-            s.drawMeter(ink, (key + keys) / factor, top);
+            s.drawAmbitus(ink, (key + keys) / factor, top);
+            s.drawMeter(ink, (key + keys + ambitus) / factor, top);
             s.drawLateClef(ink, late / factor, top, true);
         }
     }
@@ -233,7 +235,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         private final SystemLayout.HeaderSpacing spacing;
         private boolean hasClef;
         private boolean trebleOnly = true;
-        private double clefExtra;
+        private double clefExtra, ambitusColumn;
         private double late;
 
         Header(Score score, int first, java.util.BitSet opening) {
@@ -248,6 +250,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                     trebleOnly &= glyph >= 0xe050 && glyph <= 0xe054;
                     clefExtra = Math.max(clefExtra, HistoricalClefs.extraWidth(glyph));
                 }
+                if (opening == null || opening.get(staff)) ambitusColumn = Math.max(ambitusColumn, sign.ambitusWidth());
                 late = Math.max(late, sign.lateWidth() * score.systemLayout().staffSize(staff, first));
             }
         }
@@ -257,10 +260,10 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
         double width(int staff) {
             Signatures s = at(staff);
-            double space = s.width() - s.lateWidth();
+            double space = s.width() - s.lateWidth() + ambitusColumn - s.ambitusWidth();
             boolean key = s.keyWidth() > 0;
             if (!s.clef()) {
-                if (!s.meter() && !key) return space;
+                if (!s.meter() && !key && s.current.ambitus() == null) return space;
                 space += hasClef ? CLEF_COLUMN + clefExtra : .68;
             } else {
                 space += clefExtra - HistoricalClefs.extraWidth(s.current.clef().glyph());
@@ -271,14 +274,14 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
         void draw(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
             Signatures s = at(staff);
-            s.drawHeader(ink, left, top, rule, multiple, hasClef, trebleOnly, clefExtra, spacing);
+            s.drawHeader(ink, left, top, rule, multiple, hasClef, trebleOnly, clefExtra, ambitusColumn, spacing);
             s.drawLateClef(ink, late, top, false);
         }
     }
 
     double width() {
-        if (!clef() && !meter() && !key() && lateClef == null && current.additional().isEmpty()) return 0;
-        return clefWidth() + keyWidth() + meterWidth() + lateWidth() + GAP;
+        if (!clef() && !meter() && !key() && lateClef == null && current.additional().isEmpty() && current.ambitus() == null) return 0;
+        return clefWidth() + keyWidth() + ambitusWidth() + meterWidth() + lateWidth() + GAP;
     }
 
     private static final double CLEF_TO_METER_INSET = .55;
@@ -318,6 +321,16 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         if (previous == null) return 0;
         return drawNaturals(null, 0, 0);
     }
+    private double ambitusWidth() {
+        Ambitus range = current.ambitus();
+        return range == null ? 0 : range.width(current, height, ruleSpacing) + (system && !meter() ? .5 : 0);
+    }
+
+    private void drawAmbitus(List<Ink> ink, double x, double top) {
+        Ambitus range = current.ambitus();
+        if (range != null) range.draw(ink, current, x, top, height, ruleSpacing);
+    }
+
     private double meterWidth() {
         return meter() ? MeterLayout.width(current.meter()) : 0;
     }
@@ -338,12 +351,17 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
     private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef,
-                            boolean trebleOnly, double clefExtra, SystemLayout.HeaderSpacing spacing) {
+                            boolean trebleOnly, double clefExtra, double ambitusColumn, SystemLayout.HeaderSpacing spacing) {
         double edge = left + (rule ? .18 : 0);
         double origin = edge + .75;
         if (clef()) placeClef(ink, origin + spacing.clefShift(), top);
         double keyLeft = hasClef ? origin + (trebleOnly ? 3.31 : 3.41) + clefExtra : edge + .5;
         drawKey(ink, keyLeft + spacing.keyShift(hasClef), top);
+        if (current.ambitus() != null) {
+            double x = keyWidth() > 0 ? keyLeft + spacing.keyShift(hasClef) + keyWidth() + .4
+                    : hasClef ? origin + 3.06 + clefExtra + spacing.clefShift() : edge + .5;
+            drawAmbitus(ink, x, top);
+        }
         if (!meter()) return;
         double meterLeft;
         if (keyWidth() == 0) {
@@ -365,7 +383,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             meterLeft = keyLeft + (Math.abs(current.fifths()) - 1) * distances.advance(sharp)
                     + distances.meterDistance(sharp, current.meter().symbol());
         } else meterLeft = keyLeft + keyWidth() + .75;
-        meterLeft += spacing.timeShift(hasClef, keyWidth() > 0);
+        meterLeft += ambitusColumn + spacing.timeShift(hasClef, keyWidth() > 0);
         MeterLayout.draw(ink, current.meter(), meterLeft - .6, top + height / 2);
     }
 
@@ -373,8 +391,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         drawClef(ink, left, top);
         double x = left + clefWidth();
         drawKey(ink, system && clef() ? x - .16 : x, top);
-        drawMeter(ink, x + keyWidth(), top);
-        if (!current.additional().isEmpty()) drawLateClef(ink, x + keyWidth() + meterWidth(), top, false);
+        drawAmbitus(ink, x + keyWidth(), top);
+        drawMeter(ink, x + keyWidth() + ambitusWidth(), top);
+        if (!current.additional().isEmpty()) drawLateClef(ink, x + keyWidth() + ambitusWidth() + meterWidth(), top, false);
     }
 
     private void drawClef(List<Ink> ink, double left, double top) {

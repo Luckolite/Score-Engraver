@@ -16,6 +16,7 @@ final class ClefDisplayTest {
         staffClefs();
         compactTab();
         historicalClefs();
+        ambitus();
         changeScale();
         writtenSignature();
         Score xml = ScoreFiles.read(Path.of("examples/clef-registers.musicxml"));
@@ -104,6 +105,62 @@ final class ClefDisplayTest {
                 .map(Glyph.class::cast).toList();
         if (pairKeys.size() != 2 || Math.abs(pairKeys.get(0).x() - pairKeys.get(1).x()) > 1e-8)
             throw new AssertionError("Wide historical clefs must preserve shared key columns");
+    }
+
+    private static void ambitus() throws Exception {
+        String header = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Part><Staff/></Part><Staff>
+                """;
+        String note = "<Chord><durationType>half</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>";
+        String signs = "<Clef><concertClefType>G</concertClefType><isHeader>1</isHeader></Clef>"
+                + "<KeySig><concertKey>1</concertKey></KeySig><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>";
+        String range = "<Ambitus><topPitch>77</topPitch><topTpc>13</topTpc><bottomPitch>64</bottomPitch>"
+                + "<bottomTpc>18</bottomTpc>%s</Ambitus>";
+        String measure = "<Measure><voice>%s</voice></Measure>";
+        String suffix = "</Staff></Score></museScore>";
+        String first = header + measure.formatted(signs + range.formatted("") + note + note) + suffix;
+        var score = MuseScore.read(Xml.parse(stream(first)), null);
+        var scene = Layout.engrave(score, 105);
+        var mark = Scene.leaves(scene.ink()).filter(AmbitusMark.class::isInstance).map(AmbitusMark.class::cast).findFirst().orElseThrow();
+        var symbols = mark.parts().stream().filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        var heads = symbols.stream().filter(g -> Notehead.radius(g.code()) > 0).toList();
+        var then = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        var key = then.stream().filter(g -> g.code() == 0xe262).findFirst().orElseThrow();
+        var meter = then.stream().filter(g -> g.code() == 0xe084).findFirst().orElseThrow();
+        if (heads.size() != 2 || Math.abs(heads.get(0).y() - scene.anchors().get(0).top()) > 1e-8
+                || Math.abs(heads.get(1).y() - scene.anchors().get(0).top() - 4) > 1e-8
+                || symbols.stream().noneMatch(g -> g.code() == 0xe261)
+                || mark.left() <= key.x() + Accidental.inkWidth(key.code()) || mark.right() >= meter.x()
+                || !Svg.render(scene, new byte[0]).contains("<g class='Ambitus'>"))
+            throw new AssertionError("Ambitus pitch, accidental or signature spacing changed");
+        String inline = header + measure.formatted(signs + note + range.formatted("") + note)
+                + measure.formatted(note + note) + suffix;
+        var inlineScore = MuseScore.read(Xml.parse(stream(inline)), null);
+        var inlineScene = Layout.engrave(inlineScore, 105);
+        var later = Scene.leaves(inlineScene.ink()).filter(AmbitusMark.class::isInstance).map(AmbitusMark.class::cast).toList();
+        if (later.size() != 1 || inlineScore.staves().get(0).get(1).opening().ambitus() != null
+                || later.get(0).right() >= inlineScene.anchors().get(1).headX()
+                || later.get(0).left() <= inlineScene.anchors().get(0).headX())
+            throw new AssertionError("Timed ambitus must occupy only its authored column");
+        String wide = range.formatted("<headType>half</headType><lineWidth>.4</lineWidth><color r='30' g='90' b='160'/>")
+                .replace("<topPitch>77</topPitch><topTpc>13</topTpc>", "<topPitch>84</topPitch><topTpc>14</topTpc>")
+                .replace("<bottomPitch>64</bottomPitch><bottomTpc>18</bottomTpc>", "<bottomPitch>48</bottomPitch><bottomTpc>14</bottomTpc>");
+        var span = Layout.engrave(MuseScore.read(Xml.parse(stream(header + measure.formatted(signs + wide + note + note) + suffix)), null), 105);
+        var manual = Scene.leaves(span.ink()).filter(AmbitusMark.class::isInstance).map(AmbitusMark.class::cast).findFirst().orElseThrow();
+        if (manual.parts().stream().filter(i -> i instanceof Line l && l.role() == LineRole.LEDGER).count() != 6
+                || manual.parts().stream().noneMatch(i -> i instanceof Line l && l.role() == LineRole.PLAIN && l.thickness() == .4)
+                || manual.parts().stream().filter(i -> i instanceof Glyph g && g.code() == 0xe0a3 && g.argb() == 0xff1e5aa0).count() != 2)
+            throw new AssertionError("Ambitus ledger lines, head shapes and authored stroke appearance");
+        String near = range.formatted("").replace("<topPitch>77</topPitch>", "<topPitch>65</topPitch>");
+        var close = Layout.engrave(MuseScore.read(Xml.parse(stream(header + measure.formatted(signs + near + note + note) + suffix)), null), 105);
+        var adjacent = Scene.leaves(close.ink()).filter(AmbitusMark.class::isInstance).map(AmbitusMark.class::cast).findFirst().orElseThrow();
+        var pair = adjacent.parts().stream().filter(i -> i instanceof Glyph g && Notehead.radius(g.code()) > 0)
+                .map(Glyph.class::cast).toList();
+        if (pair.size() != 2 || pair.get(0).x() + 2 * Notehead.radius(pair.get(0).code()) * pair.get(0).scale() >= pair.get(1).x())
+            throw new AssertionError("A narrow range needs distinct noteheads");
+        String hidden = header + measure.formatted(signs + range.formatted("<visible>0</visible>") + note + note) + suffix;
+        if (Scene.leaves(Layout.engrave(MuseScore.read(Xml.parse(stream(hidden)), null), 105).ink()).anyMatch(AmbitusMark.class::isInstance))
+            throw new AssertionError("Hidden ambitus");
     }
 
     private static void writtenSignature() throws Exception {

@@ -361,7 +361,7 @@ final class MuseScore {
                     }
                     case "InstrumentChange" -> {
                         if (recording) changes.change(barIndex, cursor, item);
-                        else Directions.nativeItem(item, cursor, directions);
+                        else Directions.nativeItem(item, cursor, directions, directionStyle);
                     }
                     case "tick" -> {
                         Time absolute = new Time(Long.parseLong(item.getTextContent().trim()), division);
@@ -495,12 +495,17 @@ final class MuseScore {
                     if (image != null) directions.add(Direction.raster(cursor, text(item, "placement").equals("below"),
                             image, LabelPlacement.nativeItem(item)));
                 }
+                case "Ambitus" -> {
+                    var range = Ambitus.nativeScore(item);
+                    if (range != null) track.ambitus(cursor, range);
+                }
+                case "StringTunings" -> StringTunings.nativeItem(item, cursor, directions);
                 case "TremoloBar" -> {
                     var graph = TremoloBar.nativeScore(item, paper);
                     if (graph != null) directions.add(Direction.tremoloBar(cursor, graph));
                 }
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, harmonyDefaults, numbers);
-                case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
+                case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "PlayTechAnnotation", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions, directionStyle, articulationAppearance, fermataAppearance, 1);
                 case "Ottava" -> {
                     String id = item.getAttribute("id");

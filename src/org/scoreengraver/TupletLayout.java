@@ -18,7 +18,7 @@ final class TupletLayout {
         final Tuplet first;
         boolean continues, needsBracket;
         double left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
-        int direction;
+        int direction, bridgeDirection;
         Chord firstChord, lastChord;
 
         double rise(boolean above, List<Ink> ink, int from) {
@@ -92,6 +92,9 @@ final class TupletLayout {
             int beam = -1;
             for (Chord chord : chords) {
                 Event e = chord.event();
+                if (e.visible() && e.style().bridge() != null && e.onset().compareTo(fragment.start()) >= 0
+                        && e.onset().compareTo(fragment.end()) < 0)
+                    bridgeDirection += chord.direction();
                 if (!e.visible() || !fragment.contains(e)) continue;
                 double x = chord.origin(position.applyAsDouble(e));
                 if (x - .55 < left) firstChord = chord;
@@ -132,7 +135,9 @@ final class TupletLayout {
                     || style.bracket() == TupletBracket.AUTO && span.needsBracket;
             String label = span.first.continued() ? "" : style.label();
             if (span.width() <= 0 || !bracket && label.isEmpty()) continue;
-            boolean above = style.side() == 0 ? span.direction >= 0 : style.side() > 0;
+            int direction = span.bridgeDirection != 0 && style.appearance().position().automatic()
+                    ? -span.bridgeDirection : span.direction;
+            boolean above = style.side() == 0 ? direction >= 0 : style.side() > 0;
             var appearance = style.appearance();
             double rise = bracket ? span.rise(above, ink, from) : 0;
             NativeBracket nativeBracket = bracket && appearance.geometry() != null
@@ -188,7 +193,13 @@ final class TupletLayout {
         for (int i = from; i < ink.size(); i++) {
             Ink op = ink.get(i);
             double low, high, left, right;
-            if (op instanceof Line l && l.x() >= start && l.x() <= end) {
+            if (op instanceof Line l && l.role() == LineRole.LEDGER
+                    && Math.min(l.x(), l.endX()) < end && Math.max(l.x(), l.endX()) > start) {
+                left = Math.max(start, Math.min(l.x(), l.endX()));
+                right = Math.min(end, Math.max(l.x(), l.endX()));
+                high = Math.min(l.y(), l.endY()) - l.thickness() / 2;
+                low = Math.max(l.y(), l.endY()) + l.thickness() / 2;
+            } else if (op instanceof Line l && l.x() >= start && l.x() <= end) {
                 left = right = l.x();
                 high = Math.min(l.y(), l.endY());
                 low = Math.max(l.y(), l.endY());
@@ -206,9 +217,12 @@ final class TupletLayout {
                 right = t.right();
                 high = t.top();
                 low = t.bottom();
-            } else if (op instanceof Glyph g && g.x() + 1.2 * g.scale() > start && g.x() < end) {
+            } else if (op instanceof Glyph g) {
+                var mark = Articulations.symbol(g.code());
+                double width = (mark == null ? 1.2 : mark.width()) * g.scale();
+                if (g.x() + width <= start || g.x() >= end) continue;
                 left = g.x();
-                right = left + 1.2 * g.scale();
+                right = left + width;
                 high = g.y() - g.reach(-1);
                 low = g.y() + g.reach(1);
             } else continue;

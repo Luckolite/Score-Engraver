@@ -192,7 +192,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, WEDGE_CONTINUE, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION, IMAGE, TREMOLO_BAR }
+    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, WEDGE_CONTINUE, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION, IMAGE, TREMOLO_BAR, STRING_TUNINGS }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
@@ -703,9 +703,12 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
-    public record Signature(Clef clef, KeySignature key, Meter meter, List<AdditionalClef> additional) {
+    public record Signature(Clef clef, KeySignature key, Meter meter, List<AdditionalClef> additional, Ambitus ambitus) {
         public Signature {
             additional = List.copyOf(additional);
+        }
+        public Signature(Clef clef, KeySignature key, Meter meter, List<AdditionalClef> additional) {
+            this(clef, key, meter, additional, null);
         }
         public Signature(Clef clef, KeySignature key, Meter meter) {
             this(clef, key, meter, List.of());

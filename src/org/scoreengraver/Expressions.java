@@ -234,8 +234,8 @@ final class Expressions {
                   double widthLimit, double tempoRight, double headerPadding, boolean lyricSkyline,
                   double nativeChordLeft, double nativeChordRight, boolean measuredHeader) {
         List<Range> ranges = new ArrayList<>();
-        boolean opticalHeads = items.stream().anyMatch(item -> item.direction.mark() == DYNAMIC
-                && item.direction.placement().minimumDistance() != null);
+        boolean opticalHeads = items.stream().anyMatch(item -> (item.direction.mark() == DYNAMIC
+                || item.direction.mark() == INSTRUMENT_CHANGE) && item.direction.placement().minimumDistance() != null);
         Skyline skyline = new Skyline(widthLimit, top, top + height, measuredHeader ? .055 : .75, measuredHeader);
         for (int i = first; i < ink.size(); i++) {
             Ink op = ink.get(i);
@@ -287,6 +287,8 @@ final class Expressions {
                 var bounds = new Range(g.x(), g.x() + Math.max(g.clefWidth(), width * g.scale()),
                         g.y() - g.reach(-1), g.y() + g.reach(1));
                 ranges.add(measuredHeader && radius > 0 ? bounds.withPrecisePadding(0) : bounds);
+            } else if (op instanceof AmbitusMark a) {
+                ranges.add(new Range(a.left(), a.right(), a.top(), a.bottom()));
             } else if (op instanceof BendStroke b) {
                 ranges.add(new Range(b.left(), b.right(), b.top(), b.bottom()));
             } else if (op instanceof Slide s) {
@@ -319,6 +321,9 @@ final class Expressions {
             if (mark == INSTRUMENT_SYMBOL) {
                 if (instruments == null) instruments = new MarkRows(ranges, top, height, .55);
                 InstrumentDirection.draw(item, ink, instruments, left, right);
+            } else if (mark == STRING_TUNINGS) {
+                var tuningRows = new MarkRows(ranges, top, height, StringTunings.gap(item.direction()));
+                StringTunings.place(item, ink, tuningRows, left, right);
             } else if (mark == TREMOLO_BAR) {
                 var graph = item.direction.tremoloBar();
                 var stroke = graph.place(item.x, top);
@@ -396,7 +401,7 @@ final class Expressions {
                     else above = sign;
                 }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case TREMOLO_BAR, INSTRUMENT_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
+                case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(WedgeKey.of(d), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge(),
                             d.placement(), item.measureStart, null, false, 0));
@@ -482,9 +487,11 @@ final class Expressions {
                     }
                     boolean framed = d.mark() == REHEARSAL || d.style().enclosure().visible();
                     var frame = !framed ? null : d.mark() == HARMONY
-                            ? HarmonyLayout.frame(d.value(), d.stacks(), d.style(), d.harmonyStructure()) : TextFrame.measure(d.content(), d.style());
+                            ? HarmonyLayout.frame(d.value(), d.stacks(), d.style(), d.harmonyStructure())
+                            : d.mark() == INSTRUMENT_CHANGE ? TextFrame.instrumentChange(d.content(), d.style())
+                            : TextFrame.measure(d.content(), d.style());
                     List<StyledText> lines = framed ? frame.lines() : switch (d.mark()) {
-                        case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
+                        case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> d.content().lines();
                         default -> List.of(d.content());
                     };
                     double size = d.content().height(d.style().size());
@@ -499,8 +506,12 @@ final class Expressions {
                         };
                         default -> Align.LEFT;
                     };
-                    double requested = d.placement().left(item.x - .5, beat, item.measureStart, width, fallback);
-                    double available = right - Math.max(left - 1, requested);
+                    double textRight = d.mark() == INSTRUMENT_CHANGE ? Math.max(right, tempoRight) : right;
+                    double frameInset = framed && d.mark() == INSTRUMENT_CHANGE
+                            ? (frame.width() - TextFrame.instrumentChangeWidth(d.content(), d.style())) / 2 : 0;
+                    double naturalLeft = item.x - .5 - frameInset;
+                    double requested = d.placement().left(naturalLeft, beat, item.measureStart, width, fallback);
+                    double available = textRight - Math.max(left - 1, requested);
                     var rows = framed || lines.size() != 1 ? List.<StyledText>of()
                             : wrapDirection(d, width, available, size);
                     if (!rows.isEmpty()) {
@@ -508,9 +519,9 @@ final class Expressions {
                         width = width(d, lines);
                     }
                     double x = d.mark() == HARMONY ? harmonyLeft(item, width, left, right, nativeChordLeft, nativeChordRight)
-                            : Math.max(left - 1, Math.min(item.x - .5, right - width));
-                    if ((d.mark() == EXPRESSION || d.mark() == WORDS) && dynamic != null
-                            && dynamic.right + .9 + width <= right) x = dynamic.right + .9;
+                            : Math.max(left - 1, Math.min(naturalLeft, textRight - width));
+                    if (d.mark() != INSTRUMENT_CHANGE && (d.mark() == EXPRESSION || isStaffWords(d.mark())) && dynamic != null
+                            && dynamic.right + .9 + width <= textRight) x = dynamic.right + .9;
                     if (d.mark() == REHEARSAL) {
                         // Center over the bar. At system starts leave room for the first note.
                         double anchor = item.x - REHEARSAL_NOTE_OFFSET;
@@ -519,10 +530,14 @@ final class Expressions {
                     }
                     if (d.mark() != HARMONY && !d.placement().equals(LabelPlacement.AUTO))
                         x = Math.max(1, Math.min(d.placement().left(x, beat, item.measureStart, width, fallback),
-                                right - width));
-                    boolean cue = !framed && (d.mark() == WORDS || d.mark() == EXPRESSION);
-                    double edge = d.mark() == HARMONY ? localEdge(ranges, x, x + width, d.below(), top, height)
+                                textRight - width));
+                    boolean cue = !framed && (isStaffWords(d.mark()) || d.mark() == EXPRESSION);
+                    boolean nativeInstrument = d.mark() == INSTRUMENT_CHANGE && d.placement().minimumDistance() != null;
+                    double edge = nativeInstrument ? localEdge(ranges, x, x + width, d.below(), top, height, cueRows, true)
+                            : d.mark() == HARMONY ? localEdge(ranges, x, x + width, d.below(), top, height)
                             : edge(ranges, x, x + width, d.below(), top, height, cue ? cueRows : null);
+                    if (nativeInstrument)
+                        edge = d.below() ? Math.max(edge, top + height + .055) : Math.min(edge, top - .055);
                     if (d.mark() == REHEARSAL && x < left)
                         edge = d.below() ? Math.max(edge, top + height + HEADER_PADDING)
                                 : Math.min(edge, top - HEADER_PADDING);
@@ -532,7 +547,7 @@ final class Expressions {
                     if (d.mark() == HARMONY) edge = harmonyClearance(d, edge);
                     if (framed) {
                         double margin = d.style().enclosure().visible() ? d.style().enclosure().stroke() / 2 : 0;
-                        double gap = margin + .35;
+                        double gap = margin + (nativeInstrument ? d.placement().minimumDistance(.5) : .35);
                         double start = d.below() ? edge + gap : edge - gap - frame.height();
                         start = d.placement().baseline(start + frame.ascent(), top, height, d.below(),
                                 frame.ascent(), frame.height() - frame.ascent()) - frame.ascent();
@@ -568,12 +583,14 @@ final class Expressions {
                     double padding = DegreeStack.padding(d.stacks()) * chordScale;
                     double rise = padding + Math.max(ascent, beatHeight);
                     double drop = padding + span + Math.max(.65, Math.max(depth, .25 * size));
-                    boolean opticalText = (d.mark() == WORDS || d.mark() == SYSTEM_TEXT)
+                    boolean opticalText = (isStaffWords(d.mark()) || d.mark() == SYSTEM_TEXT)
                             && d.placement().minimumDistance() != null;
                     if (opticalText) {
                         rise = drop = 0;
                         for (int i = 0; i < lines.size(); i++) {
-                            var bounds = TextMetrics.inkBounds(lines.get(i), d.style().size());
+                            var bounds = d.mark() == INSTRUMENT_CHANGE
+                                    ? TextMetrics.instrumentChangeBounds(lines.get(i), d.style())
+                                    : TextMetrics.inkBounds(lines.get(i), d.style().size());
                             rise = Math.max(rise, bounds.rise() - i * leading);
                             drop = Math.max(drop, bounds.drop() + i * leading);
                         }
@@ -688,8 +705,10 @@ final class Expressions {
         ranges.add(new Range(x, x + width, y, y + size));
     }
 
+    private static boolean isStaffWords(Mark mark) { return mark == WORDS || mark == PLAY_TECHNIQUE || mark == INSTRUMENT_CHANGE; }
+
     private static List<StyledText> wrapDirection(Direction d, double width, double available, double size) {
-        if (width <= available + 2 * size || (d.mark() != WORDS && d.mark() != SYSTEM_TEXT && d.mark() != EXPRESSION))
+        if (width <= available + 2 * size || (!isStaffWords(d.mark()) && d.mark() != SYSTEM_TEXT && d.mark() != EXPRESSION))
             return List.of();
         // Near the last barline allow a modest shift instead of a column of single words.
         double target = Math.max(available, Math.max(6 * size, width / 2));
@@ -710,7 +729,7 @@ final class Expressions {
     private static double width(Direction d, StyledText line) {
         if (!line.runs().isEmpty()) {
             java.util.function.ToDoubleFunction<String> metrics = switch (d.mark()) {
-                case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
+                case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION -> TextMetrics::instrumentEms;
                 default -> TextMetrics::ems;
             };
             double width = line.width(textSize(d), metrics);
@@ -721,7 +740,7 @@ final class Expressions {
         return switch (d.mark()) {
             case HARMONY -> HarmonyLayout.width(line.value(), d.stacks(), d.style(), d.harmonyStructure());
             case TEMPO -> 1.1 * length;
-            case WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
+            case WORDS, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION ->
                     line.width(textSize(d), TextMetrics::instrumentEms) + InstrumentDirection.extraWidth(line.value(), textSize(d));
             default -> .86 * length;
         };

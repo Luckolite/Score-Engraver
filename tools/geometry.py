@@ -60,6 +60,9 @@ MUSESCORE_SPACE = 1200 * 1.75 / 25.4
 
 def staff_coordinates(item, x=0.0, y=0.0, scale=1.0):
     """Apply the engraver's uniform staff transforms before comparing the grid."""
+    # Range signs have notehead and ledger shapes but no rhythmic attacks.
+    if item.get("class") == "Ambitus":
+        return
     if item.get("data-staff-scale"):
         dx, dy, factor = numbers(item.attrib["transform"])
         x, y, scale = x + dx * scale, y + dy * scale, scale * factor
@@ -151,7 +154,8 @@ def extract(path, reference, allow_empty=False, *, tops=None):
             supported = []
             for j in eligible:
                 pos = positions[j]
-                if residual(j) > .01 or abs(pos - 2) > nearest + 2:
+                # A complete ledger chain can reach across an immediately adjacent staff.
+                if residual(j) > .01 or (abs(j - row) > 1 and abs(pos - 2) > nearest + 2):
                     continue
                 _, top, _, space = staves[j]
                 levels = range(5, int(pos + .01) + 1) if pos > 4 else range(-1, int(pos - .01) - 1, -1)

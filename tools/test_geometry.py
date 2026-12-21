@@ -95,6 +95,17 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual([geometry.head_key(row[0]) for row in rows], [(4, False), (4, False)])
         self.assertAlmostEqual(widths[0], widths[1])
 
+    def test_ambitus_does_not_count_as_a_rhythmic_note_or_ledger(self):
+        rules = "".join(f'<path class="StaffRule" stroke-width="0.11" d="M0 {i} L20 {i}"/>' for i in range(5))
+        note = '<text x="4.41" y="2" font-size="4" data-head-radius=".59">&#xE0A4;</text>'
+        ambitus = ('<g class="Ambitus">'
+                   '<text x="1" y="-1" font-size="4" data-head-radius=".59">&#xE0A4;</text>'
+                   '<path class="LedgerLine" stroke-width="0.16" d="M.5 -1 L2.5 -1"/>'
+                   '</g>')
+        svg = '<svg xmlns="http://www.w3.org/2000/svg">' + rules + note + ambitus + '</svg>'
+        rows, _ = geometry.extract(io.StringIO(svg), False)
+        self.assertEqual([geometry.head_key(h) for row in rows for h in row], [(4, False)])
+
     def test_tagged_rules_ignore_unrelated_default_strokes(self):
         rules = "".join(f'<path class="StaffRule" stroke-width="0.08" d="M0 {i} L20 {i}"/>' for i in range(5))
         svg = ('<svg xmlns="http://www.w3.org/2000/svg">' + rules

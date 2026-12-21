@@ -12,6 +12,51 @@ final class InstrumentDirectionTest {
         return Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
     }
 
+    private static void instrumentChangeAppearance() throws Exception {
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>%s</Style>
+                <Part><Staff id="1"/><Instrument id="violin"/></Part><Staff id="1"><Measure><voice>
+                <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                <InstrumentChange><text>to flute</text><Instrument id="flute"/>%s</InstrumentChange>
+                <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted("", "").getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.engrave(score, 105);
+        var label = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(l -> l.mark() == Score.Mark.INSTRUMENT_CHANGE).findFirst().orElseThrow();
+        var note = scene.anchors().get(1);
+        var event = score.staves().get(0).get(0).events().get(note.index());
+        double left = note.headX() - event.printedHeadRadius() * event.headScale();
+        if (!label.style().bold() || label.style().italic() || label.style().size() != 2
+                || Math.abs(label.x() - left) > 1e-8 || label.y() >= note.top())
+            throw new AssertionError("Instrument changes retain their bold typography and attach to the printed head");
+        String global = "<instrumentChangeFontSize>15</instrumentChangeFontSize><instrumentChangeFontStyle>3</instrumentChangeFontStyle>"
+                + "<instrumentChangePlacement>1</instrumentChangePlacement><instrumentChangeMinDistance>2</instrumentChangeMinDistance>"
+                + "<instrumentChangeFrameType>1</instrumentChangeFrameType><instrumentChangeFrameWidth>.2</instrumentChangeFrameWidth>";
+        String local = "<placement>above</placement><offset x='.4' y='-6'/><autoplace>0</autoplace>"
+                + "<color r='30' g='90' b='160'/>";
+        var styledScore = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(global, local).getBytes(StandardCharsets.UTF_8))), null);
+        var styled = Layout.engrave(styledScore, 105);
+        var authored = Scene.leaves(styled.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(l -> l.mark() == Score.Mark.INSTRUMENT_CHANGE).findFirst().orElseThrow();
+        var direction = styledScore.staves().get(0).get(0).directions().get(0);
+        if (!authored.style().bold() || !authored.style().italic() || authored.style().size() != 3
+                || authored.style().argb() != 0xff1e5aa0 || !authored.style().enclosure().visible()
+                || authored.style().enclosure().stroke() != .2 || direction.below()
+                || direction.placement().minimumDistance() != 2
+                || Math.abs(authored.y() - styled.anchors().get(1).top() + 6) > 1e-8)
+            throw new AssertionError("Authored instrument-change font, frame, placement and color");
+        var below = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted(global, "").getBytes(StandardCharsets.UTF_8))), null);
+        if (!below.staves().get(0).get(0).directions().get(0).below())
+            throw new AssertionError("Inherited instrument-change placement");
+        var hidden = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.formatted("", "<visible>0</visible>").getBytes(StandardCharsets.UTF_8))), null);
+        if (!hidden.staves().get(0).get(0).directions().isEmpty())
+            throw new AssertionError("Hidden instrument change label");
+    }
+
     private static void harp(Scene scene) {
         var pedals = glyphs(scene).stream().filter(g -> g.code() >= 0xe680 && g.code() <= 0xe683)
                 .sorted(Comparator.comparingDouble(Glyph::x)).toList();
@@ -26,6 +71,7 @@ final class InstrumentDirectionTest {
 
     static void run() throws Exception {
         denseSymbols();
+        instrumentChangeAppearance();
         analyticalAndConductorSymbols();
         componentSymbols();
         var scene = Layout.engrave(ScoreFiles.read(Path.of("examples/instrument-directions.musicxml")), 145);

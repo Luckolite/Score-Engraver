@@ -46,8 +46,31 @@ final class SlurFit {
     private Curve settle(SystemLine line, Anchor from, Anchor to, boolean grace) {
         if (!grace || endX - x >= 4) relaxShoulders(line, from, to);
         if (!grace) balancePhraseHeight(line);
+        clearMarkCollisions(line);
+        return fittedCurve();
+    }
+
+    private Curve fittedCurve() {
         return new Curve(CurveKind.SLUR, x, sign * start, endX, sign * end,
                 sign * left, sign * right, thickness());
+    }
+
+    private void clearMarkCollisions(SystemLine line) {
+        // Shoulder relaxation may leave a tapered tip close to an ornament.
+        // Recheck the finished outline and move outward on its existing side.
+        for (int pass = 0; pass < 3; pass++) {
+            boolean moved = false;
+            for (Ink item : line.obstacles()) {
+                if (!(item instanceof Glyph g) || Articulations.symbol(g.code()) == null) continue;
+                var box = BeamClearance.bounds(g, true);
+                if (box.endX() < x || box.x() > endX) continue;
+                var range = CurveGeometry.verticalRange(fittedCurve(), box.x(), box.endX());
+                if (range == null || range.top() >= box.bottom() || range.bottom() <= box.top()) continue;
+                mark(g);
+                moved = true;
+            }
+            if (!moved) break;
+        }
     }
 
     private SlurFit(SystemLine line, Anchor from, Anchor to, int direction, boolean grace) {
@@ -335,6 +358,10 @@ final class SlurFit {
             for (int i = 0; i <= 4; i++) clear(left + (right - left) * i / 4, y + g.reach(sign) + .2);
             return;
         }
+        if (Articulations.symbol(code) != null) {
+            mark(g);
+            return;
+        }
         double horizontalReach = g.headLabel() == null ? 4 : Math.max(4, 2 * Notehead.radius(code) * g.scale());
         if (g.x() > endX || g.x() + horizontalReach < x) return;
         if (Notehead.radius(code) > 0) {
@@ -359,10 +386,17 @@ final class SlurFit {
             clear(g.x() + .45 * g.scale(), edge);
             double width = Accidental.advance(code);
             if (width > 1) clear(g.x() + (width - .3) * g.scale(), edge);
-        } else if (Articulations.symbol(code) != null) {
-            double width = Articulations.symbol(code).width();
-            for (int i = 1; i <= 3; i++) clear(g.x() + width * i / 4, y + g.reach(sign) + .2);
         }
+    }
+
+    private void mark(Glyph g) {
+        double padding = .08 * g.scale() + .03;
+        double width = Articulations.symbol(g.code()).width() * g.scale();
+        double left = Math.max(x, g.x() - padding), right = Math.min(endX, g.x() + width + padding);
+        if (left > right) return;
+        int samples = Math.max(1, (int) Math.ceil((right - left) / .2));
+        double required = sign * g.y() + g.reach(sign) + .25;
+        for (int i = 0; i <= samples; i++) clear(left + (right - left) * i / samples, required);
     }
 
     private void clear(double at, double required) {

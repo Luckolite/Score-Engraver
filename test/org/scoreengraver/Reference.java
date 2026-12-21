@@ -37,6 +37,8 @@ public final class Reference {
             case DYNAMIC -> "Dynamic";
             case EXPRESSION -> "Expression";
             case WORDS -> "StaffText";
+            case PLAY_TECHNIQUE -> "PlayTechAnnotation";
+            case STRING_TUNINGS -> "StringTunings";
             case EXTENSION -> "TextLineSegment";
             case SYSTEM_TEXT -> "SystemText";
             case INSTRUMENT_CHANGE -> "InstrumentChange";
@@ -258,6 +260,12 @@ public final class Reference {
                 countExtension(fragment, actual);
                 continue;
             }
+            if (ink instanceof AmbitusMark range) {
+                int accidents = (int) range.parts().stream().filter(p -> p instanceof Glyph g && g.noteAccidental()).count();
+                actual.merge("Ambitus", range.parts().size() - accidents, Integer::sum);
+                actual.merge("Accidental", accidents, Integer::sum);
+                continue;
+            }
             // MuseScore exports a path per alternating text and metronome run.
             int paths = 1;
             if (ink instanceof Label l && Metronome.contains(l.value())) {
@@ -276,6 +284,8 @@ public final class Reference {
             // A square or hooked staff bracket emits a shaft and two separate ends.
             if (ink instanceof Bracket b && (b.join() == Score.Join.SQUARE || b.join() == Score.Join.BRACKET))
                 paths = 3;
+            if (ink instanceof Label l && l.mark() == Score.Mark.STRING_TUNINGS)
+                paths = l.value().isEmpty() ? 1 : 2 * l.value().split("[\\n\\t]").length;
             if (ink instanceof Label l && l.style().enclosure().visible()) paths = 2; // frame and text
             if (ink instanceof ExtensionLine line) {
                 // Each pedal notch joins two native segments. A trill sign
@@ -338,7 +348,7 @@ public final class Reference {
         String[] symbols = tagged ? new String[]{"Note", "Rest", "SlurSegment", "TieSegment", "Dynamic", "HairpinSegment"}
                 : new String[]{"Note", "Rest", "NoteDot", "Parenthesis", "Accidental", "SlurSegment", "TieSegment", "LaissezVibSegment",
                 "StemSlash", "Hook", "Beam", "TremoloSingleChord", "TremoloTwoChord", "Articulation", "Ornament", "Tempo", "Dynamic",
-                "StaffText", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "TremoloBar", "Arpeggio", "MMRest", "Image"};
+                "StaffText", "PlayTechAnnotation", "StringTunings", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "TremoloBar", "Ambitus", "Arpeggio", "MMRest", "Image"};
         if (nativeInput && !tagged) {
             String[] nativeSymbols = {"TrillSegment", "VibratoSegment", "LetRingSegment", "PalmMuteSegment",
                     "RasgueadoSegment", "HarmonicMarkSegment", "GradualTempoChangeSegment"};

@@ -16,6 +16,7 @@ final class CrossTuplets {
     private record Key(int origin, int group) {}
     private record Member(Anchor anchor, Event event) {}
     private record Attack(int bar, Time time) {}
+    private record PlacedMark(int low, int high, TupletMark mark) {}
 
     private final Score score;
     private final Map<Integer, List<Fragment>> bars = new HashMap<>();
@@ -96,10 +97,12 @@ final class CrossTuplets {
         List<Span> ordered = new ArrayList<>(groups.values());
         ordered.sort(Comparator.comparingDouble(s -> s.notes.stream().mapToDouble(m -> m.anchor.x()).max().orElse(0)
                 - s.notes.stream().mapToDouble(m -> m.anchor.x()).min().orElse(0)));
-        for (Span span : ordered) draw(span, systemLeft, systemRight, tops, ink, rows);
+        List<PlacedMark> placed = new ArrayList<>();
+        for (Span span : ordered) draw(span, systemLeft, systemRight, tops, ink, rows, placed);
     }
 
-    private void draw(Span span, double systemLeft, double systemRight, double[] tops, List<Ink> ink, CrossSlurs rows) {
+    private void draw(Span span, double systemLeft, double systemRight, double[] tops, List<Ink> ink,
+                      CrossSlurs rows, List<PlacedMark> placed) {
         if (span.notes.isEmpty()) return;
         span.notes.sort(Comparator.comparingInt((Member m) -> m.anchor.bar()).thenComparing(m -> m.event.onset()));
         var source = span.notes.get(0).anchor;
@@ -126,6 +129,10 @@ final class CrossTuplets {
         var placement = appearance.position();
         double start = left + placement.x() * factor, end = right + placement.x() * factor;
         List<Ink> obstacles = rows.rowObstacles(ink, tops, low, high);
+        for (var prior : placed) {
+            if (prior.low <= high && prior.high >= low && !obstacles.contains(prior.mark))
+                obstacles.add(prior.mark);
+        }
         Beam sharedBeam = beamFor(obstacles, source, target);
         needsBracket |= sharedBeam == null;
         boolean bracket = style.bracket() == TupletBracket.SHOW || style.bracket() == TupletBracket.AUTO && needsBracket;
@@ -136,9 +143,11 @@ final class CrossTuplets {
         double rise = 0;
         if (bracket && !span.first.continued() && !span.last.continues()) {
             var geometry = appearance.geometry();
-            double cap = geometry != null ? spanWidth * geometry.maximumSlope()
-                    : source.staff() == target.staff() ? Math.min(1.5 * factor, spanWidth * .2) : spanWidth * .5;
-            rise = Math.max(-cap, Math.min(cap, target.y() - source.y()));
+            double cap = geometry != null ? spanWidth * geometry.maximumSlope() : Math.min(1.5 * factor, spanWidth * .2);
+            double requestedRise = target.y() - source.y();
+            if (sharedBeam != null && sharedBeam.endX() != sharedBeam.x())
+                requestedRise = spanWidth * (sharedBeam.endY() - sharedBeam.y()) / (sharedBeam.endX() - sharedBeam.x());
+            rise = Math.max(-cap, Math.min(cap, requestedRise));
         }
         double edge = above ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
         for (Member member : span.notes) {
@@ -149,9 +158,14 @@ final class CrossTuplets {
         }
         if (!bracket && sharedBeam != null) {
             edge = sharedBeam.yAt((start + end) / 2) + (above ? Math.min(0, sharedBeam.thickness()) : Math.max(0, sharedBeam.thickness()));
+            var number = new TupletMark(span.first.actual(), start, end, 0, above, false,
+                    label, false, false, 0, appearance);
+            double center = (start + end) / 2;
+            double half = Math.min(spanWidth / 2, number.halfLabel() + .15);
+            edge = TupletLayout.clearanceEdge(obstacles, 0, center - half, center + half, 0, above, edge);
         } else edge = TupletLayout.clearanceEdge(obstacles, 0, start, end, rise, above, edge);
         double extra = TupletLayout.labelClearance(label, spanWidth, appearance, above, factor);
-        double clearance = bracket && low != high ? .5 : 1.2;
+        double clearance = bracket && low != high ? .85 : 1.2;
         double y = edge + (above ? -1 : 1) * (clearance * factor + extra);
         var geometry = appearance.geometry();
         if (bracket && geometry != null) {
@@ -164,8 +178,10 @@ final class CrossTuplets {
         double requested = placement.staffY() == null ? y + placement.y() * factor
                 : source.top() + (placement.staffY() + placement.y()) * factor;
         y = placement.automatic() ? (above ? Math.min(y, requested) : Math.max(y, requested)) : requested;
-        ink.add(new TupletMark(span.first.actual(), start, end, y, above, bracket, label,
-                !span.first.continued(), !span.last.continues(), rise, appearance));
+        var mark = new TupletMark(span.first.actual(), start, end, y, above, bracket, label,
+                !span.first.continued(), !span.last.continues(), rise, appearance);
+        ink.add(mark);
+        placed.add(new PlacedMark(low, high, mark));
     }
 
     private static double nativeDistance(Anchor anchor, TupletGeometry geometry, int sign) {

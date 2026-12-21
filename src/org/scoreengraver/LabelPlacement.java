@@ -78,6 +78,19 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         return new LabelPlacement(null, y, x, 0, position.align(), position.vertical(), below, automatic, minimum);
     }
 
+    static LabelPlacement nativeInstrumentChange(Element item, Element style, boolean below) {
+        var offset = has(item, "offset") || has(item, "pos") ? NativeNotes.offset(item) : null;
+        double x = offset == null ? 0 : offset.x();
+        boolean automatic = number(item, "autoplace", 1) != 0;
+        Double y = null;
+        if (offset != null) y = offset.y();
+        else if (!automatic) y = 0.0;
+        double minimum = Math.max(0, decimal(item, "minDistance", style == null ? .5
+                : decimal(style, "instrumentChangeMinDistance", .5)));
+        // Instrument changes attach to the played head and use authored local displacement.
+        return new LabelPlacement(null, y, x, 0, null, Vertical.BASELINE, below, automatic, minimum);
+    }
+
     static LabelPlacement nativeText(Element item, Element style, String prefix, boolean below) {
         Element offset = children(item, "offset").stream().findFirst().orElse(null);
         if (offset == null && style != null)

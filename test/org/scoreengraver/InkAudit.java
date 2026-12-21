@@ -16,12 +16,16 @@ import java.util.Map;
 import java.util.TreeMap;
 import static org.scoreengraver.Scene.*;
 
-/** Check the actual font outlines of common rhythmic symbols against adjacent ink. */
+/** Check the actual outlines of rhythmic symbols, tuplets and articulations against adjacent ink. */
 public final class InkAudit {
     private record Symbol(String kind, Ink source, Shape shape, Rectangle2D bounds) {
         Symbol(String kind, Ink source, Shape shape) { this(kind, source, shape, shape.getBounds2D()); }
 
         boolean comparesWith(Symbol other) {
+            if (source instanceof Curve || other.source instanceof Curve)
+                return kind.equals("mark") || other.kind.equals("mark");
+            if (kind.equals("mark") || other.kind.equals("mark")) return true;
+            if (source instanceof TupletMark || other.source instanceof TupletMark) return true;
             if (source instanceof Beam beam) return other.source instanceof Glyph
                     || beam.stroke() == Stroke.BEAM && other.source instanceof Beam second && second.stroke() == Stroke.BEAM;
             if (kind.equals("clef")) return other.source instanceof Beam;
@@ -62,6 +66,7 @@ public final class InkAudit {
 
     private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
     private final Font font;
+    private final OutlineDrawing drawing;
     private final Map<Integer, Shape> outlines = new HashMap<>();
     private final Map<String, Integer> counts = new TreeMap<>();
     private int contacts, collisions;
@@ -69,6 +74,7 @@ public final class InkAudit {
 
     private InkAudit(Path file) throws Exception {
         font = Font.createFont(Font.TRUETYPE_FONT, file.toFile()).deriveFont(4000f);
+        drawing = new OutlineDrawing(font);
     }
 
     private Shape outline(int code) {
@@ -77,6 +83,8 @@ public final class InkAudit {
     }
 
     private Symbol symbol(Ink ink) {
+        if (ink instanceof TupletMark t) return new Symbol("tuplet", t, drawing.outline(t));
+        if (ink instanceof Curve c) return new Symbol("curve", c, drawing.outline(c));
         if (ink instanceof Glyph g) {
             String kind;
             if (Notehead.radius(g.code()) > 0) kind = "head";
@@ -85,6 +93,7 @@ public final class InkAudit {
             else if (g.flag()) kind = "flag";
             else if (g.rest()) kind = "rest";
             else if (g.code() == 0xe1e7) kind = "dot";
+            else if (Articulations.symbol(g.code()) != null) kind = "mark";
             else return null;
             var transform = AffineTransform.getTranslateInstance(g.x(), g.y());
             transform.scale(g.scale() / 1000, g.verticalScale() / 1000);

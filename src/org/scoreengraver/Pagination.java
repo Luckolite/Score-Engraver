@@ -256,6 +256,8 @@ public final class Pagination {
         var spacing = paper.spacing();
         boolean writtenTurns = systems.stream().skip(1).anyMatch(SystemBox::pageBreak);
         boolean automaticEnsemble = !writtenTurns && writtenEnsemble(systems, spacing);
+        boolean defaultEnsemble = automaticEnsemble && spacing.staves() == null;
+        if (defaultEnsemble) spacing = EnsembleSpacing.geometry(spacing);
         if (!spacing.spread() || spacing.systemWeight() <= 1 || !writtenTurns && !automaticEnsemble) return null;
         StaffAdjustment[] adjustments = null;
         int page = 0;
@@ -267,7 +269,7 @@ public final class Pagination {
             int staves = ordinaryStaves(section);
             boolean overflow = !generated && staves > 1 && ruleLimit(systems, start, end,
                     systems.get(start).sheet(paper, pageNumbers.side(page)).capacity(), spacing, hints, false) < end;
-            Paper.StaffSpacing override = overflow && spacing.staves() == null
+            Paper.StaffSpacing override = defaultEnsemble ? spacing.staves() : overflow && spacing.staves() == null
                     ? new Paper.StaffSpacing(6.5, 6.5, 3.5, .5) : null;
             var geometry = override == null ? spacing : new Paper.VerticalSpacing(spacing.upper(), spacing.lower(),
                     spacing.systemGap(), spacing.maxGap(), spacing.fill(), spacing.systemWeight(), override, spacing.spread(),
@@ -592,8 +594,8 @@ public final class Pagination {
     }
 
     private static boolean writtenEnsemble(List<SystemBox> rows, Paper.VerticalSpacing spacing) {
-        return rows.size() > 1 && spacing.staves() != null && ordinaryStaves(rows) > 1
-                && rows.stream().noneMatch(SystemBox::automaticBreak);
+        return rows.size() > 1 && ordinaryStaves(rows) > 1 && rows.stream().noneMatch(SystemBox::automaticBreak)
+                && (spacing.staves() != null || rows.stream().allMatch(row -> row.ensemble() != null && row.area() == null));
     }
 
     private record NaturalSection(int start, int end, boolean ordinary) {}
@@ -678,11 +680,13 @@ public final class Pagination {
         return fit(scene, systems, paper, numbering, hints, fill, TurnWindows.NONE);
     }
 
-    static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering,
-                          SystemLayout hints, Fill fill, TurnWindows windows) {
+    private record TurnPlan(int sideCount, int[][] next, int[] blanks, String[] labels,
+                            boolean automatic, boolean automaticEnsemble, NaturalSection[] packingSections) {}
+
+    private static TurnPlan plan(List<SystemBox> systems, Paper paper, PageNumbers pageNumbers,
+                                 SystemLayout hints, Fill fill, TurnWindows windows) {
         int sideCount = paper.even() != null || systems.stream().anyMatch(box -> box.area() != null && box.area().even() != null) ? 2 : 1;
         int n = systems.size();
-        PageNumbers pageNumbers = numbering.pageNumbers();
         int[] blanks = new int[n];
         String[] explicitLabels = new String[n];
         for (int i = 0; i < n; i++) {
@@ -710,6 +714,7 @@ public final class Pagination {
                 best[side][i] = Double.POSITIVE_INFINITY;
                 if (keeps) brokenKeeps[side][i] = Integer.MAX_VALUE;
                 var spacing = sheet.spacing();
+                if (automaticEnsemble && spacing.staves() == null) spacing = EnsembleSpacing.geometry(spacing);
                 double upper = systems.get(i).upperInset(spacing, hints);
                 // Keep written turns, inserting an overflow page when generated systems or an
                 // ordinary single-staff continuation exceed the natural rule-to-rule distance.
@@ -788,6 +793,40 @@ public final class Pagination {
                         + " needs page height of at least " + Math.ceil(systems.get(i).height() + local.height() - capacity));
             }
         }
+        return new TurnPlan(sideCount, next, blanks, explicitLabels, automatic, automaticEnsemble, packingSections);
+    }
+
+    record SourceTurn(int first, int end, int page) {}
+
+    static List<SourceTurn> sourceTurns(List<SystemBox> systems, Paper paper, Numbering numbering, SystemLayout hints) {
+        return sourceTurns(systems, paper, numbering.pageNumbers(), hints);
+    }
+
+    static List<SourceTurn> sourceTurns(List<SystemBox> systems, Paper paper, PageNumbers pageNumbers, SystemLayout hints) {
+        var plan = plan(systems, paper, pageNumbers, hints, Fill.SOURCE, TurnWindows.NONE);
+        var turns = new ArrayList<SourceTurn>();
+        int page = 0;
+        for (int first = 0; first < systems.size();) {
+            int end = plan.next[pageNumbers.side(page) % plan.sideCount][first];
+            if (end <= first) throw new StaffFit.NoRoom("No feasible turns for alternating page margins");
+            page = Math.addExact(page, plan.blanks[first]);
+            turns.add(new SourceTurn(first, end, page));
+            page = Math.addExact(page, 1);
+            first = end;
+        }
+        return List.copyOf(turns);
+    }
+
+    static List<Page> fit(Scene scene, List<SystemBox> systems, Paper paper, Numbering numbering,
+                          SystemLayout hints, Fill fill, TurnWindows windows) {
+        var plan = plan(systems, paper, numbering.pageNumbers(), hints, fill, windows);
+        int n = systems.size(), sideCount = plan.sideCount;
+        PageNumbers pageNumbers = numbering.pageNumbers();
+        int[][] next = plan.next;
+        int[] blanks = plan.blanks;
+        String[] explicitLabels = plan.labels;
+        boolean automatic = plan.automatic, automaticEnsemble = plan.automaticEnsemble;
+        var packingSections = plan.packingSections;
         int total = 0;
         for (int i = 0; i < n;) {
             int end = next[pageNumbers.side(total) % sideCount][i];
@@ -827,6 +866,7 @@ public final class Pagination {
             for (int k = 1; k < rows.size(); k++) minimum += rows.get(k).placementGap(rows.get(k - 1));
             double spare = capacity - music;
             var spacing = sheet.spacing();
+            if (automaticEnsemble && spacing.staves() == null) spacing = EnsembleSpacing.geometry(spacing);
             double upper = rows.get(0).preferredInset(spacing, hints);
             if (section != null && !section.ordinary) upper = Math.max(upper, rows.get(0).generatedUpperInset(spacing, hints));
             double lower = rows.get(rows.size() - 1).lowerInset(spacing);

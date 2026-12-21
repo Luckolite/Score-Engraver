@@ -4,6 +4,7 @@ from pathlib import Path
 import random
 import subprocess
 from tempfile import TemporaryDirectory
+import xml.etree.ElementTree as ET
 
 from check import ROOT, jdk_tool
 
@@ -274,6 +275,32 @@ def cross_staff_scores(directory):
             + backup(240).join(voices) + '</measure></part></score-partwise>', encoding='utf-8')
         yield path
 
+def articulated_scores(directory, sources):
+    """Add independent placed and automatic marks to existing rhythmic stress scores."""
+    articulations = ('accent', 'strong-accent', 'tenuto', 'staccato', 'staccatissimo',
+                     'spiccato', 'stress', 'unstress')
+    ornaments = ('trill-mark', 'mordent', 'inverted-mordent', 'turn')
+    for index, source in enumerate(sources):
+        rng = random.Random(419725 + index)
+        tree = ET.parse(source)
+        for element in tree.iter('note'):
+            if element.find('pitch') is None or element.find('chord') is not None:
+                continue
+            if rng.random() >= .65:
+                continue
+            category, names = ('ornaments', ornaments) if rng.random() < .18 else ('articulations', articulations)
+            notations = element.find('notations')
+            if notations is None:
+                notations = ET.SubElement(element, 'notations')
+            group = ET.SubElement(notations, category)
+            for name in rng.sample(names, 2 if category == 'articulations' and rng.random() < .2 else 1):
+                placement = rng.choice(('', '', 'above', 'below'))
+                ET.SubElement(group, name, {'placement': placement} if placement else {})
+        destination = directory / f'articulated-{index + 1:03}.musicxml'
+        tree.write(destination, encoding='utf-8', xml_declaration=True)
+        yield destination
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--font', type=Path, required=True, help='SMuFL font used for the outline audit')
@@ -281,14 +308,22 @@ def main():
     args = parser.parse_args()
     with TemporaryDirectory(prefix='score-polyphony-') as name:
         directory = Path(name)
-        scores = [*simultaneous_scores(directory), *beamed_scores(directory), *subdivided_scores(directory),
-                  *cross_staff_scores(directory)]
+        beams = list(beamed_scores(directory))
+        cross = list(cross_staff_scores(directory))
+        scores = [*simultaneous_scores(directory), *beams, *subdivided_scores(directory), *cross,
+                  *articulated_scores(directory, [*beams, *cross])]
         manifest = directory / 'scores.txt'
         manifest.write_text(''.join(f'{path}\n' for path in scores), encoding='utf-8')
         subprocess.run((jdk_tool('java'), '-cp', args.classpath, 'org.scoreengraver.InkAudit',
                         args.font.resolve(), manifest), cwd=ROOT, check=True)
         subprocess.run((jdk_tool('java'), '-cp', args.classpath, 'org.scoreengraver.CurvePairAudit',
                         manifest), cwd=ROOT, check=True)
+        # The local phrases in these deterministic cross-staff cases must clear
+        # their final shafts, including those attached to the neighbouring row.
+        local_slurs = directory / 'cross-local-slurs.txt'
+        local_slurs.write_text(''.join(f'{cross[i - 1]}\n' for i in (16, 44, 46, 67)), encoding='utf-8')
+        subprocess.run((jdk_tool('java'), '-cp', args.classpath, 'org.scoreengraver.SlurAudit',
+                        local_slurs, '--pages'), cwd=ROOT, check=True)
 
 
 if __name__ == '__main__':

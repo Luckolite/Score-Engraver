@@ -20,13 +20,13 @@ final class EnsembleSpacing {
         }
     }
 
-    record Profile(int staves, boolean hidden, List<Gap> gaps, Double level) {
+    record Profile(int staves, boolean hidden, int groups, List<Gap> gaps, Double level) {
         Profile { gaps = List.copyOf(gaps); }
     }
 
     private EnsembleSpacing() {}
 
-    private static Paper.VerticalSpacing geometry(Paper.VerticalSpacing spacing) {
+    static Paper.VerticalSpacing geometry(Paper.VerticalSpacing spacing) {
         if (spacing.groupSpread() != null) return spacing;
         if (spacing.staves() != null) return null;
         return new Paper.VerticalSpacing(spacing.upper(), spacing.lower(), spacing.systemGap(), spacing.maxGap(),
@@ -62,9 +62,13 @@ final class EnsembleSpacing {
         var authored = score.paper().spacing();
         var spacing = geometry(authored);
         var hints = score.systemLayout();
-        if (!sourcePaper || spacing == null || score.staves().size() < 3
-                || authored.groupSpread() == null && score.groups().size() < 2
+        boolean writtenPiano = score.staves().size() == 2 && authored.groupSpread() == null && score.braced(0, 1)
+                && score.staves().get(0).stream().skip(1).anyMatch(bar -> bar.before() == Score.Break.PAGE);
+        if (!sourcePaper || spacing == null || score.staves().size() < 3 && !writtenPiano
+                || authored.groupSpread() == null && score.groups().isEmpty()
                 || !hints.gaps().isEmpty() || !hints.staffSizes().isEmpty() || !hints.spacers().isEmpty()) return null;
+        if (authored.groupSpread() == null && hints.systems().values().stream()
+                .anyMatch(insets -> insets.distance() != null || insets.top() != null)) return null;
         var gaps = new ArrayList<Gap>();
         int above = -1;
         for (int staff = occupied.nextSetBit(0); staff >= 0; staff = occupied.nextSetBit(staff + 1)) {
@@ -73,15 +77,21 @@ final class EnsembleSpacing {
             if (above >= 0) gaps.add(profileGap(score, above, staff, spacing, tops[staff] - bottoms[above]));
             above = staff;
         }
-        return new Profile(occupied.cardinality(), occupied.cardinality() < score.staves().size(), gaps, level);
+        return new Profile(occupied.cardinality(), occupied.cardinality() < score.staves().size(), score.groups().size(), gaps, level);
     }
 
     private static boolean eligible(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints) {
+        return eligible(rows, paper, hints, false);
+    }
+
+    private static boolean eligible(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints, boolean fixedNative) {
         var spacing = geometry(paper.spacing());
         if (spacing == null || !spacing.spread() || rows.isEmpty()
-                || rows.stream().anyMatch(r -> r.ensemble() == null || r.automaticBreak() || r.area() != null)) return false;
-        if (paper.spacing().groupSpread() != null && rows.stream().noneMatch(r -> r.ensemble().hidden())) return false;
-        if (paper.spacing().groupSpread() == null && rows.stream().anyMatch(r -> r.ordinaryStaves() == 0)) return false;
+                || rows.stream().anyMatch(r -> r.ensemble() == null || r.area() != null
+                        || (!fixedNative || rows.size() > 1) && r.automaticBreak())) return false;
+        if (!fixedNative && paper.spacing().groupSpread() != null && rows.stream().noneMatch(r -> r.ensemble().hidden())) return false;
+        if (paper.spacing().groupSpread() == null && rows.stream().anyMatch(r -> r.ordinaryStaves() == 0
+                || !fixedNative && r.ensemble().groups() < 2)) return false;
         for (int i = 1; i < rows.size(); i++) {
             var row = rows.get(i);
             if (hints.at(row.first()).distance() != null || !hints.attachedFramesAt(row.first()).isEmpty()) return false;
@@ -95,7 +105,7 @@ final class EnsembleSpacing {
         return end;
     }
 
-    private record Partition(int first, int end, int page) {}
+    record Partition(int first, int end, int page) {}
 
     private static List<Partition> partitions(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints,
                                               PageNumbers pageNumbers) {
@@ -125,10 +135,55 @@ final class EnsembleSpacing {
         return result;
     }
 
+    static boolean fixedEligible(List<Pagination.SystemBox> rows, Paper paper) {
+        boolean source = paper.spacing().groupSpread() != null || paper.spacing().staves() == null
+                && rows.stream().skip(1).anyMatch(Pagination.SystemBox::pageBreak)
+                && rows.stream().allMatch(r -> r.ensemble() != null && r.ensemble().staves() == 2
+                        && !r.ensemble().hidden() && r.ensemble().gaps().get(0).braced());
+        return source && rows.size() > 1
+                && rows.stream().allMatch(r -> r.ordinaryStaves() > 1
+                        && r.ensemble() != null && r.ensemble().level() == null);
+    }
+
+    static List<Partition> fixedPlan(List<Pagination.SystemBox> rows, List<Pagination.SourceTurn> turns,
+                                     Paper paper, SystemLayout hints) {
+        if (!fixedEligible(rows, paper)) return List.of();
+        var result = new ArrayList<Partition>();
+        boolean generated = rows.stream().anyMatch(Pagination.SystemBox::automaticBreak);
+        boolean xmlPiano = paper.spacing().groupSpread() == null;
+        int priorCount = 0;
+        for (var turn : turns) {
+            var section = rows.subList(turn.first(), turn.end());
+            // A generated continuation of a written page may leave one system
+            // on its own sheet. Retain the existing plan for its fuller neighbours.
+            boolean sparseContinuation = section.size() == 1 && section.get(0).automaticBreak()
+                    && (turn.end() == rows.size() || rows.get(turn.end()).pageBreak());
+            if ((!generated || sparseContinuation)
+                    && (!xmlPiano || turn.end() == rows.size() && section.size() < priorCount)
+                    && eligible(section, paper, hints, true))
+                result.add(new Partition(turn.first(), turn.end(), turn.page()));
+            priorCount = section.size();
+        }
+        return result;
+    }
+
+    private static boolean xmlAutomatic(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints) {
+        return paper.spacing().groupSpread() == null && paper.spacing().staves() == null
+                && rows.size() > 1 && rows.stream().skip(1).noneMatch(Pagination.SystemBox::pageBreak)
+                && rows.stream().allMatch(r -> r.ordinaryStaves() > 1)
+                && eligible(rows, paper, hints, true);
+    }
+
     static Pagination.StaffAdjustment[] measurements(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints,
                                                      PageNumbers pageNumbers, Pagination.StaffAdjustment[] prior) {
+        if (xmlAutomatic(rows, paper, hints))
+            return measurements(rows, paper, List.of(new Partition(0, rows.size(), 0)), prior);
         if (rows.stream().skip(1).noneMatch(Pagination.SystemBox::pageBreak)) return null;
-        var sections = partitions(rows, paper, hints, pageNumbers);
+        return measurements(rows, paper, partitions(rows, paper, hints, pageNumbers), prior);
+    }
+
+    static Pagination.StaffAdjustment[] measurements(List<Pagination.SystemBox> rows, Paper paper,
+                                                     List<Partition> sections, Pagination.StaffAdjustment[] prior) {
         if (sections.isEmpty()) return null;
         var spacing = geometry(paper.spacing());
         var result = prior == null ? new Pagination.StaffAdjustment[rows.size()] : prior.clone();
@@ -140,9 +195,21 @@ final class EnsembleSpacing {
 
     static Pagination.StaffAdjustment[] adjustments(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints,
                                                     PageNumbers pageNumbers, Pagination.StaffAdjustment[] prior) {
+        if (xmlAutomatic(rows, paper, hints)) {
+            var source = Pagination.sourceTurns(rows, paper, pageNumbers, hints);
+            var plan = source.stream().map(turn -> new Partition(turn.first(), turn.end(), turn.page()))
+                    .collect(JavaCompat.immutableList());
+            return adjustments(rows, paper, hints, pageNumbers, plan, prior);
+        }
+        return adjustments(rows, paper, hints, pageNumbers, partitions(rows, paper, hints, pageNumbers), prior);
+    }
+
+    static Pagination.StaffAdjustment[] adjustments(List<Pagination.SystemBox> rows, Paper paper, SystemLayout hints,
+                                                    PageNumbers pageNumbers, List<Partition> plan,
+                                                    Pagination.StaffAdjustment[] prior) {
         Pagination.StaffAdjustment[] result = null;
         var spacing = geometry(paper.spacing());
-        for (var partition : partitions(rows, paper, hints, pageNumbers)) {
+        for (var partition : plan) {
             var section = rows.subList(partition.first, partition.end);
             if (section.get(0).ensemble().level() == null) continue;
             Double level = fit(section, paper.side(pageNumbers.side(partition.page)), hints);
@@ -190,6 +257,9 @@ final class EnsembleSpacing {
         int shares = staves + (first.first() == 0 && first.above() > spacing.upper() ? 1 : 0);
         double budget = Math.min(available, cost(rows, spacing, hints, level) + spacing.fill() * shares);
         double low = spacing.staves().minimum(), high = Math.max(level + spacing.fill(), spacing.staves().maximum());
+        // A single generated system gets one page-fill increment per staff
+        // boundary, with the native brace cap and group boundary weights.
+        if (rows.size() == 1 && first.automaticBreak()) high = spacing.staves().minimum() + spacing.fill();
         for (int i = 0; i < 32; i++) {
             double mid = (low + high) / 2;
             if (cost(rows, spacing, hints, mid) <= budget) low = mid;

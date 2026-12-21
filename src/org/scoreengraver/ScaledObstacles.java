@@ -27,7 +27,7 @@ final class ScaledObstacles {
         if (placed != null) result.add(placed);
     }
 
-    private static Ink place(Ink op, Scaled row) {
+    static Ink place(Ink op, Scaled row) {
         double x = row.x(), y = row.y(), f = row.factor();
         if (op instanceof Line l)
             return new Line(x + f * l.x(), y + f * l.y(), x + f * l.endX(), y + f * l.endY(), f * l.thickness(), l.role(),

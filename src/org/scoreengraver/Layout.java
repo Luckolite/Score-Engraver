@@ -105,7 +105,35 @@ public final class Layout {
             layout = new Layout(score, 10, paper.systemArea(), areas);
             scene = layout.systems(paper.width(), true, compression, adjustments, compact);
         }
-        return new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering(), score.systemLayout());
+        var prepared = new Prepared(scene, List.copyOf(layout.boxes), paper, score.numbering(), score.systemLayout());
+        return spreadFixed(prepared, score, paper, areas, compact, adjustments, compression);
+    }
+
+    private static Prepared spreadFixed(Prepared original, Score score, Paper paper, PageAreas areas, BitSet compact,
+                                        Pagination.StaffAdjustment[] adjustments, double[] compression) {
+        if (!EnsembleSpacing.fixedEligible(original.boxes(), paper)) return original;
+        var turns = Pagination.sourceTurns(original.boxes(), paper, score.numbering(), score.systemLayout());
+        var plan = EnsembleSpacing.fixedPlan(original.boxes(), turns, paper, score.systemLayout());
+        var minimum = EnsembleSpacing.measurements(original.boxes(), paper, plan, adjustments);
+        if (minimum == null) return original;
+        var measured = new Layout(score, 10, paper.systemArea(), areas);
+        measured.systems(paper.width(), true, null, minimum, compact);
+        if (measured.boxes.size() != original.boxes().size()) return original;
+        for (int i = 0; i < measured.boxes.size(); i++) {
+            var row = measured.boxes.get(i);
+            var prior = original.boxes().get(i);
+            if (row.first() != prior.first() || row.end() != prior.end()) return original;
+        }
+        var spread = EnsembleSpacing.adjustments(measured.boxes, paper, score.systemLayout(),
+                score.numbering().pageNumbers(), plan, adjustments);
+        if (spread == null) return original;
+        var expanded = new Layout(score, 10, paper.systemArea(), areas);
+        double[] retained = compression == null ? null : compression.clone();
+        if (retained != null) for (int i = 0; i < retained.length; i++)
+            if (spread[i] != null && spread[i].spreadLevel() != null) retained[i] = 0;
+        var expandedScene = expanded.systems(paper.width(), true, retained, spread, compact);
+        var candidate = new Prepared(expandedScene, List.copyOf(expanded.boxes), paper, score.numbering(), score.systemLayout());
+        return turns.equals(Pagination.sourceTurns(candidate.boxes(), paper, score.numbering(), score.systemLayout())) ? candidate : original;
     }
 
     private Layout(Score score, double staffDistance, Paper paper, PageAreas pages) {
@@ -156,6 +184,14 @@ public final class Layout {
             } else if (d.mark() == Mark.LEFT_FERMATA || d.mark() == Mark.RIGHT_FERMATA) {
                 boolean opening = d.mark() == Mark.LEFT_FERMATA;
                 at = barlines.center(opening ? i : i + 1, opening, staff) / factor;
+            } else if (d.mark() == Mark.INSTRUMENT_CHANGE && !bar.tab()) {
+                double firstHead = Double.POSITIVE_INFINITY;
+                for (Anchor anchor : notes) {
+                    Event note = bar.events().get(anchor.index());
+                    if (note.visible() && !note.grace() && note.step() != null && note.onset().equals(d.time()))
+                        firstHead = Math.min(firstHead, anchor.headX() - note.printedHeadRadius() * note.headScale());
+                }
+                if (Double.isFinite(firstHead)) at = firstHead + .5;
             } else if (d.mark() == Mark.FERMATA && d.eventIndex() < 0) {
                 // Native fermatas precede the event at the cursor. A full rest
                 // has a printed centre independent of its playback column.
@@ -215,6 +251,13 @@ public final class Layout {
         return count;
     }
 
+    private static boolean currentSectionHasAmbitus(List<Bar> bars, int first, int end) {
+        for (int i = first; i < end; i++)
+            for (Signature signature : bars.get(i).signatures().values())
+                if (signature.ambitus() != null) return true;
+        return false;
+    }
+
     private static double maxHeight(List<Bar> bars, int first, int end) {
         double height = 0;
         for (int i = first; i < end; i++) height = Math.max(height, bars.get(i).height());
@@ -230,7 +273,7 @@ public final class Layout {
         tuplets.draw(ink, inkStart, top, height, left, right);
         var line = new Curves.SystemLine(left, right, top, height, start.ruleSpacing(),
                 anchors.subList(anchorStart, anchors.size()), new ArrayList<>(ink.subList(inkStart, ink.size())), tieLeft);
-        curves.draw(line, first, end, ink, marks);
+        curves.draw(line, first, end, ink, marks, cross.slurRecorder(staff, score.systemLayout().staffSize(staff, first)));
         // Closing directions at the next downbeat belong to the previous fragment.
         if (end < bars.size()) {
             for (Direction d : systemDirections.at(staff, end, sections))
@@ -406,6 +449,7 @@ public final class Layout {
                 double top = occupied.get(staff) || staff < leading ? y : tops[occupied.previousSetBit(staff)];
                 int rowStart = ink.size();
                 bridges.startRow(staff, rowStart);
+                cross.startRow(staff, rowStart);
                 var bars = score.staves().get(staff);
                 Bar start = bars.get(first);
                 double factor = score.systemLayout().staffSize(staff, first);
@@ -573,7 +617,7 @@ public final class Layout {
                         if (section == first && curves.get(staff).continues() && Barlines.opening(score.form(), first) == 0)
                             tieLeft = TieFit.entry(ink, afterRules, inkStart, tieLeft);
                         var fragment = finishSection(bars, staff, sections, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
-                                top, width / factor, tempoRight / factor, tieLeft, inkStart, measuredHeader ? afterRules : inkStart, headerPadding, sectionAnchor,
+                                top, width / factor, tempoRight / factor, tieLeft, inkStart, measuredHeader || currentSectionHasAmbitus(bars, section, stop) ? afterRules : inkStart, headerPadding, sectionAnchor,
                                 (section == first ? left : sectionLeft) / factor,
                                 (stop == end ? right + nativeChordTrim : x) / factor, preciseSkyline, tuplets, marks, lyrics.get(staff), curves.get(staff));
                         if (printed && section == first && stop == end) extent = fragment;
@@ -683,7 +727,9 @@ public final class Layout {
                 y = top + staffDistance - tighten;
             }
             bridges.startRow(count, ink.size());
-            cross.draw(ink, tops, sections);
+            var crossMarks = cross.draw(ink, tops, sections);
+            inkTop = Math.min(inkTop, crossMarks.top());
+            previousBottom = Math.max(previousBottom, crossMarks.bottom());
             int beforeCrossTuplets = ink.size();
             crossTuplets.draw(first, end, left + header, plan.right(), tops, anchors.subList(firstAnchor, anchors.size()), ink, bridges);
             for (int i = beforeCrossTuplets; i < ink.size(); i++) {

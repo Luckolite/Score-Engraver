@@ -28,6 +28,10 @@ final class PageLayoutTest {
         ensembleOverflow();
         nativeWeightedEnsemble();
         xmlWeightedEnsemble();
+        nativeFixedEnsembleTurns();
+        nativeGeneratedEnsembleContinuation();
+        xmlAutomaticEnsembleTurns();
+        xmlSparsePianoEnding();
     }
 
     private static final String XML_PAPER = "<defaults><page-layout><page-height>1600</page-height><page-width>1200</page-width>"
@@ -398,6 +402,116 @@ final class PageLayoutTest {
         check(row.ensemble() != null && row.ensemble().level() != null
                 && Math.abs(row.ensemble().gaps().get(1).measured() - 1.2 * row.ensemble().level()) < .08,
                 "default grouped XML spacing uses visible bracket boundary weights");
+    }
+
+    private static void nativeFixedEnsembleTurns() throws Exception {
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String bar = "<Measure><voice>" + note + "</voice></Measure>";
+        String system = "<Measure><voice>" + note + "</voice><LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>";
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <pageHeight>6</pageHeight><pageWidth>8.5</pageWidth><pagePrintableWidth>7</pagePrintableWidth>
+                <enableVerticalSpread>1</enableVerticalSpread><maxPageFillSpread>6</maxPageFillSpread>
+                </Style><Part><Staff id="1"><StaffType group="pitched"/></Staff></Part>
+                <Part><Staff id="2"><StaffType group="pitched"/><bracket type="1" span="2" col="0"/></Staff>
+                <Staff id="3"><StaffType group="pitched"/></Staff></Part>
+                <Staff id="1">%s</Staff><Staff id="2">%s</Staff><Staff id="3">%s</Staff></Score></museScore>
+                """.formatted(system.repeat(4) + bar, bar.repeat(5), bar.repeat(5));
+        var score = nativeScore(xml);
+        var layout = Layout.prepare(score, score.paper());
+        var pages = layout.pages();
+        var turns = Pagination.sourceTurns(layout.boxes(), score.paper(), score.numbering(), score.systemLayout());
+        check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(2, 4, 5))
+                && turns.stream().map(t -> layout.boxes().get(t.end() - 1).end()).toList().equals(List.of(2, 4, 5)),
+                "source planning retains the sparse final page after native fixed ensemble spreading");
+        var last = layout.boxes().get(4).ensemble();
+        check(last != null && last.level() != null && last.level() > 6.5
+                && Math.abs(last.gaps().get(0).measured() - 1.1 * last.level()) < .08
+                && Math.abs(last.gaps().get(1).measured() - 6.5) < .08,
+                "the automatic final native ensemble page uses weighted staff gaps and preserves the brace cap");
+    }
+
+    private static void nativeGeneratedEnsembleContinuation() throws Exception {
+        String note = "<Chord><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String measure = "<Measure><voice>" + note.repeat(8) + "</voice>%s</Measure>";
+        String bar = measure.formatted("");
+        String page = measure.formatted("<LayoutBreak><subtype>page</subtype></LayoutBreak>");
+        String xml = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <pageHeight>6</pageHeight><pageWidth>5</pageWidth><pagePrintableWidth>4</pagePrintableWidth>
+                <enableVerticalSpread>1</enableVerticalSpread><maxPageFillSpread>6</maxPageFillSpread>
+                </Style><Part><Staff id="1"><StaffType group="pitched"/></Staff></Part>
+                <Part><Staff id="2"><StaffType group="pitched"/><bracket type="1" span="2" col="0"/></Staff>
+                <Staff id="3"><StaffType group="pitched"/></Staff></Part>
+                <Staff id="1">%s</Staff><Staff id="2">%s</Staff><Staff id="3">%s</Staff></Score></museScore>
+                """.formatted(bar.repeat(6) + page + bar.repeat(2), bar.repeat(9), bar.repeat(9));
+        var score = nativeScore(xml);
+        var layout = Layout.prepare(score, score.paper());
+        check(layout.pages().stream().map(Pagination.Page::end).toList().equals(List.of(4, 7, 9)),
+                "automatically wrapped native ensemble retains the source continuation page");
+        var row = layout.boxes().get(2);
+        var profile = row.ensemble();
+        check(row.automaticBreak() && row.end() == 7 && profile.level() != null
+                && profile.level() > 9.4 && profile.level() < 9.7
+                && Math.abs(profile.gaps().get(0).measured() - 1.1 * profile.level()) < .1
+                && Math.abs(profile.gaps().get(1).measured() - 6.5) < .1,
+                "a generated singleton continuation applies one fill allowance and retains its brace cap");
+    }
+
+    private static void xmlAutomaticEnsembleTurns() throws Exception {
+        String note = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration>"
+                + "<type>whole</type>%s</note>";
+        String voice = note.formatted("");
+        String piano = note.formatted("<staff>1</staff>") + "<backup><duration>4</duration></backup>"
+                + note.formatted("<staff>2</staff>");
+        String measure = "<measure>%s%s</measure>";
+        String line = "<print new-system='yes'/>";
+        String xml = """
+                <score-partwise><defaults><page-layout><page-height>850</page-height><page-width>1200</page-width>
+                <page-margins type="both"><left-margin>40</left-margin><right-margin>40</right-margin>
+                <top-margin>60</top-margin><bottom-margin>60</bottom-margin></page-margins></page-layout></defaults>
+                <part-list><score-part id="V"><part-name>Voice</part-name></score-part>
+                <score-part id="P"><part-name>Piano</part-name></score-part></part-list>
+                <part id="V">%s</part><part id="P">%s</part></score-partwise>
+                """.formatted(measure.formatted("", voice) + measure.formatted(line, voice).repeat(4),
+                measure.formatted("<attributes><divisions>1</divisions><staves>2</staves></attributes>", piano)
+                        + measure.formatted("", piano).repeat(4));
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var layout = Layout.prepare(score, score.paper());
+        var pages = layout.pages();
+        check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(2, 4, 5)),
+                "grouped XML with written systems paginates from measured minimum staff geometry");
+        var last = layout.boxes().get(4).ensemble();
+        check(last != null && last.level() != null && last.level() > 6.5
+                && Math.abs(last.gaps().get(0).measured() - 1.1 * last.level()) < .1
+                && Math.abs(last.gaps().get(1).measured() - 6.5) < .1,
+                "default XML sparse final page applies group-weighted staff spacing");
+    }
+
+    private static void xmlSparsePianoEnding() throws Exception {
+        String note = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration>"
+                + "<type>whole</type><staff>%d</staff></note>";
+        String voice = note.formatted(1) + "<backup><duration>4</duration></backup>" + note.formatted(2);
+        String measure = "<measure>%s" + voice + "</measure>";
+        String line = "<print new-system='yes'/>";
+        String xml = """
+                <score-partwise><defaults><page-layout><page-height>1700</page-height><page-width>1200</page-width>
+                <page-margins type="both"><left-margin>40</left-margin><right-margin>40</right-margin>
+                <top-margin>60</top-margin><bottom-margin>60</bottom-margin></page-margins></page-layout></defaults>
+                <part-list><score-part id="P"><part-name>Piano</part-name></score-part></part-list>
+                <part id="P">%s</part></score-partwise>
+                """.formatted(measure.formatted("<attributes><divisions>1</divisions><staves>2</staves></attributes>")
+                + measure.formatted(line).repeat(4) + measure.formatted("<print new-page='yes'/>")
+                + measure.formatted(line).repeat(2));
+        var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        var layout = Layout.prepare(score, score.paper());
+        check(layout.pages().stream().map(Pagination.Page::end).toList().equals(List.of(5, 8)),
+                "written piano pages retain their measure intervals when the final sheet is sparse");
+        var first = layout.boxes().get(0).ensemble();
+        var last = layout.boxes().get(5).ensemble();
+        check(first != null && first.level() == null && last != null && last.level() != null
+                && Math.abs(last.gaps().get(0).measured() - 6.5) < .08,
+                "the sparse ending receives measured weighted staff spacing without altering fuller pages");
     }
 
     private static void defaultPaper() throws Exception {

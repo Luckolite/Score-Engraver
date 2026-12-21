@@ -284,6 +284,14 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
         return edge;
     }
 
+    private static boolean overlaps(Notation.Stem stem, double left, double right) {
+        return stem.axis() + stem.width() / 2 + .08 >= left && stem.axis() - stem.width() / 2 - .08 <= right;
+    }
+
+    private static boolean crosses(List<Notation.Stem> bridges, double left, double right, int side) {
+        return bridges.stream().anyMatch(stem -> stem.direction() == -side && overlaps(stem, left, right));
+    }
+
     // A delayed turn belongs between attacks of its own voice. At a line
     // break keep it in the remaining space before the barline.
     private double delayedCenter(List<Chord> chords, ToDoubleFunction<Score.Event> position, double end) {
@@ -325,7 +333,8 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
     }
 
     void draw(List<Ink> ink, int first, List<Chord> chords, double top, double height,
-              ToDoubleFunction<Score.Event> position, double measureEnd) {
+              ToDoubleFunction<Score.Event> position, double measureEnd, List<Notation.Stem> bridges,
+              CrossMarks.Recorder recorder) {
         int automatic = tablature ? -1 : polyphonic(chords) ? -chord.direction() : chord.direction();
         double above = high, below = low;
         for (String mark : ordered()) {
@@ -360,6 +369,10 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             if (s == null) continue;
             if (cross != 0) s = new Symbol(s.code, s.width, Math.max(1.33, s.ascent), Math.max(.25, s.descent));
             int side = split < 0 ? (s.arpeggio() || s.lift() || s.ornament() || s.code == 0 ? -1 : automatic) : mark.startsWith("above:") ? -1 : 1;
+            double halfWidth = s.width * chord.size() * appearance.scale() / 2;
+            if (split < 0 && appearance.position().automatic() && !s.beside()
+                    && crosses(bridges, center - halfWidth, center + halfWidth, side))
+                side = -side;
             // A second representation of the same mark on the same side is
             // redundant. Keep explicit pairs printed on opposite sides.
             if (split < 0 && marks.size() > 1 && marks.contains((side < 0 ? "above:" : "below:") + mark)) continue;
@@ -403,6 +416,10 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
             double edge = Math.max(side < 0 ? -above : below, shortMark
                     ? noteEdge + .5 + headGap : articulation ? Math.max(staffEdge + .46, noteEdge + .92) + distanceDelta
                     : Math.max(staffEdge, noteEdge) + (tablature ? .46 : 1) + distanceDelta);
+            for (Notation.Stem bridge : bridges) {
+                if (bridge.direction() == -side && overlaps(bridge, left, left + s.width))
+                    edge = Math.max(edge, side * CrossBeams.previewTip(bridge, top, height) + clearance);
+            }
             for (int i = first; i < ink.size(); i++) {
                 Ink op = ink.get(i);
                 double obstacle;
@@ -411,6 +428,9 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                     double extra = l.stem() ? Math.max(0, (l.thickness() - Chord.STEM_WIDTH) / 2) : 0;
                     if (Math.abs(l.x() - center) > Math.max(.65, s.width / 2 + .15) + extra) continue;
                     obstacle = Math.max(side * l.y(), side * l.endY());
+                } else if (op instanceof Line l && l.role() == LineRole.LEDGER) {
+                    if (Math.min(l.x(), l.endX()) > left + s.width || Math.max(l.x(), l.endX()) < left) continue;
+                    obstacle = Math.max(side * l.y(), side * l.endY()) + l.thickness() / 2;
                 } else if (op instanceof Beam b) {
                     double start = Math.max(left, Math.min(b.x(), b.endX()));
                     double end = Math.min(left + s.width, Math.max(b.x(), b.endX()));
@@ -479,9 +499,11 @@ record Articulations(Set<String> marks, Chord chord, double x, double high, doub
                 edge = clearMarks(ink, first, s, left, side, edge, Math.max(0, .32 + distanceDelta));
                 y = side * (edge + originOffset);
             }
+            int markStart = ink.size();
             if (s.code != 0) ink.add(new Glyph(s.code + (reflected ? 1 : 0), glyphLeft, y, scale, false, scale, appearance.argb()));
             if (cross != 0) ink.add(new Glyph(0xe59f, glyphLeft + cross, y, scale, false, scale, appearance.argb()));
             signs.draw(ink, center, y - ascent, y + descent);
+            if (recorder != null && placed.automatic()) recorder.add(ink, markStart, ink.size(), side, placed);
             double next = edge + (shortMark ? s.ascent + s.descent + .36
                     : Math.max(1, s.ascent + s.descent + Math.max(0, .36 + distanceDelta)));
             if (side < 0) above = -next;

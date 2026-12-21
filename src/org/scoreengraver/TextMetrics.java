@@ -88,11 +88,22 @@ final class TextMetrics {
     record InkBounds(double rise, double drop) {}
 
     static InkBounds inkBounds(StyledText text, double fallback) {
+        return inkBounds(text, fallback, false, 1);
+    }
+
+    static InkBounds instrumentChangeBounds(StyledText text, Score.TextStyle style) {
+        // The default native italic face has taller ascenders than its upright counterpart.
+        return inkBounds(text, style.size(), style.italic(), 1.26);
+    }
+
+    private static InkBounds inkBounds(StyledText text, double fallback, boolean italic, double italicRise) {
         if (text.runs().isEmpty())
-            return new InkBounds(inkAscent(text.value()) * fallback, inkDescent(text.value()) * fallback);
+            return new InkBounds(inkAscent(text.value()) * fallback * (italic ? italicRise : 1),
+                    inkDescent(text.value()) * fallback);
         double rise = 0, drop = 0;
         for (var run : text.runs()) {
-            rise = Math.max(rise, inkAscent(run.text()) * run.style().size());
+            double factor = run.style().italic() ? italicRise : 1;
+            rise = Math.max(rise, inkAscent(run.text()) * run.style().size() * factor);
             drop = Math.max(drop, inkDescent(run.text()) * run.style().size());
         }
         return new InkBounds(rise, drop);

@@ -25,6 +25,9 @@ final class StaffShift {
         if (op instanceof Diagram d) return new Diagram(d.x() + dx, d.top() + dy, d.name(), d.frame(), d.stacks());
         if (op instanceof MultiRest r) return new MultiRest(r.count(), r.left() + dx, r.right() + dx,
                 r.centerY() + dy, r.numberY() + dy, r.wholeY() + dy, r.style(), r.symbols());
+        if (op instanceof AmbitusMark a) return new AmbitusMark(
+                a.parts().stream().map(part -> shift(part, dx, dy)).collect(JavaCompat.immutableList()),
+                a.left() + dx, a.right() + dx, a.top() + dy, a.bottom() + dy);
         if (op instanceof TremoloBarStroke b) return new TremoloBarStroke(b.x() + dx, b.y() + dy, b.graph());
         if (op instanceof BendStroke b)
             return new BendStroke(b.x() + dx, b.y() + dy, b.endX() + dx, b.endY() + dy, b.label(), b.shape(), b.appearance(), b.arrowDirection(), b.controlOffset());
