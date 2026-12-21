@@ -78,6 +78,11 @@ final class LyricLayout {
 
     Expressions.Extent draw(List<Ink> ink, Expressions.Extent extent, double left, double right,
                             double staffTop, double staffBottom) {
+        return draw(ink, extent, left, right, staffTop, staffBottom, List.of());
+    }
+
+    Expressions.Extent draw(List<Ink> ink, Expressions.Extent extent, double left, double right,
+                            double staffTop, double staffBottom, List<Glyph> header) {
         if (!active) return extent;
         Map<Lane, Double> lanes = new LinkedHashMap<>();
         for (Lane lane : links.keySet()) lanes.put(lane, Lyric.SIZE);
@@ -117,6 +122,17 @@ final class LyricLayout {
                         : extent.lyricSkyline().lower(bounds.left, bounds.right);
                 double natural = above ? edge - placement.musicGap() - bounds.bottom
                         : edge + placement.musicGap() - bounds.top;
+                if (item instanceof Caption && placement.wordGap() != null) {
+                    for (var clef : header) {
+                        if (bounds.left >= clef.x() + clef.clefWidth() || bounds.right <= clef.x()) continue;
+                        // Native lyric auto-placement uses the clef's optical extent, not its full outline box.
+                        double opticalTop = clef.y() - clef.reach(-1) + (clef.code() == 0xe050 ? .35 * clef.verticalScale() : 0);
+                        double opticalBottom = clef.y() + clef.reach(1) - (clef.code() == 0xe050 ? .15 * clef.verticalScale() : 0);
+                        double required = above ? opticalTop - placement.musicGap() - bounds.bottom
+                                : opticalBottom + placement.musicGap() - bounds.top;
+                        natural = above ? Math.min(natural, required) : Math.max(natural, required);
+                    }
+                }
                 var coordinates = placement.coordinates();
                 double requested = coordinates.baseline(natural, staffTop, height, !above, 0, 0);
                 if (coordinates.automatic()) y = above ? Math.min(y, requested) : Math.max(y, requested);
@@ -204,7 +220,7 @@ final class LyricLayout {
             stop = Double.POSITIVE_INFINITY;
             if (item.printed) {
                 ink.add(new Caption(Credits.Role.LYRIC, lyric.content(), center, y, lyric.size(), Align.CENTER,
-                        lyric.renderEnclosure(), Lyric.frameStroke(lyric.content(), lyric.position().enclosure())));
+                        lyric.renderEnclosure(), Lyric.frameStroke(lyric.content(), lyric.position().enclosure()), half));
                 placements.add(lyric.position());
             }
             double from = center + half;

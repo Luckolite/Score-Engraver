@@ -29,7 +29,7 @@ public final class Reference {
             default -> "SlurSegment";
         };
         if (ink instanceof Label label) return switch (label.mark()) {
-            case FINGERING -> "Fingering";
+            case FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING -> "Fingering";
             case SIGN -> "Marker";
             case JUMP -> "Jump";
             case LEGATO -> "Legato";

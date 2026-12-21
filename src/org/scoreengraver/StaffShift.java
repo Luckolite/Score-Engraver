@@ -40,8 +40,9 @@ final class StaffShift {
         if (op instanceof Arpeggio a) return new Arpeggio(a.x() + dx, a.top() + dy, a.bottom() + dy, a.style(), a.argb());
         if (op instanceof Raster image)
             return new Raster(image.x() + dx, image.y() + dy, image.width(), image.height(), image.asset(), image.pageCredit());
+        if (op instanceof PageFrame frame) return frame.placed(frame.x() + dx, frame.y() + dy, 1);
         if (op instanceof Caption c)
-            return new Caption(c.role(), c.content(), c.x() + dx, c.y() + dy, c.size(), c.align(), c.enclosure(), c.frameStroke());
+            return new Caption(c.role(), c.content(), c.x() + dx, c.y() + dy, c.size(), c.align(), c.enclosure(), c.frameStroke(), c.lyricHalfWidth());
         if (op instanceof Bracket b)
             return new Bracket(b.join(), b.x() + dx, b.top() + dy, b.bottom() + dy, b.width());
         if (op instanceof Line l)

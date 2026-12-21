@@ -81,7 +81,7 @@ final class MuseScore {
             Element source = sources.get(i);
             if (source.getElementsByTagName("InstrumentChange").getLength() == 0) continue;
             Element part = i < definitions.size() ? (Element) definitions.get(i).getParentNode() : source;
-            var scan = new Staff(moves, i, harmonyDefaults, directionStyle, spanners, lyricFonts, figureDefaults, tupletDefaults);
+            var scan = new Staff(moves, i, harmonyDefaults, directionStyle, spanners, lyricFonts, figureDefaults, tupletDefaults, root.getAttribute("version").isBlank());
             scan.division = division;
             scan.recording = true;
             scan.changes = changes.computeIfAbsent(part, ignored -> new InstrumentTrack());
@@ -89,7 +89,7 @@ final class MuseScore {
                 if (!has(measure, "multiMeasureRest")) scan.bar(measure);
         }
         for (Element staff : sources) {
-            var state = new Staff(moves, staves.size(), harmonyDefaults, directionStyle, spanners, lyricFonts, figureDefaults, tupletDefaults);
+            var state = new Staff(moves, staves.size(), harmonyDefaults, directionStyle, spanners, lyricFonts, figureDefaults, tupletDefaults, root.getAttribute("version").isBlank());
             state.division = division;
             state.images = images;
             state.paper = paper;
@@ -251,7 +251,8 @@ final class MuseScore {
 
         Staff(StaffMoves moves, int staff, Harmony.Defaults harmonyDefaults, Directions.NativeStyle directionStyle,
               NativeSpanners spanners, LyricFonts.Native lyricFonts, NativeFigures.Defaults figureDefaults,
-              TupletAppearance.Native tupletDefaults) {
+              TupletAppearance.Native tupletDefaults, boolean implicitMeterVisible) {
+            this.track = new SignatureTrack(implicitMeterVisible);
             this.figureDefaults = figureDefaults;
             this.tuplets = new Tuplets(tupletDefaults);
             this.lyricFonts = lyricFonts;
@@ -271,7 +272,7 @@ final class MuseScore {
             return changes == null ? initialInstrument : changes.at(barIndex, time, initialInstrument);
         }
 
-        final SignatureTrack track = new SignatureTrack();
+        final SignatureTrack track;
         int staffLines, division;
         String headScheme = "";
         double cueScale;

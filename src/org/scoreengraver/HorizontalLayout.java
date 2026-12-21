@@ -3,6 +3,7 @@ package org.scoreengraver;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Set;
@@ -24,7 +25,7 @@ final class HorizontalLayout {
     private final double spacingExponent;
     private final HorizontalStyle style;
     private final BitSet chordBars = new BitSet();
-    private final BitSet fullRestBars = new BitSet();
+    private final BitSet naturalWidthBars = new BitSet();
 
     HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets) {
         this.score = score;
@@ -418,7 +419,9 @@ final class HorizontalLayout {
         });
         Map<Column, Double> pauses = null;
         var prefix = Signatures.Boundary.at(score, bar, false);
-        double stretch = 1, minimumWidth = style.minimumMeasureWidth(), minimumScale = 0, restScale = 0;
+        double stretch = 1, minimumWidth = style.minimumMeasureWidth(), minimumScale = 0, restScale = 0, attackScale = 0;
+        boolean simpleAttack = true;
+        int beatUnit = score.staves().get(0).get(bar).opening().meter().unit();
         Break before = Break.AUTO;
         Time duration = score.forwardExtent(bar);
         Time timedDuration = StaffSections.authored(score) && !score.systemLayout().timedStaffDisplay().isEmpty()
@@ -427,6 +430,8 @@ final class HorizontalLayout {
                 : CrossBeamVisibility.isolatedFlags(score, bar, timedDuration);
         for (int staff = 0; staff < score.staves().size(); staff++) {
             Bar measure = score.staves().get(staff).get(bar);
+            simpleAttack &= !measure.tab() && measure.directions().isEmpty() && measure.tuplets().isEmpty()
+                    && measure.opening().meter().unit() == beatUnit;
             boolean timed = StaffSections.timed(score, staff);
             boolean timedSize = score.systemLayout().timedStaffSize().hasStaff(staff);
             double openingScale = score.systemLayout().staffSize(staff, bar);
@@ -493,6 +498,8 @@ final class HorizontalLayout {
             var chords = Chord.plan(measure, staffFlags, null, displayRuns, bridgeFlags);
             var hookBearings = BeamHookReserve.bearings(measure, chords);
             int[] groupMembers = Chord.groupMembers(chords, displayRuns);
+            boolean sideFingerings = Fingering.hasSide(measure);
+            var sidePlans = sideFingerings ? new HashMap<Column, List<Fingering.Side>>() : null;
             plans.add(chords);
             for (int i = 0; i < chords.size(); i++) {
                 Chord chord = chords.get(i);
@@ -518,6 +525,10 @@ final class HorizontalLayout {
                 ColumnMetrics metrics = columns.computeIfAbsent(column, key -> new ColumnMetrics());
                 metrics.include(staff, end);
                 if (chord.event().step() == null) restScale = Math.max(restScale, staffScale);
+                else {
+                    simpleAttack &= attackScale == 0 || attackScale == staffScale;
+                    attackScale = Math.max(attackScale, staffScale);
+                }
                 boolean bridgeFlag = !bridgeFlags.isEmpty() && chord.event().style().bridge() != null
                         && bridgeFlags.contains(CrossBeamVisibility.Attack.of(chord.event()));
                 if (!measure.tab() && !chord.event().grace() && chord.direction() > 0
@@ -563,6 +574,11 @@ final class HorizontalLayout {
                 metrics.includePitch(chord);
                 metrics.reserveBefore(chord.before() * size + extraBearing);
                 metrics.reserveAfter(chord.after() * size + extraBearing);
+                if (sideFingerings) {
+                    var fingering = sidePlans.computeIfAbsent(column, key -> Fingering.sidePlan(measure, chords, key,
+                            staffScale, pages.at(bar).spaceMm()));
+                    for (var mark : fingering) metrics.reserveBefore(Math.max(0, -mark.left()) * size);
+                }
                 var hook = hookBearings.get(chord);
                 if (hook != null) {
                     metrics.reserveBefore(hook.before() * size);
@@ -736,25 +752,41 @@ final class HorizontalLayout {
             minimumScale = Math.max(minimumScale, Math.min(1, (reserve + minimumTail) / (rhythmic + endGap)));
         Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve, ledgerWeight);
         int count = rests.count(bar);
+        double naturalAttack = 0;
+        if (count == 0 && simpleAttack && attackScale > 0 && columns.size() == 1 && !silent && widths.isEmpty()
+                && pauseWidths.isEmpty() && changes.isEmpty() && minimumScale == 0 && (hiddenAttacks == null || hiddenAttacks.isEmpty())) {
+            double opening = style.barNoteDistance() * (1 + attackScale) / 2;
+            // Uniformly magnified sustained notes retain their native duration spring
+            // independent of the density setting used by ordinary full-size attacks.
+            double density = attackScale == 1 ? 1 : style.density();
+            naturalAttack = SustainedAttackSpacing.width(plans, duration, beatUnit, attackScale, opening, stretch,
+                    quarters -> pulse(quarters) * RAGGED_SCALE * density);
+        }
         if (count > 0) {
             width = new Space(rests.minWidth(bar), 4 + Math.min(8, Math.sqrt(count) * 3), 3);
             spacingCredit = 0;
-        } else if (silent && restScale > 0 && isFullMeasureRest(plans, duration)) {
-            // A centered measure rest has no internal attack column to reserve.
-            // Its natural span follows the same duration spring as other
-            // attacks, with only the opening clearance and ordinary bar rule.
-            fullRestBars.set(bar);
-            double opening = style.barNoteDistance() * (1 + restScale) / 2 + score.form().strokes().light();
-            double natural = Math.max(minimumWidth, opening + pulse(duration.quarters()) * stretch * RAGGED_SCALE);
+        } else if (naturalAttack > 0 || silent && restScale > 0 && isFullMeasureRest(plans, duration)) {
+            // A centered measure rest or sustained attack has no internal rhythmic columns.
+            // Preserve the collision floor while measuring its independent duration spring.
+            naturalWidthBars.set(bar);
+            double opening = style.barNoteDistance() * (1 + Math.max(restScale, attackScale)) / 2 + score.form().strokes().light();
+            double natural = naturalAttack > 0 ? naturalAttack + score.form().strokes().light()
+                    : opening + pulse(duration.quarters()) * RAGGED_SCALE * stretch;
+            natural = Math.max(minimumWidth, natural);
             double floor = Math.min(natural, Math.max(minimumWidth, width.fixed + width.reserve));
-            double restReserve = Math.min(width.reserve, floor);
-            double restFixed = floor - restReserve;
-            width = new Space(restFixed, (natural - restFixed) / RAGGED_SCALE, restReserve);
+            double naturalReserve = Math.min(width.reserve, floor);
+            double naturalFixed = floor - naturalReserve;
+            width = new Space(naturalFixed, (natural - naturalFixed) / RAGGED_SCALE, naturalReserve);
             spacingCredit = 0;
         }
         // Short bars must still hold their repeat symbol or closing instruction.
-        if (minimumWidth > width.fixed + width.reserve)
-            width = width.shift(minimumWidth - width.reserve - width.fixed);
+        if (minimumWidth > width.fixed + width.reserve) {
+            double extra = minimumWidth - width.reserve - width.fixed;
+            if (columns.size() == 1 && last != null && last.grace == 0 && !silent && count == 0)
+                width = new Space(width.fixed + extra, Math.max(width.reserve, width.rhythmic - extra),
+                        width.reserve, width.graceReserve, width.ledgerWeight);
+            else width = width.shift(extra);
+        }
         return new Grid(offsets, plans, changes, pauseInsets, prefix, width, duration, before,
                 underlay.build(offsets, width), minimumScale, spacingCredit,
                 hiddenAttacks == null || hiddenAttacks.isEmpty() ? Set.of() : Set.copyOf(hiddenAttacks));
@@ -785,10 +817,12 @@ final class HorizontalLayout {
         return new UnderlayFit(padding, cursor.terminalChordExtra(), cursor.terminalChordAllowance());
     }
 
-    record Justification(double scale, double terminalChordTrim) {}
+    record Justification(double scale, double terminalChordTrim, double raggedTrim) {
+        Justification(double scale, double terminalChordTrim) { this(scale, terminalChordTrim, 0); }
+    }
 
     Justification justify(List<Grid> grids, int first, int end, SystemPlan plan,
-                           double header, List<LyricLayout> lanes, double[] shared) {
+                           double header, List<LyricLayout> lanes, double[] shared, boolean raggedEnd) {
         double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0, ledgerWeight = 0;
         double allowance = 0, expansionCredit = 0;
         boolean fitColumns = false;
@@ -837,6 +871,13 @@ final class HorizontalLayout {
             return new Justification((target - fixed - graceReserve) / (rhythmic - graceReserve), 0);
         }
         Space line = new Space(fixed, rhythmic, 0, graceReserve, ledgerWeight);
+        if (raggedEnd && clefs.isEmpty() && fitColumns && nativeLyricsOnly(first, end)) {
+            double used = line.at(scaleHint) + fitUnderlay(grids, first, end, scaleHint, header, lanes, false, 0).padding();
+            if (used <= target + .001) {
+                fitUnderlay(grids, first, end, scaleHint, header, lanes, true, 0);
+                return new Justification(scaleHint, 0, Math.max(0, target - used));
+            }
+        }
         double low = 0, high = (target - fixed + allowance) / (rhythmic - expansionCredit);
         for (int step = 0; step < 30; step++) {
             double scale = (low + high) / 2;
@@ -857,6 +898,23 @@ final class HorizontalLayout {
         var fit = fitColumns ? fitUnderlay(grids, first, end, low, header, lanes, true, shared[end - 1]) : new UnderlayFit(0, 0, 0);
         double spareTail = grids.get(end - 1).finalTrim(low, Barlines.closing(score.form(), end));
         return new Justification(low, Math.min(fit.terminalChordAllowance(), fit.terminalChordExtra() + spareTail));
+    }
+
+    private boolean nativeLyricsOnly(int first, int end) {
+        boolean found = false;
+        for (var staff : score.staves()) {
+            for (int bar = first; bar < end; bar++) {
+                var measure = staff.get(bar);
+                if (measure.directions().stream().anyMatch(d -> d.mark() == Mark.HARMONY || d.mark() == Mark.FIGURED_BASS))
+                    return false;
+                for (var event : measure.events()) for (var lyric : event.style().lyrics()) {
+                    if (lyric.text().isEmpty()) continue;
+                    if (!lyric.melisma().nativeStyle()) return false;
+                    found = true;
+                }
+            }
+        }
+        return found;
     }
 
     // The fixed bearings already include accidentals and dots. Let them
@@ -1154,7 +1212,7 @@ final class HorizontalLayout {
                 } else if (underlay == null) leading += next.width.at(MIN_WRITTEN_SCALE);
                 else underlay.advance(next.width.at(MIN_WRITTEN_SCALE));
                 if (rests.count(i) == 0) paddedBars++;
-                isolated &= next.spacingOffsets.size() == 1 && rests.count(i) == 0 && !fullRestBars.get(i);
+                isolated &= next.spacingOffsets.size() == 1 && rests.count(i) == 0 && !naturalWidthBars.get(i);
                 if (fixed >= capacity) break;
                 int end = i + 1;
                 if (rests.interior(end)) continue;

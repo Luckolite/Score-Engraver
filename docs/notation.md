@@ -123,7 +123,8 @@ meter changes across voices. Signatures reserves shared columns and draws cancel
 compact changes. MusicXML clefs with `additional="yes"` appear locally and leave the primary
 clef in effect. The display uses the sign's default line, vertical placement and authored size,
 including grace-cue scaling. A clef without a staff number applies to the first staff of its
-part.
+part. Modern native scores with an implicit opening meter keep its timing
+without printing an unauthored time signature. A later explicit meter can print the same fraction.
 
 **Order at a barline.** By default a new clef precedes an ordinary barline. The key and meter
 follow it, aligned across staves even when just one clef changes. Closing repeats precede these
@@ -534,7 +535,10 @@ alignment and default and relative position coordinates across raised extensions
 [Fingerings](../examples/fingering.musicxml) preserve ordinary digits as searchable PDF text.
 Music symbols show plucking fingers, substitutions and alternate choices. These groups retain
 their label in the scene but print as outlines without a PDF text layer. Standalone string
-numbers appear in circles. A string paired with a fret supplies tablature instead.
+numbers appear in circles. A string paired with a fret supplies tablature instead. Native
+left-hand guitar fingers reserve note-side lanes and right-hand fingers follow their above-staff
+text style. Percussion sticking uses its own placement and font. Native named text styles can
+set the scale of embedded music glyphs independently of ordinary letters.
 
 TAB clefs
 appear on the first system by default. Use print-object="yes" on the MusicXML clef or set
@@ -685,13 +689,19 @@ in the gaps between staves, leaving repeat signs and explicit closing rules on t
 
 [`PartNames`](../src/org/scoreengraver/PartNames.java) handles full instrument names and
 abbreviations. Numbering keeps printed measure labels independent of zero-based event indices.
+Native measure labels preserve local alternate styles, framed numbers and alignment to the
+barline or the measure content. Running page headers and footers can frame individual fields;
+multiline borders reserve vertical clearance for the music.
 
 ## Horizontal spacing and visibility
 
 [`HorizontalLayout`](../src/org/scoreengraver/HorizontalLayout.java) uses current and legacy
 MuseScore measure stretch. MuseScore reads `measureSpacing` from embedded and packaged styles.
 Doubling a duration multiplies its nominal gap by this ratio, from uniform spacing (1) to
-proportional spacing (2). The default is 1.5.
+proportional spacing (2). The default is 1.5. Whole-measure rests and isolated sustained
+notes use their natural duration springs while preserving the written minimum measure width.
+[`SustainedAttackSpacing`](../src/org/scoreengraver/SustainedAttackSpacing.java) accounts for
+ordinary noteheads, augmentation dots, and standard native accidental and bar clearances.
 
 **Tight systems.** On crowded lines with written breaks, the engraver reserves space for short notes before
 distributing the remaining width. At a plain single barline ending a justified system, the last

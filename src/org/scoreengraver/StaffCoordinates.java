@@ -33,9 +33,16 @@ record StaffCoordinates(double column, double top, double factor) {
         if (item instanceof SymbolMark mark)
             return new SymbolMark((Glyph) ink(mark.glyph()), x(mark.left()), x(mark.right()),
                     y(mark.top()), y(mark.bottom()), mark.role());
-        if (item instanceof Caption caption)
-            return new Caption(caption.role(), caption.content().scaled(factor), x(caption.x()), y(caption.y()),
-                    length(caption.size()), caption.align());
+        if (item instanceof PageFrame frame) return frame.placed(x(frame.x()), y(frame.y()), factor);
+        if (item instanceof Caption caption) {
+            var enclosure = caption.enclosure();
+            if (enclosure.visible()) enclosure = enclosure.withPadding(length(enclosure.padding()))
+                    .withStroke(length(enclosure.stroke())).scaleRadius(factor);
+            var content = caption.role() == Credits.Role.LYRIC ? caption.content().scaledForStaff(factor) : caption.content().scaled(factor);
+            Double lyricHalfWidth = caption.lyricHalfWidth() == null ? null : length(caption.lyricHalfWidth());
+            return new Caption(caption.role(), content, x(caption.x()), y(caption.y()), length(caption.size()),
+                    caption.align(), enclosure, length(caption.frameStroke()), lyricHalfWidth);
+        }
         if (item instanceof Raster image)
             return new Raster(x(image.x()), y(image.y()), length(image.width()), length(image.height()), image.asset(), image.pageCredit());
         Ink flat = ScaledObstacles.place(item, transform(List.of()));

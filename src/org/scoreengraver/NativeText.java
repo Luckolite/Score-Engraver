@@ -25,6 +25,16 @@ final class NativeText {
         return base.withSize(points ? TextMetrics.points(size, base.size()) : TextMetrics.staffSize(size, base.size()));
     }
 
+    static StyledText musicSize(StyledText text, Element defaults, String prefix, int defaultPoints, int nominalPoints) {
+        if (!text.hasNativeMusic()) return text;
+        double points = defaults == null ? defaultPoints : decimal(defaults, prefix + "MusicalSymbolSize", defaultPoints);
+        if (!(points > 0 && Double.isFinite(points))) points = defaultPoints;
+        double factor = points / nominalPoints;
+        if (factor == 1) return text;
+        return new StyledText(text.value(), text.runs(), text.musicContext(),
+                new StyledText.NativeScale(text.nativeScale().scope(), text.musicScale() * factor));
+    }
+
     static StyledText read(Element item, TextStyle base) {
         return read(item, "text", base);
     }

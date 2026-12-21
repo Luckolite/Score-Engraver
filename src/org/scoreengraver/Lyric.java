@@ -163,7 +163,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
     static final double SIZE = 2;
 
     double halfWidth() {
-        if (!position.enclosure.visible()) return halfWidth(content);
+        if (!position.enclosure.visible()) return textHalfWidth(content);
         return (frame(content, size(), renderEnclosure()).width() + frameStroke(content, position.enclosure)) / 2;
     }
 
@@ -181,6 +181,13 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         var geometry = enclosure.withNativeGeometry().withPadding(enclosure.padding() + enclosure.stroke() / 2);
         return TextFrame.fit(geometry, metrics.width(), rise + drop, (rise - drop) / 2, 0, List.of(text));
     }
+    double textHalfWidth(StyledText text) {
+        double fallback = SIZE * text.nativeScale().glyphFactor();
+        if (melisma.nativeStyle() && NativeFrameMetrics.supports(text, PLAIN.withSize(fallback)))
+            return NativeFrameMetrics.measure(text, fallback).width() / 2;
+        return halfWidth(text);
+    }
+
     static double halfWidth(StyledText text) {
         return text.width(SIZE * text.nativeScale().glyphFactor(), TextMetrics::lyricEms) / 2;
     }
@@ -194,7 +201,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         double offset = position.coordinates().x();
         boolean sustained = melisma.nativeStyle() && startsMelisma();
         Scene.Align align = sustained ? melisma.align() : Scene.Align.CENTER;
-        double prefix = 0, suffix = 0, coreHalf = halfWidth(content);
+        double prefix = 0, suffix = 0, coreHalf = textHalfWidth(content);
         if (position.opticalVerseAlign() && align != Scene.Align.RIGHT) {
             String value = content.value();
             int first = 0, last = value.length();
@@ -205,7 +212,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             if (first < last) {
                 prefix = first == 0 ? 0 : boundaryWidth(content.slice(0, first));
                 suffix = last == value.length() ? 0 : boundaryWidth(content.slice(last, value.length()));
-                coreHalf = halfWidth(content.slice(first, last));
+                coreHalf = textHalfWidth(content.slice(first, last));
                 if (!sustained && first > 0 && Character.isDigit(value.stripLeading().codePointAt(0)))
                     align = Scene.Align.LEFT;
             }

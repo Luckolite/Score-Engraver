@@ -9,7 +9,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits Clipped, SymbolMark, AmbitusMark, TremoloBarStroke, Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
+    public sealed interface Ink permits Clipped, SymbolMark, AmbitusMark, TremoloBarStroke, Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, PageFrame, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
     /** Image rectangle in staff spaces. The source pixels are immutable. */
     public record Raster(double x, double y, double width, double height, RasterAsset asset, boolean pageCredit) implements Ink {
         public Raster(double x, double y, double width, double height, RasterAsset asset) {
@@ -312,7 +312,11 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     }
     public enum Align { LEFT, CENTER, RIGHT }
     public record Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align,
-                          Enclosure enclosure, double frameStroke) implements Ink {
+                          Enclosure enclosure, double frameStroke, Double lyricHalfWidth) implements Ink {
+        public Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align,
+                       Enclosure enclosure, double frameStroke) {
+            this(role, content, x, y, size, align, enclosure, frameStroke, null);
+        }
         public Caption(Credits.Role role, StyledText content, double x, double y, double size, Align align, Enclosure enclosure) {
             this(role, content, x, y, size, align, enclosure, Lyric.frameStroke(content, enclosure));
         }
@@ -323,12 +327,49 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(role, new StyledText(text), x, y, size, align);
         }
         public String text() { return content.value(); }
-        TextFrame lyricFrame() { return enclosure.visible() ? Lyric.frame(content, size, enclosure) : null; }
+        TextFrame lyricFrame() {
+            return role == Credits.Role.LYRIC && enclosure.visible() ? Lyric.frame(content, size, enclosure) : null;
+        }
+        TextFrame measureFrame() {
+            if (role != Credits.Role.MEASURE || !enclosure.visible()) return null;
+            var optical = NativeFrameMetrics.measure(content, size);
+            double height = optical.rise() + optical.drop();
+            double width = optical.width();
+            var frame = enclosure.withPadding(enclosure.padding() + enclosure.stroke() / 2);
+            return TextFrame.fit(frame, width, height, (optical.rise() - optical.drop()) / 2, size, content.lines());
+        }
+        double measureFrameLeft(TextFrame frame) {
+            return x - switch (align) {
+                case LEFT -> -frameStroke / 2;
+                case CENTER -> frame.width() / 2;
+                case RIGHT -> frame.width() + frameStroke / 2;
+            };
+        }
         double halfWidth() {
-            var frame = lyricFrame();
+            if (role == Credits.Role.LYRIC && lyricHalfWidth != null) return lyricHalfWidth;
+            var frame = role == Credits.Role.MEASURE ? measureFrame() : lyricFrame();
             if (frame != null) return (frame.width() + frameStroke()) / 2;
             return role == Credits.Role.LYRIC ? Lyric.halfWidth(content) : content.width(size) / 2;
         }
+    }
+    /** A separate border around one native running-text field, including multiline fields. */
+    public record PageFrame(Credits.Role role, double x, double y, double width, double height,
+                            Enclosure enclosure) implements Ink {
+        public PageFrame {
+            if (role != Credits.Role.PAGE && role != Credits.Role.FOOTER || !Double.isFinite(x + y + width + height)
+                    || width <= 0 || height <= 0 || enclosure == null || !enclosure.visible())
+                throw new IllegalArgumentException("Invalid running page frame");
+        }
+        double left() { return x - enclosure.stroke() / 2; }
+        double right() { return x + width + enclosure.stroke() / 2; }
+        double top() { return y - enclosure.stroke() / 2; }
+        double bottom() { return y + height + enclosure.stroke() / 2; }
+        PageFrame placed(double left, double top, double factor) {
+            var frame = enclosure.scaleRadius(factor).withStroke(enclosure.stroke() * factor)
+                    .withPadding(enclosure.padding() * factor);
+            return new PageFrame(role, left, top, width * factor, height * factor, frame);
+        }
+        TextFrame frame() { return new TextFrame(width, height, 0, 0, List.of()); }
     }
     public record Bracket(Score.Join join, double x, double top, double bottom, double width) implements Ink {
         public Bracket(Score.Join join, double x, double top, double bottom) {

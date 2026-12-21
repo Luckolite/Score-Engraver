@@ -28,6 +28,7 @@ public final class Regression {
         TextLayoutTest.run();
         UserTextStyleTest.run();
         Formats.run();
+        RunningFrameTest.run();
         DrumMapTest.main(new String[0]);
         HarmonyTest.main(new String[0]);
         SystemDirectionTest.verify();
@@ -191,6 +192,13 @@ public final class Regression {
             }
             var lyricEnds = new java.util.HashMap<Double, Double>();
             for (var op : scene.ink()) {
+                if (op instanceof Scene.PageFrame frame) {
+                    boolean footer = frame.role() == Credits.Role.FOOTER;
+                    Double clearance = footer ? running.footer() : running.header();
+                    check(clearance != null, "running frame requires native band");
+                    verifyNativeBounds(frame.left(), frame.right(), frame.top(), frame.bottom(), sheet, clearance, footer, scene, score);
+                    continue;
+                }
                 if (op instanceof Scene.Caption c) {
                     if (c.role() == Credits.Role.LYRIC) {
                         double half = c.halfWidth();
@@ -252,8 +260,13 @@ public final class Regression {
             case CENTER -> caption.x() - width / 2;
             case RIGHT -> caption.x() - width;
         };
+        verifyNativeBounds(left, left + width, top, bottom, paper, clearance, footer, scene, score);
+    }
+
+    private static void verifyNativeBounds(double left, double right, double top, double bottom,
+                                           Paper paper, double clearance, boolean footer, Scene scene, Score score) {
         double tolerance = 1e-7;
-        check(left >= -tolerance && left + width <= paper.width() + tolerance
+        check(left >= -tolerance && right <= paper.width() + tolerance
                 && top >= -tolerance && bottom <= paper.height() + tolerance, "native running text outside page");
         double staffEdge = footer ? paper.height() - paper.bottom() : paper.top();
         check(footer ? top >= staffEdge - clearance - tolerance : bottom <= staffEdge + clearance + tolerance,

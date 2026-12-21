@@ -96,11 +96,17 @@ abstract class Drawing {
             } else if (op instanceof Caption c) {
                 var frame = c.lyricFrame();
                 if (frame != null) frame.border(this, c.enclosure().withStroke(c.frameStroke()), c.x() - frame.width() / 2, c.y());
-                if (c.content().runs().isEmpty())
+                var measureFrame = c.measureFrame();
+                if (measureFrame != null) {
+                    double left = c.measureFrameLeft(measureFrame);
+                    measureFrame.border(this, c.enclosure().withStroke(c.frameStroke()), left, c.y());
+                    styled(c.content(), left + measureFrame.width() / 2, c.y(), Align.CENTER);
+                } else if (c.content().runs().isEmpty())
                     text(c.text(), c.x(), c.y(), c.align(),
                             new Type(c.size(), false, c.role() == Credits.Role.MEASURE), false);
                 else styled(c.content(), c.x(), c.y(), c.align());
             }
+            else if (op instanceof PageFrame frame) frame.frame().border(this, frame.enclosure(), frame.x(), frame.y());
             else if (op instanceof Raster image) raster(image);
             else if (op instanceof Label l) label(l);
             else if (op instanceof Diagram d) DiagramPainter.draw(this, d);
@@ -611,7 +617,7 @@ abstract class Drawing {
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
             case TEMPO -> new Type(1.85, true, false);
-            case SIGN, JUMP, WORDS, STICKING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
+            case SIGN, JUMP, WORDS, STICKING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };

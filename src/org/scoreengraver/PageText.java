@@ -50,7 +50,7 @@ public final class PageText {
     }
 
     private record Band(boolean first, List<Field> odd, List<Field> even,
-                        boolean physical, double lineSpacing, Offset offset) {
+                        boolean physical, double lineSpacing, Offset offset, Enclosure enclosure, boolean fixedFont) {
         List<Field> at(int page, int parity) {
             if (page == 1 && !first) return List.of();
             return parity == 1 ? even : odd;
@@ -122,12 +122,13 @@ public final class PageText {
         if (!has(style, "show" + name) && !has(style, "odd" + name + "L")
                 && !has(style, "odd" + name + "C") && !has(style, "odd" + name + "R")) return null;
         if (number(style, "show" + name, 1) == 0)
-            return new Band(false, List.of(), List.of(), modern, 1, Offset.ZERO);
+            return new Band(false, List.of(), List.of(), modern, 1, Offset.ZERO, Enclosure.NONE, true);
         var base = NativeText.font(style, key + "Font", new TextStyle(false, false, 9), true);
         var odd = fields(style, "odd" + name, footer, base);
         var even = number(style, key + "OddEven", 1) == 0 ? odd : fields(style, "even" + name, footer, base);
         return new Band(number(style, key + "FirstPage", footer ? 1 : 0) != 0, odd, even, modern,
-                Math.max(.1, decimal(style, key + "LineSpacing", 1)), NativeNotes.offset(style, key + "Offset", Offset.ZERO));
+                Math.max(.1, decimal(style, key + "LineSpacing", 1)), NativeNotes.offset(style, key + "Offset", Offset.ZERO),
+                Enclosure.nativeFrame(style, key + "Frame", Enclosure.NONE), number(style, key + "FontSpatiumDependent", 0) == 0);
     }
 
     private static List<Field> fields(Element style, String prefix, boolean footer, TextStyle base) {
@@ -298,25 +299,28 @@ public final class PageText {
         };
     }
 
-    private Map<Align, List<Field>> columns(int page, int total, String label, long displayTotal,
+    private Map<Align, List<Field>> columns(Paper paper, int page, int total, String label, long displayTotal,
                                             List<Field> fields, boolean below) {
         var columns = new java.util.EnumMap<Align, List<Field>>(Align.class);
+        Band band = below ? footer : header;
+        double fontScale = band == null || !band.physical || band.fixedFont ? 1
+                : paper.spaceMm() / TextMetrics.NATIVE_REFERENCE_SPACE_MM;
         for (Field f : fields) {
             if (below != f.footer) continue;
             StyledText content = header == null && footer == null ? f.content
                     : expand(f, page, total, label, displayTotal);
-            for (var line : content.lines())
+            for (var line : content.scaled(fontScale).lines())
                 if (!line.value().isBlank()) columns.computeIfAbsent(f.align, k -> new ArrayList<>())
-                        .add(new Field(below, f.align, line.strip(), f.points, f.number, f.position));
+                        .add(new Field(below, f.align, line.strip(), f.points * fontScale, f.number, f.position));
         }
         return columns;
     }
 
     private void drawBand(List<Ink> ink, Paper paper, int page, int total, String label, long displayTotal, List<Field> fields, boolean below) {
-        var columns = columns(page, total, label, displayTotal, fields, below);
+        var columns = columns(paper, page, total, label, displayTotal, fields, below);
         Band band = below ? footer : header;
         if (band != null && band.physical) {
-            for (var placed : nativeBand(paper, columns, band, below)) ink.add(placed.caption);
+            for (var placed : nativeBand(paper, columns, band, below)) ink.add(placed.ink);
             return;
         }
         double width = paper.width() - paper.left() - paper.right();
@@ -352,7 +356,7 @@ public final class PageText {
     private record NativeLine(StyledText content, double size, double width, double rise, double drop,
                               LabelPlacement position) {}
 
-    private record NativePlacement(Caption caption, double top, double bottom) {}
+    private record NativePlacement(Ink ink, double top, double bottom) {}
 
     private static List<NativePlacement> nativeBand(Paper paper, Map<Align, List<Field>> columns,
                                                      Band band, boolean below) {
@@ -389,16 +393,48 @@ public final class PageText {
                 for (int i = 1; i < lines.size(); i++)
                     baselines[i] = baselines[i - 1] + lineStep(lines.get(i - 1), lines.get(i), band.lineSpacing);
             }
+            boolean framed = band.enclosure.visible();
+            var group = framed ? new ArrayList<NativePlacement>() : result;
             for (int i = 0; i < lines.size(); i++) {
                 var line = lines.get(i);
                 double anchor = (line.position.measureX() == null ? x + offsetX : line.position.measureX()) + line.position.x();
                 double baseline = boundedBaseline(paper, baselines[i] + line.position.y(), line.size);
                 var caption = new Caption(below ? Credits.Role.FOOTER : Credits.Role.PAGE, line.content,
                         boundedAnchor(paper, align, anchor, line.width), baseline, line.size, align);
-                result.add(new NativePlacement(caption, baseline - line.rise, baseline + line.drop));
+                group.add(new NativePlacement(caption, baseline - line.rise, baseline + line.drop));
+            }
+            if (framed) {
+                result.add(nativeFrame(group, band, paper, below));
+                result.addAll(group);
             }
         }
         return result;
+    }
+
+    private static NativePlacement nativeFrame(List<NativePlacement> group, Band band, Paper paper, boolean below) {
+        double left = Double.POSITIVE_INFINITY, right = Double.NEGATIVE_INFINITY;
+        double top = Double.POSITIVE_INFINITY, bottom = Double.NEGATIVE_INFINITY;
+        for (var placement : group) {
+            var caption = (Caption) placement.ink;
+            var optical = NativeFrameMetrics.measure(caption.content(), caption.size());
+            double x = caption.x() - switch (caption.align()) {
+                case LEFT -> 0;
+                case CENTER -> optical.width() / 2;
+                case RIGHT -> optical.width();
+            };
+            left = Math.min(left, x);
+            right = Math.max(right, x + optical.width());
+            top = Math.min(top, caption.y() - optical.rise());
+            bottom = Math.max(bottom, caption.y() + optical.drop());
+        }
+        var enclosure = band.enclosure;
+        var padded = enclosure.withPadding(enclosure.padding() + enclosure.stroke() / 2);
+        var box = TextFrame.fit(padded, right - left, bottom - top, 0, 0, List.of());
+        double strokeScale = band.fixedFont ? TextMetrics.NATIVE_REFERENCE_SPACE_MM / paper.spaceMm() : 1;
+        var frame = new PageFrame(below ? Credits.Role.FOOTER : Credits.Role.PAGE,
+                (left + right - box.width()) / 2, (top + bottom - box.height()) / 2,
+                box.width(), box.height(), enclosure.withStroke(enclosure.stroke() * strokeScale));
+        return new NativePlacement(frame, frame.top(), frame.bottom());
     }
 
     record Clearance(Double header, Double footer) {}
@@ -411,11 +447,15 @@ public final class PageText {
     private Double bandClearance(Band band, Paper paper, int page, int total, String label, long displayTotal,
                                  int parity, boolean below) {
         if (band == null || !band.physical) return null;
-        var columns = columns(page, total, label, displayTotal, band.at(page, parity), below);
+        var columns = columns(paper, page, total, label, displayTotal, band.at(page, parity), below);
         var placements = nativeBand(paper, columns, band, below);
         double clearance = 0;
         for (var placed : placements) {
-            double reach = below ? paper.height() - paper.bottom() - placed.top : placed.bottom - paper.top();
+            double edge = below ? paper.height() - paper.bottom() : paper.top();
+            double reach = below ? edge - placed.top : placed.bottom - edge;
+            // Native page layout reserves the complete bordered field, including the
+            // portion of its box that extends outward into the page margin.
+            if (placed.ink instanceof PageFrame) reach += Math.max(0, below ? placed.bottom - edge : edge - placed.top);
             clearance = Math.max(clearance, reach + staffPadding);
         }
         return Math.max(0, clearance);

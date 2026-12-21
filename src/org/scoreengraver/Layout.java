@@ -3,6 +3,7 @@ package org.scoreengraver;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.Set;
 import static org.scoreengraver.HorizontalLayout.*;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Scene.*;
@@ -197,8 +198,23 @@ public final class Layout {
         var notes = anchors.subList(noteStart, anchors.size());
         if (bar.repeat() == null) lyrics.measure(bar, notes, grid.duration(),
                 time -> !timed || sections.printsAtEvent(staff, i, time), factor, pageAreas.at(i).spaceMm());
+        Set<Column> emittedSideFingerings = Fingering.hasSide(bar) ? new java.util.HashSet<>() : Set.of();
         for (Direction d : directions) {
             if (timed && !spanDirection(d) && !sections.printsAtEvent(staff, i, d.time())) continue;
+            if (Fingering.sideAttached(d.mark())) {
+                if (d.eventIndex() < 0 || bar.repeat() != null) continue;
+                Event event = bar.events().get(d.eventIndex());
+                Column column = new Column(event);
+                if (!emittedSideFingerings.add(column)) continue;
+                int eventIndex = d.eventIndex();
+                Anchor target = notes.stream().filter(note -> note.index() == eventIndex).findFirst().orElse(null);
+                if (target == null) continue;
+                var coordinates = new StaffCoordinates(target.x(), top, target.staffScale());
+                for (var mark : Fingering.sidePlan(bar, grid.chords().get(staff), column,
+                        target.staffScale() * factor, pageAreas.at(i).spaceMm()))
+                    ink.add(coordinates.ink(mark.label(target.x(), top)));
+                continue;
+            }
             double at = (origin + grid.position(d.time(), scale, span)) / factor;
             boolean literalText = d.mark() != Mark.TEMPO && (d.content().hasNativeMusic() || NativeTextSymbol.of(d) != null);
             if (d.mark() == Mark.OCTAVE_END && d.time().equals(Time.ZERO)) {
@@ -375,7 +391,7 @@ public final class Layout {
 
     private Expressions.Extent finishSection(List<Bar> bars, int staff, StaffSections sections, int first, int end,
                                               double left, double right, double top, double width, double tempoRight, double tieLeft,
-                                              double factor, int inkStart, int expressionStart, double headerPadding, int anchorStart, double nativeChordLeft, double nativeChordRight, boolean preciseSkyline, TupletLayout tuplets,
+                                              double factor, int inkStart, int expressionStart, int headerStart, double headerPadding, int anchorStart, double nativeChordLeft, double nativeChordRight, boolean preciseSkyline, TupletLayout tuplets,
                                               Expressions marks, LyricLayout lyrics, Curves curves) {
         Bar start = bars.get(first);
         double height = maxHeight(bars, staff, first, end, factor);
@@ -394,7 +410,11 @@ public final class Layout {
                                     pageAreas.at(end - 1).spaceMm()) : d, right - .45);
         }
         var extent = marks.finish(ink, expressionStart, left, right, top, height, width, tempoRight, headerPadding, lyrics.active(), nativeChordLeft, nativeChordRight, preciseSkyline, factor, pageAreas.at(first).spaceMm());
-        return lyrics.draw(ink, extent, left, right, top, top + height);
+        var lyricHeader = lyrics.active() && headerStart < expressionStart
+                ? ink.subList(headerStart, Math.min(inkStart, expressionStart)).stream()
+                        .filter(Glyph.class::isInstance).map(Glyph.class::cast).filter(g -> g.clefWidth() > 0)
+                        .collect(JavaCompat.immutableList()) : java.util.List.<Glyph>of();
+        return lyrics.draw(ink, extent, left, right, top, top + height, lyricHeader);
     }
 
     private double frameBox(int measure, SystemLayout.FrameGroup group, double top, double width, Paper paper) {
@@ -519,14 +539,15 @@ public final class Layout {
             var horizontalPlacements = new ArrayList<HorizontalFrame.Placement>();
             var openingFrames = score.systemLayout().openingFrames(first);
             if (!openingFrames.isEmpty()) horizontalPlacements.add(new HorizontalFrame.Placement(openingFrames, plan.left()));
-            var justified = horizontal.justify(grids, first, end, plan, header, lyrics, shared);
-            double scale = justified.scale();
             double printableRight = width - paper.right() - score.systemLayout().at(first).right();
             boolean raggedEnd = (end == grids.size() || score.systemLayout().sections().at(end))
                     && plan.right() < printableRight - .5 && plan.trailer() == Signatures.Boundary.EMPTY
                     && score.systemLayout().horizontalAfter(end, grids.size()).isEmpty();
+            var justified = horizontal.justify(grids, first, end, plan, header, lyrics, shared, raggedEnd);
+            double scale = justified.scale();
             double nativeChordTrim = raggedEnd ? justified.terminalChordTrim() : 0;
-            if (nativeChordTrim > 0) plan = plan.withRight(plan.right() - nativeChordTrim);
+            double trim = nativeChordTrim + justified.raggedTrim();
+            if (trim > 0) plan = plan.withRight(plan.right() - trim);
             java.util.function.IntFunction<Time> duration = bar -> {
                 Time gridDuration = grids.get(bar).duration();
                 return gridDuration.equals(Time.ZERO) ? TimedStaffDisplay.measureDuration(score, bar) : gridDuration;
@@ -729,7 +750,9 @@ public final class Layout {
                         int restCount = rests.count(i);
                         if (printed && (!partial || sections.prints(staff, i, Time.ZERO))) for (var number : score.numbering().marks(i, i == first, restCount, staff, occupied)) {
                             double effective = timedSize ? score.systemLayout().staffSize(staff, i) : factor;
-                            var placed = number.appearance().place(number.label(), measureStart, top * factor,
+                            double numberAnchor = number.appearance().anchor(measureStart, i == first ? origin : measureStart,
+                                    origin + span + Barlines.closing(score.form(), i + Math.max(1, restCount)));
+                            var placed = number.appearance().place(number.label(), numberAnchor, top * factor,
                                     bars.get(i).height() * effective, effective, paper);
                             measureNumbers.add(placed);
                             marks.reserveNumber(placed.bounds(), factor);
@@ -803,7 +826,7 @@ public final class Layout {
                         if (section == first && curves.get(staff).continues() && Barlines.opening(score.form(), first) == 0)
                             tieLeft = TieFit.entry(ink, afterRules, inkStart, tieLeft);
                         var fragment = finishSection(bars, staff, sections, section, stop, sectionLeft / factor, (stop == end ? right : x) / factor,
-                                top, width / factor, tempoRight / factor, tieLeft, factor, inkStart, measuredHeader || currentSectionHasHeaderMarks(bars, section, stop) ? afterRules : inkStart, headerPadding, sectionAnchor,
+                                top, width / factor, tempoRight / factor, tieLeft, factor, inkStart, measuredHeader || currentSectionHasHeaderMarks(bars, section, stop) ? afterRules : inkStart, afterRules, headerPadding, sectionAnchor,
                                 (section == first ? left : sectionLeft) / factor,
                                 (stop == end ? right + nativeChordTrim : x) / factor, preciseSkyline, tuplets, marks, lyrics.get(staff), curves.get(staff));
                         if (partial && printed) windows.apply(ink, inkStart);

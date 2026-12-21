@@ -437,7 +437,7 @@ final class Formats {
                 <lines>5</lines></StaffType></Staff><Instrument><useDrumset>1</useDrumset>
                 <Drum pitch="42"><head>cross</head><line>-1</line><stem>1</stem></Drum>
                 <Drum pitch="36"><line>7</line><stem>2</stem></Drum>
-                </Instrument></Part><Staff><Measure><voice>
+                </Instrument></Part><Staff><Measure><voice><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
                 <Chord><durationType>quarter</durationType><Note><pitch>42</pitch></Note></Chord>
                 <Chord><durationType>quarter</durationType><Note><pitch>36</pitch></Note></Chord>
                 </voice></Measure></Staff></Score></museScore>
@@ -685,6 +685,7 @@ final class Formats {
     static void run() throws Exception {
         PositionedCreditTest.run();
         CreditWordsTest.run();
+        MeasureNumberFrameTest.run();
         Path file = Files.createTempFile("engraver-", ".score");
         try {
             timewise(file);

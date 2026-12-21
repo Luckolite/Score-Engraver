@@ -26,6 +26,7 @@ final class TextLayoutTest {
         nativeMelismaAppearance();
         nativeVerseOptics();
         nativeLyricFrames();
+        nativeOpeningClefLyrics();
         nativeTextFrameGeometry();
         nativeTempoRehearsalSizing();
         nativeDynamicMusicFont();
@@ -613,8 +614,8 @@ final class TextLayoutTest {
                 var a = captions.get(i - 1);
                 var b = captions.get(i);
                 double actual = b.x() - b.halfWidth() - a.x() - a.halfWidth();
-                check(actual >= gap - .001 && (i == captions.size() - 1 || Math.abs(actual - gap) < .001),
-                        "native adjacent syllables reserve authored lyricsMinDistance when rhythmic spacing permits");
+                check(Math.abs(actual - gap) < .001,
+                        "ragged native lyric line preserves local authored minimum without stretching earlier rhythmic gaps");
             }
         }
         for (double staff : new double[]{.7, 1, 1.3}) {
@@ -710,7 +711,7 @@ final class TextLayoutTest {
                 double prefix = Lyric.boundaryWidth(lyric.content().slice(0, control.prefix()));
                 double suffix = Lyric.boundaryWidth(lyric.content().slice(lyric.text().length() - control.suffix(), lyric.text().length()));
                 double expected = enabled == 0 ? 0 : (suffix - prefix) / 2
-                        + (control.numbered() ? Lyric.halfWidth(lyric.content().slice(control.prefix(), lyric.text().length() - control.suffix())) - radius : 0);
+                        + (control.numbered() ? lyric.textHalfWidth(lyric.content().slice(control.prefix(), lyric.text().length() - control.suffix())) - radius : 0);
                 check(Math.abs(lyric.centerOffset(0, radius) - expected) < .001,
                         "native lyric alignment centers the printed syllable while a verse-number prefix aligns left");
                 var scene = Layout.pages(score, score.paper()).get(0).scene();
@@ -728,12 +729,36 @@ final class TextLayoutTest {
             double radius = event.inkHeadRadius() * event.headScale();
             double prefix = Lyric.boundaryWidth(lyric.content().slice(0, 3));
             double expected = switch (align) {
-                case "left" -> Lyric.halfWidth(lyric.content().slice(3, lyric.text().length())) - radius - prefix / 2;
+                case "left" -> lyric.textHalfWidth(lyric.content().slice(3, lyric.text().length())) - radius - prefix / 2;
                 case "right" -> radius - lyric.halfWidth();
                 default -> -prefix / 2;
             };
             check(Math.abs(lyric.centerOffset(0, radius) - expected) < .001,
                     "native verse prefix optical alignment preserves authored sustained-syllable alignment");
+        }
+    }
+
+    private static void nativeOpeningClefLyrics() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Style><Spatium>1.75</Spatium><lastSystemFillLimit>1</lastSystemFillLimit>
+                <lyricsMinTopDistance>%s</lyricsMinTopDistance></Style>
+                <Part><Staff id="1"><StaffType group="pitched"><name>stdNormal</name></StaffType></Staff>
+                <trackName>Violin</trackName><Instrument><longName>Violin</longName></Instrument></Part>
+                <Staff id="1"><Measure><voice><Chord><durationType>whole</durationType>
+                <Lyrics><placement>%s</placement><text>through</text></Lyrics><Note><pitch>67</pitch></Note>
+                </Chord></voice></Measure></Staff></Score></museScore>
+                """;
+        for (double gap : new double[]{.75, 1, 1.5, 2}) {
+            for (String side : List.of("above", "below")) {
+                var score = nativeScore(xml.formatted(gap, side));
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                        .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+                double baseline = caption.y() - scene.anchors().get(0).top();
+                double expected = side.equals("above") ? -(gap + 1.472) : gap + 7.016;
+                check(Math.abs(baseline - expected) < .10,
+                        "native lyric overlapping opening clef follows optical clearance instead of the bare staff");
+            }
         }
     }
 
@@ -787,6 +812,11 @@ final class TextLayoutTest {
                         && captions.get(1).enclosure().background() == 0xc828b450,
                 "native lyric caption retains global and local enclosure appearance");
         for (var caption : captions) {
+            var local = (Scene.Caption) new StaffCoordinates(0, 0, .6).ink(caption);
+            check(Math.abs(local.halfWidth() - caption.halfWidth() * .6) < .001
+                            && Math.abs(local.frameStroke() - caption.frameStroke() * .6) < .001
+                            && Math.abs(local.lyricFrame().width() - caption.lyricFrame().width() * .6) < .001,
+                    "timed caption transforms retain frame and measured geometry");
             check(caption.halfWidth() > Lyric.halfWidth(caption.content())
                             && caption.lyricFrame().width() >= 2 * Lyric.halfWidth(caption.content()) + 1.2 - .001,
                     "native lyric frame increases measured ink and spacing");

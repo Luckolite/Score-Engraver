@@ -196,7 +196,7 @@ final class PageLayoutTest {
                   <enableVerticalSpread>0</enableVerticalSpread><minSystemDistance>0</minSystemDistance>
                   <maxSystemDistance>0</maxSystemDistance><minVerticalDistance>%s</minVerticalDistance>
                 </Style><Staff id="1">
-                  <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>48</pitch><tpc>14</tpc></Note></Chord></voice>
+                  <Measure><voice><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig><Chord><durationType>whole</durationType><Note><pitch>48</pitch><tpc>14</tpc></Note></Chord></voice>
                     <LayoutBreak><subtype>line</subtype></LayoutBreak></Measure>
                   <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>79</pitch><tpc>15</tpc></Note></Chord></voice></Measure>
                 </Staff></Score></museScore>

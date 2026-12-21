@@ -41,6 +41,7 @@ final class MeterDisplayTest {
         inheritedVisibility();
         freeTime();
         nativeStyle();
+        nativeImplicitMeter();
         cutNumbers();
         Meter hidden = read("<time print-object='no'><beats>5</beats><beat-type>8</beat-type></time>");
         check(hidden.hidden() && hidden.duration().equals(new Time(5, 2)), "invisible fraction still controls time");
@@ -74,6 +75,32 @@ final class MeterDisplayTest {
                     && l.y() < number.y() - 1.4 && l.endY() > number.y() + 1.4),
                     "cut stroke centered through the whole numeral");
         }
+    }
+
+    private static void nativeImplicitMeter() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Staff><Measure><voice>%s
+                  <Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure><Measure><voice>%s
+                  <Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String meter = "<TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>";
+        var absent = TestScores.nativeScore(source.formatted("", meter));
+        var visible = TestScores.nativeScore(source.formatted(meter, ""));
+        var first = absent.staves().get(0).get(0).opening().meter();
+        check(first.hidden() && first.duration().equals(new Time(4, 1))
+                        && !absent.staves().get(0).get(1).opening().meter().hidden(),
+                "implicit native pulse is unprinted until an explicit equal fraction appears");
+        var a = Layout.engrave(absent, 100);
+        var b = Layout.engrave(visible, 100);
+        check(b.anchors().get(0).x() - a.anchors().get(0).x() > 1.8,
+                "absent native initial meter releases its signature width");
+        check(a.ink().stream().filter(i -> i instanceof Scene.Glyph g && g.code() == 0xe084).count() == 2,
+                "later explicit equal native meter appears once");
+        var xml = TestScores.parse("<measure><note><rest/><duration>4</duration></note></measure>");
+        check(!xml.staves().get(0).get(0).opening().meter().hidden(),
+                "generic MusicXML implicit meter retains its existing display");
     }
 
     private static void nativeStyle() throws Exception {

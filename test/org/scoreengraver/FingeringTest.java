@@ -17,6 +17,8 @@ final class FingeringTest {
         explicitSigns();
         authoredStyles();
         nativePhysicalSizing();
+        nativeGuitarSide();
+        nativeHammerCaption();
         nativeStringFrame();
         authoredPositions();
         stackedTechniques();
@@ -74,6 +76,96 @@ final class FingeringTest {
             throw new AssertionError("Native string-number frame defaults " + style);
     }
 
+    private static void nativeGuitarSide() throws Exception {
+        String source = """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                <lhGuitarFingeringFontSize>8</lhGuitarFingeringFontSize><rhGuitarFingeringFontSize>8</rhGuitarFingeringFontSize>
+                <rhGuitarFingeringFontStyle>2</rhGuitarFingeringFontStyle>
+                <lhGuitarFingeringColor r="255" g="0" b="0" a="255"/>
+                </Style><Staff><Measure><voice>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc>
+                <Fingering><style>guitar_fingering_lh</style><text>2</text></Fingering></Note>
+                <Note><pitch>69</pitch><tpc>17</tpc><Fingering><style>guitar_fingering_lh</style><text>3</text></Fingering></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>72</pitch><tpc>14</tpc>
+                <Fingering><style>guitar_fingering_rh</style><text>p</text></Fingering></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var score = TestScores.nativeScore(source);
+        var scene = Layout.engrave(score, 90);
+        var labels = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(label -> label.mark() == Score.Mark.LEFT_GUITAR_FINGERING || label.mark() == Score.Mark.RIGHT_GUITAR_FINGERING).toList();
+        if (labels.size() != 3) throw new AssertionError("Native guitar fingering count");
+        var low = labels.stream().filter(label -> label.value().equals("2")).findFirst().orElseThrow();
+        var high = labels.stream().filter(label -> label.value().equals("3")).findFirst().orElseThrow();
+        var right = labels.stream().filter(label -> label.value().equals("p")).findFirst().orElseThrow();
+        var lowRange = Fingering.guitarRange(low);
+        var highRange = Fingering.guitarRange(high);
+        var rightRange = Fingering.guitarRange(right);
+        if (Math.abs((lowRange.top() + lowRange.bottom()) / 2 - scene.anchors().get(0).y()) > 1e-6
+                || Math.abs((highRange.top() + highRange.bottom()) / 2 - scene.anchors().get(1).y()) > 1e-6
+                || lowRange.right() > highRange.left() - .49
+                || !right.style().italic() || rightRange.bottom() > scene.anchors().get(2).top() - .49
+                || low.style().argb() != 0xffff0000)
+            throw new AssertionError("Native guitar fingering side lanes, center or right-hand typography " + labels);
+        String accidental = source.replace("<pitch>67</pitch><tpc>15</tpc>", "<pitch>68</pitch><tpc>22</tpc><Accidental><subtype>sharp</subtype></Accidental>");
+        var varied = Layout.engrave(TestScores.nativeScore(accidental), 90);
+        var sign = Scene.leaves(varied.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast)
+                .filter(Glyph::noteAccidental).findFirst().orElseThrow();
+        for (var label : Scene.leaves(varied.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(l -> l.mark() == Score.Mark.LEFT_GUITAR_FINGERING).toList()) {
+            if (Fingering.guitarRange(label).right() > sign.x() - .45)
+                throw new AssertionError("Native guitar fingering accidental collision");
+        }
+    }
+
+    private static void nativeHammerCaption() throws Exception {
+        for (boolean tab : new boolean[] {false, true}) {
+            for (int dependent : new int[] {0, 1}) {
+                String type = tab ? "<StaffType group='tablature'><lines>6</lines><showTabFingering>1</showTabFingering></StaffType>"
+                        : "<StaffType group='pitched'/>";
+                String xml = """
+                        <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                        <hammerOnPullOffTappingFontSize>8</hammerOnPullOffTappingFontSize>
+                        <hammerOnPullOffTappingFontSpatiumDependent>%1$d</hammerOnPullOffTappingFontSpatiumDependent>
+                        <hammerOnPullOffTappingColor r="255" g="0" b="0" a="255"/>
+                        </Style><Part><Staff id="1">%2$s</Staff></Part><Staff id="1"><Measure><voice>
+                        <Chord><durationType>half</durationType><Note><pitch>67</pitch><tpc>15</tpc><string>0</string><fret>3</fret>
+                        <Fingering><style>hammer_on_pull_off</style><sizeIsSpatiumDependent>%3$d</sizeIsSpatiumDependent><text>H</text></Fingering></Note></Chord>
+                        <Chord><durationType>half</durationType><Note><pitch>69</pitch><tpc>17</tpc><string>0</string><fret>5</fret>
+                        <Fingering><style>hammer_on_pull_off</style><offset x=".8" y="-1.2"/><text>P</text></Fingering></Note></Chord>
+                        </voice></Measure></Staff></Score></museScore>
+                        """.formatted(dependent, type, 1 - dependent);
+                var score = TestScores.nativeScore(xml);
+                var bar = score.staves().get(0).get(0);
+                for (var d : bar.directions()) {
+                    if (d.mark() != Score.Mark.GUITAR_HAMMER_FINGERING || d.style().argb() != 0xffff0000
+                            || Math.abs(d.style().size() - 1.6) > 1e-9)
+                        throw new AssertionError("Native hammer caption style");
+                    var resolved = NativeTextSizing.atStaff(d, .7, 1.25);
+                    double factor = dependent == 0 ? TextMetrics.nativePhysicalScale(1.25, .7) : 1;
+                    if (Math.abs(resolved.style().size() - 1.6 * factor) > 1e-9)
+                        throw new AssertionError("Native hammer caption physical sizing");
+                }
+                var scene = Layout.engrave(score, 90);
+                var labels = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                        .filter(l -> l.mark() == Score.Mark.GUITAR_HAMMER_FINGERING).toList();
+                if (labels.size() != 2) throw new AssertionError("Native hammer caption count");
+                for (int i = 0; i < labels.size(); i++) {
+                    var label = labels.get(i);
+                    var note = bar.events().get(i);
+                    var anchor = scene.anchors().get(i);
+                    var bounds = Fingering.guitarRange(label);
+                    double noteLeft = tab ? anchor.headX() - new TabNumber(0, 0, note.style().fret().number(), false,
+                            bar.tabStyle(), false, note.headScale()).halfWidth()
+                            : anchor.headX() - note.inkHeadRadius() * note.headScale();
+                    if (Math.abs((bounds.left() + bounds.right()) / 2 - noteLeft - (i == 0 ? 0 : .8)) > 1e-6
+                            || Math.abs(label.y() - anchor.y() + (i == 0 ? 0 : 1.2)) > 1e-6)
+                        throw new AssertionError("Native hammer note-relative placement " + bounds + " " + anchor);
+                }
+            }
+        }
+    }
+
     private static void nativePhysicalSizing() throws Exception {
         for (int dependent : new int[] {0, 1}) {
             String xml = """
@@ -84,7 +176,7 @@ final class FingeringTest {
                     </Style><Staff><Measure><voice><Chord><durationType>whole</durationType><Note><pitch>72</pitch>
                     <Fingering><text>3</text></Fingering>
                     <Fingering><style>string_number</style><text>2</text></Fingering>
-                    <Fingering><style>lh_guitar_fingering</style><text>1</text></Fingering>
+                    <Fingering><style>guitar_fingering_lh</style><text>1</text></Fingering>
                     <Fingering><sizeIsSpatiumDependent>%2$d</sizeIsSpatiumDependent><text>4</text></Fingering>
                     </Note></Chord></voice></Measure></Staff></Score></museScore>
                     """.formatted(dependent, 1-dependent);
@@ -94,7 +186,7 @@ final class FingeringTest {
                 double expected = 1.6 * TextMetrics.nativePhysicalScale(device[1], device[0]);
                 for (int i = 0; i < directions.size(); i++) {
                     var source = directions.get(i);
-                    boolean fixed = i < 2 && dependent == 0 || i == 3 && dependent == 1;
+                    boolean fixed = i < 3 && dependent == 0 || i == 3 && dependent == 1;
                     var resolved = NativeTextSizing.atStaff(source, device[0], device[1]);
                     if (fixed && (resolved.content().runs().size() != 1
                             || Math.abs(resolved.content().runs().get(0).style().size() - expected) > 1e-9

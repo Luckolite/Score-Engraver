@@ -49,14 +49,26 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts, SectionBr
     }
 
     record Appearance(boolean below, Align align, double x, double y, Score.TextStyle font,
-                      boolean points, boolean xmlCoordinates, LabelPlacement.Vertical vertical) {
+                      boolean points, boolean xmlCoordinates, LabelPlacement.Vertical vertical, Enclosure enclosure, boolean alignToBarline) {
         static final Appearance DEFAULT = new Appearance(false, Align.LEFT, 0, -1.6,
-                null, false, false, LabelPlacement.Vertical.BASELINE);
+                null, false, true, LabelPlacement.Vertical.BASELINE, Enclosure.NONE, true);
+        private static final Appearance NATIVE_DEFAULT = new Appearance(false, Align.LEFT, 0, -1.6,
+                null, false, false, LabelPlacement.Vertical.BASELINE, Enclosure.NONE, true);
 
         private double ascent(double size) { return size * (font == null ? 14.0 / 15 : .72); }
 
+        double anchor(double barline, double contentLeft, double contentRight) {
+            if (alignToBarline) return barline;
+            return switch (align) {
+                case LEFT -> contentLeft;
+                case CENTER -> (contentLeft + contentRight) / 2;
+                case RIGHT -> contentRight;
+            };
+        }
+
         Placed place(String label, double left, double top, double height, double factor, Paper paper) {
-            double size = font == null ? 1.5 : font.size() * (points ? 25.4 / 72 / paper.spaceMm() : factor);
+            double size = font == null ? 1.5 : font.size() * (points ? 25.4 / 72 / paper.spaceMm() : xmlCoordinates ? factor : 1);
+            double frameStroke = enclosure.stroke() * (!xmlCoordinates && points ? TextMetrics.NATIVE_REFERENCE_SPACE_MM / paper.spaceMm() : 1);
             var content = font == null ? new StyledText(label)
                     : new StyledText(label, List.of(new StyledText.Run(label, font.withSize(size))));
             double rise = ascent(size), drop = size * .25;
@@ -68,20 +80,30 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts, SectionBr
             };
             double rule = top + (below ? height : 0);
             var caption = new Caption(Credits.Role.MEASURE, content, left + x * (xmlCoordinates ? 1 : factor),
-                    rule + y + inset, size, align);
-            double width = caption.halfWidth() * 2;
-            double start = caption.x() - switch (align) {
-                case LEFT -> 0;
-                case CENTER -> width / 2;
-                case RIGHT -> width;
-            };
-            var bounds = new Expressions.Range(start, start + width,
-                    Math.min(rule, caption.y() - rise), Math.max(rule, caption.y() + drop));
+                    rule + y * (xmlCoordinates ? 1 : factor) + inset, size, align, enclosure, frameStroke);
+            var frame = caption.measureFrame();
+            Expressions.Range bounds;
+            if (frame == null) {
+                double width = caption.halfWidth() * 2;
+                double start = caption.x() - switch (align) {
+                    case LEFT -> 0;
+                    case CENTER -> width / 2;
+                    case RIGHT -> width;
+                };
+                bounds = new Expressions.Range(start, start + width,
+                        Math.min(rule, caption.y() - rise), Math.max(rule, caption.y() + drop));
+            } else {
+                double halfStroke = frameStroke / 2;
+                double frameLeft = caption.measureFrameLeft(frame);
+                bounds = new Expressions.Range(frameLeft - halfStroke, frameLeft + frame.width() + halfStroke,
+                        Math.min(rule, caption.y() - frame.ascent() - halfStroke),
+                        Math.max(rule, caption.y() + frame.height() - frame.ascent() + halfStroke));
+            }
             double systemTop = bounds.top();
             // Ordinary native left-edge numbers may extend slightly into the system gap.
             // Their full outline is retained in the skyline for clearance.
-            if (!xmlCoordinates && !below && font != null && align == Align.LEFT && x == 0 && y == -2
-                    && systemTop >= top - 3.5)
+            if (!xmlCoordinates && alignToBarline && !below && font != null && align == Align.LEFT && x == 0 && y == -2
+                    && frame == null && systemTop >= top - 3.5)
                 systemTop = Math.max(systemTop, top - 3);
             return new Placed(caption, bounds, systemTop);
         }
@@ -100,7 +122,7 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts, SectionBr
             double x = (placement.measureX() == null ? 0 : placement.measureX()) + placement.x();
             double y = (placement.staffY() == null ? -1.6 : placement.staffY()) + placement.y();
             return new Appearance(false, placement.align() == null ? Align.LEFT : placement.align(),
-                    x, y, font, points, true, placement.vertical());
+                    x, y, font, points, true, placement.vertical(), Enclosure.NONE, true);
         }
 
         private static double xmlPointSize(String size) {
@@ -115,37 +137,49 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts, SectionBr
                 default -> TextMetrics.points(size, 8);
             };
         }
-        static Appearance nativeStyle(Element style) {
-            if (style == null) return DEFAULT;
+        static Appearance nativeStyle(Element style, boolean alternate) {
+            if (style == null) return alternate ? new Appearance(false, Align.LEFT, 0, -4,
+                    new Score.TextStyle(true, true, 10), true, false, LabelPlacement.Vertical.BASELINE,
+                    new Enclosure(Enclosure.Shape.RECTANGLE, .2, .1, 0).withNativeGeometry(), true) : NATIVE_DEFAULT;
+            String prefix = alternate ? "measureNumberAlternate" : "measureNumber";
             boolean below = text(style, "measureNumberPlacementMode").equals("below-system");
             Align align = switch (text(style, "measureNumberHPlacement")) {
                 case "center" -> Align.CENTER;
                 case "right" -> Align.RIGHT;
                 default -> Align.LEFT;
             };
-            var positions = children(style, below ? "measureNumberPosBelow" : "measureNumberPosAbove");
+            var positions = children(style, prefix + (below ? "PosBelow" : "PosAbove"));
             Element position = positions.isEmpty() ? null : positions.get(0);
             double x = position == null ? 0 : value(position.getAttribute("x"), 0);
-            double y = position == null ? (below ? 2 : -1.6) : value(position.getAttribute("y"), below ? 2 : -1.6);
-            boolean explicit = has(style, "measureNumberFontSize") || has(style, "measureNumberFontFace")
-                    || has(style, "measureNumberFontStyle");
-            boolean points = number(style, "measureNumberFontSpatiumDependent", 0) == 0;
-            Score.TextStyle font = explicit ? NativeText.font(style, "measureNumberFont",
-                    new Score.TextStyle(false, false, points ? 8 : 1.5), points) : null;
-            var vertical = LabelPlacement.nativeItem(style, text(style, "measureNumberAlign")).vertical();
-            return new Appearance(below, align, x, y, font, points, false, vertical);
+            double fallbackY = alternate ? (below ? 4 : -4) : (below ? 2 : -1.6);
+            boolean explicit = has(style, prefix + "FontSize") || has(style, prefix + "FontFace")
+                    || has(style, prefix + "FontStyle");
+            boolean points = number(style, prefix + "FontSpatiumDependent", 0) == 0;
+            var enclosure = Enclosure.nativeFrame(style, prefix + "Frame", alternate
+                    ? new Enclosure(Enclosure.Shape.RECTANGLE, .2, .1, 0).withNativeGeometry() : Enclosure.NONE);
+            if (!alternate && !below && enclosure.visible()) fallbackY = -2;
+            double y = position == null ? fallbackY : value(position.getAttribute("y"), fallbackY);
+            Score.TextStyle font = explicit || alternate || enclosure.visible() ? NativeText.font(style, prefix + "Font",
+                    new Score.TextStyle(alternate, alternate, points ? (alternate ? 10 : 8) : (alternate ? 2 : 1.5)), points) : null;
+            var vertical = LabelPlacement.nativeItem(style, text(style, prefix + "Align")).vertical();
+            return new Appearance(below, align, x, y, font, points, false, vertical, enclosure, number(style, "measureNumberAlignToBarline", 1) != 0);
         }
 
         Appearance local(Element item) {
             var placement = LabelPlacement.nativeItem(item);
             boolean offset = has(item, "offset");
             boolean alignment = has(item, "align");
-            boolean styled = has(item, "size") || has(item, "fontStyle") || has(item, "family") || has(item, "color");
+            boolean scope = has(item, "sizeIsSpatiumDependent");
+            boolean localPoints = scope ? number(item, "sizeIsSpatiumDependent", 1) == 0 : points;
+            boolean styled = scope || has(item, "size") || has(item, "fontStyle") || has(item, "family") || has(item, "color");
             Score.TextStyle base = font == null ? new Score.TextStyle(false, false, points ? 8 : 1.5) : font;
+            if (localPoints != points) base = base.withSize(base.size() * (localPoints ? 5 : 1.0 / 5));
+            var frame = Enclosure.nativeFrame(item, "frame", enclosure);
+            var local = styled ? NativeText.font(item, "", base, localPoints) : font;
+            if (frame.visible() && local == null) local = base;
             return new Appearance(below, alignment && placement.align() != null ? placement.align() : align,
                     offset ? placement.x() : x, offset ? placement.y() : y,
-                    styled ? NativeText.font(item, "", base, points) : font, points, xmlCoordinates,
-                    alignment ? placement.vertical() : vertical);
+                    local, localPoints, xmlCoordinates, alignment ? placement.vertical() : vertical, frame, alignToBarline);
         }
     }
 
@@ -242,7 +276,10 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts, SectionBr
     }
 
     static MeasureNumbers nativeScore(Element style, List<Element> measures, SectionBreaks sections) {
-        var appearance = Appearance.nativeStyle(style);
+        var ordinary = Appearance.nativeStyle(style, false);
+        var alternate = Appearance.nativeStyle(style, true);
+        var appearance = style != null && text(style, "measureNumberTextStyle").equals("measure_number_alternate")
+                ? alternate : ordinary;
         Mode mode = style != null && number(style, "measureNumberSystem", 1) == 0 ? Mode.INTERVAL : Mode.SYSTEM;
         int interval = style == null ? 5 : Math.max(1, number(style, "measureNumberInterval", 5));
         var rule = new Rule(mode, interval, appearance, appearance.below ? Relation.BOTTOM : Relation.TOP, 1, false, false);
@@ -254,7 +291,11 @@ public record MeasureNumbers(List<Track> tracks, List<PartSpan> parts, SectionBr
             Element item = items.isEmpty() ? null : items.get(0);
             if (item != null && number(item, "visible", 1) == 0) visibility = Visibility.HIDE;
             if (visibility != Visibility.AUTO || item != null)
-                manual.put(i, new Manual(visibility, item == null ? null : appearance.local(item)));
+                manual.put(i, new Manual(visibility, item == null ? null : switch (text(item, "style")) {
+                    case "measure_number_alternate" -> alternate.local(item);
+                    case "measure_number" -> ordinary.local(item);
+                    default -> appearance.local(item);
+                }));
         }
         return new MeasureNumbers(List.of(Track.global(rule, manual)), List.of(), sections);
     }

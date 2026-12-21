@@ -220,6 +220,7 @@ final class Expressions {
             if (part instanceof Scaled nested) scaledRanges(local, nested);
             else if (part instanceof MultiRest rest) multiRestRanges(local, rest);
             else if (part instanceof Slide slide) slideRange(local, slide);
+            else if (part instanceof Label label && Fingering.sideAttached(label.mark())) local.add(Fingering.guitarRange(label));
             else if (part instanceof BendStroke bend) local.add(new Range(bend.left(), bend.right(), bend.top(), bend.bottom()));
             else if (part instanceof TremoloBarStroke graph) local.add(new Range(graph.left(), graph.right(), graph.top(), graph.bottom()));
         }
@@ -323,6 +324,8 @@ final class Expressions {
                 var bounds = new Range(g.x(), g.x() + Math.max(g.clefWidth(), width * g.scale()),
                         g.y() - g.reach(-1), g.y() + g.reach(1));
                 ranges.add(measuredHeader && radius > 0 ? bounds.withPrecisePadding(0) : bounds);
+            } else if (op instanceof Label label && Fingering.sideAttached(label.mark())) {
+                ranges.add(Fingering.guitarRange(label));
             } else if (op instanceof AmbitusMark a) {
                 ranges.add(new Range(a.left(), a.right(), a.top(), a.bottom()));
             } else if (op instanceof BendStroke b) {
@@ -370,9 +373,10 @@ final class Expressions {
                 ranges.add(new Range(stroke.left(), stroke.right(), stroke.top(), stroke.bottom()));
             } else if (mark == BREATH)
                 Breath.from(item.direction).draw(ink, ranges, item.direction, item.x, item.measureStart, top, height);
-            else if (mark == OPEN_STRING || mark == FINGERING || mark == BOW || mark == STRING_TECHNIQUE) {
+            else if (mark == OPEN_STRING || mark == FINGERING || mark == RIGHT_GUITAR_FINGERING || mark == BOW || mark == STRING_TECHNIQUE) {
                 if (techniques == null) techniques = new MarkRows(ranges, top, height, .42);
                 if (mark == FINGERING) Fingering.place(ink, techniques, item.direction, item.x, item.measureStart, right);
+                else if (mark == RIGHT_GUITAR_FINGERING) Fingering.placeRight(ink, techniques, item.direction, item.x, item.measureStart, right);
                 else StringTechnique.draw(ink, techniques, item.direction, item.x, item.measureStart);
             } else if (mark == LEGATO || Fermata.isHold(mark)) hold(ink, ranges, item, top, height);
         }
@@ -440,7 +444,7 @@ final class Expressions {
                     else above = sign;
                 }
                 case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
+                case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(WedgeKey.of(d), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge(),
                             d.placement(), item.measureStart, null, false, 0));
@@ -1038,9 +1042,14 @@ final class Expressions {
 
         double reserve(double x, double end, double pad, boolean below, double ascent, double descent,
                        LabelPlacement position) {
+            return reserve(x, end, pad, below, ascent, descent, position, gap);
+        }
+
+        double reserve(double x, double end, double pad, boolean below, double ascent, double descent,
+                       LabelPlacement position, double clearance) {
             double limit = edge(ranges, x - pad, end + pad, below, top, height, rows);
-            limit = cueEdge(ranges, rows, x - pad, end + pad, below, limit, ascent + descent, gap);
-            double baseline = below ? limit + gap + ascent : limit - gap - descent;
+            limit = cueEdge(ranges, rows, x - pad, end + pad, below, limit, ascent + descent, clearance);
+            double baseline = below ? limit + clearance + ascent : limit - clearance - descent;
             baseline = position.baseline(baseline, top, below, ascent, descent);
             rows.set(ranges.size());
             ranges.add(new Range(x, end, baseline - ascent, baseline + descent));

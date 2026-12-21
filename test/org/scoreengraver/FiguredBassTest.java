@@ -318,6 +318,7 @@ public final class FiguredBassTest {
     private static void authoredAppearance() throws Exception {
         String nativeSource = """
                 <museScore version="4.70"><Score><Style>%s</Style><Staff><Measure><voice>
+                <TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
                 <FiguredBass><ticks>1/4</ticks>%s
                   <FiguredBassItem><digit>6</digit><continuationLine>1</continuationLine></FiguredBassItem>
                   <FiguredBassItem><digit>6</digit></FiguredBassItem>

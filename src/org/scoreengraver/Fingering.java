@@ -1,12 +1,14 @@
 package org.scoreengraver;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Expressions.*;
 import static org.scoreengraver.Scene.*;
 import static org.scoreengraver.Score.*;
+import org.scoreengraver.HorizontalLayout.Column;
 import org.scoreengraver.StyledText.NativeScale.Scope;
 
 /** Keep the fingering as readable text in the scene, then use its measured music signs for print. */
@@ -85,18 +87,22 @@ final class Fingering {
     static void nativeItem(Element item, String raw, Time time, String placement, Element defaults, List<Direction> out) {
         boolean stringNumber = stringStyle(item);
         String kind = Xml.text(item, "style");
-        boolean guitar = kind.equals("lh_guitar_fingering") || kind.equals("rh_guitar_fingering")
-                || kind.equals("LH Guitar Fingering") || kind.equals("RH Guitar Fingering");
-        String prefix = stringNumber ? "stringNumber" : "fingering";
-        // Native guitar-hand fingerings are always staff-relative.
-        Scope scope = guitar ? Scope.STAFF : NativeTextSizing.scope(defaults, prefix, Scope.STAFF);
+        boolean left = kind.equals("guitar_fingering_lh");
+        boolean right = kind.equals("guitar_fingering_rh");
+        boolean hammer = kind.equals("hammer_on_pull_off");
+        boolean guitar = left || right || hammer;
+        Mark mark = left ? Mark.LEFT_GUITAR_FINGERING : right ? Mark.RIGHT_GUITAR_FINGERING
+                : hammer ? Mark.GUITAR_HAMMER_FINGERING : Mark.FINGERING;
+        String prefix = stringNumber ? "stringNumber" : left ? "lhGuitarFingering" : right ? "rhGuitarFingering"
+                : hammer ? "hammerOnPullOffTapping" : "fingering";
+        Scope scope = NativeTextSizing.scope(defaults, prefix, Scope.STAFF);
         if (!stringNumber && !guitar) scope = NativeTextSizing.localScope(item, scope, Scope.STAFF);
-        var base = stringNumber ? STRING : TextStyle.standard(Mark.FINGERING);
+        var base = stringNumber ? STRING : guitar ? new TextStyle(false, right, 1.6) : TextStyle.standard(Mark.FINGERING);
         if (stringNumber && !item.getOwnerDocument().getDocumentElement().getAttribute("version").isBlank())
             base = base.withEnclosure(base.enclosure().withPadding(.2).withNativeGeometry());
         var inherited = base;
-        boolean authored = scope != Scope.STAFF;
-        if (defaults != null && !guitar) {
+        boolean authored = guitar || scope != Scope.STAFF;
+        if (defaults != null) {
             String font = prefix + "Font";
             String face = Xml.text(defaults, font + "Face");
             double size = Xml.decimal(defaults, font + "Size", 8);
@@ -104,7 +110,7 @@ final class Fingering {
             authored |= !face.isBlank() && !face.equals("Edwin") || size != 8 || flags != 0
                     || NoteColors.nativeColor(defaults, prefix + "Color", NoteColors.BLACK) != NoteColors.BLACK;
             if (authored) inherited = NativeText.font(defaults, font, base.withSize(1.6), false);
-            if (stringNumber)
+            if (stringNumber || guitar)
                 inherited = inherited.withEnclosure(Enclosure.nativeFrame(defaults, prefix + "Frame", inherited.enclosure()));
         }
         if (authored && defaults == null) inherited = base.withSize(1.6);
@@ -112,8 +118,9 @@ final class Fingering {
         var content = stringNumber ? new StyledText(stringValue(raw)) : NativeText.read(item, "text", style, inherited);
         if (content.value().isBlank()) return;
         boolean lower = placement.equals("below") || placement.equals("down");
-        var position = LabelPlacement.nativeItem(item);
-        if (stringNumber) {
+        var position = hammer ? LabelPlacement.nativeHammerFinger(item, defaults, prefix)
+                : guitar ? LabelPlacement.nativeGuitarFinger(item, defaults, prefix, left) : LabelPlacement.nativeItem(item);
+        if (stringNumber || guitar) {
             style = style.withEnclosure(Enclosure.nativeFrame(item, "frame", style.enclosure()));
             authored |= !style.equals(base);
         }
@@ -122,7 +129,7 @@ final class Fingering {
         content = content.nativeScope(scope);
         if (content.runs().isEmpty() && !stringNumber)
             out.add(positioned(new Direction(time, Mark.FINGERING, content.value(), lower), position));
-        else out.add(positioned(new Direction(time, Mark.FINGERING, content, lower, style, -1, null), position));
+        else out.add(positioned(new Direction(time, mark, content, lower, style, -1, null), position));
     }
 
     private static Direction positioned(Direction d, LabelPlacement position) {
@@ -257,6 +264,120 @@ final class Fingering {
             if (run != null) return run;
         }
         return null;
+    }
+
+    /** Optical text geometry shared by side placement, spacing and collision ranges. */
+    private record TextGeometry(double width, double rise, double drop, double inset, double margin) {}
+
+    private static TextGeometry guitarGeometry(StyledText text, TextStyle style) {
+        if (style.enclosure().visible()) {
+            var frame = TextFrame.measure(text, style);
+            double margin = style.enclosure().stroke() / 2;
+            return new TextGeometry(frame.width(), frame.ascent() + margin, frame.height() - frame.ascent() + margin,
+                    0, margin);
+        }
+        if (NativeFrameMetrics.supports(text, style)) {
+            var metrics = NativeFrameMetrics.measure(text, style.size());
+            double advance = text.width(style.size(), TextMetrics::lyricEms);
+            return new TextGeometry(metrics.width(), metrics.rise(), metrics.drop(), (advance - metrics.width()) / 2, 0);
+        }
+        var bounds = TextMetrics.inkBounds(text, style.size());
+        return new TextGeometry(text.width(style.size(), TextMetrics::instrumentEms), bounds.rise(), bounds.drop(), 0, 0);
+    }
+
+    static Range guitarRange(Label label) {
+        var geometry = guitarGeometry(label.content(), label.style());
+        double x = label.x() + geometry.inset();
+        return new Range(x - geometry.margin(), x + geometry.width() + geometry.margin(),
+                label.y() - geometry.rise(), label.y() + geometry.drop());
+    }
+
+    record Side(Direction direction, double x, double baseline, double left) {
+        Label label(double column, double top) {
+            return new Label(direction.mark(), direction.content(), column + x, top + baseline, direction.style());
+        }
+    }
+
+    private record SideTarget(Direction direction, TextGeometry geometry, double noteLeft, double baseline) {}
+
+    static boolean sideAttached(Mark mark) { return mark == Mark.LEFT_GUITAR_FINGERING || mark == Mark.GUITAR_HAMMER_FINGERING; }
+
+    static boolean hasSide(Bar bar) {
+        return bar.directions().stream().anyMatch(direction -> sideAttached(direction.mark()));
+    }
+
+    static List<Side> sidePlan(Bar bar, List<Chord> chords, Column column, double staffScale, double spaceMm) {
+        var obstacles = new ArrayList<Range>();
+        var targets = new ArrayList<SideTarget>();
+        for (Chord chord : chords) {
+            if (!new Column(chord.event()).equals(column)) continue;
+            for (Chord.Head head : chord.heads()) {
+                Event note = bar.events().get(head.index());
+                if (!note.visible() || note.step() == null) continue;
+                var placement = note.style().placement();
+                double headScale = note.headScale();
+                double origin = chord.origin(0) + placement.headX();
+                double x = origin + head.offset();
+                double y = head.y() + chord.event().style().placement().chord().y() + placement.headY();
+                double radius = bar.tab() ? new TabNumber(0, 0, note.style().fret() == null ? 0 : note.style().fret().number(),
+                        note.style().parentheses().present(), bar.tabStyle(), note.style().head() == Notehead.CROSS, headScale).halfWidth()
+                        : note.inkHeadRadius() * headScale;
+                double noteLeft = x - radius;
+                obstacles.add(new Range(noteLeft, x + radius, y - .55 * headScale, y + .55 * headScale));
+                if (head.accidental() != 0) {
+                    var sign = note.sign();
+                    double signX = origin + chord.left() + head.accidental() + sign.offset().x();
+                    double signY = y + sign.offset().y();
+                    obstacles.add(new Range(signX, signX + sign.width(AccidentalSpacing.of(note)) * headScale,
+                            signY - sign.inkReach(-1) * headScale, signY + sign.inkReach(1) * headScale));
+                }
+                for (Direction source : bar.directions()) {
+                    if (!sideAttached(source.mark()) || source.eventIndex() != head.index()) continue;
+                    var direction = NativeTextSizing.atStaff(source, staffScale, spaceMm);
+                    var geometry = guitarGeometry(direction.content(), direction.style());
+                    boolean hammer = source.mark() == Mark.GUITAR_HAMMER_FINGERING;
+                    double baseline = y + direction.placement().y() + (hammer ? 0 : (geometry.rise() - geometry.drop()) / 2);
+                    targets.add(new SideTarget(direction, geometry, noteLeft, baseline));
+                }
+            }
+        }
+        // Upper fingers take the nearest lane. Subsequent fingers whose optical
+        // extents overlap move left without disturbing unaffected noteheads.
+        targets.sort(Comparator.comparingDouble(SideTarget::baseline));
+        var placed = new ArrayList<Side>();
+        for (SideTarget target : targets) {
+            var g = target.geometry();
+            double top = target.baseline() - g.rise(), bottom = target.baseline() + g.drop();
+            double edge = target.noteLeft();
+            if (target.direction().mark() == Mark.GUITAR_HAMMER_FINGERING) {
+                // Native hammer/pull-off/tap labels have a note-relative baseline
+                // and center on the left edge of the written head or fret.
+                double x = edge + target.direction().placement().x() - g.width() / 2 - g.inset();
+                double left = x + g.inset() - g.margin();
+                placed.add(new Side(target.direction(), x, target.baseline(), left));
+                obstacles.add(new Range(left, left + g.width() + 2 * g.margin(), top, bottom));
+                continue;
+            }
+            if (target.direction().placement().automatic())
+                for (Range obstacle : obstacles)
+                    if (obstacle.top() < bottom && obstacle.bottom() > top) edge = Math.min(edge, obstacle.left());
+            double right = edge + target.direction().placement().x() - g.margin();
+            double x = right - g.width() - g.inset();
+            double left = x + g.inset() - g.margin();
+            placed.add(new Side(target.direction(), x, target.baseline(), left));
+            obstacles.add(new Range(left, right + g.margin(), top, bottom));
+        }
+        return placed;
+    }
+
+    static void placeRight(List<Ink> ink, MarkRows rows, Direction d, double center, double measureStart, double right) {
+        var g = guitarGeometry(d.content(), d.style());
+        var position = d.placement();
+        double x = position.left(center - g.width() / 2, center, measureStart, g.width(), Align.CENTER);
+        x = Math.max(1, Math.min(x, right - g.width()));
+        double y = rows.reserve(x - g.margin(), x + g.width() + g.margin(), 0, d.below(), g.rise(), g.drop(),
+                position, position.minimumDistance(.5));
+        ink.add(new Label(d.mark(), d.content(), x - g.inset(), y, d.style()));
     }
 
     static void place(List<Ink> ink, MarkRows rows, Direction d, double center, double measureStart, double right) {

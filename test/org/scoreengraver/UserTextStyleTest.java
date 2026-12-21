@@ -11,6 +11,101 @@ final class UserTextStyleTest {
         check(1, "SystemText", Mark.SYSTEM_TEXT, Scope.SCORE);
         check(1, "Expression", Mark.EXPRESSION, Scope.STAFF);
         check(1, "PlayTechAnnotation", Mark.PLAY_TECHNIQUE, Scope.STAFF);
+        namedAliases();
+    }
+
+    private static void namedAliases() throws Exception {
+        String[][] aliases = {
+            {"staff", "staffText"},
+            {"system", "systemText"},
+            {"default", "default"},
+            {"title", "title"},
+            {"subtitle", "subTitle"},
+            {"composer", "composer"},
+            {"poet", "lyricist"},
+            {"translator", "translator"},
+            {"copyright", "copyright"},
+            {"header", "header"},
+            {"footer", "footer"},
+            {"page_number", "pageNumber"},
+            {"instrument_long", "longInstrument"},
+            {"instrument_short", "shortInstrument"},
+            {"instrument_excerpt", "partInstrument"},
+            {"lyrics_odd", "lyricsOdd"},
+            {"lyrics_even", "lyricsEven"},
+            {"fingering", "fingering"},
+            {"guitar_fingering_lh", "lhGuitarFingering"},
+            {"guitar_fingering_rh", "rhGuitarFingering"},
+            {"hammer_on_pull_off", "hammerOnPullOffTapping"},
+            {"string_number", "stringNumber"},
+            {"harp_pedal_text_diagram", "harpPedalTextDiagram"},
+            {"harp_pedal_diagram", "harpPedalDiagram"},
+            {"expression", "expression"},
+            {"tempo", "tempo"},
+            {"metronome", "metronome"},
+            {"measure_number", "measureNumber"},
+            {"measure_number_alternate", "measureNumberAlternate"},
+            {"mmrest_range", "mmRestRange"},
+            {"rehearsal_mark", "rehearsalMark"},
+            {"instrument_change", "instrumentChange"},
+            {"repeat_left", "repeatLeft"},
+            {"repeat_right", "repeatRight"},
+            {"repeat_play_count", "repeatPlayCount"},
+            {"textline", "textLine"},
+            {"system_textline", "systemTextLine"},
+            {"noteline", "noteLine"},
+            {"hairpin", "hairpin"},
+            {"ottava", "ottava"},
+            {"pedal", "pedal"},
+            {"volta", "volta"},
+            {"let_ring", "letRing"},
+            {"palm_mute", "palmMute"},
+            {"whammy_bar", "whammyBar"},
+            {"glissando", "glissando"},
+            {"bend", "bend"},
+            {"sticking", "sticking"},
+            {"frame", "frame"},
+            {"tuplet", "tuplet"},
+            {"articulation", "articulation"},
+            {"dynamics", "expression"},
+            {"tab_fret_number", "tabFretNumber"},
+            {"string_tunings", "staffText"}
+        };
+        for (int dependent : new int[] {0, 1}) {
+            for (var alias : aliases) {
+                String prefix = alias[1];
+                var score = TestScores.nativeScore("""
+                        <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                        <%1$sFontSize>16</%1$sFontSize><%1$sFontStyle>1</%1$sFontStyle>
+                        <%1$sColor r="255" g="0" b="0" a="255"/>
+                        <%1$sFontSpatiumDependent>%2$d</%1$sFontSpatiumDependent>
+                        <%1$sFrameType>1</%1$sFrameType><%1$sFramePadding>0.4</%1$sFramePadding>
+                        </Style><Staff><Measure><voice>
+                        <StaffText><style>%3$s</style><text>X</text></StaffText>
+                        <Chord><durationType>whole</durationType><Note><pitch>72</pitch></Note></Chord>
+                        </voice></Measure></Staff></Score></museScore>
+                        """.formatted(prefix, dependent, alias[0]));
+                var direction = score.staves().get(0).get(0).directions().get(0);
+                var expected = dependent == 0 && !alias[0].equals("default") ? Scope.PHYSICAL : Scope.STAFF;
+                if (direction.mark() != Mark.WORDS || !direction.style().bold()
+                        || direction.style().argb() != 0xffff0000 || Math.abs(direction.style().size() - 3.2) > 1e-9
+                        || direction.content().nativeScale().scope() != expected
+                        || direction.style().enclosure().shape() != Enclosure.Shape.RECTANGLE)
+                    throw new AssertionError("Native explicit annotation style " + alias[0] + ": " + direction);
+            }
+        }
+        var source = TestScores.nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Staff><Measure><voice>
+                <StaffText><style>title</style><text>X</text></StaffText>
+                <StaffText><style>unrecognized_custom_style</style><text>X</text></StaffText>
+                <StaffText><style>string_number</style><text>3</text></StaffText>
+                <Chord><durationType>whole</durationType><Note><pitch>72</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """).staves().get(0).get(0).directions();
+        if (Math.abs(source.get(0).style().size() - 4.4) > 1e-9 || source.get(0).content().nativeScale().scope() != Scope.PHYSICAL
+                || source.get(1).style().size() != 2 || source.get(1).content().nativeScale().scope() != Scope.STAFF
+                || source.get(2).style().enclosure().shape() != Enclosure.Shape.CIRCLE)
+            throw new AssertionError("Native default explicit annotation style");
     }
 
     private static void check(int id, String tag, Mark mark, Scope dependent) throws Exception {

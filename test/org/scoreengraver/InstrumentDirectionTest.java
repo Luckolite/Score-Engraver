@@ -16,6 +16,46 @@ final class InstrumentDirectionTest {
         }).toList();
     }
 
+    private static void nativeMusicalSize() throws Exception {
+        String[][] controls = {
+                {"StaffText", "staffText", "", "10"}, {"SystemText", "systemText", "", "10"},
+                {"Expression", "expression", "", "10"}, {"StaffText", "user1", "<style>user_1</style>", "10"},
+                {"Tempo", "tempo", "<tempo>1.66667</tempo>", "20"},
+                {"RehearsalMark", "rehearsalMark", "", "10"},
+                {"InstrumentChange", "instrumentChange", "", "10"},
+                {"PlayTechAnnotation", "staffText", "", "0"}
+        };
+        for (var control : controls) for (int size : new int[] {5, 10, 20}) {
+            String tag = control[0], prefix = control[1], extra = control[2];
+            int nominal = Integer.parseInt(control[3]);
+            boolean tempo = tag.equals("Tempo");
+            var score = TestScores.nativeScore("""
+                    <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                    <%1$sFontSize>16</%1$sFontSize><%1$sFontSpatiumDependent>0</%1$sFontSpatiumDependent>
+                    <%1$sMusicalSymbolSize>%2$d</%1$sMusicalSymbolSize>
+                    </Style><Staff><Measure><voice>
+                    <%3$s>%4$s<musicalSymbolSize>33</musicalSymbolSize><text><sym>%5$s</sym></text></%3$s>
+                    <Chord><durationType>whole</durationType><Note><pitch>72</pitch></Note></Chord>
+                    </voice></Measure></Staff></Score></museScore>
+                    """.formatted(prefix, size, tag, extra, tempo ? "metNoteQuarterUp" : "accidentalFlat"));
+            var direction = score.staves().get(0).get(0).directions().get(0);
+            var content = direction.content();
+            double expected = nominal == 0 ? 1 : (double) size / nominal;
+            if (!content.hasNativeMusic() || Math.abs(content.musicScale() - expected) > 1e-9
+                    || Math.abs(direction.style().size() - 3.2) > 1e-9)
+                throw new AssertionError("Native authored music-only size " + tag);
+            var rendered = NativeTextSizing.atStaff(direction, .7, 1.25);
+            double factor = TextMetrics.nativePhysicalScale(1.25, .7);
+            if (Math.abs(rendered.content().musicScale() - expected * factor) > 1e-9
+                    || Math.abs(rendered.style().size() - 3.2 * factor) > 1e-9)
+                throw new AssertionError("Native music glyph scope " + tag);
+            var scene = Layout.engrave(score, 85);
+            if (Scene.leaves(scene.ink()).noneMatch(ink -> ink instanceof SymbolMark symbol
+                    && symbol.glyph().code() == 0xe260 || ink instanceof Label label && label.content().hasNativeMusic()))
+                throw new AssertionError("Native music symbol lost in layout " + tag);
+        }
+    }
+
     private static void nativeTextGlyphs() throws Exception {
         var score = TestScores.nativeScore("""
                 <museScore version="4.70"><programVersion>4.7.0</programVersion><Score>
@@ -320,6 +360,7 @@ final class InstrumentDirectionTest {
 
     static void run() throws Exception {
         nativeTextGlyphs();
+        nativeMusicalSize();
         nativeMixedTextGlyphs();
         nativeTextSpecialtyGlyphs();
         nativeTextPhysicalGlyphs();

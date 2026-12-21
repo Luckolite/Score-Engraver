@@ -28,7 +28,15 @@ final class SignatureTrack {
     }
 
     private final TreeMap<Time, Change> pending = new TreeMap<>();
-    private Signature current = new Signature(Clef.of("G", 2, 0), 0, new Meter(4, 4));
+    private Signature current;
+
+    SignatureTrack() { this(true); }
+
+    SignatureTrack(boolean implicitMeterVisible) {
+        Meter meter = implicitMeterVisible ? new Meter(4, 4)
+                : new Meter(4, 4, MeterSymbol.NUMERIC, List.of(), List.of(), MeterSeparator.NONE, null, true, null);
+        current = new Signature(Clef.of("G", 2, 0), 0, meter);
+    }
 
     TabStyle tabStyle = TabStyle.STANDARD;
     double pitchedSpacing = 1;

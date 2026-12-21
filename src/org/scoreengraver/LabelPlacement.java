@@ -124,6 +124,23 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         return new LabelPlacement(null, y, x, 0, null, Vertical.BASELINE, below, automatic, minimum);
     }
 
+    static LabelPlacement nativeHammerFinger(Element item, Element style, String prefix) {
+        var position = nativeGuitarFinger(item, style, prefix, false);
+        return new LabelPlacement(null, null, position.x(), position.y(), Scene.Align.CENTER,
+                Vertical.BASELINE, false, false, null);
+    }
+
+    static LabelPlacement nativeGuitarFinger(Element item, Element style, String prefix, boolean left) {
+        Element offset = children(item, "offset").stream().findFirst().orElse(null);
+        if (offset == null && style != null)
+            offset = children(style, prefix + "Offset").stream().findFirst().orElse(null);
+        double x = offset == null ? left ? -.5 : 0 : coordinate(offset, "x");
+        double y = offset == null ? 0 : coordinate(offset, "y");
+        return new LabelPlacement(null, null, x, y, left ? Scene.Align.RIGHT : Scene.Align.CENTER,
+                left ? Vertical.MIDDLE : Vertical.BASELINE, false, number(item, "autoplace", 1) != 0,
+                left ? null : .5);
+    }
+
     static LabelPlacement nativeSticking(Element item, Element style, boolean below) {
         var p = nativeText(item, style, "sticking", below);
         boolean positioned = has(item, "offset") || style != null && has(style, below ? "stickingPosBelow" : "stickingPosAbove");
