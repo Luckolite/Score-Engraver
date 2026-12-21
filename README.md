@@ -8,6 +8,7 @@
 <p align="center">
   <a href="#install--use">Quick start</a> ·
   <a href="docs/gallery/README.md">Score gallery</a> ·
+  <a href="docs/README.md">Guide</a> ·
   <a href="#integration-and-score-model">Java API</a> ·
   <a href="docs/architecture.md#android-rendering">Android</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
@@ -40,7 +41,8 @@ java -cp build org.scoreengraver.Main examples/phrases.musicxml Bravura.otf buil
 java -cp build org.scoreengraver.Main examples/phrases.musicxml Bravura.otf build/score.pdf
 ```
 
-Open `build/score.svg` in your browser or `build/score.pdf` in a PDF reader.
+Open `build/score.svg` in a browser or `build/score.pdf` in a PDF reader.
+The SVG command should report **8 measures and 64 anchors**.
 
 Try [a transposing clarinet](examples/clarinet.musicxml), [a guitar bend](examples/bends.mscx)
 or your own trusted score.
@@ -76,16 +78,15 @@ java -cp build org.scoreengraver.Main examples/phrases.musicxml Bravura.otf buil
 | Continuous (default) | Writes a single SVG with all systems. |
 | `--pages` | Writes `page-1.svg`, `page-2.svg` and so on, preserving explicit page breaks. |
 
-The page planner uses US Letter defaults for missing paper dimensions. Use a fresh output prefix for each edition. Keep the font license and copyright notice with distributed copies.
+Use a fresh prefix for each export. The renderer leaves earlier pages on disk if the next edition is shorter.
 
-[API and output details](docs/README.md#java-api) · [Build and test instructions](docs/README.md#run-locally)
+[Output formats](docs/README.md#output-formats) · [Build and test instructions](docs/verification.md)
 
 </details>
 
 ## Integration and score model
 
-Building a score reader? Each event has an anchor that connects a staff, measure and event index
-to a position on the page. Use it to place a cursor or highlight a note. Anchors follow written
+Each anchor connects a staff, measure and event index to a position on the page. Use it to place a cursor or highlight a note. Anchors follow written
 order, so your player decides when to revisit a repeat.
 
 ```java
@@ -99,14 +100,16 @@ var first = scene.anchors().get(0);
 System.out.printf("First note at (%.2f, %.2f) staff spaces%n", first.headX(), first.y());
 ```
 
-Try the snippet in `jshell --class-path build` after compiling above.
+After compiling, start `jshell --class-path build` from the repository root and paste the snippet.
+If your Java installation omits JShell, use the [standalone Java example](docs/README.md#java-api).
 See the [Java guide](docs/README.md#java-api) for paged output and [Score Reader](https://github.com/Luckolite/Score-Reader) for a related project.
 
-The optional [Android renderer](docs/architecture.md#android-rendering) uses the same layout and drawing code for native Canvas and vector PDF output. Its Android 8 (API 26) and Android 15 (API 35) smoke suites match all 66 bundled example scenes and generated MSCZ/MXL fixtures with the JDK.
+The [Android renderer](docs/architecture.md#android-rendering) shares the same layout and drawing code.
+Use it to draw a scene on a Canvas or export a vector PDF on API 26 and later.
 
 ## What it supports
 
-Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see examples and layout options.
+Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section below or browse the [notation reference](docs/notation.md).
 
 <details>
 <summary>Piano, violin &amp; ensembles</summary>
@@ -170,7 +173,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see 
 | Format | What you can do |
 | --- | --- |
 | **Continuous SVG** | View a whole score in a browser or a scrolling reader. |
-| **[Paged SVG](#optional-paged-svg-preview)** | Print individual pages using the paper size and margins from the score. |
+| **[Paged SVG](docs/README.md#output-formats)** | Print individual pages using the paper size and margins from the score. |
 | **[Vector PDF](docs/README.md#vector-pdf)** | Print outlined notation and search or copy titles, lyrics, chord names and directions. |
 | **Java scene** | Draw vector primitives and match each event to its staff, measure and position. |
 
@@ -178,7 +181,10 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see 
 
 ## Benchmarks
 
-A local replay checked **184 scores** and **160,365 event anchors**. All 4,393 written system breaks were preserved.
+A local replay checked **160,365 event anchors** across **184 scores**. Against MuseScore SVGs,
+**182** scores matched the total counts of checked symbols and **174** matched page by page.
+
+All 4,393 written system breaks were preserved.
 At default settings, all 497 written page turns were preserved and additional turns were inserted in 18 scores to respect readable spacing. [Staff fitting](docs/README.md#staff-height) is available for compact editions.
 
 <details>
@@ -193,22 +199,22 @@ At default settings, all 497 written page turns were preserved and additional tu
 | Written turns with [empty staves hidden](docs/README.md#empty-staves) | 151/168 scores matched | All 497 turns preserved, with 24 additional turns across 17 scores using `--staves=fit` |
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
 | Slur geometry | 4,308/4,308 passed | Outline shape, arch height and clearance from noteheads, stems and beams |
-| MuseScore slur shape | 3,931 paired curves | Mean absolute arch-height error 0.091 staff spaces across comparable curves on 696 pages. 120 curves in each output are unpaired |
+| MuseScore slur shape | 3,946 paired curves | Mean absolute arch-height error 0.091 staff spaces across comparable curves on 699 pages. 120 curves in each output are unpaired |
 | Tie geometry | 4,739/4,739 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
-| MuseScore tie shape | 4,305 paired curves | Mean absolute arch-height error 0.045 staff spaces across comparable curves on 696 pages. 33 curves in each output are unpaired |
-| Polyphonic clearance | 660 generated scores and 184 library scores | Zero actionable collisions in the measured note, rest, stem and beam geometry, including mixed subdivisions, cross-staff beams and independent grace notes |
+| MuseScore tie shape | 4,319 paired curves | Mean absolute arch-height error 0.045 staff spaces across comparable curves on 699 pages. 31 curves in each output are unpaired |
+| Polyphonic clearance | 940 generated scores and 184 library scores | No detected collisions in the measured outlines. The [audit](docs/verification.md#generated-scores) reports shared stems separately |
 | Curve-to-curve clearance | 9,047 original and 9,063 reflow curves | Zero detected outline intersections |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 736 pages |
-| Android renderer | 68/68 fixtures matched | 66 examples plus MSCZ and MXL archives; identical desktop scenes, native Canvas and PDF checks across 71 pages and 1,080 anchors on Android API 26 and 35 |
+| Android renderer | 68/68 fixtures matched | 66 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 71 pages and 1,080 anchors on Android API 26 and 35 |
 | MuseScore across the library | 182/184 files matched | Total counts of checked symbols across 748 reference pages |
 | MuseScore accidentals | 184/184 scores matched | Note accidental counts across the library, excluding key signatures |
-| MuseScore page layout | 173/184 files matched | Page count and checked symbol counts on every page |
+| MuseScore page layout | 174/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 140,716/140,716 matched | Counts by staff row, height and size class in 164 comparable files |
 | MuseScore horizontal placement | 0.2268% mean absolute difference, 0.1379% median | Measured as a fraction of staff width across 140,716 matched heads |
-| MuseScore staff placement | 0.456 staff spaces mean absolute difference, 0.148 median | 7,091 staff rows across 163 aligned scores, including the revised ensemble editions |
+| MuseScore staff placement | 0.367 staff spaces mean absolute difference, 0.092 median | 7,199 staff rows across 164 aligned scores |
 | MuseScore note order | 180/180 comparable files matched | 144,376 noteheads across line and page breaks. Four files were untraced |
 
 Two scores differ in overall symbol counts. MuseScore's MusicXML import
@@ -217,23 +223,12 @@ In the other, two notes in a chord specify the same fermata. MuseScore
 exports two identical paths at the same position. Score Engraver draws
 one sign. The comparison counts both reference paths.
 
-All 164 files with comparable staff rows matched every notehead by row,
-written height and size class. Page alignment and row counts matched in 163
-files. Reading ledger lines in the reference SVG also resolves ambiguous
-head positions between neighboring staves. Written system and page
-boundaries remain intact across the library.
-Eight comparison files have additional reference systems. Score Engraver retains
-the authored systems and all 3,305 measured event-anchor gaps are at least
-2.2 staff spaces.
+The [geometry check](docs/verification.md#staff-and-notehead-geometry) aligned 164 scores.
+It excluded two tablature files and 18 scores with different staff row counts.
+A separate sequence check followed notes across system and page breaks in 180 scores.
+Matching counts and written heights can still hide differences in spacing, rhythm and appearance.
 
-The row comparison excludes two tablature files and 18 files with different
-staff row counts. A separate [sequence check](docs/README.md#verification)
-matched all 180 traceable files across line and page breaks.
-
-[Comparison method and limits](docs/README.md#verification)
-
-These checks use private scores. They do not establish visual parity with MuseScore.
-[Run the checks on your own scores](docs/README.md#verification)
+These results use a private collection. [Run the same checks on your own scores](docs/verification.md).
 
 </details>
 

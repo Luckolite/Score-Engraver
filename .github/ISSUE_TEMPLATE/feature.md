@@ -7,7 +7,7 @@ about: Describe a musical passage or an application use case
 
 **What should the output look like?**
 
-A few original notes, a short code example or a link to an existing fixture can help explain the idea.
+Share a few original notes, a short API example or a link to a bundled score. Omit private scores, personal paths and font files.
 
 **What happens today?**
 

@@ -2,7 +2,7 @@
 
 [Score Engraver](../../README.md) / Gallery
 
-Select a score to open its MusicXML. Each example is short enough to edit by hand.
+Select a preview to open its MusicXML. Each example is short enough to edit by hand.
 [Render your own variation](#render-an-example) with the same font and layout.
 
 [Violin](#violin) · [Piano](#piano) · [Voice](#voice) · [Drums](#drums) · [Harmony](#harmony) · [Tempo](#tempo)
@@ -51,6 +51,15 @@ chord symbols. Compare the superscript extensions with the bass notes after the 
 [Flute example](../../examples/swing.musicxml) shows a swing indication and changes of pulse.
 The small notes above the staff are part of the tempo instructions.
 
+## More scores to try
+
+| Score | What to look for |
+| --- | --- |
+| [Native guitar tab](../../examples/tab-rhythm.mscx) | Duration symbols above the strings in a MuseScore file |
+| [Pitch names](../../examples/named-heads.musicxml) | Letter names printed inside noteheads |
+| [Pedal study](../../examples/pedal-study.musicxml) | Changes, releases and interruptions along a pedal line |
+| [Page frames](../../examples/frame-pages.mscx) | Titles and text frames in a paged export |
+
 ## Render an example
 
 After the [quick start](../../README.md#install--use), run this from the repository root.
@@ -59,7 +68,7 @@ After the [quick start](../../README.md#install--use), run this from the reposit
 java -cp build org.scoreengraver.Main examples/cross-staff.musicxml Bravura.otf build/piano.svg
 ```
 
-The full scores here show continuous SVG output with [Bravura](https://github.com/steinbergmedia/bravura), rendered in Chrome at 912 CSS pixels wide and double pixel density. The main README uses double-resolution PNGs of the [Nocturne cover](masthead.svg) and three monochrome excerpts so browsers can display them without restyling individual SVG elements.
+The six previews above show continuous SVG output with [Bravura](https://github.com/steinbergmedia/bravura), rendered in Chrome at 912 CSS pixels wide and double pixel density. The main README uses double-resolution PNGs of the [Nocturne cover](masthead.svg) and three monochrome excerpts so browsers can display them without restyling individual SVG elements.
 Open the generated SVG to zoom in on the notation.
 
 [Browse all example scores](../../examples) · [Read the engraving guide](../README.md)

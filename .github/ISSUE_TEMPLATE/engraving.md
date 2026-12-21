@@ -3,11 +3,13 @@ name: Engraving problem
 about: Show a misplaced, missing or unexpected mark
 ---
 
-**Where in the score?**
+**Version and location**
 
-Part, measure, beat and voice if relevant.
+Commit or version, part, measure, beat and voice if relevant.
 
 **Expected and actual notation**
+
+Describe the difference. A cropped image of the affected marks helps.
 
 **Smallest example**
 
@@ -15,4 +17,4 @@ Paste a short original XML excerpt or link to a bundled example. Please omit pri
 
 **How to reproduce**
 
-Input format, Java version, font, command options and SVG or PDF output. Remove personal paths.
+Include the command or a short API call, input format, font and output format. For SVG, specify continuous or paged mode and the viewer. Include the JDK version or Android API level. Remove personal paths.
