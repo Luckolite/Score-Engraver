@@ -17,6 +17,7 @@ final class StaffLayoutTest {
         individualRules();
         staffSpacing();
         slopedSkylineContours();
+        dynamicSkylineContours();
         staffGroups();
         partNameGeometry();
         partNameDisplays();
@@ -305,6 +306,23 @@ final class StaffLayoutTest {
         above.include(new Expressions.Range(20, 40, -5, -.5, -.2));
         check(above.upper(20, 21) > -1.5 && above.upper(39, 40) < -4.5,
                 "sloped beam preserves the local upper clearance");
+    }
+
+    private static void dynamicSkylineContours() {
+        var glyph = DynamicGlyph.MF;
+        var style = TextStyle.standard(Mark.DYNAMIC).withMusicFont("Leland");
+        var bands = glyph.bands(20, 6, style);
+        check(bands.get(2).bottom() < bands.get(1).bottom(), "curved dynamic edge has lower ink reach");
+        var precise = new Skyline(100, 0, 4, .055, true);
+        var bounds = new Expressions.Range(19.75, 20 + glyph.width(style) + .25, 6 - glyph.ascent, 6 + glyph.descent);
+        precise.include(bounds.withPreciseParts(bands.stream().map(b ->
+                new Expressions.Range(b.left(), b.right(), b.top(), b.bottom()).withPrecisePadding(0))
+                .collect(JavaCompat.immutableList())));
+        var broad = new Skyline(100, 0, 4);
+        broad.include(bounds);
+        double right = bands.get(2).right();
+        check(precise.lower(right + .15, right + .2) < broad.lower(right + .15, right + .2),
+                "measured skyline leaves room at curved glyph edge");
     }
 
     private static void staffSpacing() throws Exception {

@@ -861,7 +861,8 @@ and `Svg.render(scene, font)`.
   turns unless a frame requests a page turn. Independent title, interlude
   and closing pages preserve their order and participate in page numbering.
   Closing frames without a page turn stay with the last system. Stacked frames keep
-  their order. Frame margins use millimetres and gaps use staff spaces.
+  their order. Frame margins use millimetres and ordinary frame gaps use staff spaces.
+  Modern native title text keeps physical offsets, independent alignment, fixed or staff-dependent font sizes, and its nominal page frame height when music staff size changes.
   Native horizontal frames interrupt the staff without adding a measure. Their fixed widths and
   gaps participate in system breaking, optional headers restart the clef and key, and
   text or images occupy the frame. Zero and negative widths retain authored overlays.
@@ -929,7 +930,7 @@ and `Svg.render(scene, font)`.
   pages in either format, unbraced staves without a written distance share
   spare height with the system gaps. A piano brace keeps its preferred
   distance even when the soloist above it gains more room. Ink clearance
-  can widen a pair beyond its preferred gap. Native `distOffset` shifts the
+  can widen a pair beyond its preferred gap. Grouped ensemble spread distributes weighted shares across ordinary, bracketed and braced staves, respecting visible staff rows, authored turns and the source page fill limit. Native `distOffset` shifts the
   default gap above a staff. The largest `vspacerDown` or `vspacerUp` within a
   system sets a minimum. A `vspacerFixed` replaces the preferred gap, subject
   to clearance for headers and music. When space is tight, the planner
@@ -1098,7 +1099,7 @@ currently be omitted. Use trusted input only. Do not use for performance edition
 ## Verification
 
 Run `python -B tools/check_polyphony.py --font Bravura.otf` after compiling the test
-classes to generate 480 deterministic multivoice scores, including mixed
+classes to generate 660 deterministic multivoice scores, including cross-staff beams, mixed
 tuplets, dotted rhythms, grace notes and cues, and audit their notehead, rest,
 flag, stem and beam ink. Same-direction coincident shafts and
 flags attached to the same printed shaft are recorded as shared contacts;
@@ -1221,11 +1222,11 @@ when encountered. Use SpanAudit to detect omitted segments.
 In the current 184-score run, all 4,308 slur outlines passed. Of the 2,239
 slurs at least four spaces wide, none exceeded a mean tip angle of 50°.
 The paired comparison against MuseScore measured a mean arch-height error
-of 0.091 staff spaces across 3,931 slurs on 693 comparable pages. A high arch
+of 0.091 staff spaces across 3,931 slurs on 696 comparable pages. A high arch
 can be necessary to clear intervening notes.
 
 Use `python tools/slurs.py build/references.tsv --ties` to compare tie
-outlines without let-ring marks. Across the same 693 pages, 4,303 paired
+outlines without let-ring marks. Across the same 696 pages, 4,305 paired
 ties have a mean arch-height error of 0.045 staff spaces.
 
 Add `--ties` to the SlurAudit command to check ties instead. The tie audit also estimates clearance at

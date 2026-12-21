@@ -192,7 +192,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public double quarters() { return (double) numerator / denominator; }
     }
 
-    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, WEDGE_CONTINUE, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION, IMAGE }
+    public enum Mark { LEGATO, OPEN_STRING, SIGN, JUMP, BREATH, FINGERING, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, BOW, ENDING, HARMONY, FIGURED_BASS, DYNAMIC, WORDS, SYSTEM_TEXT, INSTRUMENT_CHANGE, INSTRUMENT_SYMBOL, EXPRESSION, REHEARSAL, TEMPO, CRESCENDO, DIMINUENDO, STOP, WEDGE_CONTINUE, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION, IMAGE, TREMOLO_BAR }
 
     /** Numbered horizontal notation, independent of its optional opening text. */
     public record Extension(Kind kind, Action action, String number, PedalSign sign, DirectionLine line,
@@ -371,10 +371,38 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         }
     }
 
+    public enum SystemRelation { NONE, ONLY_TOP, ALSO_TOP }
+
     public record Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                             FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
                             WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
-                            OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle, HarmonyStructure harmonyStructure) {
+                            OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle, HarmonyStructure harmonyStructure,
+                            SystemRelation systemRelation, int systemSource, TremoloBar tremoloBar) {
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
+                         WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
+                         OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle, HarmonyStructure harmonyStructure,
+                         SystemRelation systemRelation, int systemSource) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, null);
+        }
+
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
+                         WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
+                         OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle, HarmonyStructure harmonyStructure,
+                         SystemRelation systemRelation) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks, wedge,
+                    harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, -1);
+        }
+        public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
+                         FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
+                         WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
+                         OctaveStyle octave, OctaveSpan octaveSpan, FigureStyle figureStyle, HarmonyStructure harmonyStructure) {
+            this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, SystemRelation.NONE);
+        }
+
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
                          WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement, RasterMark raster,
@@ -405,27 +433,40 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
 
         Direction withOctave(OctaveStyle appearance) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, appearance, octaveSpan, figureStyle, harmonyStructure);
+                    wedge, harmonyAlign, placement, raster, appearance, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
         }
 
         Direction withOctaveSpan(OctaveSpan span) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, octave, span, figureStyle, harmonyStructure);
+                    wedge, harmonyAlign, placement, raster, octave, span, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
         }
         Direction withFigureStyle(FigureStyle appearance) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, appearance, harmonyStructure);
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, appearance, harmonyStructure, systemRelation, systemSource, tremoloBar);
         }
         Direction withHarmonyStructure(HarmonyStructure structure) {
             if (harmonyStructure.equals(structure)) return this;
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, structure);
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, structure, systemRelation, systemSource, tremoloBar);
         }
         public Direction(Time time, Mark mark, StyledText content, boolean below, TextStyle style, int eventIndex,
                          FretDiagram diagram, Extension extension, MetricModulation modulation, List<DegreeStack> stacks,
                          WedgeStyle wedge, HarmonyAlign harmonyAlign, LabelPlacement placement) {
             this(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
                     wedge, harmonyAlign, placement, null);
+        }
+
+        static Direction tremoloBar(Time time, TremoloBar graph) {
+            return new Direction(time, Mark.TREMOLO_BAR, new StyledText(""), false,
+                    TextStyle.standard(Mark.TREMOLO_BAR), -1, null, null, null, List.of(), WedgeStyle.PLAIN,
+                    HarmonyAlign.LEFT, LabelPlacement.AUTO, null, null, null, FigureStyle.STANDARD,
+                    HarmonyStructure.NONE, SystemRelation.NONE, -1, graph);
+        }
+
+        Direction withTremoloBar(TremoloBar graph) {
+            if (tremoloBar.equals(graph)) return this;
+            return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, graph);
         }
 
         static Direction raster(Time time, boolean below, RasterMark image, LabelPlacement placement) {
@@ -462,6 +503,7 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if (wedge == null) wedge = WedgeStyle.PLAIN;
             if (figureStyle == null) figureStyle = FigureStyle.STANDARD;
             if (harmonyStructure == null) harmonyStructure = HarmonyStructure.NONE;
+            if (systemRelation == null) systemRelation = SystemRelation.NONE;
             if (diagram != null && !harmonyStructure.arranged()) harmonyStructure = diagram.legend().structure();
             harmonyStructure = harmonyStructure.checked(content.value());
             if (harmonyStructure.arranged() && mark != Mark.HARMONY) throw new IllegalArgumentException("Harmony structure requires a harmony mark");
@@ -470,6 +512,8 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
             if ((mark == Mark.OCTAVE || mark == Mark.OCTAVE_END || mark == Mark.OCTAVE_CONTINUE) && octaveSpan == null)
                 octaveSpan = OctaveSpan.standard(mark, content.value(), below);
             stacks = DegreeStack.checked(content.value(), stacks);
+            if ((mark == Mark.TREMOLO_BAR) != (tremoloBar != null))
+                throw new IllegalArgumentException("Expected graph data only for tremolo bar marks");
             if ((mark == Mark.IMAGE) != (raster != null))
                 throw new IllegalArgumentException("Expected image data only for image marks");
             if ((mark == Mark.EXTENSION) != (extension != null))
@@ -486,16 +530,25 @@ public record Score(List<List<Bar>> staves, List<Group> groups, Set<Integer> joi
         public String value() { return content.value(); }
         Direction attached(int index) {
             return new Direction(time, mark, content, below, style, index, diagram, extension, modulation, stacks, wedge,
-                    harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure);
+                    harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
         }
         Direction withStyle(TextStyle appearance) {
             if (style.equals(appearance)) return this;
             return new Direction(time, mark, content, below, appearance, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure);
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
         }
         Direction positioned(LabelPlacement requested) {
             return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
-                    wedge, harmonyAlign, requested, raster, octave, octaveSpan, figureStyle, harmonyStructure);
+                    wedge, harmonyAlign, requested, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, systemSource, tremoloBar);
+        }
+        Direction withSystemRelation(SystemRelation relation) {
+            if (systemRelation == relation) return this;
+            return new Direction(time, mark, content, below, style, eventIndex, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, relation, systemSource, tremoloBar);
+        }
+        Direction systemCopy(int source) {
+            return new Direction(time, mark, content, below, style, -1, diagram, extension, modulation, stacks,
+                    wedge, harmonyAlign, placement, raster, octave, octaveSpan, figureStyle, harmonyStructure, systemRelation, source, tremoloBar);
         }
         public Direction(Time time, Mark mark, String value, boolean below, TextStyle style, int eventIndex) {
             this(time, mark, value, below, style, eventIndex, null);

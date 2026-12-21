@@ -69,9 +69,40 @@ public record Form(Map<Integer, Rule> rules, Set<Integer> forwards, List<Ending>
         }
     }
 
-    public record Ending(int first, int end, String label, boolean closed, EndingStyle style) {
+    public record EndingRoute(Set<Integer> local, boolean top, boolean authoredTop) {
+        static final EndingRoute LEGACY = new EndingRoute(Set.of(), true, false);
+        public EndingRoute { local = Set.copyOf(local); }
+
+        static EndingRoute musicXml(String system, int staff) {
+            return switch (system) {
+                case "none" -> new EndingRoute(Set.of(staff), false, false);
+                case "only-top" -> new EndingRoute(Set.of(), true, true);
+                case "also-top" -> new EndingRoute(Set.of(staff), true, true);
+                default -> LEGACY;
+            };
+        }
+
+        EndingRoute merge(EndingRoute other) {
+            var staves = new java.util.HashSet<>(local);
+            staves.addAll(other.local);
+            return new EndingRoute(staves, top || other.top, authoredTop || other.authoredTop);
+        }
+
+        boolean prints(int staff, int leading, int visibleTop) {
+            return local.contains(staff) || top && staff == (authoredTop ? visibleTop : leading);
+        }
+    }
+
+    public record Ending(int first, int end, String label, boolean closed, EndingStyle style, EndingRoute route) {
+        public Ending(int first, int end, String label, boolean closed, EndingStyle style) {
+            this(first, end, label, closed, style, EndingRoute.LEGACY);
+        }
         public Ending(int first, int end, String label, boolean closed) {
             this(first, end, label, closed, EndingStyle.DEFAULT);
+        }
+        Ending withRoute(EndingRoute scope) { return new Ending(first, end, label, closed, style, scope); }
+        boolean sameSpan(Ending other) {
+            return first == other.first && end == other.end && closed == other.closed && label.equals(other.label);
         }
     }
 

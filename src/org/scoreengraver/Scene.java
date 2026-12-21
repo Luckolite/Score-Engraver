@@ -9,7 +9,7 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         anchors = List.copyOf(anchors);
     }
 
-    public sealed interface Ink permits Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
+    public sealed interface Ink permits TremoloBarStroke, Scaled, ExtensionFragment, Modulation, BendStroke, Diagram, MultiRest, Slide, Arpeggio, Caption, Line, Glyph, Beam, Curve, TabNumber, Label, Hairpin, Ottava, ExtensionLine, TupletMark, Bracket, Raster {}
     /** Image rectangle in staff spaces. The source pixels are immutable. */
     public record Raster(double x, double y, double width, double height, RasterAsset asset, boolean pageCredit) implements Ink {
         public Raster(double x, double y, double width, double height, RasterAsset asset) {
@@ -56,6 +56,13 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
     public record Modulation(double x, double y, List<Ink> parts) implements Ink {
         public Modulation { parts = List.copyOf(parts); }
     }
+    public record TremoloBarStroke(double x, double y, TremoloBar graph) implements Ink {
+        double left() { return x + graph.left(); }
+        double right() { return x + graph.right(); }
+        double top() { return y + graph.top(); }
+        double bottom() { return y + graph.bottom(); }
+    }
+
     public record BendStroke(double x, double y, double endX, double endY, String label, Shape shape,
                              BendAppearance appearance, int arrowDirection, Score.Offset controlOffset) implements Ink {
         public enum Shape { LOCAL, TAB, ABOVE, BELOW }
@@ -70,8 +77,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
             this(x, y, endX, endY, label, Shape.LOCAL);
         }
 
-        boolean angled() { return shape == Shape.ABOVE || shape == Shape.BELOW; }
-        private double normal() { return shape == Shape.ABOVE ? -.96 : .96; }
+        boolean angled() { return shape == Shape.ABOVE || shape == Shape.BELOW || appearance.localAngle() != 0; }
+        private double normal() { return shape == Shape.ABOVE || appearance.localAngle() < 0 ? -.96 : .96; }
         private double run() { return Math.max(1e-6, StrictMath.hypot(endX - x, endY - y)); }
         double cornerX() { return (x + endX) / 2 - normal() * (endY - y) / run() + controlOffset.x(); }
         double corner() { return (y + endY) / 2 + normal() * (endX - x) / run() + controlOffset.y(); }
@@ -96,26 +103,48 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
                 default -> label;
             };
         }
+        private boolean defaultLocal() {
+            return shape == Shape.LOCAL && !appearance.legacy() && appearance.caption().size() == 1.45;
+        }
         double captionHalfWidth() {
-            if (shape == Shape.LOCAL) return Math.max(.3, .75 * TextMetrics.ems(label));
+            if (defaultLocal()) return Math.max(.3, .75 * TextMetrics.ems(label));
             double ems = captionText().codePoints().mapToDouble(code -> "\u00bc\u00bd\u00be".indexOf(code) >= 0
                     ? .8 : TextMetrics.instrumentEms(Character.toString(code))).sum();
             double text = ems * appearance.caption().size() * (appearance.caption().bold() ? 1.1 : 1) / 2;
             return Math.max(text, arrowDirection == 0 ? .3 : appearance.arrowWidth() / 2);
+        }
+        double left() {
+            double edge = Math.min(x, endX);
+            edge = Math.min(edge, angled() ? cornerX() : endX + controlOffset.x());
+            return Math.min(edge - appearance.width() / 2, endX - endInset());
+        }
+        double right() {
+            double edge = Math.max(x, endX);
+            edge = Math.max(edge, angled() ? cornerX() : endX + controlOffset.x());
+            return Math.max(edge + appearance.width() / 2, endX + endInset());
+        }
+        private double endInset() {
+            return arrowDirection == 0 && label.isEmpty() ? appearance.width() / 2 : captionHalfWidth();
         }
         double captionY() {
             if (shape == Shape.LOCAL) return endY + (arrowDirection > 0 ? 1.38 : -.37);
             return endY + (arrowDirection > 0 ? .2 + TextMetrics.inkAscent(label) * appearance.caption().size() : -.2);
         }
         double top() {
-            if (angled()) return Math.min(corner(), Math.min(y, endY)) - appearance.width() / 2;
-            if (shape == Shape.LOCAL) return Math.min(y, endY) - (!label.isEmpty() && endY < y ? 1.65 : .1);
+            if (angled()) {
+                double top = Math.min(corner(), Math.min(y, endY)) - appearance.width() / 2;
+                return label.isEmpty() ? top : Math.min(top, captionY() - TextMetrics.inkAscent(label) * appearance.caption().size());
+            }
+            if (defaultLocal()) return Math.min(y, endY) - (!label.isEmpty() && endY < y ? 1.65 : .1);
             double top = Math.min(y, Math.min(endY, arrowBase())) - appearance.width() / 2;
             return label.isEmpty() ? top : Math.min(top, captionY() - TextMetrics.inkAscent(label) * appearance.caption().size());
         }
         double bottom() {
-            if (angled()) return Math.max(corner(), Math.max(y, endY)) + appearance.width() / 2;
-            if (shape == Shape.LOCAL) return Math.max(y, endY) + (!label.isEmpty() && endY > y ? 1.65 : .1);
+            if (angled()) {
+                double bottom = Math.max(corner(), Math.max(y, endY)) + appearance.width() / 2;
+                return label.isEmpty() ? bottom : Math.max(bottom, captionY() + TextMetrics.inkDescent(label) * appearance.caption().size());
+            }
+            if (defaultLocal()) return Math.max(y, endY) + (!label.isEmpty() && endY > y ? 1.65 : .1);
             double bottom = Math.max(y, Math.max(endY, arrowBase())) + appearance.width() / 2;
             return label.isEmpty() ? bottom : Math.max(bottom, captionY() + TextMetrics.inkDescent(label) * appearance.caption().size());
         }
@@ -425,6 +454,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
 
         // Staff-space bounds include the octave numerals above and below a clef.
         double clefWidth() {
+            var historical = HistoricalClefs.shape(code);
+            if (historical != null) return historical.width() * scale;
             return scale * switch (code) {
                 case 0xe050, 0xe051, 0xe052, 0xe053, 0xe054, 0xe05c, 0xe05d,
                         0xe062, 0xe063, 0xe064, 0xe065, 0xe066 -> 2.8;
@@ -439,6 +470,8 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
 
         double reach(int side) {
+            var historical = HistoricalClefs.shape(code);
+            if (historical != null) return (side < 0 ? historical.ascent() : historical.descent()) * verticalScale;
             if (code >= 0xe050 && code <= 0xe06e || code == 0xf40b || code == 0xf40d)
                 return verticalScale * switch (code) {
                 case 0xe050 -> side < 0 ? 4.40 : 2.64;

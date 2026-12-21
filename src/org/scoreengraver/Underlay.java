@@ -120,22 +120,33 @@ final class Underlay {
     static final class Cursor {
         private final Map<Row, Double> ends = new HashMap<>();
         private final double header;
+        private final double nativeHeaderWidth;
         private final List<LyricLayout> lyrics;
         private double origin;
+        private double terminalChordExtra, terminalChordAllowance;
 
-        Cursor(double header, List<LyricLayout> lyrics) {
+        Cursor(double header, List<LyricLayout> lyrics) { this(header, lyrics, header); }
+
+        Cursor(double header, List<LyricLayout> lyrics, double nativeHeaderWidth) {
             this.header = header;
             this.lyrics = lyrics;
+            this.nativeHeaderWidth = nativeHeaderWidth;
         }
 
-        void advance(double width) { origin += width; }
+        void advance(double width) {
+            origin += width;
+            terminalChordExtra = terminalChordAllowance = 0;
+        }
+
+        double terminalChordExtra() { return terminalChordExtra; }
+        double terminalChordAllowance() { return terminalChordAllowance; }
 
         private double edge(Row row, Mark mark) {
             Double end = ends.get(row);
             // A centered chord may extend left over the previous barline. Keep
             // the gap to its previous neighbor and the edge of the system.
             if (mark.overhang > 0) {
-                double allowance = mark.nativeHeader ? Math.max(mark.overhang, header) : mark.overhang;
+                double allowance = mark.nativeHeader ? Math.max(mark.overhang, nativeHeaderWidth) : mark.overhang;
                 return (end == null ? -allowance - mark.gap : end) - origin;
             }
             // Diagrams stay inside their own measure, even over a free lyric row.
@@ -183,7 +194,7 @@ final class Underlay {
     }
 
     double fit(double scale, Cursor cursor, Map<Column, Space> result, Map<Time, Space> changes, double inset) {
-        double extra = 0, lastEdge = 0, extension = Double.NEGATIVE_INFINITY;
+        double extra = 0, lastEdge = 0, lastOrdinaryEdge = 0, extension = Double.NEGATIVE_INFINITY;
         Time previous = null;
         for (var entry : raw.entrySet()) {
             Column column = entry.getKey();
@@ -212,6 +223,7 @@ final class Underlay {
                     Mark mark = row.getValue();
                     double end = x + extra + mark.right;
                     lastEdge = Math.max(lastEdge, end);
+                    if (!mark.nativeHeader) lastOrdinaryEdge = Math.max(lastOrdinaryEdge, end);
                     if (mark.extend) extension = Math.max(extension, end);
                     cursor.ends.put(row.getKey(), cursor.origin + end);
                 }
@@ -220,8 +232,17 @@ final class Underlay {
             previous = column.onset();
         }
         // Text must still clear the warning even if another staff uses its space.
+        double ordinaryFence = Math.max(lastOrdinaryEdge + 1, extension + 2) + inset;
+        double ordinary = Math.max(extra, ordinaryFence - width.at(scale));
         extra = Math.max(extra, Math.max(lastEdge + 1, extension + 2) + inset - width.at(scale));
-        cursor.advance(width.at(scale) + extra);
+        double measuredWidth = width.at(scale) + extra;
+        cursor.advance(measuredWidth);
+        // A ragged final system may leave this text beyond the final barline,
+        // while all rhythmic anchors and other underlay still fit the staff.
+        if (lastEdge > lastOrdinaryEdge) {
+            cursor.terminalChordExtra = Math.max(0, extra - ordinary);
+            cursor.terminalChordAllowance = Math.max(0, measuredWidth - ordinaryFence);
+        }
         // A final extender needs the barline clear for its continuation.
         if (extension > 0) {
             for (var row : marks.get(raw.lastKey()).entrySet())

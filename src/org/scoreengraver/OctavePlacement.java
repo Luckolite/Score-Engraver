@@ -59,6 +59,7 @@ final class OctavePlacement {
     }
 
     private int destination(List<List<Bar>> staves, int source, Endpoint start, Endpoint stop) {
+        if (start.direction.systemRelation() != SystemRelation.NONE) return -1;
         var placement = start.direction.placement();
         if (placement.staffY() != null && !placement.automatic()
                 || start.direction.octave().nativeSegments().stream().anyMatch(OctaveStyle.NativeSegment::authoredStaff)) return -1;

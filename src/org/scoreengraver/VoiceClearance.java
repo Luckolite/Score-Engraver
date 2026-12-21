@@ -55,7 +55,7 @@ final class VoiceClearance {
         var tips = new HashMap<Integer, Double>();
         for (Chord chord : chords) {
             if (members.get(chord.group()) < 2) continue;
-            Scene.Line shaft = Notation.isolatedShaft(bar, chord);
+            Scene.Line shaft = Notation.voiceShaft(bar, chord);
             if (shaft == null) continue;
             // Beam slant and clearance from accidentals can lengthen any shaft.
             double outer = shaft.endY() - chord.direction() * 2;
@@ -65,7 +65,7 @@ final class VoiceClearance {
     }
 
     private static Scene.Line shaft(Bar bar, Chord chord, Map<Integer, Double> tips) {
-        Scene.Line shaft = Notation.isolatedShaft(bar, chord);
+        Scene.Line shaft = Notation.voiceShaft(bar, chord);
         Double outer = tips.get(chord.group());
         if (shaft == null || outer == null) return shaft;
         return new Scene.Line(shaft.x(), shaft.y(), shaft.endX(), outer, shaft.thickness(),
@@ -176,7 +176,7 @@ final class VoiceClearance {
     }
 
     static double clearPriorShaft(Bar bar, Chord other, Chord moving, Scene.Glyph flag, double dx) {
-        Scene.Line shaft = Notation.isolatedShaft(bar, other);
+        Scene.Line shaft = Notation.voiceShaft(bar, other);
         if (shaft == null) return dx;
         double movingAxis = flag.x() + Chord.stemWidth(moving.stemNote(bar)) * moving.size() / 2 + dx;
         if (other.direction() == moving.direction() && Math.abs(shaft.x() - movingAxis) < .001) return dx;

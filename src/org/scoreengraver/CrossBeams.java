@@ -121,6 +121,10 @@ final class CrossBeams {
         List<BeamClearance> current = obstacles(ink.subList(rowStart, ink.size()));
         double shift = Math.max(0, needed);
         double[] predicted = tops.clone();
+        if (overlapping(relevant)) {
+            double parallel = parallelClearance(staff, predicted, top, shift, relevant, previous, current);
+            if (Double.isFinite(parallel)) return parallel;
+        }
         for (var group : relevant) {
             double initial = shift;
             for (int attempt = 0; attempt < 64; attempt++) {
@@ -149,6 +153,64 @@ final class CrossBeams {
             }
         }
         return Math.max(needed, shift);
+    }
+
+    private record Span(double first, double last) {}
+
+    private static boolean overlapping(List<List<Placed>> groups) {
+        double end = Double.NEGATIVE_INFINITY;
+        List<Span> intervals = new ArrayList<>();
+        for (var group : groups) {
+            double first = group.stream().mapToDouble(p -> p.stem.axis()).min().orElseThrow();
+            double last = group.stream().mapToDouble(p -> p.stem.axis()).max().orElseThrow();
+            intervals.add(new Span(first, last));
+        }
+        intervals.sort(Comparator.comparingDouble(Span::first));
+        for (Span span : intervals) {
+            if (span.first < end) return true;
+            end = Math.max(end, span.last);
+        }
+        return false;
+    }
+
+    // Other beam stacks occupy the same corridor. Allocate clearance for all
+    // of them together, using the same group order as the final drawing.
+    private static double parallelClearance(int staff, double[] tops, double top, double needed,
+                                          List<List<Placed>> groups, List<BeamClearance> previous,
+                                          List<BeamClearance> current) {
+        for (int attempt = 0; attempt <= 192; attempt++) {
+            double shift = needed + attempt / 16.0;
+            tops[staff] = top + shift;
+            List<BeamClearance> boxes = new ArrayList<>(previous);
+            for (BeamClearance box : current) boxes.add(box.moved(shift));
+            boolean fits = true;
+            for (var group : groups) {
+                Fit fit = fit(group, tops, staff + 1);
+                if (fit.above > fit.below) {
+                    fits = false;
+                    break;
+                }
+                var stems = fit.stems;
+                if (!Double.isFinite(fit.above) || !Double.isFinite(fit.below)
+                        || TremoloLayout.alternating(stems)) continue;
+                double center = (fit.above + fit.below) / 2;
+                double beamSize = stems.stream().mapToDouble(Stem::size).max().orElseThrow();
+                var shape = stems.get(0).note().style().beamShape();
+                List<Ink> strips = new ArrayList<>();
+                Notation.drawBeams(strips, stems, 1, stems.get(0).axis(), fit.slope,
+                        center - shape.width(beamSize) / 2, beamSize);
+                BeamClearance.fitWithin(strips, boxes, 0, fit.above - center, fit.below - center);
+                if (!BeamClearance.clear(strips, boxes)) {
+                    fits = false;
+                    break;
+                }
+                for (Ink strip : strips)
+                    if (strip instanceof Beam beam && beam.stroke() == Stroke.BEAM)
+                        boxes.add(BeamClearance.beam(beam));
+            }
+            if (fits) return shift;
+        }
+        return Double.NaN;
     }
 
     private static List<BeamClearance> obstacles(List<Ink> ink) {

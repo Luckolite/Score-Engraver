@@ -145,11 +145,12 @@ final class HorizontalLayout {
 
     /** Shared bearings and earliest release of the voices in one rhythmic column. */
     private static final class ColumnMetrics {
-        double before, after, tremoloGap, rollWidth, flagEnd, chordLineBefore, chordLineAfter;
-        double chordLineSamePitchBefore, chordLineSamePitchAfter;
+        private static final int ABOVE = 1, BELOW = 2;
+        double before, after, tremoloGap, rollWidth, flagEnd, sideMarkBefore, sideMarkAfter;
+        double sideMarkSamePitchBefore, sideMarkSamePitchAfter;
         double highest = Double.POSITIVE_INFINITY, lowest = Double.NEGATIVE_INFINITY;
         boolean pitchEligible = true;
-        int chordLineBeforeSides, chordLineAfterSides, stemSides;
+        int sideMarkBeforeSides, sideMarkAfterSides, stemSides;
         Time release;
         boolean dotted, accidental;
         private BitSet ledgers;
@@ -173,7 +174,7 @@ final class HorizontalLayout {
         }
 
         /** Reserve visible marks and report whether a slide starts in this column. */
-        boolean reserveMarks(Event note, Chord chord, boolean tab, double size) {
+        boolean reserveMarks(Event note, Chord chord, boolean tab, double size, double noteY) {
             boolean startsSlide = false;
             for (String mark : note.marks()) {
                 var attached = StemAttachment.read(mark);
@@ -196,19 +197,20 @@ final class HorizontalLayout {
                 if (line == null) continue;
                 double reach = line.reach(chord) * size;
                 double samePitch = line.samePitchReach(chord) * size;
-                int side = line.upper() ? 1 : 2;
-                if (line.incoming()) {
-                    chordLineBefore = Math.max(chordLineBefore, reach);
-                    chordLineSamePitchBefore = Math.max(chordLineSamePitchBefore, samePitch);
-                    chordLineBeforeSides |= side;
-                } else {
-                    chordLineAfter = Math.max(chordLineAfter, reach);
-                    chordLineSamePitchAfter = Math.max(chordLineSamePitchAfter, samePitch);
-                    chordLineAfterSides |= side;
+                int side = line.upper() ? ABOVE : BELOW;
+                reserveSideMark(line.incoming(), reach, samePitch, side);
+            }
+            if (note.style().bend() != null) {
+                var reach = BendLayout.reserve(note, tab, noteY);
+                if (reach.before() > 0) {
+                    double before = (chord.before() + reach.before()) * size;
+                    reserveSideMark(true, before, before, ABOVE | BELOW);
+                }
+                if (reach.after() > 0) {
+                    double after = (chord.after() + reach.after()) * size;
+                    reserveSideMark(false, after, after, ABOVE | BELOW);
                 }
             }
-            if (note.style().bend() != null)
-                reserveAfter((chord.after() + BendLayout.reserve(note, tab)) * size);
             for (Endpoint endpoint : note.style().endpoints()) {
                 if (endpoint.kind() == CurveKind.LET_RING) {
                     double extension = TieFit.RING_LENGTH + (chord.heads().size() > 1 ? .65 : 0);
@@ -240,27 +242,39 @@ final class HorizontalLayout {
         void reserveBefore(double width) { before = Math.max(before, width); }
         void reserveAfter(double width) { after = Math.max(after, width); }
 
+        private void reserveSideMark(boolean incoming, double reach, double samePitch, int sides) {
+            if (incoming) {
+                sideMarkBefore = Math.max(sideMarkBefore, reach);
+                sideMarkSamePitchBefore = Math.max(sideMarkSamePitchBefore, samePitch);
+                sideMarkBeforeSides |= sides;
+            } else {
+                sideMarkAfter = Math.max(sideMarkAfter, reach);
+                sideMarkSamePitchAfter = Math.max(sideMarkSamePitchAfter, samePitch);
+                sideMarkAfterSides |= sides;
+            }
+        }
+
         void includePitch(Chord chord) {
             highest = Math.min(highest, chord.high());
             lowest = Math.max(lowest, chord.low());
             Event note = chord.event();
             pitchEligible &= note.step() != null && !note.style().unpitched() && note.style().head() == Notehead.NORMAL
                     && note.headValue() >= 4 && note.headScale() <= 1 && chord.heads().size() == 1;
-            if (note.stemmedValue()) stemSides |= chord.direction() > 0 ? 1 : 2;
+            if (note.stemmedValue()) stemSides |= chord.direction() > 0 ? ABOVE : BELOW;
         }
 
-        double chordLineGap(ColumnMetrics previous) {
-            if (previous.chordLineAfter == 0 && chordLineBefore == 0) return 0;
+        double sideMarkGap(ColumnMetrics previous) {
+            if (previous.sideMarkAfter == 0 && sideMarkBefore == 0) return 0;
             // Account for the rhythmic bearings once. Opposing marks need their full
             // reach; short rough glyphs clear ordinary same-pitch heads more narrowly.
-            double right = previous.chordLineAfter, left = chordLineBefore;
+            double right = previous.sideMarkAfter, left = sideMarkBefore;
             boolean samePitch = pitchEligible && previous.pitchEligible && firstStaff == lastStaff
                     && firstStaff == previous.firstStaff && previous.firstStaff == previous.lastStaff
                     && highest == lowest && previous.highest == previous.lowest && highest == previous.highest;
-            if (samePitch && left == 0 && (previous.chordLineAfterSides & stemSides) == 0)
-                right = previous.chordLineSamePitchAfter;
-            if (samePitch && right == 0 && (chordLineBeforeSides & previous.stemSides) == 0)
-                left = chordLineSamePitchBefore;
+            if (samePitch && left == 0 && (previous.sideMarkAfterSides & stemSides) == 0)
+                right = previous.sideMarkSamePitchAfter;
+            if (samePitch && right == 0 && (sideMarkBeforeSides & previous.stemSides) == 0)
+                left = sideMarkSamePitchBefore;
             double rightInk = Math.max(previous.after + Chord.STANDARD_RADIUS, right);
             double leftInk = Math.max(before + Chord.STANDARD_RADIUS, left);
             return rightInk + leftInk + .15 - previous.after - before;
@@ -317,7 +331,12 @@ final class HorizontalLayout {
                 if (d.mark() == Mark.HARMONY && d.diagram() == null) chordBars.set(bar);
                 Column column = new Column(d.time(), 0);
                 columns.computeIfAbsent(column, key -> new ColumnMetrics());
-                underlay.harmony(column, staff, d, size);
+                if (SystemDirections.routed(d)) {
+                    // A system-scoped chord may appear on any printed staff. Reserve its
+                    // bearings against local harmonies even before visibility is resolved.
+                    for (int target = 0; target < score.staves().size(); target++)
+                        underlay.harmony(column, target, d, Math.max(1, score.systemLayout().staffSize(target, bar)));
+                } else underlay.harmony(column, staff, d, size);
             }
             if (measure.repeat() != null) {
                 minimumWidth = Math.max(minimumWidth, 4.5 * size);
@@ -372,7 +391,7 @@ final class HorizontalLayout {
                         double shift = position.x() + (position.measureX() == null ? 0 : position.measureX());
                         metrics.rollWidth = Math.max(metrics.rollWidth, Arpeggios.width(roll.style()) + Math.max(0, -shift) * size);
                     }
-                    if (metrics.reserveMarks(note, chord, measure.tab(), size)) slides.add(column);
+                    if (metrics.reserveMarks(note, chord, measure.tab(), size, head.y())) slides.add(column);
                 }
                 double extraBearing = (size - 1) * 1.1;
                 metrics.includePitch(chord);
@@ -403,16 +422,16 @@ final class HorizontalLayout {
         double fixed = style.initialAttack(FIRST_ATTACK), rhythmic = 0, reserve = 0, graceReserve = 0, ledgerWeight = 0, spacingCredit = 0;
         Column last = null;
         ColumnMetrics previous = null;
-        boolean chordLineConstraints = false;
+        boolean sideMarkConstraints = false;
         Column finalColumn = columns.isEmpty() ? null : columns.lastKey();
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
             ColumnMetrics metrics = entry.getValue();
-            if (last == null) metrics.reserveBefore(Math.max(0, metrics.chordLineBefore - Chord.STANDARD_RADIUS));
-            if (current.equals(finalColumn)) metrics.reserveAfter(Math.max(0, metrics.chordLineAfter - Chord.STANDARD_RADIUS));
+            if (last == null) metrics.reserveBefore(Math.max(0, metrics.sideMarkBefore - Chord.STANDARD_RADIUS));
+            if (current.equals(finalColumn)) metrics.reserveAfter(Math.max(0, metrics.sideMarkAfter - Chord.STANDARD_RADIUS));
             if (last != null) {
                 double span = current.onset.quarters() - last.onset.quarters();
-                if (last.grace > 0) fixed += Math.max(GRACE_GAP, metrics.chordLineGap(previous));
+                if (last.grace > 0) fixed += Math.max(GRACE_GAP, metrics.sideMarkGap(previous));
                 else {
                     double pulse = pulse(span);
                     fixed += style.noteClearance(pulse);
@@ -443,7 +462,7 @@ final class HorizontalLayout {
                     // head bearings. An upward flag projects beyond its head.
                     if (slides.contains(last))
                         minimum = Math.max(minimum, upFlags.contains(last.onset) ? 3.65 : 2.8);
-                    double chordFloor = metrics.chordLineGap(previous);
+                    double sideMarkFloor = metrics.sideMarkGap(previous);
                     minimum = Math.max(minimum, previous.tremoloGap);
                     double ideal = Math.max(minimum, gap * stretch);
                     double credit = sharedGap(ideal - minimum, span, previous.after, metrics.before);
@@ -471,13 +490,13 @@ final class HorizontalLayout {
                             && !upFlags.contains(last.onset) && !slides.contains(last))
                         underlay.shortGap(current, natural, Math.min(gap, pulse) * stretch, minimum);
                     double collisionReserve = minimum;
-                    if (chordFloor > 0) {
+                    if (sideMarkFloor > 0) {
                         // Protect this interval independently without widening every
                         // other rhythmic gap to the mark's collision minimum.
-                        chordLineConstraints = true;
-                        double extra = Math.max(0, chordFloor - natural);
+                        sideMarkConstraints = true;
+                        double extra = Math.max(0, sideMarkFloor - natural);
                         fixed += extra;
-                        collisionReserve = Math.max(minimum, chordFloor - extra);
+                        collisionReserve = Math.max(minimum, sideMarkFloor - extra);
                         underlay.protectedGap(current, natural, collisionReserve);
                     }
                     spacingCredit += credit;
@@ -534,7 +553,7 @@ final class HorizontalLayout {
             endGap += score.form().strokes().light() / 2;
             spacingCredit -= score.form().strokes().light() / 2;
         }
-        if (chordLineConstraints)
+        if (sideMarkConstraints)
             minimumScale = Math.max(minimumScale, Math.min(1, (reserve + minimumTail) / (rhythmic + endGap)));
         Space width = new Space(fixed + BAR_PADDING, rhythmic + endGap, reserve + minimumTail, graceReserve, ledgerWeight);
         int count = rests.count(bar);
@@ -549,7 +568,9 @@ final class HorizontalLayout {
                 underlay.build(offsets, width), minimumScale, spacingCredit);
     }
 
-    private double fitUnderlay(List<Grid> grids, int first, int end, double scale,
+    private record UnderlayFit(double padding, double terminalChordExtra, double terminalChordAllowance) {}
+
+    private UnderlayFit fitUnderlay(List<Grid> grids, int first, int end, double scale,
                                       double header, List<LyricLayout> lanes, boolean apply, double share) {
         var cursor = new Underlay.Cursor(header, lanes);
         double padding = 0;
@@ -569,10 +590,12 @@ final class HorizontalLayout {
                         grid.duration, grid.before, null, 0, grid.spacingCredit));
             }
         }
-        return padding;
+        return new UnderlayFit(padding, cursor.terminalChordExtra(), cursor.terminalChordAllowance());
     }
 
-    double justify(List<Grid> grids, int first, int end, SystemPlan plan,
+    record Justification(double scale, double terminalChordTrim) {}
+
+    Justification justify(List<Grid> grids, int first, int end, SystemPlan plan,
                            double header, List<LyricLayout> lanes, double[] shared) {
         double target = plan.padding, fixed = 0, rhythmic = 0, graceReserve = 0, ledgerWeight = 0;
         double allowance = 0, expansionCredit = 0;
@@ -615,11 +638,11 @@ final class HorizontalLayout {
             target -= shift;
             scaleHint -= shift / rhythmic;
         }
-        if (clefs.isEmpty() && !fitColumns && scaleHint >= 1) return scaleHint;
+        if (clefs.isEmpty() && !fitColumns && scaleHint >= 1) return new Justification(scaleHint, 0);
         if (clefs.isEmpty() && !fitColumns && ledgerWeight == 0) {
-            if (graceReserve == 0) return scaleHint;
+            if (graceReserve == 0) return new Justification(scaleHint, 0);
             if (target <= fixed + graceReserve) throw new StaffFit.NoRoom("Grace notes exceed system width");
-            return (target - fixed - graceReserve) / (rhythmic - graceReserve);
+            return new Justification((target - fixed - graceReserve) / (rhythmic - graceReserve), 0);
         }
         Space line = new Space(fixed, rhythmic, 0, graceReserve, ledgerWeight);
         double low = 0, high = (target - fixed + allowance) / (rhythmic - expansionCredit);
@@ -632,15 +655,16 @@ final class HorizontalLayout {
             }
             // Underlay padding never decreases between a chord and the end
             // of its measure. The unpadded clearance is a safe lower bound.
-            if (fitColumns) used += fitUnderlay(grids, first, end, scale, header, lanes, false, shared[end - 1]);
+            if (fitColumns) used += fitUnderlay(grids, first, end, scale, header, lanes, false, shared[end - 1]).padding();
             if (used > target) high = scale;
             else low = scale;
         }
         if (low == 0) throw new StaffFit.NoRoom(fitColumns ? "Text or signatures exceed system width"
                 : "Grace notes exceed system width");
         for (ClefSpace clef : clefs) shared[clef.bar] = clef.shared(low);
-        if (fitColumns) fitUnderlay(grids, first, end, low, header, lanes, true, shared[end - 1]);
-        return low;
+        var fit = fitColumns ? fitUnderlay(grids, first, end, low, header, lanes, true, shared[end - 1]) : new UnderlayFit(0, 0, 0);
+        double spareTail = grids.get(end - 1).finalTrim(low, Barlines.closing(score.form(), end));
+        return new Justification(low, Math.min(fit.terminalChordAllowance(), fit.terminalChordExtra() + spareTail));
     }
 
     // The fixed bearings already include accidentals and dots. Let them
@@ -683,7 +707,11 @@ final class HorizontalLayout {
     }
 
     record SystemPlan(int end, double left, double header, double scale, double right, boolean compact,
-                              double padding, Signatures.Boundary trailer) {}
+                              double padding, Signatures.Boundary trailer) {
+        SystemPlan withRight(double value) {
+            return new SystemPlan(end, left, header, scale, value, compact, padding, trailer);
+        }
+    }
 
     static boolean changesClef(List<Bar> bars, int end) {
         return !bars.get(end - 1).closing().clef().equals(bars.get(end).opening().clef());
@@ -885,7 +913,7 @@ final class HorizontalLayout {
             if (chordBars.get(first) && single.words != null) {
                 double room = capacity - rules;
                 double required = single.width.at(MIN_WRITTEN_SCALE) + single.words.fit(MIN_WRITTEN_SCALE,
-                        new Underlay.Cursor(0, List.of()), null, null, 0);
+                        new Underlay.Cursor(0, List.of(), header), null, null, 0);
                 if (required > room) grids.set(first, grid(first, false));
             }
             double fixed = 0, rhythmic = 0, reserve = 0, spacingCredit = 0;
@@ -917,7 +945,7 @@ final class HorizontalLayout {
                 // before the barline without stealing it from a continuing word.
                 if (next.words != null && next.words.hasMarks()) {
                     if (underlay == null) {
-                        underlay = new Underlay.Cursor(0, List.of());
+                        underlay = new Underlay.Cursor(0, List.of(), header);
                         underlay.advance(leading);
                     }
                     double extra = next.words.fit(MIN_WRITTEN_SCALE, underlay, null, null, 0);

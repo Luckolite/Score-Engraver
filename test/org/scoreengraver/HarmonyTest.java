@@ -336,6 +336,7 @@ public final class HarmonyTest {
         nativeMusicalParentheses();
         nativeCapoChords();
         nativeChordSpacing();
+        nativeTerminalChord();
         nativeDefaultChordWidths();
         nativeJazzSuffixes();
         explicitChordGlyphs();
@@ -633,6 +634,34 @@ public final class HarmonyTest {
         double custom = HarmonyLayout.width(longChord, List.of(), authoredFace, HarmonyStructure.nativeTypography(longChord, typography));
         if (Math.abs(custom - 15.05) > .001)
             throw new AssertionError("Authored non-default serif faces retain their separate advance profile");
+    }
+
+    private static void nativeTerminalChord() throws Exception {
+        String measure = """
+                <Measure><voice><Harmony><harmonyInfo><root>14</root></harmonyInfo></Harmony>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                  <Harmony><harmonyInfo><root>15</root></harmonyInfo></Harmony>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                  <Harmony><harmonyInfo><root>16</root></harmonyInfo></Harmony>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                  <Harmony><harmonyInfo><root>17</root><name>maj7#11b13add9omit3</name></harmonyInfo></Harmony>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+                </voice></Measure>
+                """;
+        String xml = "<museScore version='4.70'><Score><Style><chordDescriptionFile>chords_std.xml</chordDescriptionFile>"
+                + "<lastSystemFillLimit>1</lastSystemFillLimit></Style><Staff>" + measure + "</Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.pages(score, score.paper()).get(0).scene();
+        var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast)
+                .filter(l -> l.mark() == HARMONY).toList();
+        var finalLabel = labels.get(labels.size() - 1);
+        double width = HarmonyLayout.width(finalLabel.value(), finalLabel.stacks(), finalLabel.style(), finalLabel.harmonyStructure());
+        double staffRight = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                .filter(l -> l.role() == Scene.LineRole.STAFF).mapToDouble(Scene.Line::endX).max().orElseThrow();
+        double anchor = scene.anchors().get(scene.anchors().size() - 1).x();
+        if (Math.abs(finalLabel.x() + width / 2 - anchor) > .001 || finalLabel.x() + width <= staffRight + .2
+                || finalLabel.x() + width > scene.width() - score.paper().right() + .001 || anchor >= staffRight - 1)
+            throw new AssertionError("A long final native chord may extend beyond a ragged closing barline while its attack remains centered and inside the staff");
     }
 
     private static void nativeChordSpacing() throws Exception {

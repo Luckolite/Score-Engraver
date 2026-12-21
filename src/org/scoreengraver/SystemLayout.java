@@ -251,6 +251,18 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
                     images, horizontalChildren, sourceOrder, gap, mode);
         }
 
+        boolean positionedText() {
+            return images.isEmpty() && horizontalChildren.isEmpty()
+                    && entries.stream().anyMatch(entry -> entry.framePosition() != null);
+        }
+
+        Frame forPageSpace(double from, double to) {
+            if (!positionedText() || from == to) return this;
+            double adjustedGap = bottomGap + 7 * Credits.FramePosition.REFERENCE_SPACE_MM * (1 / to - 1 / from);
+            return new Frame(height * from / to, topGap, Math.max(0, adjustedGap), autoSize,
+                    marginsMm, entries, pageBefore, pageAfter, images, horizontalChildren, sourceOrder, interFrameGap, gapMode);
+        }
+
         boolean separateGaps() { return gapMode == FrameGapMode.LEGACY; }
         boolean modernGaps() { return gapMode == FrameGapMode.VERSION_THREE || gapMode == FrameGapMode.VERSION_FOUR; }
         boolean nativeGaps() { return gapMode != FrameGapMode.GENERIC; }
@@ -300,6 +312,20 @@ public record SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> g
 
     public SystemLayout(Map<Integer, Insets> systems, Map<Position, Double> gaps) {
         this(systems, gaps, Map.of());
+    }
+
+    SystemLayout forPageSpace(double from, double to) {
+        if (from == to || frames.isEmpty()) return this;
+        Map<Integer, List<Frame>> scaled = new HashMap<>();
+        boolean changed = false;
+        for (var entry : frames.entrySet()) {
+            var list = entry.getValue().stream().map(frame -> frame.forPageSpace(from, to)).collect(JavaCompat.immutableList());
+            if (!list.equals(entry.getValue())) changed = true;
+            scaled.put(entry.getKey(), list);
+        }
+        if (!changed) return this;
+        return new SystemLayout(systems, gaps, scaled, staffDisplay, staffSizes, spacers, openingRules,
+                lines, slurs, rules, ties, nativeVisibility, nativeProfiles, horizontalFrames, dividers, sections);
     }
 
     public List<Frame> framesAt(int measure) { return frames.getOrDefault(measure, List.of()); }

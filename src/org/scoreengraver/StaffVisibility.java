@@ -56,11 +56,14 @@ public enum StaffVisibility {
 
     private static boolean silentStaff(Score score, int first, int end, List<Curves> curves,
                                        List<Expressions> marks, List<LyricLayout> lyrics, int staff) {
-        if (curves.get(staff).continues() || marks.get(staff).continues() || lyrics.get(staff).continues()) return false;
+        if (curves.get(staff).continues() || marks.get(staff).continues(staff) || lyrics.get(staff).continues()) return false;
+        if (score.form().endings().stream().anyMatch(span -> span.first() < end && span.end() > first
+                && span.route().local().contains(staff))) return false;
         return score.staves().get(staff).subList(first, end).stream().allMatch(StaffVisibility::silent);
     }
 
     private static boolean printsDirection(Score.Direction direction) {
+        if (!SystemDirections.local(direction)) return false;
         if (direction.mark() == Score.Mark.OCTAVE_CONTINUE) {
             var update = direction.octaveSpan().continuation();
             return update != null && Boolean.TRUE.equals(update.printed());

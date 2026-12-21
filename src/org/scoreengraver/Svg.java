@@ -184,7 +184,7 @@ public final class Svg extends Drawing {
         if (!filled) out.append("fill='none' ");
         if (stroke > 0) out.append("stroke='").append(colored ? "currentColor" : "black")
                 .append("' stroke-width='").append(stroke).append("' ");
-        if (filled && stroke > 0) out.append("stroke-linejoin='round' ");
+        if ((filled || roundJoins(tag)) && stroke > 0) out.append("stroke-linejoin='round' ");
         if (roundCaps(tag) || pattern.cap() == StrokePattern.Cap.ROUND) out.append("stroke-linecap='round' ");
         if (pattern.cap() == StrokePattern.Cap.SQUARE) out.append("stroke-linecap='square' ");
         if (!pattern.solid()) out.append("stroke-dasharray='").append(pattern.ink()).append(' ')

@@ -102,7 +102,7 @@ final class PdfDrawing extends Drawing {
         out.append("q ");
         if (stroke > 0) out.append(number(stroke)).append(" w ");
         if (roundCaps(tag) || pattern.cap() == StrokePattern.Cap.ROUND) out.append("1 J ");
-        if (filled && stroke > 0) out.append("1 j ");
+        if ((filled || roundJoins(tag)) && stroke > 0) out.append("1 j ");
         if (pattern.cap() == StrokePattern.Cap.SQUARE) out.append("2 J ");
         if (!pattern.solid()) out.append('[').append(number(pattern.ink())).append(' ')
                 .append(number(pattern.gap())).append("] 0 d ");

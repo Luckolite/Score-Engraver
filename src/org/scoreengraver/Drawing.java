@@ -123,6 +123,7 @@ abstract class Drawing {
                 if (s.argb() != NoteColors.BLACK) restore();
             }
             else if (op instanceof BendStroke b) BendLayout.draw(this, b);
+            else if (op instanceof TremoloBarStroke b) TremoloBar.draw(this, b);
             else if (op instanceof Line l) {
                 if (l.argb() != NoteColors.BLACK) color(l.argb());
                 if (l.role() == LineRole.STAFF && l.x() < l.endX() && l.y() == l.endY()) {
@@ -598,7 +599,9 @@ abstract class Drawing {
         }
     }
 
+    static boolean roundJoins(String tag) { return tag.equals("TremoloBar"); }
+
     static boolean roundCaps(String tag) {
-        return tag.equals("Arpeggio") || tag.equals("DottedSlide");
+        return tag.equals("Arpeggio") || tag.equals("DottedSlide") || roundJoins(tag);
     }
 }

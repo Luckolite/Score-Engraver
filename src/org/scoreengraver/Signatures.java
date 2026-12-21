@@ -206,12 +206,13 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     }
 
     private static double smallWidth(Clef clef) {
-        return 3.1 + 2.8 * (clef.changeScale() - Clef.DEFAULT_CHANGE_SCALE);
+        return 3.1 + 2.8 * (clef.changeScale() - Clef.DEFAULT_CHANGE_SCALE)
+                + HistoricalClefs.extraWidth(clef.glyph()) * clef.changeScale();
     }
 
     private double clefWidth() {
         if (!clef()) return 0;
-        return system ? CLEF_COLUMN : smallWidth(current.clef());
+        return system ? CLEF_COLUMN + HistoricalClefs.extraWidth(current.clef().glyph()) : smallWidth(current.clef());
     }
 
     private double earlyCues() {
@@ -232,6 +233,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
         private final SystemLayout.HeaderSpacing spacing;
         private boolean hasClef;
         private boolean trebleOnly = true;
+        private double clefExtra;
         private double late;
 
         Header(Score score, int first, java.util.BitSet opening) {
@@ -244,6 +246,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
                     hasClef = true;
                     int glyph = sign.current.clef().glyph();
                     trebleOnly &= glyph >= 0xe050 && glyph <= 0xe054;
+                    clefExtra = Math.max(clefExtra, HistoricalClefs.extraWidth(glyph));
                 }
                 late = Math.max(late, sign.lateWidth() * score.systemLayout().staffSize(staff, first));
             }
@@ -258,7 +261,9 @@ record Signatures(Signature previous, Signature current, boolean system, double 
             boolean key = s.keyWidth() > 0;
             if (!s.clef()) {
                 if (!s.meter() && !key) return space;
-                space += hasClef ? CLEF_COLUMN : .68;
+                space += hasClef ? CLEF_COLUMN + clefExtra : .68;
+            } else {
+                space += clefExtra - HistoricalClefs.extraWidth(s.current.clef().glyph());
             }
             if (s.meter()) return space + spacing.timeShift(hasClef, key);
             return space + (key ? spacing.keyShift(hasClef) : spacing.clefShift());
@@ -266,7 +271,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
         void draw(int staff, List<Ink> ink, double left, double top, boolean rule, boolean multiple, double late) {
             Signatures s = at(staff);
-            s.drawHeader(ink, left, top, rule, multiple, hasClef, trebleOnly, spacing);
+            s.drawHeader(ink, left, top, rule, multiple, hasClef, trebleOnly, clefExtra, spacing);
             s.drawLateClef(ink, late, top, false);
         }
     }
@@ -320,6 +325,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private void drawLateClef(List<Ink> ink, double left, double top, boolean boundary) {
         if (lateClef != null) {
             double y = tab ? top + height / 2 : ruleSpacing == 1 ? top + 5 - lateClef.line() : top + (5 - lateClef.line()) * ruleSpacing;
+            y += HistoricalClefs.verticalOffset(lateClef.glyph()) * ruleSpacing;
             ink.add(new Glyph(lateClef.glyph(), left + .25, y, lateClef.changeScale()));
             left += smallWidth(lateClef);
         }
@@ -332,18 +338,18 @@ record Signatures(Signature previous, Signature current, boolean system, double 
 
     /** Set the printed bearings inside the planned header, preserving rhythmic anchors. */
     private void drawHeader(List<Ink> ink, double left, double top, boolean rule, boolean multiple, boolean hasClef,
-                            boolean trebleOnly, SystemLayout.HeaderSpacing spacing) {
+                            boolean trebleOnly, double clefExtra, SystemLayout.HeaderSpacing spacing) {
         double edge = left + (rule ? .18 : 0);
         double origin = edge + .75;
         if (clef()) placeClef(ink, origin + spacing.clefShift(), top);
-        double keyLeft = hasClef ? origin + (trebleOnly ? 3.31 : 3.41) : edge + .5;
+        double keyLeft = hasClef ? origin + (trebleOnly ? 3.31 : 3.41) + clefExtra : edge + .5;
         drawKey(ink, keyLeft + spacing.keyShift(hasClef), top);
         if (!meter()) return;
         double meterLeft;
         if (keyWidth() == 0) {
             if (!hasClef) meterLeft = edge + .6;
-            else if (multiple) meterLeft = origin + 3.6;
-            else meterLeft = origin + switch (current.clef().glyph()) {
+            else if (multiple) meterLeft = origin + 3.6 + clefExtra;
+            else meterLeft = origin + clefExtra + switch (current.clef().glyph()) {
                 case 0xe050 -> 3.58;
                 case 0xe069 -> 2.38;
                 case 0xe06a -> 2.19;
@@ -378,6 +384,7 @@ record Signatures(Signature previous, Signature current, boolean system, double 
     private void placeClef(List<Ink> ink, double x, double top) {
         Clef c = current.clef();
         double y = tab ? top + height / 2 : ruleSpacing == 1 ? top + 5 - c.line() : top + (5 - c.line()) * ruleSpacing;
+        y += HistoricalClefs.verticalOffset(c.glyph()) * ruleSpacing;
         ink.add(new Glyph(c.glyph(), x, y, system ? 1 : c.changeScale()));
     }
 

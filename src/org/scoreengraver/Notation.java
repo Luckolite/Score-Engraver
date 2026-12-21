@@ -51,6 +51,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             }
         }
         List<AutomaticRest> automaticRests = null;
+        List<Stem> bridging = List.of();
         var ledgers = new LedgerLines();
         var tabPairs = measure.tab() ? TabRhythm.pairs(chords) : java.util.Set.<Integer>of();
         var pairStarts = tabPairs.isEmpty() ? null : new java.util.HashMap<Integer, TabRhythm.Attack>();
@@ -182,7 +183,11 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
                     direction, size, e, Tuplets.division(measure, e), shaftNote, shaftNote.headScale(), chord.right() > 0,
                     authoredTip == null ? null : authoredTip + measure.ruleInset(), StemAttachment.from(marks));
             if (e.style().bridge() == null) group.add(stem);
-            else cross.add(bar, staff, top, stem, factor);
+            else {
+                cross.add(bar, staff, top, stem, factor);
+                if (bridging.isEmpty()) bridging = new ArrayList<>();
+                bridging.add(stem);
+            }
             if (e.stemmedValue() && chord.doubleStem(measure)) {
                 int opposite = -direction;
                 Chord.Head head = chord.stemHead(measure, opposite);
@@ -241,7 +246,7 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
             for (int i = automaticRests.size() - 1; i >= 0; i--) {
                 AutomaticRest rest = automaticRests.get(i);
                 double dy = RestClearance.shift(ink, first, rest.first(), rest.end(), rest.glyph(),
-                        rest.chord().direction(), measure.pitchedSpacing());
+                        rest.chord().direction(), measure.pitchedSpacing(), bridging);
                 if (dy == 0) continue;
                 var moved = rest.chord().moveRest(rest.chord().high() + dy, measure.pitchedSpacing());
                 if (adjusted == null) adjusted = new ArrayList<>(chords);
@@ -459,20 +464,27 @@ record Notation(List<Ink> ink, List<Anchor> anchors, int staff, int bar, double 
     }
 
     static Glyph isolatedFlag(Bar bar, Chord chord) {
-        if (chord.event().value() < 8) return null;
-        Stem stem = isolatedStem(bar, chord);
+        if (chord.event().value() < 8 || chord.event().style().bridge() != null) return null;
+        Stem stem = previewStem(bar, chord);
         return stem == null ? null : flagGlyph(stem, stem.axis(), isolatedTip(bar, stem, 0));
     }
 
-    static Line isolatedShaft(Bar bar, Chord chord) {
-        Stem stem = isolatedStem(bar, chord);
+    static Line voiceShaft(Bar bar, Chord chord) {
+        Stem stem = previewStem(bar, chord);
+        if (stem != null && stem.note().style().bridge() != null) return crossShaft(stem, bar);
         return stem == null ? null : Line.stem(stem.axis(), stem.base(), isolatedTip(bar, stem, 0), stem.width(), stem.note());
     }
 
-    private static Stem isolatedStem(Bar bar, Chord chord) {
+    private static Line crossShaft(Stem stem, Bar bar) {
+        double tip = stem.direction() > 0 ? Math.min(stem.high() - 3 * stem.size(), -4)
+                : Math.max(stem.low() + 3 * stem.size(), bar.height() + 4);
+        return Line.stem(stem.axis(), stem.base(), tip, stem.width(), stem.note());
+    }
+
+    private static Stem previewStem(Bar bar, Chord chord) {
         Event event = chord.event();
         if (!event.visible() || !event.stemmedValue() || event.step() == null
-                || event.style().placement().stemless() || event.style().bridge() != null) return null;
+                || event.style().placement().stemless()) return null;
         var placement = event.style().placement();
         var marks = new LinkedHashSet<String>();
         for (Chord.Head head : chord.heads()) marks.addAll(bar.events().get(head.index()).marks());

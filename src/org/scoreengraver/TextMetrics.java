@@ -85,6 +85,19 @@ final class TextMetrics {
         return text.codePoints().anyMatch(c -> "gjpqy".indexOf(c) >= 0) ? .2 : 0;
     }
 
+    record InkBounds(double rise, double drop) {}
+
+    static InkBounds inkBounds(StyledText text, double fallback) {
+        if (text.runs().isEmpty())
+            return new InkBounds(inkAscent(text.value()) * fallback, inkDescent(text.value()) * fallback);
+        double rise = 0, drop = 0;
+        for (var run : text.runs()) {
+            rise = Math.max(rise, inkAscent(run.text()) * run.style().size());
+            drop = Math.max(drop, inkDescent(run.text()) * run.style().size());
+        }
+        return new InkBounds(rise, drop);
+    }
+
     private static double advance(int c) {
         if ("ilj.,:;!'| ".indexOf(c) >= 0) return .34;
         if ("MWmw@%".indexOf(c) >= 0 || c >= 0x2e80) return 1;

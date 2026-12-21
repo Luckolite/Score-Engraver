@@ -17,6 +17,7 @@ final class PageLayoutTest {
         turnWindows();
         pageSpacing();
         continuationClearance();
+        nativeOpticalContinuation();
         generatedPageOverflow();
         generatedPlacementClearance();
         continuationPageOverflow();
@@ -25,6 +26,8 @@ final class PageLayoutTest {
         nativeSystemClearance();
         xmlSystemClearance();
         ensembleOverflow();
+        nativeWeightedEnsemble();
+        xmlWeightedEnsemble();
     }
 
     private static final String XML_PAPER = "<defaults><page-layout><page-height>1600</page-height><page-width>1200</page-width>"
@@ -310,6 +313,93 @@ final class PageLayoutTest {
                 "sparse ensemble overflow receives its own staff spread");
     }
 
+    private static void nativeWeightedEnsemble() throws Exception {
+        String note = "<Chord><durationType>whole</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>";
+        String rest = "<Rest><durationType>measure</durationType><duration>4/4</duration></Rest>";
+        String breakTag = "<LayoutBreak><subtype>%s</subtype></LayoutBreak>";
+        String bar = "<Measure><voice>%s</voice>%s</Measure>";
+        String staff = "<Staff id='%d'>%s</Staff>";
+        String upper = bar.formatted(note, breakTag.formatted("line"))
+                + bar.formatted(note, breakTag.formatted("page")) + bar.formatted(note, "");
+        String middle = bar.formatted(note, "") + bar.formatted(note, "") + bar.formatted(note, "");
+        String hidden = bar.formatted(note, "") + bar.formatted(rest, "") + bar.formatted(rest, "");
+        String fixture = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <pageHeight>18</pageHeight><pageWidth>8.5</pageWidth><pagePrintableWidth>7</pagePrintableWidth>
+                <hideEmptyStaves>1</hideEmptyStaves><dontHideStavesInFirstSystem>0</dontHideStavesInFirstSystem>
+                <maxPageFillSpread>%d</maxPageFillSpread><spreadSquareBracket>1.2</spreadSquareBracket>
+                <spreadCurlyBracket>1.1</spreadCurlyBracket><spreadSystem>2.5</spreadSystem>
+                </Style>
+                <Part><Staff id="1"><StaffType group="pitched"/><bracket type="0" span="2" col="0"/></Staff></Part>
+                <Part><Staff id="2"><StaffType group="pitched"/></Staff></Part>
+                <Part><Staff id="3"><StaffType group="pitched"/><bracket type="1" span="2" col="1"/></Staff>
+                <Staff id="4"><StaffType group="pitched"/></Staff></Part>
+                <Part><Staff id="5"><StaffType group="pitched"/></Staff></Part>
+                %s</Score></museScore>
+                """;
+        String staves = staff.formatted(1, upper) + staff.formatted(2, hidden) + staff.formatted(3, middle)
+                + staff.formatted(4, middle) + staff.formatted(5, middle);
+        var dense = nativeScore(fixture.formatted(0, staves));
+        var spread = nativeScore(fixture.formatted(6, staves));
+        var layout = Layout.prepare(spread, spread.paper());
+        var rows = layout.boxes();
+        check(rows.stream().map(Pagination.SystemBox::visibleStaves).toList().equals(List.of(5, 4, 4)),
+                "weighted source spread retains variable visible staff counts");
+        double level = rows.get(0).ensemble().level();
+        var gaps = rows.get(0).ensemble().gaps();
+        check(Math.abs(gaps.get(0).measured() - level) < .01
+                && Math.abs(gaps.get(1).measured() - 1.2 * level) < .01
+                && Math.abs(gaps.get(2).measured() - Math.min(level, 6.5)) < .01
+                && Math.abs(gaps.get(3).measured() - 1.1 * level) < .01,
+                "native staff gaps follow bracket and brace weights and the braced maximum");
+        var paged = layout.pages();
+        var compact = Layout.pages(dense, dense.paper());
+        check(paged.size() == 2 && compact.size() == 2 && paged.get(0).end() == 2,
+                "the written page turn survives weighted spreading");
+        var rules = Scene.leaves(paged.get(0).scene().ink()).filter(op -> op instanceof Scene.Line l
+                && l.role() == Scene.LineRole.STAFF).map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        check(Math.abs(rules.get(25) - rules.get(24) - 2.5 * level) < .04,
+                "native system rule distance follows the common weighted level");
+        var compactRules = Scene.leaves(compact.get(0).scene().ink()).filter(op -> op instanceof Scene.Line l
+                && l.role() == Scene.LineRole.STAFF).map(Scene.Line.class::cast).map(Scene.Line::y).distinct().sorted().toList();
+        check(Math.abs(rules.get(rules.size() - 1) - compactRules.get(compactRules.size() - 1) - 54) < .06,
+                "native page fill allowance contributes one share per visible staff");
+    }
+
+    private static void xmlWeightedEnsemble() throws Exception {
+        String note = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        String body = "<measure>" + note + "</measure>";
+        String line = "<measure><print new-system='yes'/>" + note + "</measure>";
+        String page = "<measure><print new-page='yes'/>" + note + "</measure>";
+        String part = body + line.repeat(3) + page + line;
+        StringBuilder xml = new StringBuilder("""
+                <score-partwise><defaults><page-layout><page-height>1100</page-height><page-width>1200</page-width>
+                <page-margins type="both"><left-margin>40</left-margin><right-margin>40</right-margin>
+                <top-margin>60</top-margin><bottom-margin>60</bottom-margin></page-margins>
+                </page-layout></defaults><part-list>
+                <part-group type="start" number="1"><group-symbol>bracket</group-symbol></part-group>
+                <score-part id="P1"><part-name>First</part-name></score-part>
+                <score-part id="P2"><part-name>Second</part-name></score-part>
+                <part-group type="stop" number="1"/>
+                <part-group type="start" number="2"><group-symbol>brace</group-symbol></part-group>
+                <score-part id="P3"><part-name>Third</part-name></score-part>
+                <score-part id="P4"><part-name>Fourth</part-name></score-part>
+                <part-group type="stop" number="2"/>
+                <score-part id="P5"><part-name>Fifth</part-name></score-part></part-list>
+                """);
+        for (int i = 1; i <= 5; i++) xml.append("<part id='P").append(i).append("'>").append(part).append("</part>");
+        xml.append("</score-partwise>");
+        var score = MusicXml.read(new ByteArrayInputStream(xml.toString().getBytes(StandardCharsets.UTF_8)));
+        var layout = Layout.prepare(score, score.paper());
+        var pages = layout.pages();
+        check(pages.stream().map(Pagination.Page::end).toList().equals(List.of(2, 4, 6)),
+                "default grouped XML ensemble retains physical turns when written sections overflow");
+        var row = layout.boxes().get(0);
+        check(row.ensemble() != null && row.ensemble().level() != null
+                && Math.abs(row.ensemble().gaps().get(1).measured() - 1.2 * row.ensemble().level()) < .08,
+                "default grouped XML spacing uses visible bracket boundary weights");
+    }
+
     private static void defaultPaper() throws Exception {
         String rest = "<measure><note><rest/><duration>4</duration><type>whole</type></note></measure>";
         check(parse(rest).paper().equals(Paper.LETTER), "MusicXML fallback uses US Letter");
@@ -344,6 +434,21 @@ final class PageLayoutTest {
                 "preserve explicit top and opening page");
         check(high.preferredInset(new Paper.VerticalSpacing(0, 7, 8, 32, 6, 2.5), SystemLayout.EMPTY) == 0,
                 "respect disabled upper border");
+    }
+
+    private static void nativeOpticalContinuation() throws Exception {
+        String fixture = "<museScore version='%s'><programVersion>4.7.5</programVersion><Score>"
+                + "<Staff id='1'><Measure><voice><Rest><durationType>measure</durationType></Rest></voice>"
+                + "</Measure></Staff></Score></museScore>";
+        var modern = nativeScore(fixture.formatted("4.70")).paper().spacing();
+        var legacy = nativeScore(fixture.formatted("2.06")).paper().spacing();
+        var high = new Pagination.SystemBox(1, 2, false, 0, 12, 2, 0, 0, 0, 0, 1, 8, 0);
+        check(modern.continuationClearance() == 2.9 && legacy.continuationClearance() == null,
+                "modern native page edge preserves its optical clearance");
+        check(high.preferredInset(modern, SystemLayout.EMPTY) == 2.9
+                && high.generatedUpperInset(modern, SystemLayout.EMPTY) == 2.9
+                && high.preferredInset(legacy, SystemLayout.EMPTY) == 1.5,
+                "generated native turns account for page-top ink clearance");
     }
 
     private static void duplex() throws Exception {

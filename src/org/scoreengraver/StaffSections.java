@@ -24,6 +24,12 @@ final class StaffSections {
 
     boolean boundary(int staff, int bar) { return prints(staff, bar - 1) || prints(staff, bar); }
 
+    int topAt(int bar) {
+        for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1))
+            if (prints(staff, bar)) return staff;
+        return -1;
+    }
+
     BitSet opening() {
         var result = new BitSet();
         for (int staff = visible.nextSetBit(0); staff >= 0; staff = visible.nextSetBit(staff + 1))

@@ -4,8 +4,9 @@ import java.util.Arrays;
 
 /** Conservative column envelopes. Only horizontally overlapping ink constrains the gap. */
 final class Skyline {
-    private static final int COLUMNS = 256;
-    private final double[] upper = new double[COLUMNS], lower = new double[COLUMNS];
+    private static final int COLUMNS = 256, PRECISE_COLUMNS = 512;
+    private final double[] upper, lower;
+    private final boolean precise;
     private double scale;
     private double offset;
     private static final byte HIGH = 1, LOW = 2;
@@ -16,7 +17,7 @@ final class Skyline {
         if (y <= top - 3 + 1e-6) side = HIGH;
         else if (y >= bottom + 3 - 1e-6) side = LOW;
         else return;
-        if (ledgers == null) ledgers = new byte[COLUMNS];
+        if (ledgers == null) ledgers = new byte[upper.length];
         int last = lastColumn(right);
         for (int i = firstColumn(left); i <= last; i++) ledgers[i] |= side;
     }
@@ -27,10 +28,14 @@ final class Skyline {
         double wide = 2 - tighten;
         if (normal >= wide || ledgers == null && next.ledgers == null) return normal - separation(next);
         double shift = Double.NEGATIVE_INFINITY;
-        for (int i = 0; i < COLUMNS; i++) {
-            boolean ledger = ledgers != null && (ledgers[i] & LOW) != 0
-                    || next.ledgers != null && (next.ledgers[i] & HIGH) != 0;
-            shift = Math.max(shift, (ledger ? wide : normal) - (next.upper[i] - lower[i]));
+        int columns = Math.max(upper.length, next.upper.length);
+        // The two supported resolutions differ by exactly one binary shift.
+        int shiftA = upper.length == columns ? 0 : 1, shiftB = next.upper.length == columns ? 0 : 1;
+        for (int i = 0; i < columns; i++) {
+            int a = i >> shiftA, b = i >> shiftB;
+            boolean ledger = ledgers != null && (ledgers[a] & LOW) != 0
+                    || next.ledgers != null && (next.ledgers[b] & HIGH) != 0;
+            shift = Math.max(shift, (ledger ? wide : normal) - (next.upper[b] - lower[a]));
         }
         return shift + offset - next.offset;
     }
@@ -40,13 +45,23 @@ final class Skyline {
     }
 
     Skyline(double width, double top, double bottom, double padding) {
-        scale = COLUMNS / width;
+        this(width, top, bottom, padding, false);
+    }
+
+    Skyline(double width, double top, double bottom, double padding, boolean precise) {
+        this.precise = precise;
+        int columns = precise ? PRECISE_COLUMNS : COLUMNS;
+        upper = new double[columns];
+        lower = new double[columns];
+        scale = columns / width;
         Arrays.fill(upper, top - padding);
         Arrays.fill(lower, bottom + padding);
     }
 
-    private int firstColumn(double left) { return Math.max(0, (int) ((left - .45) * scale)); }
-    private int lastColumn(double right) { return Math.min(COLUMNS - 1, (int) ((right + .45) * scale)); }
+    private int firstColumn(double left) { return firstColumn(left, .45); }
+    private int lastColumn(double right) { return lastColumn(right, .45); }
+    private int firstColumn(double left, double padding) { return Math.max(0, (int) ((left - padding) * scale)); }
+    private int lastColumn(double right, double padding) { return Math.min(upper.length - 1, (int) ((right + padding) * scale)); }
 
     double upper(double left, double right) {
         double edge = Double.POSITIVE_INFINITY;
@@ -71,21 +86,26 @@ final class Skyline {
     }
 
     void include(Expressions.Range range) {
-        if (range.slope() == 0) {
+        if (precise && !range.preciseParts().isEmpty()) {
+            for (var part : range.preciseParts()) include(part);
+            return;
+        }
+        double padding = precise ? range.precisePadding() : .45;
+        if (range.slope() == 0 && padding == .45) {
             include(range.left(), range.right(), range.top(), range.bottom());
             return;
         }
-        int last = lastColumn(range.right());
-        for (int i = firstColumn(range.left()); i <= last; i++) {
-            double start = Math.max(range.left(), i / scale - .45);
-            double end = Math.min(range.right(), (i + 1) / scale + .45);
+        int last = lastColumn(range.right(), padding);
+        for (int i = firstColumn(range.left(), padding); i <= last; i++) {
+            double start = Math.max(range.left(), i / scale - Math.max(0, padding));
+            double end = Math.min(range.right(), (i + 1) / scale + Math.max(0, padding));
             upper[i] = Math.min(upper[i], range.localTop(start, end));
             lower[i] = Math.max(lower[i], range.localBottom(start, end));
         }
     }
 
     void scale(double factor) {
-        for (int i = 0; i < COLUMNS; i++) {
+        for (int i = 0; i < upper.length; i++) {
             upper[i] *= factor;
             lower[i] *= factor;
         }
@@ -94,13 +114,13 @@ final class Skyline {
     }
 
     void merge(Skyline other) {
-        for (int i = 0; i < COLUMNS; i++) {
+        for (int i = 0; i < upper.length; i++) {
             upper[i] = Math.min(upper[i], other.upper[i]);
             lower[i] = Math.max(lower[i], other.lower[i]);
         }
         if (other.ledgers != null) {
             if (ledgers == null) ledgers = other.ledgers.clone();
-            else for (int i = 0; i < COLUMNS; i++) ledgers[i] |= other.ledgers[i];
+            else for (int i = 0; i < upper.length; i++) ledgers[i] |= other.ledgers[i];
         }
     }
 
@@ -108,8 +128,15 @@ final class Skyline {
 
     double separation(Skyline next) {
         double distance = Double.POSITIVE_INFINITY;
-        for (int i = 0; i < COLUMNS; i++)
-            distance = Math.min(distance, next.upper[i] - lower[i]);
+        if (upper.length == next.upper.length) {
+            for (int i = 0; i < upper.length; i++) distance = Math.min(distance, next.upper[i] - lower[i]);
+        } else {
+            // Adjacent pages may have been packed with different staff resolutions.
+            int columns = Math.max(upper.length, next.upper.length);
+            int shiftA = upper.length == columns ? 0 : 1, shiftB = next.upper.length == columns ? 0 : 1;
+            for (int i = 0; i < columns; i++)
+                distance = Math.min(distance, next.upper[i >> shiftB] - lower[i >> shiftA]);
+        }
         return distance + next.offset - offset;
     }
 }

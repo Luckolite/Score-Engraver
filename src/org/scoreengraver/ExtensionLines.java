@@ -15,7 +15,13 @@ final class ExtensionLines {
     // enough height for the tallest symbol even on line-only fragments.
     private static final double PEDAL_DEPTH = 2.2;
 
-    private record Key(Extension.Kind family, String number) {}
+    private record Key(Extension.Kind family, String number, SystemDirections.Route route) implements SystemDirections.RoutedKey<Key> {
+        static Key of(Direction direction) {
+            var extension = direction.extension();
+            return new Key(extension.kind().family(), extension.number(), SystemDirections.Route.of(direction));
+        }
+        @Override public Key local() { return new Key(family, number, SystemDirections.Route.LOCAL); }
+    }
     private record Span(Direction opening, double x, boolean first, int fragment, List<PedalChange> changes, DirectionLine line) {
         Span(Direction opening, double x, boolean first) {
             this(opening, x, first, 0, new ArrayList<>(), opening.extension().line());
@@ -52,7 +58,13 @@ final class ExtensionLines {
 
     private final Map<Key, Span> open = new LinkedHashMap<>();
 
-    boolean continues() { return !open.isEmpty(); }
+    boolean continues() { return continues(-1); }
+
+    boolean continues(int staff) { return open.keySet().stream().anyMatch(key -> staff < 0 || key.route().localTo(staff)); }
+
+    boolean hasSystemSpans() { return open.keySet().stream().anyMatch(key -> key.route().system()); }
+
+    void moveSystemSpansTo(ExtensionLines target, int from, int to) { SystemDirections.move(open, target.open, from, to); }
 
     void draw(List<Located> items, List<Ink> ink, List<Range> ranges, double left, double right,
               double top, double height) {
@@ -75,7 +87,7 @@ final class ExtensionLines {
             Direction d = item.direction();
             Extension e = d.extension();
             if (e == null || e.kind() == FIGURE || (e.kind().family() == PEDAL) != pedals) continue;
-            var key = new Key(e.kind().family(), e.number());
+            var key = Key.of(d);
             double x = Math.max(left, Math.min(right, item.x()));
             switch (e.action()) {
                 case SINGLE -> symbol(Symbol.of(e), x, d.below(), ink, ranges, left, right, top, height,
@@ -109,12 +121,12 @@ final class ExtensionLines {
                     // Adjacent slanted hooks form a pedal change. Keep each
                     // native link independent until both sides are known.
                     if (pedals && span.line.end().inset() > 0 && !span.line.end().arrow()) {
-                        int next = matchingHook(items, i, span, joined);
+                        int next = matchingHook(items, i, span, joined, key.route());
                         if (next >= 0) {
                             if (joined == null) joined = new java.util.HashSet<>();
                             joined.add(next);
-                            var start = items.get(next).direction().extension();
-                            open.put(new Key(PEDAL, start.number()), span.change(x, start.line()));
+                            var start = items.get(next).direction();
+                            open.put(Key.of(start), span.change(x, start.extension().line()));
                             continue;
                         }
                     }
@@ -139,13 +151,14 @@ final class ExtensionLines {
         }
     }
 
-    private static int matchingHook(List<Located> items, int index, Span span, java.util.Set<Integer> joined) {
+    private static int matchingHook(List<Located> items, int index, Span span, java.util.Set<Integer> joined, SystemDirections.Route route) {
         double x = items.get(index).x();
         for (int i = index + 1; i < items.size() && items.get(i).x() == x; i++) {
             if (joined != null && joined.contains(i)) continue;
             Direction d = items.get(i).direction();
             Extension e = d.extension();
             if (e != null && e.kind() == PEDAL_HOOK && e.action() == Extension.Action.START
+                    && SystemDirections.Route.of(d).equals(route)
                     && d.below() == span.opening.below() && e.line().start().inset() > 0
                     && e.line().start().equals(span.line.end()) && e.line().stroke().equals(span.line.stroke())
                     && e.line().width() == span.line.width() && e.line().argb() == span.line.argb()

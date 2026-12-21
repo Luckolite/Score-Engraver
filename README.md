@@ -112,7 +112,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see 
 <summary>Piano, violin &amp; ensembles</summary>
 
 - **Parts and staves** — Read partwise and [timewise MusicXML](examples/timewise.musicxml). Align simultaneous notes across a piano grand staff or an ensemble. Keep instrument names, braces and brackets with their parts, including [reduced-size staves](examples/small-staff.musicxml). Follow MuseScore’s setting, preserve MusicXML [cutaway staves](examples/cutaway.musicxml) or [hide silent staves](examples/relay.musicxml) to save space.
-- **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks, including [unequal staff sizes](examples/mixed-cross.musicxml).
+- **[Cross-staff beams](examples/cross-staff.musicxml)** — Connect notes between piano staves with sloped beams, secondary beams and hooks, including [unequal staff sizes](examples/mixed-cross.musicxml), independent cross-staff beam groups, tuplets and intervening rests.
 - **[Drum kit](examples/backbeat.musicxml)** — Place unpitched notes, cymbal crosses and open hi-hats using MusicXML display positions or MuseScore drum maps.
 - **Instrument changes** — Follow pitched instruments and drum kit changes across voices and staves in MuseScore, including hidden changes, updated system labels and concert-pitch display.
 - **[Pitch and rhythm](examples/changes.musicxml)** — Place chords, rests, accidentals, [cue notes](examples/cue-notes.musicxml), grace notes, [beams over rests](examples/beamed-rests.musicxml) and [feathered beams](examples/feathered-beams.musicxml) around changes in clef, key and meter, including [mixed denominators](examples/composite-meter.musicxml).
@@ -122,7 +122,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see 
 - **[Tremolos](examples/tremolos.musicxml)** — Engrave repeated strokes on one chord, alternating strokes between two chords on one staff (including across barlines) or [across staves](examples/cross-tremolos.musicxml), and unmeasured buzz rolls.
 - **[Tuplets](examples/tuplets.musicxml)** — Nest groups, slope brackets along beams, keep ratios level and continue groups across page turns.
 - **[Phrasing and dynamics](examples/phrases.musicxml)** — Fit tapered slurs around notes and beams, [between voices](examples/voices.musicxml) or [across piano staves](examples/hands.musicxml). Preserve [dotted and dashed curves](examples/threads.musicxml) and custom slur widths and shapes from [MuseScore](examples/manual-slur.mscx) or [MusicXML](examples/xml-slur-coordinates.musicxml). Fit returning ties between the opening symbols and the first note. Keep tie weights independent of slurs. Carry ties, hairpins and octave lines across systems. Keep enclosures around single and compound dynamic markings.
-- **[Clefs](examples/clef-registers.musicxml)** — Read octave and double-octave signs, French violin, baritone and sub-bass clefs. Print additional MusicXML clefs without changing the pitches that follow.
+- **[Clefs](examples/clef-registers.musicxml)** — Read octave and double-octave signs, French violin, baritone and sub-bass clefs, plus native historical and compound clef signs. Print additional MusicXML clefs without changing the pitches that follow.
 - **[Key changes](examples/key-changes.musicxml)** — Place cancellation naturals before or after a new key or ahead of its barline. Combine sharps and flats in a [custom key](examples/custom-keys.musicxml).
 - **[Interchangeable meters](examples/dual-meters.musicxml)** — Set two signatures side by side, in brackets or parentheses, or with an equals sign, hyphen or slash.
 - **[Direction brackets](examples/bracket-lines.musicxml)** — Carry overlapping instructions across systems with hooks, arrows and solid, dotted, dashed or wavy lines.
@@ -130,6 +130,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see 
 - **[Pedals, trills and text lines](examples/echoes.musicxml)** — Draw pedal changes, extend trills over their final note and continue instructions across page turns.
 - **[Metronome marks](examples/tempo.musicxml)** — Print dotted beats, parenthesized tempos and changes of pulse with a note value on each side of the equals sign.
 - **[Rehearsal marks](examples/rehearsals.musicxml)** — Frame rehearsal letters and staff instructions with all 15 MusicXML enclosure choices. Keep MuseScore frame overrides and unboxed labels.
+- **System-scoped markings** — Honor MusicXML local, top-staff and duplicated system placement for chord names, text, hairpins, octave brackets, pedal and dashed lines, and repeat endings. Continue open spans when the first visible staff changes, while keeping octave displacement on its source voice.
 - **[Swing and metric modulation](examples/swing.musicxml)** — Show beamed rhythms, nested tuplet brackets, ties and arrows without adding playback events. Long equations wrap between independent beats.
 - **Staff directions** — Keep line breaks, bold and italic phrases and changes of size within a single instruction.
 - **[Instrument techniques](examples/techniques.musicxml)** — Read tonguing, brass mutes, wind fingerings, handbell signs and organ pedal marks.
@@ -148,7 +149,7 @@ Open **MusicXML**, **MXL**, **MSCX** or **MSCZ** files. Choose a section to see 
 - **[Tablature](examples/lettered-tab.mscx)** — Show numbers or letters on or between the strings. Keep MuseScore string order, line spacing, stem settings and rest visibility.
 - **[Fingerings](examples/fingering.musicxml)** — Read substitutions, alternate fingers, plucking directions and circled string numbers.
 - **[Performance signs](examples/string-techniques.musicxml)** — Place harmonics, bow marks, snap pizzicato and thumb position above or below notes.
-- **[String techniques](examples/strings.musicxml)** — Draw MusicXML hammer-ons and pull-offs, open strings, bends, pre-bends and releases. Read native MuseScore bend points.
+- **[String techniques](examples/strings.musicxml)** — Draw MusicXML hammer-ons and pull-offs, open strings, bends, pre-bends and releases. Read native MuseScore bend points and timed tremolo-bar curves.
 - **[Guitar bends](examples/bends.mscx)** — Follow MuseScore bends through partial and full releases on tablature and standard staves.
 - **[Figured bass](examples/continuo.musicxml)** — Stack figures above or below the bass, including changes during held notes.
 - **[Functional harmony](examples/functional-harmony.musicxml)** — Read secondary dominants and stacked inversion figures alongside Roman numerals. Follow [number charts and local keys](examples/number-chart.musicxml).
@@ -192,22 +193,22 @@ At default settings, all 497 written page turns were preserved and additional tu
 | Written turns with [empty staves hidden](docs/README.md#empty-staves) | 151/168 scores matched | All 497 turns preserved, with 24 additional turns across 17 scores using `--staves=fit` |
 | Spans across systems | 184/184 scores checked | Fragment counts for complete slurs, ties, slides, hairpins and octave lines. One final tie is a let-ring mark |
 | Slur geometry | 4,308/4,308 passed | Outline shape, arch height and clearance from noteheads, stems and beams |
-| MuseScore slur shape | 3,931 paired curves | Mean absolute arch-height error 0.091 staff spaces across comparable curves on 693 pages. 120 curves in each output are unpaired |
+| MuseScore slur shape | 3,931 paired curves | Mean absolute arch-height error 0.091 staff spaces across comparable curves on 696 pages. 120 curves in each output are unpaired |
 | Tie geometry | 4,739/4,739 passed | Same curve checks plus proximity to dots, accidentals and staff lines |
-| MuseScore tie shape | 4,303 paired curves | Mean absolute arch-height error 0.045 staff spaces across comparable curves on 693 pages. 35 curves in each output are unpaired |
-| Polyphonic clearance | 480 generated scores and 184 library scores | Zero actionable collisions in the measured note, rest, stem and beam geometry, including mixed subdivisions and independent grace notes |
+| MuseScore tie shape | 4,305 paired curves | Mean absolute arch-height error 0.045 staff spaces across comparable curves on 696 pages. 33 curves in each output are unpaired |
+| Polyphonic clearance | 660 generated scores and 184 library scores | Zero actionable collisions in the measured note, rest, stem and beam geometry, including mixed subdivisions, cross-staff beams and independent grace notes |
 | Curve-to-curve clearance | 9,047 original and 9,063 reflow curves | Zero detected outline intersections |
 | Vector PDF | 184/184 parsed | Page count and paper dimensions across 736 pages |
 | Android renderer | 68/68 fixtures matched | 66 examples plus MSCZ and MXL archives; identical desktop scenes, native Canvas and PDF checks across 71 pages and 1,080 anchors on Android API 26 and 35 |
 | MuseScore across the library | 182/184 files matched | Total counts of checked symbols across 748 reference pages |
 | MuseScore accidentals | 184/184 scores matched | Note accidental counts across the library, excluding key signatures |
-| MuseScore page layout | 172/184 files matched | Page count and checked symbol counts on every page |
+| MuseScore page layout | 173/184 files matched | Page count and checked symbol counts on every page |
 | Syncopated passages | 96/96 pages matched | Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Lyric spacing | 3,729 syllables checked | No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
 | Vocal score | 7/7 pages matched | Per-page symbol counts against MuseScore |
 | MuseScore noteheads | 140,716/140,716 matched | Counts by staff row, height and size class in 164 comparable files |
 | MuseScore horizontal placement | 0.2268% mean absolute difference, 0.1379% median | Measured as a fraction of staff width across 140,716 matched heads |
-| MuseScore staff placement | 0.905 staff spaces mean absolute difference, 0.247 median | 6,956 staff rows across 162 aligned scores, including the revised ensemble editions |
+| MuseScore staff placement | 0.456 staff spaces mean absolute difference, 0.148 median | 7,091 staff rows across 163 aligned scores, including the revised ensemble editions |
 | MuseScore note order | 180/180 comparable files matched | 144,376 noteheads across line and page breaks. Four files were untraced |
 
 Two scores differ in overall symbol counts. MuseScore's MusicXML import
@@ -217,7 +218,7 @@ exports two identical paths at the same position. Score Engraver draws
 one sign. The comparison counts both reference paths.
 
 All 164 files with comparable staff rows matched every notehead by row,
-written height and size class. Page alignment and row counts matched in 162
+written height and size class. Page alignment and row counts matched in 163
 files. Reading ledger lines in the reference SVG also resolves ambiguous
 head positions between neighboring staves. Written system and page
 boundaries remain intact across the library.

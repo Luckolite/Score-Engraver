@@ -133,15 +133,8 @@ final class LyricLayout {
     private static Bounds lyricBounds(Ink item) {
         if (item instanceof Caption caption) {
             double half = caption.halfWidth();
-            double rise = 0, drop = 0;
-            if (caption.content().runs().isEmpty()) {
-                rise = TextMetrics.inkAscent(caption.text()) * caption.size();
-                drop = TextMetrics.inkDescent(caption.text()) * caption.size();
-            } else for (var run : caption.content().runs()) {
-                rise = Math.max(rise, TextMetrics.inkAscent(run.text()) * run.style().size());
-                drop = Math.max(drop, TextMetrics.inkDescent(run.text()) * run.style().size());
-            }
-            return new Bounds(caption.x() - half, caption.x() + half, -rise, drop + .03);
+            var bounds = TextMetrics.inkBounds(caption.content(), caption.size());
+            return new Bounds(caption.x() - half, caption.x() + half, -bounds.rise(), bounds.drop() + .03);
         }
         Line line = (Line) item;
         return new Bounds(line.x(), line.endX(), line.y() - .1, line.y() + .1);

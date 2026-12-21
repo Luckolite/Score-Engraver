@@ -7,7 +7,7 @@ import static org.scoreengraver.Credits.Role;
 
 /** Typeset the title block in physical point sizes, reserving space before pagination. */
 final class Heading {
-    private final double left, right, top, capacity, unitsPerPoint;
+    private final double left, right, top, capacity, unitsPerPoint, spaceMm;
     private final List<Credits.Entry> credits;
 
     Heading(List<Credits.Entry> credits, Paper paper, double width) {
@@ -21,7 +21,8 @@ final class Heading {
         left = paper.left() + margins.left() / paper.spaceMm();
         right = width - paper.right() - margins.right() / paper.spaceMm();
         if (left >= right) throw new IllegalArgumentException("Frame margins exceed printable width");
-        unitsPerPoint = 25.4 / (72 * paper.spaceMm());
+        spaceMm = paper.spaceMm();
+        unitsPerPoint = 25.4 / (72 * spaceMm);
     }
 
     double above(List<Ink> ink, double edge) {
@@ -95,7 +96,8 @@ final class Heading {
 
     // A modern frame keeps clearance from projected notation. This is a soft
     // preference because a tightly authored page may use that spare space.
-    static double frameInkClearance(List<SystemLayout.Frame> frames, List<Credits.Entry> opening, double staffClearance) {
+    static double frameInkClearance(List<SystemLayout.Frame> frames, List<Credits.Entry> opening, double staffClearance,
+                                    Paper paper, double width) {
         var frame = frames.get(frames.size() - 1);
         if (!frame.modernGaps() || !Double.isFinite(staffClearance)) return 0;
         var entries = frames.size() == 1 && !opening.isEmpty() ? opening : frame.entries();
@@ -105,7 +107,18 @@ final class Heading {
                 || entry.role() == Role.ARRANGER || entry.role() == Role.LYRICIST || entry.role() == Role.RIGHTS);
         if (!content || attribution) return 0;
         double natural = Math.max(0, frame.bottomGap() - staffClearance);
-        return Math.max(0, Math.min(frame.bottomGap(), 2.5) - natural);
+        double preference = Math.max(0, Math.min(frame.bottomGap(), 2.5) - natural);
+        if (nativeTextFrame(frame, entries)) {
+            var block = new Heading(entries, paper, width, frame.marginsMm());
+            double available = block.nativePlan(frame.height(), frame.autoSize()).available();
+            double intrusion = Math.max(0, staffClearance - frame.bottomGap());
+            return Math.max(0, intrusion + preference - available) - Math.max(0, intrusion - available);
+        }
+        return preference;
+    }
+
+    private static boolean nativeTextFrame(SystemLayout.Frame frame, List<Credits.Entry> entries) {
+        return frame.positionedText() && entries.stream().anyMatch(entry -> entry.framePosition() != null);
     }
 
     // Stack from the following system upwards so adjacent frames retain file order.
@@ -135,7 +148,10 @@ final class Heading {
             for (HorizontalFrame child : frame.horizontalChildren()) minimum = Math.max(minimum, child.naturalHeight(paper));
             double textEdge = edge - bottom;
             double gap;
+            boolean nativeText = nativeTextFrame(frame, entries);
             if (i + 1 < frames.size()) gap = frame.gapToNext(frames.get(i + 1));
+            else if (nativeText && Double.isFinite(staffClearance))
+                gap = frame.bottomGap() - staffClearance;
             else if (frame.separateGaps() && Double.isFinite(staffClearance))
                 gap = Math.min(frame.bottomGap(), 2);
             else if (frame.modernGaps() && Double.isFinite(staffClearance))
@@ -149,7 +165,10 @@ final class Heading {
                 textEdge = imageTop;
                 gap = entries.isEmpty() ? 0 : .5;
             }
-            double contentTop = block.above(ink, textEdge, minimum, gap, opening.isEmpty());
+            double contentTop;
+            if (nativeText)
+                contentTop = block.nativeFrame(ink, textEdge - gap, frame.height(), frame.autoSize(), Math.max(0, -gap));
+            else contentTop = block.above(ink, textEdge, minimum, gap, opening.isEmpty());
             if (!frame.horizontalChildren().isEmpty())
                 new HorizontalFrame.Placement(frame.horizontalChildren(), block.left).draw(ink, contentTop, contentBottom,
                         paper, block.left, block.right);
@@ -159,6 +178,59 @@ final class Heading {
             edge = contentTop - top - before;
         }
         return edge;
+    }
+
+    private record NativeBlock(Credits.FramePosition position, List<Row> rows, double depth) {}
+    private record NativePlan(List<NativeBlock> blocks, double height, double available) {}
+
+    private NativePlan nativePlan(double height, boolean autoSize) {
+        List<NativeBlock> blocks = new ArrayList<>();
+        double width = right - left;
+        for (var entry : credits) {
+            var position = entry.framePosition();
+            if (position == null) position = Credits.FramePosition.defaults(entry.role());
+            var rows = rows(entry, width);
+            if (rows.isEmpty()) continue;
+            double depth = height(rows) - .29 * rows.get(rows.size() - 1).size;
+            blocks.add(new NativeBlock(position, rows, depth));
+            if (autoSize) height = Math.max(height, depth);
+        }
+        // Projecting notation may occupy unused space below a top-aligned
+        // title, while actual text maintains its staff clearance.
+        double textBottom = 0;
+        for (var block : blocks) {
+            double y = block.position().yMm() / spaceMm;
+            textBottom = Math.max(textBottom, nativeTop(block.position(), height, block.depth(), block.rows()) + y + block.depth());
+        }
+        return new NativePlan(blocks, height, Math.max(0, height - textBottom - .5));
+    }
+
+    private double nativeFrame(List<Ink> ink, double bottom, double height, boolean autoSize, double intrusion) {
+        var plan = nativePlan(height, autoSize);
+        height = plan.height();
+        bottom -= Math.max(0, intrusion - plan.available());
+        double start = bottom - height;
+        for (var block : plan.blocks()) {
+            var position = block.position();
+            double x = switch (position.align()) {
+                case LEFT -> left;
+                case CENTER -> (left + right) / 2;
+                case RIGHT -> right;
+            };
+            x += position.xMm() / spaceMm;
+            double y = nativeTop(position, height, block.depth(), block.rows());
+            draw(ink, block.rows(), x, start + y + position.yMm() / spaceMm, position.align());
+        }
+        return start;
+    }
+
+    private static double nativeTop(Credits.FramePosition placement, double height, double depth, List<Row> rows) {
+        return switch (placement.vertical()) {
+            case TOP -> 0;
+            case MIDDLE -> (height - depth) / 2;
+            case BOTTOM -> height - depth;
+            case BASELINE -> -rows.get(0).size * .91;
+        };
     }
 
     private double imagesAbove(List<Ink> ink, List<SystemLayout.FrameImage> images, double bottom) {
@@ -213,6 +285,19 @@ final class Heading {
         }
     }
 
+    private List<Row> rows(Credits.Entry entry, double width) {
+        double unit = entry.framePosition() != null && entry.framePosition().staffDependent()
+                ? 25.4 / (72 * Credits.FramePosition.REFERENCE_SPACE_MM) : unitsPerPoint;
+        double size = entry.points() * unit;
+        var content = entry.content().scaled(unit);
+        var rows = new ArrayList<Row>();
+        for (var line : content.wrap(width, size)) {
+            double scale = Math.min(1, width / line.width(size));
+            rows.add(new Row(entry.role(), line.scaled(scale), line.height(size) * scale, entry.position()));
+        }
+        return rows;
+    }
+
     private List<Row> lines(Role... roles) {
         var rows = new ArrayList<Row>();
         boolean split = credits.stream().anyMatch(c -> c.role() == Role.LYRICIST)
@@ -223,12 +308,7 @@ final class Heading {
                 width = width * .48;
             for (var entry : credits) {
                 if (entry.role() != role) continue;
-                double size = entry.points() * unitsPerPoint;
-                var content = entry.content().scaled(unitsPerPoint);
-                for (var line : content.wrap(width, size)) {
-                    double scale = Math.min(1, width / line.width(size));
-                    rows.add(new Row(role, line.scaled(scale), line.height(size) * scale, entry.position()));
-                }
+                rows.addAll(rows(entry, width));
             }
         }
         return rows;

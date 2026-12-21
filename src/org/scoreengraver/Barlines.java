@@ -125,6 +125,7 @@ final class Barlines {
             if (d.mark() == Score.Mark.REHEARSAL && d.time().equals(Score.Time.ZERO)
                     && forward(bar - first))
                 at = center(bar, true, staff) / factor + Expressions.REHEARSAL_NOTE_OFFSET;
+            if (d.tremoloBar() != null) d = d.withTremoloBar(d.tremoloBar().staffCoordinates(factor));
             marks.addAtMeasure(d, at, measureStart / factor);
             return;
         }
@@ -418,14 +419,20 @@ final class Barlines {
         ink.add(new Line(x, top, x, bottom, width));
     }
 
-    double endings(List<Ink> ink, Skyline skyline, double upperEdge) {
+    double endings(List<Ink> ink, Skyline skyline, double upperEdge) { return endings(ink, skyline, upperEdge, 0, 0, 0); }
+
+    double endings(List<Ink> ink, Skyline skyline, double upperEdge, int staff, int leading, int visibleTop) {
         if (form.endings().isEmpty()) return upperEdge;
         int end = first + positions.length - 1;
+        List<Form.Ending> spans = new java.util.ArrayList<>();
+        for (var span : form.endings()) {
+            if (span.first() >= end || span.end() <= first || !span.route().prints(staff, leading, visibleTop)) continue;
+            if (spans.stream().noneMatch(span::sameSpan)) spans.add(span);
+        }
         // Adjacent brackets share a level. Reserve room over just the music
         // underneath them, independent of a high mark elsewhere on the system.
         double y = Double.POSITIVE_INFINITY, above = 0;
-        for (var span : form.endings()) {
-            if (span.first() >= end || span.end() <= first) continue;
+        for (var span : spans) {
             var style = span.style();
             double left = openingX(Math.max(first, span.first()) - first);
             double right = positions[Math.min(end, span.end()) - first];
@@ -435,8 +442,7 @@ final class Barlines {
             y = Math.min(y, skyline.upper(left, right) - Math.max(0, depth) - .35);
         }
         if (above == 0) return upperEdge;
-        for (var span : form.endings()) {
-            if (span.first() >= end || span.end() <= first) continue;
+        for (var span : spans) {
             var style = span.style();
             int from = Math.max(first, span.first()) - first;
             int to = Math.min(end, span.end()) - first;

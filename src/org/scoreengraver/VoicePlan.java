@@ -200,7 +200,7 @@ final class VoicePlan {
             for (int index : attacks) {
                 Chord chord = chords.get(index);
                 if (members.get(chord.group()) != 1) continue;
-                Scene.Line stem = Notation.isolatedShaft(bar, chord);
+                Scene.Line stem = Notation.voiceShaft(bar, chord);
                 if (stem != null && left < stem.x() + stem.thickness() / 2 && right > stem.x() - stem.thickness() / 2)
                     y = clearRest(rest, y, Math.min(stem.y(), stem.endY()), Math.max(stem.y(), stem.endY()), spacing);
                 Scene.Glyph flag = Notation.isolatedFlag(bar, chord);

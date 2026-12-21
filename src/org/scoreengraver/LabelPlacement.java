@@ -64,10 +64,35 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
             offset = children(style, below ? "dynamicsPosBelow" : "dynamicsPosAbove").stream().findFirst().orElse(null);
         boolean automatic = number(item, "autoplace", 1) != 0;
         var position = nativeItem(item);
-        if (offset == null && automatic) return position;
+        Element root = item.getOwnerDocument().getDocumentElement();
+        boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
+        if (offset == null && automatic && !modern) return position;
         double x = offset == null ? 0 : coordinate(offset, "x");
         double y = offset == null ? (below ? 2 : -1) : coordinate(offset, "y");
-        return new LabelPlacement(null, y, x, 0, position.align(), position.vertical(), below, automatic);
+        Double minimum = null;
+        if (modern) {
+            double inherited = style == null ? .5 : Math.max(0, decimal(style, "dynamicsMinDistance", .5));
+            double local = decimal(item, "minDistance", inherited);
+            minimum = local >= 0 ? local : inherited;
+        }
+        return new LabelPlacement(null, y, x, 0, position.align(), position.vertical(), below, automatic, minimum);
+    }
+
+    static LabelPlacement nativeText(Element item, Element style, String prefix, boolean below) {
+        Element offset = children(item, "offset").stream().findFirst().orElse(null);
+        if (offset == null && style != null)
+            offset = children(style, prefix + (below ? "PosBelow" : "PosAbove")).stream().findFirst().orElse(null);
+        boolean system = prefix.equals("systemText");
+        double x = offset == null ? 0 : coordinate(offset, "x");
+        double y = offset == null ? (below ? (system ? 3.5 : 2.5) : (system ? -2 : -1))
+                : coordinate(offset, "y");
+        double minimum = Math.max(0, decimal(item, "minDistance", style == null ? .5
+                : decimal(style, prefix + "MinDistance", .5)));
+        var position = nativeItem(item, style == null ? "" : text(style, prefix + "Align"));
+        Scene.Align align = position.align();
+        if (align == Scene.Align.LEFT && !has(item, "align")) align = null;
+        return new LabelPlacement(null, y, x, 0, align, position.vertical(), below,
+                number(item, "autoplace", 1) != 0, minimum);
     }
 
     private static double coordinate(Element offset, String name) {

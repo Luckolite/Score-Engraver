@@ -206,6 +206,7 @@ final class Directions {
                             else StringTechnique.musicXml(mark, time, result, start);
                         }
                         case "fingering", "pluck" -> Fingering.musicXml(mark, time, result, start);
+                        case "bend" -> Bend.musicXmlBar(mark, time, result);
                         default -> StringTechnique.musicXml(mark, time, result, start);
                     }
                 }
@@ -336,6 +337,14 @@ final class Directions {
                 if (Navigation.hasSign(words.value())) mark = SIGN;
                 else if (Navigation.instruction(time, words.value())) mark = JUMP;
                 addWords(result, time, mark, words, placement, base);
+                if (result.size() > start && (mark == WORDS || mark == SYSTEM_TEXT)) {
+                    var root = item.getOwnerDocument().getDocumentElement();
+                    if (root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty()) {
+                        placeLabels(result, start, LabelPlacement.nativeText(item, defaults.style,
+                                mark == SYSTEM_TEXT ? "systemText" : "staffText", below(mark, placement)));
+                        return;
+                    }
+                }
             }
             case "Tempo" -> {
                 // Older scores often hide playback-only tempo ramps with white ink.

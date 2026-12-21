@@ -838,8 +838,48 @@ final class GuitarTest {
         }
     }
 
+    private static void nativeTremoloBar(Path file) throws Exception {
+        String source = Files.readString(Path.of("examples/lettered-tab.mscx"));
+        String points = "<point time='0' pitch='0'/><point time='30' pitch='-100'/><point time='60' pitch='0'/>";
+        String graph = "<TremoloBar>%s" + points + "</TremoloBar>";
+        String template = source.replaceFirst("<Chord>", "%s<Chord>");
+        Scene scene = render(file, template.formatted(graph.formatted("")));
+        var stroke = find(scene, TremoloBarStroke.class).get(0);
+        var anchor = scene.anchors().get(0);
+        double advance = 30 * 25.4 / (1200 * 1.75);
+        if (Math.abs(stroke.x() - anchor.x() + .65) > 1e-8
+                || Math.abs(stroke.y() - anchor.top() + 3) > 1e-8
+                || Math.abs(stroke.graph().points().get(1).x() - advance) > 1e-8
+                || stroke.graph().points().get(1).y() != 2 || stroke.graph().width() != .12)
+            throw new AssertionError("Whammy bar contour must retain native timing and pitch coordinates");
+        String appearance = "<offset x='.4' y='-.6'/><color r='30' g='90' b='160'/><lineWidth>.3</lineWidth><mag>2</mag>";
+        Scene styled = render(file, template.formatted(graph.formatted(appearance)));
+        var authored = find(styled, TremoloBarStroke.class).get(0);
+        String svg = Svg.render(styled, new byte[0]);
+        if (Math.abs(authored.x() - styled.anchors().get(0).x() + .25) > 1e-8
+                || Math.abs(authored.y() - styled.anchors().get(0).top() + 3.6) > 1e-8
+                || authored.graph().width() != .3 || authored.graph().argb() != 0xff1e5aa0
+                || Math.abs(authored.graph().points().get(1).x() - advance * 2) > 1e-8
+                || !svg.contains("class='TremoloBar'") || !svg.contains("stroke-linejoin='round' stroke-linecap='round'"))
+            throw new AssertionError("Whammy bar appearance and round stroked polyline");
+        if (!find(render(file, template.formatted(graph.formatted("<visible>0</visible>"))), TremoloBarStroke.class).isEmpty())
+            throw new AssertionError("Hidden native whammy bar");
+        String small = template.formatted(graph.formatted("")).replace("<Score>", "<Score><Style><Spatium>1.25</Spatium></Style>");
+        var size = find(render(file, small), TremoloBarStroke.class).get(0).graph();
+        if (Math.abs(size.points().get(1).x() - 30 * 25.4 / (1200 * 1.25)) > 1e-8)
+            throw new AssertionError("Native whammy bar timing uses physical coordinates");
+        String cue = template.formatted(graph.formatted("")).replace("<StaffType group=\"tablature\">",
+                "<StaffType group=\"tablature\"><small>1</small>");
+        Scene cueScene = render(file, cue);
+        double factor = cueScene.anchors().get(0).staffScale();
+        var cueGraph = find(cueScene, TremoloBarStroke.class).get(0).graph();
+        if (Math.abs(factor - .7) > 1e-8 || Math.abs(cueGraph.points().get(1).x() * factor - advance) > 1e-8)
+            throw new AssertionError("Small staves retain the physical horizontal graph width");
+    }
+
     static void run(Path file) throws Exception {
         nativeTabStyle(file);
+        nativeTremoloBar(file);
         fretFonts(file);
         fretFamilies(file);
         fretGaps(file);
@@ -901,13 +941,92 @@ final class GuitarTest {
                 xml.formatted(note.formatted("", 12, rise + signedDrop)))) {
             Scene scene = render(file, input);
             var strokes = find(scene, BendStroke.class);
-            if (strokes.size() != 2 || !strokes.get(0).label().equals("full")
+            boolean legacy = input.equals(nativeScore);
+            int finalStroke = legacy ? 2 : 1;
+            if (strokes.size() != finalStroke + 1 || !strokes.get(0).label().equals("full")
                     || strokes.get(0).endY() >= strokes.get(0).y()
                     || strokes.get(0).x() <= scene.anchors().get(0).x() + .9
-                    || strokes.get(0).endY() != strokes.get(1).y()
-                    || strokes.get(1).endY() != strokes.get(0).y())
+                    || strokes.get(0).endY() != strokes.get(1).y())
                 throw new AssertionError("Bend and release");
+            if (legacy) {
+                var hold = strokes.get(1);
+                if (hold.y() != hold.endY() || hold.endY() != strokes.get(finalStroke).y()
+                        || Math.abs(hold.endX() - hold.x() - 1) > 1e-6
+                        || Math.abs(strokes.get(finalStroke).endY() - scene.anchors().get(0).y() - 1) > 1e-6)
+                    throw new AssertionError("Legacy bend plateau and release");
+            } else if (strokes.get(finalStroke).endY() != strokes.get(0).y()) throw new AssertionError("MusicXML bend release");
         }
+        Scene legacy = render(file, nativeScore);
+        String legacyStyled = nativeScore.replace("<Bend>", "<Bend><color r='30' g='90' b='160'/><offset x='.4' y='-.6'/>");
+        Scene legacyEdited = render(file, legacyStyled);
+        var originalLegacy = find(legacy, BendStroke.class);
+        var styledLegacy = find(legacyEdited, BendStroke.class);
+        double legacyShift = legacyEdited.anchors().get(0).top() - legacy.anchors().get(0).top();
+        double anchorShift = legacyEdited.anchors().get(0).headX() - legacy.anchors().get(0).headX();
+        for (int i = 0; i < originalLegacy.size(); i++) {
+            var a = originalLegacy.get(i);
+            var b = styledLegacy.get(i);
+            bendDelta(a, b, legacyShift, .4 + anchorShift, -.6, .4 + anchorShift, -.6);
+            if (!b.appearance().legacy() || b.appearance().argb() != 0xff1e5aa0
+                    || b.appearance().caption().argb() != 0xff1e5aa0 || b.appearance().width() != .15
+                    || b.appearance().arrowWidth() != .5 || b.appearance().arrowHeight() != .5)
+                throw new AssertionError("Legacy bend appearance and translation");
+        }
+        String legacyStyle = "<Style><bendLineWidth>.3</bendLineWidth><bendArrowWidth>1.2</bendArrowWidth>"
+                + "<bendFontSize>14</bendFontSize><bendFontFace>DejaVu Sans</bendFontFace><bendFontStyle>1</bendFontStyle></Style>";
+        Scene legacyGlobal = render(file, nativeScore.replace("<Score>", "<Score>" + legacyStyle));
+        var legacyAppearance = find(legacyGlobal, BendStroke.class).get(0).appearance();
+        if (legacyAppearance.width() != .3 || legacyAppearance.arrowWidth() != 1.2 || legacyAppearance.arrowHeight() != 1.2
+                || legacyAppearance.caption().size() != 2.8 || !legacyAppearance.caption().bold()
+                || !legacyAppearance.caption().families().equals(List.of("DejaVu Sans")))
+            throw new AssertionError("Legacy bend source stroke, square arrow and font style");
+        String angle = "<bend shape='angled'><bend-alter>2</bend-alter></bend>";
+        Scene plainAngle = render(file, xml.formatted(note.formatted("", 12, angle)));
+        String authoredAngle = angle.replace("shape='angled'", "shape='angled' color='#1E5AA0' font-family='DejaVu Sans' "
+                + "font-size='14' font-weight='bold' relative-x='5' relative-y='8'");
+        Scene styledAngle = render(file, xml.formatted(note.formatted("", 12, authoredAngle)));
+        var plainStroke = find(plainAngle, BendStroke.class).get(0);
+        var styledStroke = find(styledAngle, BendStroke.class).get(0);
+        double angleShift = styledAngle.anchors().get(0).top() - plainAngle.anchors().get(0).top();
+        double angleAnchorShift = styledAngle.anchors().get(0).headX() - plainAngle.anchors().get(0).headX();
+        bendDelta(plainStroke, styledStroke, angleShift, .5 + angleAnchorShift, -.8, .5 + angleAnchorShift, -.8);
+        if (!styledStroke.angled() || styledStroke.arrowDirection() != 0 || styledStroke.appearance().argb() != 0xff1e5aa0
+                || styledStroke.appearance().caption().size() != 2.8 || !styledStroke.appearance().caption().bold()
+                || !styledStroke.appearance().caption().families().equals(List.of("DejaVu Sans")))
+            throw new AssertionError("MusicXML authored bend appearance and angled geometry");
+        String dip = "<bend><bend-alter>-1</bend-alter><with-bar placement='above' color='#1E5AA0'>dip</with-bar></bend>";
+        String scoop = "<bend><bend-alter>1</bend-alter><with-bar>scoop</with-bar></bend>";
+        Scene bar = render(file, xml.formatted(note.formatted("", 12, dip) + note.formatted("", 12, scoop)));
+        if (!find(bar, BendStroke.class).isEmpty()
+                || find(bar, Glyph.class).stream().noneMatch(g -> g.code() == 0xe831 && g.argb() == 0xff1e5aa0)
+                || find(bar, Glyph.class).stream().noneMatch(g -> g.code() == 0xe830))
+            throw new AssertionError("MusicXML whammy-bar symbols use their authored SMuFL glyphs");
+        String customBar = "<bend><bend-alter>1</bend-alter><with-bar font-size='10'>w/bar</with-bar></bend>";
+        Scene barText = render(file, xml.formatted(note.formatted("", 12, customBar)));
+        if (find(barText, BendStroke.class).size() != 1 || find(barText, Label.class).stream()
+                .noneMatch(label -> label.value().equals("w/bar") && label.style().size() == 2))
+            throw new AssertionError("MusicXML custom whammy-bar text");
+        String wide = "<bend font-size='24' relative-x='-40'><bend-alter>2</bend-alter></bend>";
+        Scene wideBend = render(file, xml.formatted(note.formatted("", 12, "") + note.formatted("", 12, wide)
+                + note.formatted("", 12, "")));
+        var wideStroke = find(wideBend, BendStroke.class).get(0);
+        var wideAnchors = wideBend.anchors();
+        if (wideStroke.left() <= wideAnchors.get(0).headX() + .6 || wideStroke.right() >= wideAnchors.get(2).headX() - .6
+                || Math.abs(wideStroke.x() - wideAnchors.get(1).headX() - BendLayout.tabInset(12) + 4) > 1e-6)
+            throw new AssertionError("Authored local bend position and caption preserve both neighboring note clearances");
+        var wideNote = ScoreFiles.read(file).staves().get(0).get(0).events().get(1);
+        if (BendLayout.reserve(wideNote, true, 0).before() < 4)
+            throw new AssertionError("Local bend reach includes a large caption at a negative offset");
+        String denseBend = "<bend font-size='18' relative-x='-20'><bend-alter>2</bend-alter></bend>";
+        String denseNote = note.formatted("", 12, denseBend).replace("<type>quarter</type>", "<type>16th</type>");
+        String denseXml = xml.replace("<attributes>", "<attributes><divisions>4</divisions>").formatted(denseNote.repeat(16));
+        Files.writeString(file, denseXml);
+        var denseScore = ScoreFiles.read(file);
+        var dense = find(Layout.prepare(denseScore, denseScore.paper()).pages().get(0).scene(), BendStroke.class);
+        if (dense.size() != 16) throw new AssertionError("Dense authored local bends remain printable");
+        for (int i = 1; i < dense.size(); i++)
+            if (dense.get(i).left() - dense.get(i - 1).right() < .05)
+                throw new AssertionError("Dense authored bend labels retain adjacent ink clearance");
         String pre = "<bend><bend-alter>1</bend-alter><pre-bend/></bend>";
         for (String source : List.of(pre, pre.replace(">1<", ">-1<"))) {
             var strokes = find(render(file, xml.formatted(note.formatted("", 2, source))), BendStroke.class);

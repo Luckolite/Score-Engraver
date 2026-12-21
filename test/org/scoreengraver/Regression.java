@@ -13,6 +13,7 @@ public final class Regression {
         JavaCompatTest.run();
         PageLayoutTest.run();
         HorizontalFrameTest.run();
+        NativeFrameTest.run();
         StaffLayoutTest.run();
         SystemSpacingTest.run();
         CurveLayoutTest.run();
@@ -26,6 +27,7 @@ public final class Regression {
         Formats.run();
         DrumMapTest.main(new String[0]);
         HarmonyTest.main(new String[0]);
+        SystemDirectionTest.verify();
         DivisionsTest.main(new String[0]);
         FiguredBassTest.main(new String[0]);
         MeasureRepeatTest.run();

@@ -46,9 +46,35 @@ public record Paper(double width, double height, double left, double right,
         }
     }
 
+    /** Relative gaps outside bracketed and braced staff groups. */
+    public record GroupSpread(double bracket, double brace, double braceMaximum) {
+        static final GroupSpread DEFAULT = new GroupSpread(1.2, 1.1, 6.5);
+
+        public GroupSpread {
+            if (!(bracket > 0 && brace > 0 && braceMaximum >= 0 && Double.isFinite(bracket + brace + braceMaximum)))
+                throw new IllegalArgumentException("Invalid ensemble spread weights");
+        }
+
+        static GroupSpread read(Element style) {
+            return new GroupSpread(Math.max(.1, decimal(style, "spreadSquareBracket", DEFAULT.bracket)),
+                    Math.max(.1, decimal(style, "spreadCurlyBracket", DEFAULT.brace)),
+                    Math.max(0, decimal(style, "maxAkkoladeDistance", DEFAULT.braceMaximum)));
+        }
+    }
+
     /** Page-edge insets and system spacing in staff spaces, measured between staff rules. */
     public record VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
-                                  double fill, double systemWeight, StaffSpacing staves, boolean spread) {
+                                  double fill, double systemWeight, StaffSpacing staves, boolean spread, Double continuationClearance, GroupSpread groupSpread) {
+        public VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
+                               double fill, double systemWeight, StaffSpacing staves, boolean spread, Double continuationClearance) {
+            this(upper, lower, systemGap, maxGap, fill, systemWeight, staves, spread, continuationClearance, null);
+        }
+
+        public VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
+                               double fill, double systemWeight, StaffSpacing staves, boolean spread) {
+            this(upper, lower, systemGap, maxGap, fill, systemWeight, staves, spread, null);
+        }
+
         public VerticalSpacing(double upper, double lower, double systemGap, double maxGap,
                                double fill, double systemWeight, StaffSpacing staves) {
             this(upper, lower, systemGap, maxGap, fill, systemWeight, staves, fill > 0);
@@ -63,7 +89,8 @@ public record Paper(double width, double height, double left, double right,
 
         public VerticalSpacing {
             if (!Double.isFinite(upper + lower + systemGap + maxGap + fill + systemWeight)
-                    || upper < 0 || lower < 0 || systemGap < 0 || maxGap < systemGap || fill < 0 || systemWeight < 0)
+                    || upper < 0 || lower < 0 || systemGap < 0 || maxGap < systemGap || fill < 0 || systemWeight < 0
+                    || continuationClearance != null && (!(continuationClearance >= 0) || !Double.isFinite(continuationClearance)))
                 throw new IllegalArgumentException("Invalid vertical spacing");
         }
 
@@ -74,7 +101,7 @@ public record Paper(double width, double height, double left, double right,
             return new VerticalSpacing(decimal(style, "staffUpperBorder", DEFAULT.upper),
                     decimal(style, "staffLowerBorder", DEFAULT.lower), gap, Math.max(max, gap),
                     spread ? decimal(style, "maxPageFillSpread", DEFAULT.fill) : 0,
-                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread, modern || legacy), spread);
+                    decimal(style, "spreadSystem", DEFAULT.systemWeight), StaffSpacing.read(style, spread, modern || legacy), spread, modern ? 2.9 : null, modern ? GroupSpread.read(style) : null);
         }
     }
 
@@ -255,7 +282,7 @@ public record Paper(double width, double height, double left, double right,
         }
         double space = 1.75, margin = 15 / space;
         var spacing = modern ? new VerticalSpacing(7, 7, 8.5, 32, 6, 2.5,
-                new StaffSpacing(6.5, 6.5, 3.5, .5, 20)) : legacy
+                new StaffSpacing(6.5, 6.5, 3.5, .5, 20), true, 2.9, GroupSpread.DEFAULT) : legacy
                 ? new VerticalSpacing(7, 7, 8.5, 15, 0, 2.5, new StaffSpacing(6.5, 6.5, 0, .5))
                 : VerticalSpacing.DEFAULT;
         return new Paper(LETTER_WIDTH_MM / space, LETTER_HEIGHT_MM / space, margin, margin, margin, margin, space, null, spacing);

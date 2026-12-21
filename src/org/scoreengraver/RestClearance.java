@@ -8,22 +8,45 @@ import static org.scoreengraver.Scene.*;
 final class RestClearance {
     private RestClearance() {}
 
-    static double shift(List<Ink> ink, int first, int start, int end, Glyph rest, int direction, double spacing) {
+    static double shift(List<Ink> ink, int first, int start, int end, Glyph rest, int direction, double spacing, List<Notation.Stem> bridges) {
         var boxes = new ArrayList<BeamClearance>();
         boxes.add(BeamClearance.bounds(rest, true));
         for (int i = start; i < end; i++)
             if (ink.get(i) instanceof Glyph dot && dot.code() == 0xe1e7)
                 boxes.add(BeamClearance.bounds(dot, true));
+        int outside = bridgeDirection(bridges, boxes, direction);
         double shift = 0, previous;
         do {
             previous = shift;
-            for (var box : boxes) shift = clear(ink, first, start, end, box, direction, spacing, shift);
+            for (var box : boxes) {
+                shift = clear(ink, first, start, end, box, outside, spacing, shift, !bridges.isEmpty());
+                for (Notation.Stem stem : bridges) {
+                    if (stem.direction() == outside || !crosses(stem, box, shift)) continue;
+                    // The shaft reaches toward the other staff. Place the
+                    // rest outside its base independently of final staff spacing.
+                    shift = outside > 0 ? Math.floor((stem.base() - box.bottom()) / spacing) * spacing
+                            : Math.ceil((stem.base() - box.top()) / spacing) * spacing;
+                }
+            }
         } while (shift != previous);
         return shift;
     }
 
+    private static boolean crosses(Notation.Stem stem, BeamClearance box, double shift) {
+        if (box.x() >= stem.axis() + stem.width() / 2 || box.endX() <= stem.axis() - stem.width() / 2)
+            return false;
+        return stem.direction() > 0 ? box.top() + shift < stem.base() : box.bottom() + shift > stem.base();
+    }
+
+    private static int bridgeDirection(List<Notation.Stem> stems, List<BeamClearance> boxes, int direction) {
+        for (Notation.Stem stem : stems)
+            for (var box : boxes)
+                if (crosses(stem, box, 0)) return -stem.direction();
+        return direction;
+    }
+
     private static double clear(List<Ink> ink, int first, int start, int end, BeamClearance box,
-                                int direction, double spacing, double shift) {
+                                int direction, double spacing, double shift, boolean crossStaff) {
         for (int i = first; i < ink.size(); i++) {
             if (i >= start && i < end) continue;
             Ink item = ink.get(i);
@@ -43,7 +66,8 @@ final class RestClearance {
                 if (box.x() >= VoiceClearance.flagRight(glyph) || box.endX() <= glyph.x()) continue;
                 top = glyph.y() - glyph.reach(-1);
                 bottom = glyph.y() + glyph.reach(1);
-            } else if (item instanceof Glyph glyph && glyph.rest()) {
+            } else if (item instanceof Glyph glyph && (glyph.rest() || crossStaff && (Notehead.radius(glyph.code()) > 0
+                    || glyph.noteAccidental() || glyph.code() == 0xe1e7))) {
                 BeamClearance other = BeamClearance.bounds(glyph, true);
                 if (box.x() >= other.endX() || box.endX() <= other.x()) continue;
                 top = other.top();

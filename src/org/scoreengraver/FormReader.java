@@ -31,6 +31,7 @@ final class FormReader {
     private final Set<Integer> restBreaks = new HashSet<>();
     private final Set<Integer> forwards = new HashSet<>();
     private final Map<Integer, Ending> endings = new TreeMap<>();
+    private final List<Ending> scopedEndings = new java.util.ArrayList<>();
     private record Start(int bar, String label, Element mark) {}
     private final EndingStyle.Defaults voltas;
 
@@ -61,8 +62,30 @@ final class FormReader {
         }
         authored.entrySet().removeIf(e -> e.getValue().values().stream().allMatch(r -> r == rules.get(e.getKey()))
                 || rules.get(e.getKey()) == Rule.BACKWARD || forwards.contains(e.getKey()) || e.getKey() == 0);
-        return new Form(rules, forwards, endings.values().stream().collect(JavaCompat.immutableList()), rests,
+        return new Form(rules, forwards, allEndings(), rests,
                 keyWarnings, meterWarnings, hiddenBarlines, strokes, authored, restStyle.withSymbols(symbolBars), inlineRules);
+    }
+
+    private List<Ending> allEndings() {
+        if (scopedEndings.isEmpty()) return List.copyOf(endings.values());
+        List<Ending> result = new java.util.ArrayList<>(endings.values());
+        for (Ending scoped : scopedEndings) {
+            int match = -1;
+            for (int i = 0; i < result.size(); i++) {
+                var candidate = result.get(i);
+                if (candidate.sameSpan(scoped) && candidate.style().equals(scoped.style())) {
+                    match = i;
+                    break;
+                }
+            }
+            if (match < 0) result.add(scoped);
+            else {
+                var candidate = result.get(match);
+                result.set(match, candidate.withRoute(candidate.route().merge(scoped.route())));
+            }
+        }
+        result.sort(java.util.Comparator.comparingInt(Ending::first).thenComparingInt(Ending::end));
+        return List.copyOf(result);
     }
 
     private enum DoubleRule {
@@ -162,9 +185,12 @@ final class FormReader {
                     } else {
                         Start start = open.remove(number);
                         if (start != null && at > start.bar && !"no".equals(start.mark.getAttribute("print-object"))
-                                && !"no".equals(mark.getAttribute("print-object")))
-                            ending(start.bar, at, start.label, type.equals("stop"),
-                                    voltas.ending(start.mark, mark));
+                                && !"no".equals(mark.getAttribute("print-object"))) {
+                            String system = start.mark.hasAttribute("system") ? start.mark.getAttribute("system")
+                                    : mark.getAttribute("system");
+                            ending(start.bar, at, start.label, type.equals("stop"), voltas.ending(start.mark, mark),
+                                    EndingRoute.musicXml(system, firstStaff));
+                        }
                     }
                 }
             }
@@ -238,8 +264,14 @@ final class FormReader {
     }
 
     private void ending(int bar, int end, String label, boolean closed, EndingStyle style) {
+        ending(bar, end, label, closed, style, EndingRoute.LEGACY);
+    }
+
+    private void ending(int bar, int end, String label, boolean closed, EndingStyle style, EndingRoute route) {
         if (label.matches("[0-9, ]+")) label += ".";
-        endings.putIfAbsent(bar, new Ending(bar, end, label, closed, style));
+        var ending = new Ending(bar, end, label, closed, style, route);
+        if (route.equals(EndingRoute.LEGACY)) endings.putIfAbsent(bar, ending);
+        else scopedEndings.add(ending);
     }
 
     static Rule rule(String style) {

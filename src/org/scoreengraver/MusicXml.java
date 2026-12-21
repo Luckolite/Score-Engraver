@@ -106,10 +106,13 @@ public final class MusicXml {
                             if (figures == null) figures = new FiguredBass();
                             figures.add(e, divisions);
                         }
-                        case "harmony" -> Harmony.musicXml(e, cursor, divisions,
-                                group.get(number(e, "staff", 1) - 1).directions);
-                        case "direction" -> Directions.musicXml(e, cursor, divisions,
-                                group.get(number(e, "staff", 1) - 1).directions, images);
+                        case "harmony", "direction" -> {
+                            var directions = group.get(number(e, "staff", 1) - 1).directions;
+                            int firstDirection = directions.size();
+                            if (e.getTagName().equals("harmony")) Harmony.musicXml(e, cursor, divisions, directions);
+                            else Directions.musicXml(e, cursor, divisions, directions, images);
+                            SystemDirections.read(e, directions, firstDirection);
+                        }
                         case "note" -> {
                             boolean grace = has(e, "grace"), chord = has(e, "chord");
                             Time duration = grace ? Time.ZERO : divisions.duration(e, 1);
@@ -177,6 +180,7 @@ public final class MusicXml {
         final SignatureTrack track = new SignatureTrack();
         final List<Bar> bars = new ArrayList<>();
         final List<Direction> directions = new ArrayList<>();
+        final SystemDirections.SpanScopes spanScopes = new SystemDirections.SpanScopes();
         final List<Event> events = new ArrayList<>();
 
         void attributes(Element attributes, int index, Time time, NoteSize.Appearance appearance, KeySignature.Spacing keySpacing) {
@@ -243,6 +247,7 @@ public final class MusicXml {
         }
 
         void finish(Break before) {
+            spanScopes.inherit(directions);
             bars.add(track.finish(before, staffLines, events, directions, tuplets.finish(events), 1));
             directions.clear();
             events.clear();

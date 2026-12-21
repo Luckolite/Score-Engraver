@@ -14,7 +14,7 @@ DURATIONS = {1: '16th', 2: 'eighth', 3: 'eighth', 4: 'quarter',
 
 
 def note(voice, pitch, duration, alteration=0, stem='', chord=False, *,
-         kind=None, dotted=None, ratio=None, marks=(), grace=False, cue=False):
+         kind=None, dotted=None, ratio=None, marks=(), grace=False, cue=False, staff=None, beams=()):
     written = '<grace slash="yes"/>' if grace else '<cue/>' if cue else ''
     if chord:
         written += '<chord/>'
@@ -41,6 +41,10 @@ def note(voice, pitch, duration, alteration=0, stem='', chord=False, *,
                     f'<normal-notes>{normal}</normal-notes></time-modification>')
     if stem:
         written += f'<stem>{stem}</stem>'
+    if staff is not None:
+        written += f'<staff>{staff}</staff>'
+    for level, label in enumerate(beams, 1):
+        written += f'<beam number="{level}">{label}</beam>'
     if marks:
         written += '<notations>' + ''.join(marks) + '</notations>'
     return '<note>' + written + '</note>'
@@ -156,6 +160,120 @@ def subdivided_scores(directory):
         yield write_score(directory, f'subdivisions-{index + 1:03}', voices, divisions=60)
 
 
+
+CROSS_PATTERNS = [
+    [(30, 'eighth')] * 2, [(15, '16th')] * 4, [(20, 'eighth')] * 3,
+    [(12, '16th')] * 5, [(30, 'eighth'), (15, '16th'), (15, '16th')],
+    [(15, '16th'), (15, '16th'), (30, 'eighth')],
+]
+
+
+def cross_beams(pattern, index):
+    first = 'begin' if index == 0 else 'end' if index == len(pattern) - 1 else 'continue'
+    if pattern[index][1] != '16th':
+        return [first]
+    before = index > 0 and pattern[index - 1][1] == '16th'
+    after = index + 1 < len(pattern) and pattern[index + 1][1] == '16th'
+    if before and after:
+        second = 'continue'
+    elif before:
+        second = 'end'
+    elif after:
+        second = 'begin'
+    else:
+        second = 'forward hook' if index == 0 else 'backward hook'
+    return [first, second]
+
+
+def subdivision_ratio(pattern):
+    if all(duration == pattern[0][0] for duration, _ in pattern):
+        return {3: (3, 2), 5: (5, 4)}.get(len(pattern))
+    return None
+
+
+def cross_voice(rng, voice, tuplets):
+    written = []
+    for _ in range(4):
+        patterns = CROSS_PATTERNS if tuplets else [CROSS_PATTERNS[i] for i in (0, 1, 4, 5)]
+        pattern = rng.choice(patterns)
+        ratio = subdivision_ratio(pattern)
+        staffs = [rng.choice([1, 2]) for _ in pattern]
+        if len(set(staffs)) == 1:
+            staffs[-1] = 3 - staffs[0]
+        bracket = rng.choice(['yes', 'no'])
+        slur = rng.random() < .25
+        for index, ((duration, kind), staff) in enumerate(zip(pattern, staffs)):
+            pitch = rng.randint(4, 11) if staff == 1 else rng.randint(5, 12)
+            stem = 'down' if staff == 1 else 'up'
+            edge = index == 0 or index == len(pattern) - 1
+            marks = []
+            if ratio and index == 0:
+                marks.append(f'<tuplet type="start" number="{voice}" bracket="{bracket}"/>')
+            if ratio and index == len(pattern) - 1:
+                marks.append(f'<tuplet type="stop" number="{voice}"/>')
+            if slur and edge:
+                endpoint = 'start' if index == 0 else 'stop'
+                marks.append(f'<slur type="{endpoint}" number="{voice}"/>')
+            written.append(note(voice, pitch, duration, rng.choice([-1, 0, 0, 0, 0, 1]), stem,
+                                staff=staff, kind=kind, ratio=ratio, marks=marks,
+                                beams=cross_beams(pattern, index)))
+            if rng.random() < .15:
+                chord_pitch = min(20, pitch + rng.choice([2, 3, 4]))
+                written.append(note(voice, chord_pitch, duration, stem=stem, chord=True,
+                                    staff=staff, kind=kind, ratio=ratio))
+    return ''.join(written)
+
+
+def local_voice(rng, voice, staff):
+    patterns = CROSS_PATTERNS + [[(60, 'quarter')], [(45, 'eighth'), (15, '16th')]]
+    written = []
+    stem = rng.choice(['', 'up', 'down'])
+    for _ in range(4):
+        pattern = rng.choice(patterns)
+        ratio = subdivision_ratio(pattern)
+        bracket = rng.choice(['yes', 'no'])
+        for index, (duration, kind) in enumerate(pattern):
+            pitch = None
+            if rng.random() > .15:
+                pitch = rng.randint(6, 17) if staff == 1 else rng.randint(2, 11)
+            marks = []
+            if ratio and index == 0:
+                marks.append(f'<tuplet type="start" number="{voice}" bracket="{bracket}"/>')
+            if ratio and index == len(pattern) - 1:
+                marks.append(f'<tuplet type="stop" number="{voice}"/>')
+            cue = rng.random() < .06
+            alteration = rng.choice([-1, 0, 0, 0, 0, 1]) if pitch is not None else 0
+            written.append(note(voice, pitch, duration, alteration, stem if pitch is not None else '',
+                                staff=staff, kind=kind, ratio=ratio, marks=marks, cue=cue, dotted=duration == 45))
+    return ''.join(written)
+
+
+def cross_staff_scores(directory):
+    """Mix one or two independent cross-staff beams with local voices and small staves."""
+    for index in range(180):
+        rng = random.Random(589322 + index)
+        voices = [cross_voice(rng, 1, index >= 60)]
+        if index >= 120:
+            voices.append(cross_voice(rng, 2, True))
+            voices.append(local_voice(rng, 3, rng.choice([1, 2])))
+        else:
+            voices.append(local_voice(rng, 2, 1))
+            voices.append(local_voice(rng, 3, 2))
+        sizes = ''
+        if index % 4 == 0:
+            sizes = '<staff-details number="2"><staff-size>65</staff-size></staff-details>'
+        elif index % 4 == 1:
+            sizes = '<staff-details number="1"><staff-size>75</staff-size></staff-details>'
+        attributes = ('<attributes><divisions>60</divisions><time><beats>4</beats><beat-type>4</beat-type></time>'
+                      '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef>'
+                      '<clef number="2"><sign>F</sign><line>4</line></clef>' + sizes + '</attributes>')
+        path = directory / f'cross-staff-{index + 1:03}.musicxml'
+        path.write_text(
+            '<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name>'
+            '</score-part></part-list><part id="P1"><measure number="1">' + attributes
+            + backup(240).join(voices) + '</measure></part></score-partwise>', encoding='utf-8')
+        yield path
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--font', type=Path, required=True, help='SMuFL font used for the outline audit')
@@ -163,7 +281,8 @@ def main():
     args = parser.parse_args()
     with TemporaryDirectory(prefix='score-polyphony-') as name:
         directory = Path(name)
-        scores = [*simultaneous_scores(directory), *beamed_scores(directory), *subdivided_scores(directory)]
+        scores = [*simultaneous_scores(directory), *beamed_scores(directory), *subdivided_scores(directory),
+                  *cross_staff_scores(directory)]
         manifest = directory / 'scores.txt'
         manifest.write_text(''.join(f'{path}\n' for path in scores), encoding='utf-8')
         subprocess.run((jdk_tool('java'), '-cp', args.classpath, 'org.scoreengraver.InkAudit',

@@ -15,6 +15,7 @@ final class ClefDisplayTest {
         cueSizes();
         staffClefs();
         compactTab();
+        historicalClefs();
         changeScale();
         writtenSignature();
         Score xml = ScoreFiles.read(Path.of("examples/clef-registers.musicxml"));
@@ -51,6 +52,58 @@ final class ClefDisplayTest {
                 .replace("<clef print-object='no'>", "<clef>"))));
         var clef = none.staves().get(0).get(0).opening().clef();
         if (!clef.hidden() || clef.bottomStep() != 30) throw new AssertionError("Legacy none needs hidden treble");
+    }
+
+    private static void historicalClefs() throws Exception {
+        String xml = """
+                <museScore version="4.70"><Score><Part><Staff/></Part><Staff>
+                <Measure><voice><Clef><concertClefType>%s</concertClefType><isHeader>1</isHeader></Clef>
+                <KeySig><concertKey>1</concertKey></KeySig><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+                <Chord><durationType>whole</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String[] types = {"G8vbo", "G8vbc", "G8vbp", "C_19C", "C1_F18C", "C3_F18C", "C4_F18C",
+                "C1_F20C", "C3_F20C", "C4_F20C", "F_F18C", "F_19C"};
+        int[] codes = {0xe055, 0xe056, 0xe057, 0xe060, 0xf408, 0xf408, 0xf408,
+                0xf4bf, 0xf4bf, 0xf4bf, 0xf406, 0xf407};
+        double[] pitches = {1.5, 1.5, 5, 5, 4, 2, 1, 4, 2, 1, -1, -1};
+        double[] origins = {3, 3, 3, 1.5, 4, 2, 1, 4, 2, 1, 1, 1};
+        for (int i = 0; i < types.length; i++) {
+            var score = MuseScore.read(Xml.parse(stream(xml.formatted(types[i]))), null);
+            var scene = Layout.engrave(score, 105);
+            var signs = Scene.leaves(scene.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+            var clef = signs.stream().filter(g -> g.clefWidth() > 0).findFirst().orElseThrow();
+            var key = signs.stream().filter(g -> g.code() == 0xe262).findFirst().orElseThrow();
+            var anchor = scene.anchors().get(0);
+            if (clef.code() != codes[i] || Math.abs(clef.y() - anchor.top() - origins[i]) > 1e-8
+                    || Math.abs(anchor.y() - anchor.top() - pitches[i]) > 1e-8
+                    || key.x() < clef.x() + clef.clefWidth() + .3)
+                throw new AssertionError("Historical clef pitch, bearing or header clearance changed " + types[i]);
+        }
+        String wide = xml.formatted("G8vbo").replace("</Staff></Score>",
+                "<Measure><voice><Clef><concertClefType>F_19C</concertClefType></Clef>"
+                        + "<KeySig><concertKey>2</concertKey></KeySig><Rest><durationType>measure</durationType></Rest>"
+                        + "</voice></Measure></Staff></Score>");
+        var changed = Layout.engrave(MuseScore.read(Xml.parse(stream(wide)), null), 105);
+        var signs = Scene.leaves(changed.ink()).filter(Glyph.class::isInstance).map(Glyph.class::cast).toList();
+        var clef = signs.stream().filter(g -> g.code() == 0xf407).findFirst().orElseThrow();
+        var key = signs.stream().filter(g -> g.code() == 0xe262 && g.x() > clef.x()).findFirst().orElseThrow();
+        if (key.x() <= clef.x() + clef.clefWidth())
+            throw new AssertionError("Historical courtesy clef touches following key");
+        String ensemble = """
+                <museScore version="4.70"><Score><Part><Staff id="1"/><Staff id="2"/></Part>
+                <Staff id="1"><Measure><voice><Clef><concertClefType>G8vbo</concertClefType><isHeader>1</isHeader></Clef>
+                <KeySig><concertKey>1</concertKey></KeySig><Rest><durationType>measure</durationType></Rest>
+                </voice></Measure></Staff>
+                <Staff id="2"><Measure><voice><Clef><concertClefType>F</concertClefType><isHeader>1</isHeader></Clef>
+                <KeySig><concertKey>1</concertKey></KeySig><Rest><durationType>measure</durationType></Rest>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        var paired = Layout.engrave(MuseScore.read(Xml.parse(stream(ensemble)), null), 105);
+        var pairKeys = Scene.leaves(paired.ink()).filter(op -> op instanceof Glyph g && g.code() == 0xe262)
+                .map(Glyph.class::cast).toList();
+        if (pairKeys.size() != 2 || Math.abs(pairKeys.get(0).x() - pairKeys.get(1).x()) > 1e-8)
+            throw new AssertionError("Wide historical clefs must preserve shared key columns");
     }
 
     private static void writtenSignature() throws Exception {

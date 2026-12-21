@@ -495,6 +495,10 @@ final class MuseScore {
                     if (image != null) directions.add(Direction.raster(cursor, text(item, "placement").equals("below"),
                             image, LabelPlacement.nativeItem(item)));
                 }
+                case "TremoloBar" -> {
+                    var graph = TremoloBar.nativeScore(item, paper);
+                    if (graph != null) directions.add(Direction.tremoloBar(cursor, graph));
+                }
                 case "Harmony", "FretDiagram" -> Harmony.nativeItem(item, cursor, directions, harmonyDefaults, numbers);
                 case "Symbol", "HarpPedalDiagram", "Jump", "Marker", "Breath", "Fermata", "Tempo", "StaffText", "SystemText", "Expression", "RehearsalMark", "Dynamic", "Spanner" ->
                         Directions.nativeItem(item, cursor, directions, directionStyle, articulationAppearance, fermataAppearance, 1);
@@ -530,6 +534,8 @@ final class MuseScore {
     }
 
     private static Clef clef(String type) throws SAXException {
+        Clef historical = HistoricalClefs.nativeType(type);
+        if (historical != null) return historical;
         return switch (type) {
             case "PERC", "PERC2" -> Clef.percussion(type.equals("PERC2"));
             case "C4_8VB" -> Clef.of("C", 4, -1);

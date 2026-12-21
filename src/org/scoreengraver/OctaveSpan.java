@@ -28,9 +28,16 @@ public record OctaveSpan(String number, String voice, int octaves, boolean print
         if (octaves < -3 || octaves > 3) throw new IllegalArgumentException("Invalid octave displacement");
     }
 
-    record Key(String number, String voice) {}
+    record Key(String number, String voice, SystemDirections.Route route) implements SystemDirections.RoutedKey<Key> {
+        Key(String number, String voice) { this(number, voice, SystemDirections.Route.LOCAL); }
+        @Override public Key local() { return new Key(number, voice); }
+        @Override public int hashCode() {
+            return route.system() ? java.util.Objects.hash(number, voice, route) : 31 * number.hashCode() + voice.hashCode();
+        }
+    }
 
     Key key() { return new Key(number, voice); }
+    Key key(SystemDirections.Route route) { return new Key(number, voice, route); }
 
     boolean appliesTo(String candidate) { return voice.isEmpty() || voice.equals(candidate); }
 
@@ -43,12 +50,12 @@ public record OctaveSpan(String number, String voice, int octaves, boolean print
     static Key matching(Map<Key, ?> active, Key requested) {
         if (active.containsKey(requested)) return requested;
         if (!requested.voice.isEmpty()) {
-            Key unscoped = new Key(requested.number, "");
+            Key unscoped = new Key(requested.number, "", requested.route);
             return active.containsKey(unscoped) ? unscoped : null;
         }
         Key only = null;
         for (Key key : active.keySet()) {
-            if (!key.number.equals(requested.number)) continue;
+            if (!key.number.equals(requested.number) || !key.route.equals(requested.route)) continue;
             if (only != null) return null;
             only = key;
         }

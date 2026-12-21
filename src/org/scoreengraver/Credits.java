@@ -40,8 +40,80 @@ public final class Credits {
         }
     }
 
+    /** Native title frames use physical offsets and separately authored alignment. */
+    public record FramePosition(Scene.Align align, Vertical vertical, double xMm, double yMm, boolean staffDependent) {
+        public enum Vertical { TOP, MIDDLE, BOTTOM, BASELINE }
+        static final double REFERENCE_SPACE_MM = 1.75;
+
+        public FramePosition {
+            java.util.Objects.requireNonNull(align);
+            java.util.Objects.requireNonNull(vertical);
+            if (!Double.isFinite(xMm) || !Double.isFinite(yMm))
+                throw new IllegalArgumentException("Invalid title frame offset");
+        }
+
+        private static Scene.Align horizontal(String text, Scene.Align fallback) {
+            return switch (text) {
+                case "left" -> Scene.Align.LEFT;
+                case "center" -> Scene.Align.CENTER;
+                case "right" -> Scene.Align.RIGHT;
+                default -> fallback;
+            };
+        }
+
+        private static Vertical vertical(String align, Vertical fallback) {
+            if (!align.contains(",")) return fallback;
+            return switch (align.substring(align.indexOf(',') + 1)) {
+                case "top" -> Vertical.TOP;
+                case "center", "middle" -> Vertical.MIDDLE;
+                case "bottom" -> Vertical.BOTTOM;
+                case "baseline" -> Vertical.BASELINE;
+                default -> fallback;
+            };
+        }
+
+        static FramePosition defaults(Role role) {
+            Scene.Align align = switch (role) {
+                case LYRICIST -> Scene.Align.LEFT;
+                case COMPOSER, ARRANGER -> Scene.Align.RIGHT;
+                default -> Scene.Align.CENTER;
+            };
+            boolean attribution = role == Role.COMPOSER || role == Role.ARRANGER || role == Role.LYRICIST;
+            return new FramePosition(align, attribution ? Vertical.BOTTOM : Vertical.TOP,
+                    0, role == Role.SUBTITLE ? 10 : 0, false);
+        }
+
+        static FramePosition read(Element label, Element styles, Role role, String key) {
+            FramePosition defaults = defaults(role);
+            Scene.Align align = defaults.align;
+            Vertical vertical = defaults.vertical;
+            boolean dependent = defaults.staffDependent;
+            double x = defaults.xMm, y = defaults.yMm;
+            for (Element style : children(styles, "Style")) {
+                align = horizontal(text(style, key + "Position"), align);
+                vertical = vertical(text(style, key + "Align"), vertical);
+                dependent = number(style, key + "FontSpatiumDependent", dependent ? 1 : 0) != 0;
+                for (Element offset : children(style, key + "Offset")) {
+                    if (offset.hasAttribute("x")) x = Double.parseDouble(offset.getAttribute("x"));
+                    if (offset.hasAttribute("y")) y = Double.parseDouble(offset.getAttribute("y"));
+                }
+            }
+            align = horizontal(text(label, "position"), align);
+            vertical = vertical(text(label, "align"), vertical);
+            dependent = number(label, "fontSpatiumDependent", dependent ? 1 : 0) != 0;
+            for (Element offset : children(label, "offset")) {
+                if (offset.hasAttribute("x")) x = Double.parseDouble(offset.getAttribute("x"));
+                if (offset.hasAttribute("y")) y = Double.parseDouble(offset.getAttribute("y"));
+            }
+            return new FramePosition(align, vertical, x, y, dependent);
+        }
+    }
+
     /** Sizes stay in physical points until the destination paper is known. */
-    public record Entry(Role role, StyledText content, double points, Position position) {
+    public record Entry(Role role, StyledText content, double points, Position position, FramePosition framePosition) {
+        public Entry(Role role, StyledText content, double points, Position position) {
+            this(role, content, points, position, null);
+        }
         public Entry(Role role, StyledText content, double points) { this(role, content, points, null); }
         public Entry(Role role, String text, double points) { this(role, new StyledText(text), points); }
         public String text() { return content.value(); }
@@ -80,6 +152,10 @@ public final class Credits {
     }
 
     private void add(Role role, StyledText content, double points, Position position) {
+        add(role, content, points, position, null);
+    }
+
+    private void add(Role role, StyledText content, double points, Position position, FramePosition framePosition) {
         if (content.value().isBlank()) return;
         if (content.runs().size() == 1) {
             var style = content.runs().get(0).style();
@@ -88,7 +164,7 @@ public final class Credits {
                 content = new StyledText(content.value());
         }
         var lines = entries.computeIfAbsent(role, key -> new ArrayList<>());
-        var entry = new Entry(role, content, points, position);
+        var entry = new Entry(role, content, points, position, framePosition);
         if (!lines.contains(entry)) lines.add(entry);
     }
 
@@ -155,6 +231,15 @@ public final class Credits {
     static SystemLayout.Frame nativeFrame(Element item, Element styles, boolean pageBefore,
                                           RasterSources.Resolver resolver, Paper paper) {
         var printed = new Credits();
+        Element root = item.getOwnerDocument().getDocumentElement();
+        String version = root.getAttribute("version");
+        boolean positioned = version.startsWith("4.") && (!text(root, "programVersion").isEmpty()
+                || children(item, "Text").stream().anyMatch(label -> has(label, "position") || has(label, "offset")
+                        || has(label, "align") || has(label, "fontSpatiumDependent"))
+                || children(styles, "Style").stream().anyMatch(style ->
+                        List.of("title", "subTitle", "composer", "lyricist", "arranger", "rights").stream()
+                                .anyMatch(key -> has(style, key + "Position") || has(style, key + "Align")
+                                        || has(style, key + "Offset") || has(style, key + "FontSpatiumDependent"))));
         for (Element label : children(item, "Text")) {
             if (text(label, "visible").equals("0")) continue;
             Role role = role(text(label, "style"));
@@ -164,8 +249,9 @@ public final class Credits {
             for (Element style : children(styles, "Style"))
                 base = NativeText.font(style, key + "Font", base, true);
             base = NativeText.font(label, "", base, true);
+            var place = positioned ? FramePosition.read(label, styles, role, key) : null;
             for (Element run : children(label, "text"))
-                printed.add(role, NativeText.credit(run, base), base.size());
+                printed.add(role, NativeText.credit(run, base), base.size(), null, place);
         }
         var images = new ArrayList<SystemLayout.FrameImage>();
         double nextY = 0;
@@ -184,7 +270,6 @@ public final class Credits {
         var horizontal = children(item, "HBox").stream().filter(child -> number(child, "visible", 1) != 0)
                 .map(child -> HorizontalFrame.read(child, styles, resolver, paper)).collect(JavaCompat.immutableList());
         double height = Math.max(0, decimal(item, "height", 0));
-        String version = item.getOwnerDocument().getDocumentElement().getAttribute("version");
         var gapMode = version.startsWith("1.") || version.startsWith("2.") ? SystemLayout.FrameGapMode.LEGACY
                 : version.startsWith("3.") ? SystemLayout.FrameGapMode.VERSION_THREE
                 : version.startsWith("4.") ? SystemLayout.FrameGapMode.VERSION_FOUR : SystemLayout.FrameGapMode.GENERIC;
@@ -203,6 +288,21 @@ public final class Credits {
         boolean authoredGaps = gapMode != SystemLayout.FrameGapMode.GENERIC;
         double topGap = Math.max(0, decimal(item, "topGap", authoredGaps ? interFrameGap : 0));
         double bottomGap = Math.max(0, decimal(item, "bottomGap", authoredGaps ? interFrameGap : 2));
+        if (positioned && !printed.entries.isEmpty() && horizontal.isEmpty() && images.isEmpty()) {
+            // Modern vertical text boxes save heights at the nominal page
+            // scale. Their title text offsets and physical point sizes are
+            // independent of the current music staff size.
+            double scale = FramePosition.REFERENCE_SPACE_MM / paper.spaceMm();
+            if (autoSize) {
+                boolean anchored = printed.lines().stream().anyMatch(entry ->
+                        entry.framePosition().vertical() == FramePosition.Vertical.BOTTOM
+                        || entry.framePosition().vertical() == FramePosition.Vertical.MIDDLE);
+                height = anchored ? Math.max(10, height) : 10;
+            }
+            height *= scale;
+            double adjust = 7 * (scale - 1);
+            bottomGap = Math.max(0, bottomGap + adjust);
+        }
         if (!authoredGaps && has(item, "bottomGap")) interFrameGap = bottomGap;
         return new SystemLayout.Frame(height, topGap, bottomGap, autoSize, margins, printed.lines(), pageBefore, pageAfter, images, horizontal)
                 .withInterFrameGap(interFrameGap, gapMode);
@@ -211,7 +311,7 @@ public final class Credits {
     static List<Entry> nativeScore(Element score, List<SystemLayout.Frame> opening) {
         var printed = new Credits();
         for (var frame : opening)
-            for (var entry : frame.entries()) printed.add(entry.role(), entry.content(), entry.points());
+            for (var entry : frame.entries()) printed.add(entry.role(), entry.content(), entry.points(), entry.position(), entry.framePosition());
         var fallback = new Credits();
         String movement = "";
         for (Element meta : children(score, "metaTag")) {

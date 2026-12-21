@@ -21,6 +21,8 @@ final class TextLayoutTest {
         authoredLyricDashes();
         nativeStaffTextMetrics();
         nativeDynamicMusicFont();
+        nativeCuePlacement();
+        nativeDynamicClearance();
         localLyricClearance();
     }
 
@@ -444,6 +446,53 @@ final class TextLayoutTest {
         check(Math.abs(lelandMetrics.width() - 2.863) < .001 && Math.abs(bravuraMetrics.width() - 3.36) < .001
                 && lelandMetrics.ascent() == bravuraMetrics.ascent() && lelandMetrics.descent() == bravuraMetrics.descent(),
                 "music font dynamic advance retains staff-relative height");
+    }
+
+    private static void nativeCuePlacement() throws Exception {
+        var score = nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <staffTextPosAbove x="0" y="-2"/><staffTextMinDistance>.7</staffTextMinDistance></Style>
+                <Staff id="1"><Measure><voice>
+                <StaffText><text>First</text></StaffText>
+                <Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                <StaffText><offset x="1" y="-5"/><autoplace>0</autoplace><text>Manual</text></StaffText>
+                <Chord><durationType>quarter</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """);
+        var directions = score.staves().get(0).get(0).directions();
+        check(directions.get(0).placement().staffY() == -2 && directions.get(0).placement().minimumDistance() == .7
+                && !directions.get(1).placement().automatic() && directions.get(1).placement().staffY() == -5,
+                "native cues retain score baseline, minimum clearance and manual offset");
+        var scene = Layout.engrave(score, 110);
+        double top = scene.anchors().get(0).top();
+        var labels = Scene.leaves(scene.ink()).filter(Scene.Label.class::isInstance).map(Scene.Label.class::cast).toList();
+        var manual = labels.stream().filter(l -> l.value().equals("Manual")).findFirst().orElseThrow();
+        check(Math.abs(manual.y() - top + 5) < .001, "manual native cue baseline overrides automatic placement");
+    }
+
+    private static void nativeDynamicClearance() throws Exception {
+        String fixture = """
+                <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
+                <dynamicsPosAbove y="-1"/><dynamicsPosBelow y="2"/><dynamicsMinDistance>.5</dynamicsMinDistance>
+                </Style><Staff id="1"><Measure><voice><Dynamic><subtype>p</subtype><direction>%s</direction></Dynamic>
+                <Chord><durationType>whole</durationType><Note><pitch>%d</pitch><tpc>%d</tpc></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String direction : List.of("up", "down")) {
+            boolean below = direction.equals("down");
+            for (boolean ledger : new boolean[]{false, true}) {
+                var score = nativeScore(fixture.formatted(direction, ledger ? (below ? 53 : 83) : 64,
+                        ledger ? (below ? 13 : 19) : 18));
+                var scene = Layout.engrave(score, 110);
+                var label = Scene.leaves(scene.ink()).filter(v -> v instanceof Scene.Label l && l.mark() == Mark.DYNAMIC)
+                        .map(Scene.Label.class::cast).findFirst().orElseThrow();
+                double top = scene.anchors().get(0).top();
+                var metric = DynamicGlyph.measure(label.value(), label.style());
+                double edge = below ? label.y() - metric.ascent() - top - 4 : label.y() + metric.descent() - top;
+                double expected = below ? (ledger ? 4.04 : 1.04) : (ledger ? -2.54 : -.555);
+                check(Math.abs(edge - expected) < .08, "native dynamic preserves optical clearance at the actual note contour");
+            }
+        }
     }
 
     private static java.util.Map<String, Double> lyricBaselines(Score score) {
