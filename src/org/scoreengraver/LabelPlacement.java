@@ -97,6 +97,19 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
         return new LabelPlacement(null, y, x, 0, position.align(), position.vertical(), below, automatic, minimum);
     }
 
+    static LabelPlacement nativeRepeat(Element item, Element style, String prefix, boolean below) {
+        Element offset = children(item, "offset").stream().findFirst().orElse(null);
+        if (offset == null && style != null)
+            offset = children(style, prefix + "Offset").stream().findFirst().orElse(null);
+        double x = offset == null ? 0 : coordinate(offset, "x");
+        double y = offset == null ? 0 : coordinate(offset, "y");
+        String alignment = style == null ? "" : text(style, prefix + "Align");
+        if (alignment.isBlank()) alignment = prefix.equals("repeatRight") ? "right,baseline" : "left,baseline";
+        var p = nativeItem(item, alignment);
+        return new LabelPlacement(null, null, x, y, p.align(), p.vertical(), below,
+                number(item, "autoplace", 1) != 0, .5);
+    }
+
     static LabelPlacement nativeRehearsal(Element item, Element style, boolean below) {
         var offset = children(item, "offset").stream().findFirst().orElse(null);
         if (offset == null && style != null)
@@ -122,6 +135,26 @@ public record LabelPlacement(Double measureX, Double staffY, double x, double y,
                 : decimal(style, "instrumentChangeMinDistance", .5)));
         // Instrument changes attach to the played head and use authored local displacement.
         return new LabelPlacement(null, y, x, 0, null, Vertical.BASELINE, below, automatic, minimum);
+    }
+
+    static LabelPlacement nativeStyledFinger(Element item, Element style, NativeAnnotationStyle named) {
+        var defaults = named.notePosition();
+        String prefix = named.prefix();
+        String alignment = style == null ? "" : text(style, prefix + "Align");
+        if (alignment.isBlank()) alignment = "left," + defaults.vertical();
+        var local = nativeItem(item, alignment);
+        var offset = children(item, "offset").stream().findFirst().orElse(null);
+        if (offset == null) offset = defaults.offset(style, prefix);
+        double x = offset == null ? 0 : coordinate(offset, "x");
+        double y = offset == null ? defaults.y() : coordinate(offset, "y");
+        Scene.Align horizontal = defaults.horizontal();
+        if (style != null) horizontal = switch (text(style, prefix + "Position")) {
+            case "left" -> Scene.Align.LEFT;
+            case "center" -> Scene.Align.CENTER;
+            case "right" -> Scene.Align.RIGHT;
+            default -> horizontal;
+        };
+        return new LabelPlacement(null, null, x, y, horizontal, local.vertical(), false, false, null);
     }
 
     static LabelPlacement nativeHammerFinger(Element item, Element style, String prefix) {

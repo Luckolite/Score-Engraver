@@ -222,7 +222,7 @@ public final class Layout {
                 double previous = origin - Barlines.opening(score.form(), i) - grid.prefix().width()
                         - Barlines.closing(score.form(), i);
                 at = previous / factor - .45;
-            } else if (d.mark() == Mark.JUMP && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration()) >= 0)) {
+            } else if (Navigation.closing(d.mark()) && (d.time().equals(Time.ZERO) || d.time().compareTo(grid.duration()) >= 0)) {
                 at = barlines.center(i + 1, false, staff) / factor;
             } else if (d.mark() == Mark.SIGN && d.time().equals(Time.ZERO)) {
                 at = barlines.center(i, true, staff) / factor;
@@ -409,6 +409,7 @@ public final class Layout {
                             ? StaffDirectionSizing.atRow(d, factor, score.systemLayout().staffSizeBeforeEnd(staff, end - 1, score.measureDuration(end - 1)),
                                     pageAreas.at(end - 1).spaceMm()) : d, right - .45);
         }
+        if (headerStart < expressionStart) marks.numberHeader(ink.subList(headerStart, Math.min(inkStart, expressionStart)));
         var extent = marks.finish(ink, expressionStart, left, right, top, height, width, tempoRight, headerPadding, lyrics.active(), nativeChordLeft, nativeChordRight, preciseSkyline, factor, pageAreas.at(first).spaceMm());
         var lyricHeader = lyrics.active() && headerStart < expressionStart
                 ? ink.subList(headerStart, Math.min(inkStart, expressionStart)).stream()
@@ -470,7 +471,8 @@ public final class Layout {
     private Scene systems(double sourceWidth, boolean paged, double[] compression, Pagination.StaffAdjustment[] adjustments,
                           BitSet compact) {
         if (!Double.isFinite(sourceWidth) || sourceWidth < 30) throw new StaffFit.NoRoom("Page too narrow");
-        var horizontal = new HorizontalLayout(score, pageAreas, rests, arpeggios, groups);
+        var lyrics = score.staves().stream().map(LyricLayout::new).collect(JavaCompat.immutableList());
+        var horizontal = new HorizontalLayout(score, pageAreas, rests, arpeggios, groups, lyrics);
         var grids = horizontal.measure();
         // With written turns, give spare height to the space between systems.
         // Automatic pagination uses the roomier clearance when costing page breaks.
@@ -484,7 +486,6 @@ public final class Layout {
         SystemPlan[] plans = horizontal.planSystems(grids, sourceWidth, bridges.crossings(grids.size()), groupIndex);
         double[] shared = new double[grids.size()];
         double[] origins = score.systemLayout().hasStaffSizes() ? new double[grids.size()] : null;
-        var lyrics = score.staves().stream().map(LyricLayout::new).collect(JavaCompat.immutableList());
         double y = 10, previousBottom = 0, previousRule = 0;
         Skyline previous = null;
         int count = score.staves().size();
@@ -750,12 +751,31 @@ public final class Layout {
                         int restCount = rests.count(i);
                         if (printed && (!partial || sections.prints(staff, i, Time.ZERO))) for (var number : score.numbering().marks(i, i == first, restCount, staff, occupied)) {
                             double effective = timedSize ? score.systemLayout().staffSize(staff, i) : factor;
-                            double numberAnchor = number.appearance().anchor(measureStart, i == first ? origin : measureStart,
+                            var appearance = number.appearance();
+                            double numberAnchor = appearance.anchor(measureStart, i == first ? origin : measureStart,
                                     origin + span + Barlines.closing(score.form(), i + Math.max(1, restCount)));
-                            var placed = number.appearance().place(number.label(), numberAnchor, top * factor,
+                            var placed = appearance.place(number.label(), numberAnchor, top * factor,
                                     bars.get(i).height() * effective, effective, paper);
+                            if (i == first && appearance.automaticPosition()) {
+                                boolean below = appearance.below();
+                                double openingEdge;
+                                if (timedSize) {
+                                    var profileEdge = StaffBoundaryProfile.at(score, staff, first, Time.ZERO);
+                                    openingEdge = below ? profileEdge.bottom() : profileEdge.top();
+                                } else {
+                                    double inset = (start.height() == 0 ? -2 : Math.min(1, start.ruleInset())) * effective;
+                                    openingEdge = below ? maxHeight(bars, staff, first, end, factor) * factor - inset : inset;
+                                }
+                                double gap = appearance.xmlCoordinates() ? .35 : appearance.minimumDistance() * effective;
+                                // The native upper bracket hook tapers into the number's left bearing.
+                                if (!below && !appearance.xmlCoordinates()) gap = Math.max(0, gap - .15);
+                                double limit = groups.numberLimit(staff, left, top * factor + openingEdge, placed.bounds(), opening, below, gap);
+                                placed = placed.clear(limit, top * factor + (below ? bars.get(i).height() * effective : 0), below);
+                            }
+                            int numberIndex = measureNumbers.size();
                             measureNumbers.add(placed);
-                            marks.reserveNumber(placed.bounds(), factor);
+                            marks.reserveNumber(measureNumbers, numberIndex, appearance, factor, effective,
+                                    top * factor, bars.get(i).height() * effective);
                         }
                         int next = i + Math.max(1, restCount);
                         x += span + Barlines.closing(score.form(), next);

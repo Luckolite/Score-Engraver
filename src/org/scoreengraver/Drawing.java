@@ -568,7 +568,7 @@ abstract class Drawing {
                 || label.mark() != Score.Mark.HARMONY && label.style().enclosure().visible()) {
             var frame = label.mark() == Score.Mark.INSTRUMENT_CHANGE
                     ? TextFrame.instrumentChange(label.content(), label.style())
-                    : label.mark() == Score.Mark.REHEARSAL ? TextFrame.rehearsal(label.content(), label.style())
+                    : label.mark() == Score.Mark.REHEARSAL || Navigation.nativeMark(label.mark()) ? TextFrame.rehearsal(label.content(), label.style())
                     : TextFrame.measure(label.content(), label.style());
             frame.draw(this, label);
             return;
@@ -617,7 +617,7 @@ abstract class Drawing {
             case FINGERING -> new Type(1.65, false, false);
             case ENDING -> new Type(1.8, true, false);
             case TEMPO -> new Type(1.85, true, false);
-            case SIGN, JUMP, WORDS, STICKING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
+            case SIGN, JUMP, REPEAT_MARKER, REPEAT_JUMP, WORDS, STICKING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING, PLAY_TECHNIQUE, SYSTEM_TEXT, INSTRUMENT_CHANGE, EXPRESSION, EXTENSION ->
                     new Type(label.style().size(), label.style().bold(), label.style().italic());
             default -> new Type(1.8, false, true);
         };

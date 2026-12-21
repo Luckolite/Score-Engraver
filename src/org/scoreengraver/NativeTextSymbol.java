@@ -57,6 +57,71 @@ record NativeTextSymbol(Inline optical, SymbolRole role, int color) {
                 advance * x * factor);
     }
 
+    static Inline navigationInline(int code, double factor, double fontSize) {
+        if (code < 0xe047 || code > 0xe04b) return repeatLiteral(code, factor, fontSize);
+        var metrics = SmuflGlyphs.find(code);
+        if (metrics == null) return null;
+        double horizontal = switch (code) {
+            case 0xe047 -> .721;
+            case 0xe048 -> .732;
+            default -> .725;
+        };
+        double advance = switch (code) {
+            case 0xe047 -> 2.228;
+            case 0xe048 -> 3.816;
+            case 0xe049 -> 3.276;
+            default -> 1.608;
+        };
+        double shift = (code >= 0xe04a ? .718 : .332) * factor - .3625 * (fontSize - 2 * factor);
+        return new Inline(metrics, horizontal * factor, .725 * factor, shift, advance * horizontal * factor);
+    }
+
+    /** Repeat-text music uses a larger music-font em than ordinary staff text. */
+    private static Inline repeatLiteral(int code, double factor, double fontSize) {
+        var ordinary = inline(code, false, 1.795 * factor);
+        if (ordinary == null) return null;
+        String name = SmuflGlyphs.name(code);
+        if (name == null) return ordinary;
+        double baseline = switch (name) {
+            case "gClef" -> -.092;
+            case "fClef" -> -1.441;
+            case "cClef" -> -.732;
+            case "accidentalFlat" -> -.799;
+            case "accidentalNatural" -> -.983;
+            case "accidentalSharp" -> -.969;
+            case "noteheadBlack", "noteheadHalf", "noteheadWhole" -> -.732;
+            case "restQuarter" -> -.913;
+            case "restHalf" -> -1.245;
+            case "restWhole" -> -1.439;
+            case "fermataAbove" -> -.982;
+            case "articStaccatoAbove" -> -1.331;
+            case "articAccentAbove" -> -1.102;
+            case "ornamentTrill" -> .267;
+            case "ornamentTurn" -> -.158;
+            case "ornamentMordent" -> -.085;
+            case "dynamicPiano" -> -.271;
+            case "dynamicForte" -> .314;
+            case "dynamicMezzo" -> .075;
+            case "metNoteQuarterUp" -> .010;
+            case "keyboardPedalPed" -> .543;
+            case "stringsDownBow" -> -.266;
+            case "pictChimes" -> .834;
+            case "brassMuteClosed" -> -.333;
+            case "wiggleArpeggiatoUp" -> -.557;
+            case "flag8thUp" -> -1.893;
+            case "repeat1Bar" -> -1.052;
+            default -> ordinary.baselineShift() / factor;
+        };
+        double x = ordinary.scale(), y = ordinary.verticalScale(), advance = ordinary.advance();
+        if (name.equals("accidentalNatural") || name.equals("accidentalSharp")) {
+            x = (name.equals("accidentalNatural") ? .740 : .714) * factor;
+            y = (name.equals("accidentalNatural") ? .695 : .694) * factor;
+            advance *= x / ordinary.scale();
+        }
+        double shift = baseline * factor - .3625 * (fontSize - 2 * factor);
+        return new Inline(ordinary.metrics(), x, y, shift, advance);
+    }
+
     /** Optical dimensions measured in text role against printed controls; advance is Bravura's font metric. */
     private record Aspect(double horizontal, double vertical, double advance) {}
     private static Aspect aspect(String name) {

@@ -155,6 +155,53 @@ final class Expressions {
     }
 
     private final List<Range> measureNumbers = new ArrayList<>();
+    private record PendingNumber(List<MeasureNumbers.Placed> placements, int index, MeasureNumbers.Appearance appearance,
+                                 double factor, double localSize, double rule, double height) {}
+    private final List<PendingNumber> pendingNumbers = new ArrayList<>();
+    private final List<Range> numberHeader = new ArrayList<>();
+
+    void numberHeader(List<Ink> header) {
+        if (pendingNumbers.stream().noneMatch(request -> request.appearance.headerClearance())) return;
+        for (Ink item : ScaledObstacles.collect(header)) {
+            if (!(item instanceof Glyph glyph)) continue;
+            var metrics = SmuflGlyphs.find(glyph.code());
+            if (metrics != null) {
+                var mark = SmuflGlyphs.mark(glyph, metrics);
+                numberHeader.add(new Range(mark.left(), mark.right(), mark.top(), mark.bottom()));
+            }
+        }
+    }
+
+
+    void reserveNumber(List<MeasureNumbers.Placed> placements, int index, MeasureNumbers.Appearance appearance,
+                       double factor, double localSize, double rule, double height) {
+        if (appearance.xmlCoordinates() || !appearance.automaticPosition()) {
+            reserveNumber(placements.get(index).bounds(), factor);
+        } else pendingNumbers.add(new PendingNumber(placements, index, appearance, factor, localSize, rule, height));
+    }
+
+    private void resolveNumbers(List<Range> ranges) {
+        for (var request : pendingNumbers) {
+            var placement = request.placements.get(request.index);
+            double factor = request.factor;
+            boolean below = request.appearance.below();
+            double x = placement.bounds().left() / factor, right = placement.bounds().right() / factor;
+            double top = request.rule / factor, height = request.height / factor;
+            double edge = localEdge(ranges, x, right, below, top, height, null, true);
+            if (request.appearance.headerClearance()) {
+                double opening = localEdge(numberHeader, x, right, below, top, height);
+                edge = below ? Math.max(edge, opening) : Math.min(edge, opening);
+            }
+            edge *= factor;
+            double gap = request.appearance.minimumDistance() * request.localSize;
+            placement = placement.clear(edge + (below ? gap : -gap), request.rule + (below ? request.height : 0), below);
+            request.placements.set(request.index, placement);
+            reserveNumber(placement.bounds(), factor);
+        }
+        pendingNumbers.clear();
+        numberHeader.clear();
+    }
+
 
     void reserveNumber(double x, double width, double top, double factor) {
         reserveNumber(new Range(x, x + width, top * factor - 3, top * factor), factor);
@@ -348,6 +395,7 @@ final class Expressions {
                         b.top(), b.bottom(), b.x() == b.endX() ? 0 : (b.endY() - b.y()) / (b.endX() - b.x())));
             }
         }
+        resolveNumbers(ranges);
         octaves.replaceAll((key, span) -> span.next(left));
         items.sort(Comparator.comparingDouble(Located::x)
                 .thenComparingInt(item -> item.direction.mark() == DYNAMIC ? 0 : 1));
@@ -443,8 +491,8 @@ final class Expressions {
                     if (d.below()) below = sign;
                     else above = sign;
                 }
-                case SIGN, JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height);
-                case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
+                case SIGN, JUMP, REPEAT_MARKER, REPEAT_JUMP -> Navigation.draw(d, item.x, ink, ranges, left, right, top, height, staffScale);
+                case STRING_TUNINGS, TREMOLO_BAR, INSTRUMENT_SYMBOL, FREE_SYMBOL, LITERAL_ORNAMENT, FIGURED_BASS, BREATH, LEGATO, OPEN_STRING, FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING, BOW, STRING_TECHNIQUE, FERMATA, LEFT_FERMATA, RIGHT_FERMATA, OCTAVE, OCTAVE_END, OCTAVE_CONTINUE, EXTENSION -> { }
                 case CRESCENDO, DIMINUENDO -> {
                     open.put(WedgeKey.of(d), new Pin(d.below(), d.mark() == CRESCENDO, item.x, false, dynamic, d.wedge(),
                             d.placement(), item.measureStart, null, false, 0));

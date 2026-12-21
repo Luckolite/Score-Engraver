@@ -15,6 +15,7 @@ final class SystemSpacingTest {
         finalSystemSpacing();
         writtenSpacing();
         FullMeasureSpacingTest.run();
+        PolyphonicDotSpacingTest.run();
         nativeSpacingControls();
         legacyVerticalSpacing();
         writtenEnsembleSpacing();
@@ -45,7 +46,8 @@ final class SystemSpacingTest {
         Score dense = spacedNative("<spacingDensity>1.5</spacingDensity>");
         int systems = Layout.prepare(normal, normal.paper()).boxes().size();
         check(Layout.prepare(wide, wide.paper()).boxes().size() > systems, "authored lower density expands systems");
-        check(Layout.prepare(dense, dense.paper()).boxes().size() == systems, "native density above one is capped");
+        check(dense.horizontalStyle().density() == 1.5 && Layout.prepare(dense, dense.paper()).boxes().size() <= systems,
+                "authored higher density contracts rhythmic spacing");
         Score limits = spacedNative("<minNoteDistance>1.4</minNoteDistance><minMeasureWidth>20</minMeasureWidth>"
                 + "<barNoteDistance>4</barNoteDistance>");
         var style = limits.horizontalStyle();

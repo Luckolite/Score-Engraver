@@ -29,9 +29,9 @@ public final class Reference {
             default -> "SlurSegment";
         };
         if (ink instanceof Label label) return switch (label.mark()) {
-            case FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING -> "Fingering";
-            case SIGN -> "Marker";
-            case JUMP -> "Jump";
+            case FINGERING, LEFT_GUITAR_FINGERING, RIGHT_GUITAR_FINGERING, GUITAR_HAMMER_FINGERING, STYLED_FINGERING -> "Fingering";
+            case SIGN, REPEAT_MARKER -> "Marker";
+            case JUMP, REPEAT_JUMP -> "Jump";
             case LEGATO -> "Legato";
             case HARMONY -> "Harmony";
             case TEMPO -> "Tempo";
@@ -291,6 +291,8 @@ public final class Reference {
             if (ink instanceof Label l && l.mark() == Score.Mark.STRING_TUNINGS)
                 paths = l.value().isEmpty() ? 1 : 2 * l.value().split("[\\n\\t]").length;
             if (ink instanceof Label l && l.style().enclosure().visible()) paths = 2; // frame and text
+            if (ink instanceof Label l && Navigation.nativeMark(l.mark()))
+                paths = Navigation.pathCount(l.content()) + (l.style().enclosure().visible() ? 1 : 0);
             if (ink instanceof ExtensionLine line) {
                 // Each pedal notch joins two native segments. A trill sign
                 // leading a wave belongs to the spanner, not a standalone ornament.
@@ -356,7 +358,7 @@ public final class Reference {
                 "StaffText", "Sticking", "PlayTechAnnotation", "StringTunings", "SystemText", "InstrumentChange", "HairpinSegment", "RehearsalMark", "Expression", "Tuplet", "TupletBracket", "OttavaSegment", "TextLineSegment", "PedalSegment", "Bracket", "Lyrics", "Fermata", "Breath", "Fingering", "GlissandoSegment", "ChordLine", "GuitarBendSegment", "GuitarBendText", "TremoloBar", "Ambitus", "Arpeggio", "MMRest", "Image"};
         if (nativeInput && !tagged) {
             String[] nativeSymbols = {"TrillSegment", "VibratoSegment", "LetRingSegment", "PalmMuteSegment",
-                    "RasgueadoSegment", "HarmonicMarkSegment", "GradualTempoChangeSegment", "Symbol"};
+                    "RasgueadoSegment", "HarmonicMarkSegment", "GradualTempoChangeSegment", "Symbol", "Marker", "Jump"};
             int original = symbols.length;
             symbols = java.util.Arrays.copyOf(symbols, original + nativeSymbols.length);
             System.arraycopy(nativeSymbols, 0, symbols, original, nativeSymbols.length);

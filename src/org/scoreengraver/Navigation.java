@@ -50,7 +50,18 @@ final class Navigation {
         return new Direction(time, closing ? Mark.JUMP : Mark.SIGN, value, below);
     }
 
-    static void nativeItem(Element item, boolean below, List<Direction> result) {
+    static boolean nativeMark(Mark mark) { return mark == Mark.REPEAT_MARKER || mark == Mark.REPEAT_JUMP; }
+
+    static boolean closing(Mark mark) { return nativeMark(mark) || mark == Mark.JUMP; }
+
+    static void nativeItem(Element item, boolean below, List<Direction> result, Element defaults) {
+        var root = item.getOwnerDocument().getDocumentElement();
+        boolean modern = root.getAttribute("version").startsWith("4.") && !text(root, "programVersion").isEmpty();
+        if (modern) {
+            if (item.getParentNode() instanceof Element parent && parent.getTagName().equals("voice")) return;
+            nativeRepeat(item, below, result, defaults);
+            return;
+        }
         boolean jump = item.getTagName().equals("Jump");
         String label = text(item, "label");
         boolean closing = jump || label.equals("fine") || label.equals("tocoda");
@@ -68,6 +79,38 @@ final class Navigation {
             words = new StyledText(fallback);
         }
         result.add(new Direction(Time.ZERO, mark, words, below, style, -1, null));
+    }
+
+    private static void nativeRepeat(Element item, boolean below, List<Direction> result, Element defaults) {
+        boolean jump = item.getTagName().equals("Jump");
+        Mark mark = jump ? Mark.REPEAT_JUMP : Mark.REPEAT_MARKER;
+        var named = NativeAnnotationStyle.named(item);
+        String prefix = named == null ? jump ? "repeatRight" : "repeatLeft" : named.prefix();
+        TextStyle style = named == null ? new TextStyle(false, false, 2) : named.appearance();
+        if (defaults != null) {
+            style = NativeText.font(defaults, prefix + "Font", style, false)
+                    .withEnclosure(Enclosure.nativeFrame(defaults, prefix + "Frame", style.enclosure()));
+            if (text(item, "placement").isBlank() && number(defaults, prefix + "Placement", 0) == 1) below = true;
+        }
+        style = Enclosure.nativeItem(item, style);
+        var words = NativeText.readAnnotation(item, style, true);
+        if (words.value().isBlank()) {
+            String label = text(item, "label");
+            String fallback = jump ? jumpText(item) : switch (label) {
+                case "fine" -> "Fine";
+                case "tocoda" -> "To Coda";
+                case "codab" -> symbol("coda");
+                default -> symbol(label);
+            };
+            if (fallback.isEmpty()) return;
+            words = new StyledText(fallback);
+        }
+        if (words.runs().isEmpty()) words = words.withRuns(List.of(new StyledText.Run(words.value(), style)));
+        var dependent = StyledText.NativeScale.Scope.SCORE;
+        var inherited = named == null ? NativeTextSizing.scope(defaults, prefix, dependent) : named.scope(defaults, dependent);
+        words = words.nativeScope(NativeTextSizing.localScope(item, inherited, dependent)).nativeNavigationMusic();
+        var position = LabelPlacement.nativeRepeat(item, defaults, prefix, below);
+        result.add(new Direction(Time.ZERO, mark, words, below, style, -1, null).positioned(position));
     }
 
     private static String jumpText(Element item) {
@@ -94,7 +137,25 @@ final class Navigation {
     private record Part(StyledText.Run run, Bounds box) {}
     private record Block(List<Part> parts, double width, double ascent, double descent) {}
 
-    static double width(Direction d) { return layout(d).width; }
+    static double width(Direction d) {
+        if (!nativeMark(d.mark())) return layout(d).width;
+        if (d.style().enclosure().visible()) return TextFrame.rehearsal(d.content(), d.style()).width();
+        return d.content().width(d.style().size(), TextMetrics::instrumentEms);
+    }
+
+    static int pathCount(StyledText text) {
+        int count = 0;
+        boolean words = false;
+        for (int i = 0; i < text.value().length(); i++) {
+            char c = text.value().charAt(i);
+            if (text.inline(c) != null) {
+                if (words) count++;
+                words = false;
+                count++;
+            } else if (!Character.isWhitespace(c)) words = true;
+        }
+        return count + (words ? 1 : 0);
+    }
 
     private static Block layout(Direction d) {
         var parts = new java.util.ArrayList<Part>();
@@ -122,7 +183,11 @@ final class Navigation {
 
     /** Place mixed labels such as “To” followed by a coda sign as a single obstacle. */
     static void draw(Direction d, double at, List<Ink> ink, List<Expressions.Range> ranges,
-                     double left, double right, double top, double height) {
+                     double left, double right, double top, double height, double staffScale) {
+        if (nativeMark(d.mark())) {
+            drawNative(d, at, ink, ranges, left, right, top, height, staffScale);
+            return;
+        }
         Block block = layout(d);
         double width = block.width;
         double start = at - (d.mark() == Mark.JUMP ? width : width / 2);
@@ -138,4 +203,44 @@ final class Navigation {
             x += part.box().width;
         }
     }
+
+    private static void drawNative(Direction d, double at, List<Ink> ink, List<Expressions.Range> ranges,
+                                   double left, double right, double top, double height, double staffScale) {
+        var content = d.content();
+        var style = d.style();
+        boolean framed = style.enclosure().visible();
+        var frame = framed ? TextFrame.rehearsal(content, style) : null;
+        var bounds = TextMetrics.inkBounds(content, style.size());
+        double rise = framed ? frame.ascent() : bounds.rise();
+        double drop = framed ? frame.height() - frame.ascent() : bounds.drop();
+        double width = width(d), margin = framed ? style.enclosure().stroke() / 2 : 0;
+        var placement = d.placement();
+        double x = placement.left(at, at, Double.NaN, width,
+                d.mark() == Mark.REPEAT_JUMP ? Align.RIGHT : Align.LEFT);
+        if (content.hasNativeMusic()) {
+            for (int i = 0; i < d.value().length(); i++) {
+                char code = d.value().charAt(i);
+                if (!sign(code)) continue;
+                var glyph = content.inline(code);
+                if (glyph == null) continue;
+                var prefix = content.slice(0, i);
+                double leading = prefix.width(style.size(), TextMetrics::instrumentEms);
+                double inset = framed ? (width - content.width(style.size(), TextMetrics::instrumentEms)) / 2 : 0;
+                x = at + placement.x() - leading - glyph.advance() / 2 - inset;
+                break;
+            }
+        }
+        x = Math.max(left - 1, x);
+        double natural = top + (d.below() ? height + 2 / staffScale : -2 / staffScale) + placement.y();
+        double y = natural + placement.verticalInset(rise, drop);
+        if (placement.automatic()) {
+            double gap = placement.minimumDistance(.5);
+            double edge = Expressions.localEdge(ranges, x - margin, x + width + margin, d.below(), top, height);
+            edge = d.below() ? Math.max(edge, top + height + .055) : Math.min(edge, top - .055);
+            y = d.below() ? Math.max(y, edge + gap + rise + margin) : Math.min(y, edge - gap - drop - margin);
+        }
+        ink.add(new Label(d.mark(), content, x, y, style));
+        ranges.add(new Expressions.Range(x - margin, x + width + margin, y - rise - margin, y + drop + margin));
+    }
+
 }

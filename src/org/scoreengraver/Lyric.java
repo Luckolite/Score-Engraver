@@ -10,7 +10,12 @@ import static org.scoreengraver.Xml.*;
 
 /** Syllable plus optional word boundary or extension. Duration reaches the final sung onset. */
 public record Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span,
-                    Position position, DashStyle dash, MelismaStyle melisma) {
+                    Position position, DashStyle dash, MelismaStyle melisma, int lineColor) {
+    public Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span,
+                 Position position, DashStyle dash, MelismaStyle melisma) {
+        this(verse, above, content, hyphen, extension, span, position, dash, melisma, NoteColors.BLACK);
+    }
+
     public Lyric(String verse, boolean above, StyledText content, boolean hyphen, Extension extension, Time span,
                  Position position, DashStyle dash) {
         this(verse, above, content, hyphen, extension, span, position, dash, MelismaStyle.DEFAULT);
@@ -99,7 +104,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             var normal = standard(above);
             var source = LabelPlacement.musicXml(item);
             Double y = source.staffY() == null ? normal.coordinates.staffY() : source.staffY();
-            var position = new LabelPlacement(null, y, 0, source.y(), null, LabelPlacement.Vertical.BASELINE,
+            var position = new LabelPlacement(null, y, source.x(), source.y(), null, LabelPlacement.Vertical.BASELINE,
                     source.staffY() == null && !above, true);
             return new Position(position, normal.musicGap, normal.lineHeight, normal.outerGap);
         }
@@ -242,7 +247,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         var placement = position.atStaff(staffScale, above);
         var line = melisma.atStaff(staffScale);
         if (text == content && placement == position && line == melisma) return this;
-        return new Lyric(verse, above, text, hyphen, extension, span, placement, dash, line);
+        return new Lyric(verse, above, text, hyphen, extension, span, placement, dash, line, lineColor);
     }
 
     Lyric atRowStaff(double rowScale, double effectiveScale, double spaceMm) {
@@ -250,7 +255,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         double ratio = effectiveScale / rowScale;
         if (ratio == 1) return local;
         return new Lyric(verse, above, local.content.scaledForStaff(ratio), hyphen, extension, span,
-                local.position.scaled(ratio), local.dash.scaled(ratio), local.melisma.scaled(ratio));
+                local.position.scaled(ratio), local.dash.scaled(ratio), local.melisma.scaled(ratio), lineColor);
     }
 
     static List<Lyric> musicXml(Element note, LyricFonts.MusicXml fonts) {
@@ -287,7 +292,7 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
             }
             boolean above = "above".equals(node.getAttribute("placement"));
             result.add(new Lyric(verse, above, words.build(PLAIN), joins(syllabic), extension, Time.ZERO,
-                    Position.musicXml(node, above)));
+                    Position.musicXml(node, above), DashStyle.DEFAULT, MelismaStyle.DEFAULT, base.argb()));
         }
         return result;
     }
@@ -297,19 +302,35 @@ public record Lyric(String verse, boolean above, StyledText content, boolean hyp
         for (Element node : children(chord, "Lyrics")) {
             if ("0".equals(Xml.text(node, "visible"))) continue;
             int verse = number(node, "no", 0) + 1;
-            String length = Xml.text(node, "ticks_f");
-            Time span = length.isEmpty() ? Time.ZERO : MuseScore.fraction(length);
+            Time span = nativeSpan(node);
             boolean above = switch (Xml.text(node, "placement")) {
                 case "above", "0" -> true;
                 case "below", "1" -> false;
                 default -> fonts.defaultAbove();
             };
-            var content = NativeText.read(node, "text", fonts.base(node, verse), PLAIN).nativeScope(fonts.scope(node, verse));
+            var base = fonts.base(node, verse);
+            var content = NativeText.read(node, "text", base, PLAIN).nativeScope(fonts.scope(node, verse));
             result.add(new Lyric(Integer.toString(verse), above, content,
                     joins(Xml.text(node, "syllabic")), span.numerator() > 0 ? Extension.TIMED : Extension.NONE, span,
-                    fonts.position(node, above, verse), fonts.dash(), fonts.melisma()));
+                    fonts.position(node, above, verse), fonts.dash(), fonts.melisma(), base.argb()));
         }
         return result;
+    }
+
+    private static Time nativeSpan(Element node) throws SAXException {
+        String fraction = Xml.text(node, "ticks_f");
+        if (!fraction.isEmpty()) return MuseScore.fraction(fraction);
+        String ticks = Xml.text(node, "ticks");
+        if (ticks.isEmpty()) return Time.ZERO;
+        String version = node.getOwnerDocument().getDocumentElement().getAttribute("version");
+        double format;
+        try {
+            format = Double.parseDouble(version);
+        } catch (NumberFormatException ignored) {
+            return Time.ZERO;
+        }
+        // Before 4.60, lyrics stored integer ticks on the native fixed 480-quarter grid.
+        return format < 4.60 ? new Time(Long.parseLong(ticks), 480) : Time.ZERO;
     }
 
     private static boolean joins(String syllabic) {

@@ -23,7 +23,15 @@ final class TextLayoutTest {
         nativeStaffTextMetrics();
         nativeFontSizing();
         nativeLyricHorizontal();
+        musicXmlLyricRelativeX();
         nativeMelismaAppearance();
+        nativeLegacyLyricFonts();
+        nativeLyricVerseGaps();
+        nativeMixedLyricVerseFonts();
+        nativeSharedLyricVoices();
+        nativeLyricConnectionColors();
+        nativeLegacyMelisma();
+        nativeMelismaFloor();
         nativeVerseOptics();
         nativeLyricFrames();
         nativeOpeningClefLyrics();
@@ -592,6 +600,29 @@ final class TextLayoutTest {
         }
     }
 
+    private static void musicXmlLyricRelativeX() throws Exception {
+        String source = """
+                <measure number="1"><attributes><divisions>4</divisions></attributes>
+                  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric relative-x="%d"><text>music</text></lyric></note>
+                  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric><text>voice</text></lyric></note>
+                </measure>
+                """;
+        for (int tenths : new int[] {-20, 0, 20, 50}) {
+            var score = parse(source.formatted(tenths));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            var first = labels.get(0);
+            var second = labels.get(1);
+            check(Math.abs(first.x() - scene.anchors().get(0).x() - tenths / 10.0) < .001,
+                    "MusicXML lyric relative-x retains authored staff-space displacement");
+            check(second.x() - first.x() >= first.halfWidth() + second.halfWidth() + .8,
+                    "authored lyric offsets are included in horizontal underlay clearance");
+        }
+    }
+
     private static void nativeLyricHorizontal() throws Exception {
         String measure = """
                 <museScore version="4.70"><programVersion>4.7.5</programVersion><Score><Style>
@@ -640,6 +671,252 @@ final class TextLayoutTest {
                 .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
         check(Math.abs(lyricCaption.x() - scene.anchors().get(0).x() - 2) < .001,
                 "native lyric horizontal offset reaches the engraved caption");
+    }
+
+    private static void nativeLegacyMelisma() throws Exception {
+        String xml = """
+                <museScore version="%s"><Score><Division>%d</Division><Staff><Measure><voice>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                  <Lyrics>%s<text>Ah</text></Lyrics></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note><Lyrics><text>end</text></Lyrics></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (String version : List.of("2.06", "3.01", "4.00", "4.50", "4.59", "4.60", "4.70")) {
+            for (int division : new int[]{240, 480, 960}) {
+                for (int beats : new int[]{1, 2}) {
+                    String integer = "<ticks>" + 480 * beats + "</ticks>";
+                    String fraction = "<ticks_f>" + beats + "/4</ticks_f>";
+                    var old = nativeScore(xml.formatted(version, division, integer));
+                    var modern = nativeScore(xml.formatted(version, division, fraction));
+                    var a = old.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+                    var b = modern.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+                    check(b.span().equals(new Time(beats, 1)), "native fractional lyric duration");
+                    if (Double.parseDouble(version) >= 4.60) check(a.span().equals(Time.ZERO), "modern lyrics ignore obsolete integer ticks");
+                    else check(a.span().equals(b.span()), "legacy lyric ticks retain duration on the fixed native 480-quarter grid");
+                }
+            }
+        }
+    }
+
+    private static void nativeMelismaFloor() throws Exception {
+        String note = "<Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>%s</Chord>";
+        String xml = "<museScore version='4.70'><Score><Staff><Measure><voice>%s</voice></Measure></Staff></Score></museScore>";
+        for (var fraction : List.of("1/8", "1/4", "3/8", "1/2", "5/8", "7/8", "1/1")) {
+            String phrase = note.formatted("<Lyrics><ticks_f>" + fraction + "</ticks_f><text>Ah</text></Lyrics>")
+                    + note.formatted("") + note.formatted("") + note.formatted("<Lyrics><text>end</text></Lyrics>");
+            var score = nativeScore(xml.formatted(phrase));
+            var scene = Layout.engrave(score, 100);
+            var caption = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC && c.text().equals("Ah")).findFirst().orElseThrow();
+            var lines = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                    .filter(l -> l.role() == Scene.LineRole.PLAIN && l.x() < l.endX() && Math.abs(l.y() - caption.y() + .05) < .001).toList();
+            int sung = Math.min(2, (int) Math.floor((double) MuseScore.fraction(fraction).numerator() / MuseScore.fraction(fraction).denominator()));
+            if (sung == 0) check(lines.isEmpty(), "a fractional span before the next attack does not create a sung extension");
+            else {
+                check(lines.size() == 1, "one sustained native lyric line");
+                var anchor = scene.anchors().get(sung);
+                var event = score.staves().get(0).get(0).events().get(sung);
+                check(Math.abs(lines.get(0).endX() - anchor.headX() - event.inkHeadRadius() * event.headScale()) < .001,
+                        "native melisma ends at the last attack at or before its exact fractional target");
+            }
+        }
+        String cross = "<museScore version='4.70'><Score><Staff><Measure><voice>%s</voice>"
+                + "<LayoutBreak><subtype>line</subtype></LayoutBreak></Measure><Measure><voice>%s</voice></Measure></Staff></Score></museScore>";
+        for (var pair : List.of(List.of("3/8", "1/4"), List.of("5/8", "1/2"), List.of("7/8", "3/4"))) {
+            var pages = new java.util.ArrayList<String>();
+            for (String fraction : pair) {
+                String start = note.formatted("") + note.formatted("")
+                        + note.formatted("<Lyrics><ticks_f>" + fraction + "</ticks_f><text>Ah</text></Lyrics>")
+                        + note.formatted("");
+                String finish = note.formatted("").repeat(3) + note.formatted("<Lyrics><text>end</text></Lyrics>");
+                var score = nativeScore(cross.formatted(start, finish));
+                pages.add(Layout.pages(score, score.paper()).stream().map(page -> Svg.render(page.scene(), new byte[0]))
+                        .collect(java.util.stream.Collectors.joining()));
+            }
+            check(pages.get(0).equals(pages.get(1)),
+                    "fractional native melisma endpoint uses preceding sung attack across a system break");
+        }
+    }
+
+    private static void nativeLyricConnectionColors() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style>%s</Style><Staff id="1"><Measure><voice>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics>%s%s<text>one</text></Lyrics></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><color r="20" g="60" b="200" a="255"/><text>two</text></Lyrics></Chord>
+                  <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String red = " r=\"205\" g=\"25\" b=\"30\" a=\"255\"/>";
+        int expected = 0xffcd191e;
+        for (String link : List.of("<syllabic>begin</syllabic>", "<ticks_f>1/4</ticks_f>")) {
+            for (boolean local : new boolean[] {false, true}) {
+                var score = nativeScore(source.formatted(local ? "" : "<lyricsOddColor" + red,
+                        local ? "<color" + red : "", link));
+                var lyric = score.staves().get(0).get(0).events().get(0).style().lyrics().get(0);
+                check(lyric.atRowStaff(1, .7, 1.75).lineColor() == expected,
+                        "native lyric line color survives local staff scaling");
+                var scene = Layout.pages(score, score.paper()).get(0).scene();
+                long coloredLines = Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .filter(line -> line.argb() == expected).count();
+                check(coloredLines > 0, "native lyric dash and melisma inherit the originating lyric color");
+            }
+        }
+        String xml = """
+                <measure number="1"><attributes><divisions>4</divisions></attributes>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric color="#CD191E"><syllabic>begin</syllabic><text>music</text></lyric></note>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration></note>
+                <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration>
+                    <lyric><syllabic>end</syllabic><text color="#143CC8">voice</text></lyric></note>
+                </measure>
+                """;
+        var score = parse(xml);
+        var scene = Layout.pages(score, score.paper()).get(0).scene();
+        check(Scene.leaves(scene.ink()).filter(Scene.Line.class::isInstance).map(Scene.Line.class::cast)
+                        .anyMatch(line -> line.argb() == expected),
+                "MusicXML lyric connections inherit the originating lyric object color");
+    }
+
+    private static void nativeSharedLyricVoices() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Staff id="1"><Measure>
+                  <voice><Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><text>music</text></Lyrics></Chord>
+                    <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord>
+                    <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><text>music</text></Lyrics></Chord>
+                    <Chord><durationType>quarter</durationType><Note><pitch>67</pitch></Note></Chord></voice>
+                  <voice><Chord><durationType>quarter</durationType><Note><pitch>55</pitch></Note>%s</Chord>
+                    <Chord><durationType>quarter</durationType><Note><pitch>55</pitch></Note>%s</Chord>
+                    <Chord><durationType>quarter</durationType><Note><pitch>55</pitch></Note></Chord>
+                    <Chord><durationType>quarter</durationType><Note><pitch>55</pitch></Note>
+                    <Lyrics><text>voice</text></Lyrics></Chord></voice>
+                </Measure></Staff></Score></museScore>
+                """;
+        String syllable = "<Lyrics><text>voice</text></Lyrics>";
+        for (boolean coincident : new boolean[] {false, true}) {
+            var score = nativeScore(source.formatted(coincident ? syllable : "", coincident ? "" : syllable));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var captions = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).sorted(java.util.Comparator.comparingDouble(Scene.Caption::x)).toList();
+            check(captions.size() == 4, "native polyphonic lyric labels survive engraving");
+            if (coincident) {
+                check(Math.abs(captions.get(0).y() - captions.get(1).y()) > 2,
+                        "simultaneous source syllables remain on separate, readable rows");
+            } else {
+                for (int i = 1; i < captions.size(); i++) {
+                    var previous = captions.get(i - 1);
+                    var current = captions.get(i);
+                    check(Math.abs(current.y() - previous.y()) < .01 && current.x() - previous.x()
+                                    >= current.halfWidth() + previous.halfWidth() + .24,
+                            "alternating native voices share the verse baseline and preserve the word gap");
+                }
+            }
+        }
+    }
+
+    private static void nativeMixedLyricVerseFonts() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Style><lyricsOddFontSize>%d</lyricsOddFontSize>
+                  <lyricsEvenFontSize>%d</lyricsEvenFontSize></Style><Staff id="1"><Measure><voice>
+                  <Chord><durationType>whole</durationType><Note><pitch>%d</pitch></Note>%s</Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        String words = "<Lyrics><no>%d</no><text>music</text></Lyrics>";
+        for (boolean largeOdd : new boolean[] {false, true}) {
+            var score = nativeScore(source.formatted(largeOdd ? 16 : 10, largeOdd ? 10 : 16, 67,
+                    words.formatted(0) + words.formatted(1)));
+            var scene = Layout.pages(score, score.paper()).get(0).scene();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).sorted(java.util.Comparator.comparingDouble(Scene.Caption::y)).toList();
+            var first = labels.get(0);
+            var second = labels.get(1);
+            var firstInk = NativeFrameMetrics.measure(first.content(), first.size());
+            var secondInk = NativeFrameMetrics.measure(second.content(), second.size());
+            double gap = second.y() - secondInk.rise() - first.y() - firstInk.drop();
+            double top = second.y() - secondInk.rise() - scene.anchors().get(0).top();
+            check(Math.abs(top - (largeOdd ? 9.199 : 8.561)) < .25 && gap > .75,
+                    "native odd/even font heights set ordinal spacing and preserve visible clearance");
+        }
+        var overlapping = nativeScore(source.formatted(16, 10, 67, words.formatted(2) + words.formatted(3)));
+        var scene = Layout.pages(overlapping, overlapping.paper()).get(0).scene();
+        var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                .filter(c -> c.role() == Credits.Role.LYRIC).sorted(java.util.Comparator.comparingDouble(Scene.Caption::y)).toList();
+        check(labels.get(1).y() - NativeFrameMetrics.measure(labels.get(1).content(), labels.get(1).size()).rise()
+                        > labels.get(0).y() + NativeFrameMetrics.measure(labels.get(0).content(), labels.get(0).size()).drop() + .25,
+                "mixed native verse ordinals never squeeze overlapping lyrics together");
+        double[] ledger = new double[2];
+        for (int i = 0; i < ledger.length; i++) {
+            var score = nativeScore(source.formatted(10, 10, 40, words.formatted(2 * i)));
+            var low = Layout.pages(score, score.paper()).get(0).scene();
+            var label = Scene.leaves(low.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            ledger[i] = label.y() - low.anchors().get(0).top();
+        }
+        check(Math.abs(ledger[1] - ledger[0]) < .01, "leading empty native verses do not add excess to a ledger collision floor");
+    }
+
+    private static void nativeLyricVerseGaps() throws Exception {
+        String source = """
+                <museScore version="4.70"><Score><Staff id="1"><Measure><voice>
+                  <Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note>%s</Chord>
+                </voice></Measure></Staff></Score></museScore>
+                """;
+        for (boolean above : new boolean[] {false, true}) {
+            String placement = above ? "above" : "below";
+            String first = "<Lyrics><placement>" + placement + "</placement><text>one</text></Lyrics>";
+            String third = "<Lyrics><placement>" + placement + "</placement><no>2</no><text>three</text></Lyrics>";
+            var pairScore = nativeScore(source.formatted(first + third));
+            var scene = Layout.pages(pairScore, pairScore.paper()).get(0).scene();
+            var labels = Scene.leaves(scene.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).toList();
+            check(labels.size() == 2 && Math.abs(Math.abs(labels.get(0).y() - labels.get(1).y()) - 4.84) < .01,
+                    "native missing verse retains an empty row both above and below");
+            var thirdScore = nativeScore(source.formatted(third));
+            var single = Layout.pages(thirdScore, thirdScore.paper()).get(0).scene();
+            var label = Scene.leaves(single.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            var firstScore = nativeScore(source.formatted(first));
+            var firstOnly = Layout.pages(firstScore, firstScore.paper()).get(0).scene();
+            var other = Scene.leaves(firstOnly.ink()).filter(Scene.Caption.class::isInstance).map(Scene.Caption.class::cast)
+                    .filter(c -> c.role() == Credits.Role.LYRIC).findFirst().orElseThrow();
+            double delta = (label.y() - single.anchors().get(0).top()) - (other.y() - firstOnly.anchors().get(0).top());
+            check(Math.abs(delta - (above ? 0 : 4.84)) < .03,
+                    "a solitary native verse keeps its source ordinal below and anchors above");
+        }
+    }
+
+    private static void nativeLegacyLyricFonts() throws Exception {
+        String source = """
+                <museScore version="2.06"><Score><Style>%s</Style><Staff id="1"><Measure>
+                  <Chord><durationType>whole</durationType><Note><pitch>67</pitch></Note>
+                    <Lyrics><text>voice</text></Lyrics><Lyrics><no>1</no><text>voice</text></Lyrics>
+                  </Chord></Measure></Staff></Score></museScore>
+                """;
+        var defaults = nativeScore(source.formatted("")).staves().get(0).get(0).events().get(0).style().lyrics();
+        check(defaults.stream().allMatch(lyric -> Math.abs(lyric.size() - 2.2) < .001),
+                "legacy native lyrics retain the eleven-point default");
+        String style = """
+                <TextStyle><name>Lyrics Odd Lines</name><family>FreeSans</family><size>16</size>
+                    <bold>1</bold><italic>1</italic><sizeIsSpatiumDependent>0</sizeIsSpatiumDependent></TextStyle>
+                <TextStyle><name>Lyrics Even Lines</name><family>FreeSerif</family><size>12</size>
+                    <sizeIsSpatiumDependent>1</sizeIsSpatiumDependent></TextStyle>
+                """;
+        var lyrics = nativeScore(source.formatted(style)).staves().get(0).get(0).events().get(0).style().lyrics();
+        var odd = lyrics.get(0);
+        var even = lyrics.get(1);
+        var face = odd.content().runs().get(0).style();
+        check(face.families().get(0).equals("FreeSans") && face.bold() && face.italic()
+                        && Math.abs(odd.size() - 3.2) < .001 && Math.abs(even.size() - 2.4) < .001,
+                "legacy named odd and even lyric styles retain independent typography");
+        check(Math.abs(odd.atNativeStaff(.7, 1.75).size() * .7 - 3.2) < .001
+                        && Math.abs(even.atNativeStaff(.7, 1.75).size() - 2.4) < .001,
+                "legacy named lyric styles retain their authored physical/staff dependence");
     }
 
     private static void nativeMelismaAppearance() throws Exception {

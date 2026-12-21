@@ -12,7 +12,7 @@ public record HorizontalStyle(double density, double noteDistance, double barNot
     static final HorizontalStyle DEFAULT = new HorizontalStyle(1, .35, 1.25, 0);
 
     public HorizontalStyle {
-        if (!(density > 0 && density <= 1) || !Double.isFinite(noteDistance + barNoteDistance + minimumMeasureWidth + firstSystemIndent)
+        if (!(density > 0 && Double.isFinite(density)) || !Double.isFinite(noteDistance + barNoteDistance + minimumMeasureWidth + firstSystemIndent)
                 || noteDistance < 0 || barNoteDistance < 0 || minimumMeasureWidth < 0 || firstSystemIndent < 0)
             throw new IllegalArgumentException("Invalid horizontal spacing");
     }
@@ -48,7 +48,7 @@ public record HorizontalStyle(double density, double noteDistance, double barNot
         String version = document.getAttribute("version");
         double defaultIndent = saved && (version.startsWith("4.") || version.startsWith("3.")) ? 5 : 0;
         for (Element style : children(styles, "Style"))
-            return new HorizontalStyle(setting(style, "spacingDensity", .1, 1, DEFAULT.density),
+            return new HorizontalStyle(setting(style, "spacingDensity", .1, Double.MAX_VALUE, DEFAULT.density),
                     setting(style, "minNoteDistance", 0, 8, DEFAULT.noteDistance),
                     setting(style, "barNoteDistance", 0, 16, DEFAULT.barNoteDistance),
                     setting(style, "minMeasureWidth", 0, 120, defaultWidth),

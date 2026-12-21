@@ -78,7 +78,7 @@ final class RestGroups {
             if (bar.repeat() != null || bar.tab() || bar.hasLineChanges() || !bar.tuplets().isEmpty() || bar.signatures().size() != 1) return false;
             for (Direction d : bar.directions())
                 if (!d.time().equals(Time.ZERO) || d.eventIndex() >= 0 || Fermata.isHold(d.mark())
-                        || d.mark() == Mark.JUMP) return false;
+                        || Navigation.closing(d.mark())) return false;
             if (automatic && bar.events().isEmpty()) return false;
             for (Event e : bar.events()) {
                 if (e.step() != null || !e.style().lyrics().isEmpty() || !e.style().endpoints().isEmpty()

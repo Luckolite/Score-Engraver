@@ -19,6 +19,7 @@ final class FingeringTest {
         nativePhysicalSizing();
         nativeGuitarSide();
         nativeHammerCaption();
+        nativeStyledNoteCaption();
         nativeStringFrame();
         authoredPositions();
         stackedTechniques();
@@ -137,12 +138,14 @@ final class FingeringTest {
                         """.formatted(dependent, type, 1 - dependent);
                 var score = TestScores.nativeScore(xml);
                 var bar = score.staves().get(0).get(0);
-                for (var d : bar.directions()) {
+                for (int i = 0; i < bar.directions().size(); i++) {
+                    var d = bar.directions().get(i);
                     if (d.mark() != Score.Mark.GUITAR_HAMMER_FINGERING || d.style().argb() != 0xffff0000
                             || Math.abs(d.style().size() - 1.6) > 1e-9)
                         throw new AssertionError("Native hammer caption style");
                     var resolved = NativeTextSizing.atStaff(d, .7, 1.25);
-                    double factor = dependent == 0 ? TextMetrics.nativePhysicalScale(1.25, .7) : 1;
+                    boolean fixed = i == 0 ? dependent == 1 : dependent == 0;
+                    double factor = fixed ? TextMetrics.nativePhysicalScale(1.25, .7) : 1;
                     if (Math.abs(resolved.style().size() - 1.6 * factor) > 1e-9)
                         throw new AssertionError("Native hammer caption physical sizing");
                 }
@@ -164,6 +167,65 @@ final class FingeringTest {
                 }
             }
         }
+    }
+
+    private static void nativeStyledNoteCaption() throws Exception {
+        String[] styles = {"user_1", "staff", "system", "expression", "Sticking", "Title", "Tempo", "Rehearsal Mark"};
+        String[] prefixes = {"user1", "staffText", "systemText", "expression", "sticking", "title", "tempo", "rehearsalMark"};
+        double[] defaults = {0, -1, -2, 2.5, 0, 0, -2, -2};
+        int[] center = {4, 5, 7};
+        for (int mode = 0; mode < 4; mode++) for (int i = 0; i < styles.length; i++) {
+            String prefix = prefixes[i];
+            String global = mode == 1 ? "<" + prefix + "Offset x='.7' y='.4'/>"
+                    : mode == 2 ? "<" + prefix + "PosAbove x='.8' y='.6'/>"
+                    : mode == 3 ? "<" + prefix + "Position>right</" + prefix + "Position>" : "";
+            boolean pos = mode == 2 && (i == 1 || i == 2 || i == 6 || i == 7);
+            boolean offset = mode == 1 && i != 1 && i != 2 && i != 7;
+            double expectedX = pos ? .8 : offset ? .7 : 0;
+            double expectedY = pos ? .6 : offset ? .4 : defaults[i];
+            boolean centered = i == center[0] || i == center[1] || i == center[2];
+            var score = TestScores.nativeScore("""
+                    <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                    <%1$sFontSize>12</%1$sFontSize><%1$sFontStyle>0</%1$sFontStyle><%1$sFrameType>0</%1$sFrameType>
+                    <%1$sColor r="255" g="0" b="0" a="255"/><%1$sFontSpatiumDependent>0</%1$sFontSpatiumDependent>
+                    %2$s</Style><Staff><Measure><voice><Chord><durationType>whole</durationType><Note><pitch>67</pitch><tpc>15</tpc>
+                    <Fingering><style>%3$s</style><sizeIsSpatiumDependent>1</sizeIsSpatiumDependent><text>X</text></Fingering>
+                    </Note></Chord></voice></Measure></Staff></Score></museScore>
+                    """.formatted(prefix, global, styles[i]));
+            var d = score.staves().get(0).get(0).directions().get(0);
+            if (d.mark() != Score.Mark.STYLED_FINGERING || d.style().argb() != 0xffff0000
+                    || d.content().nativeScale().scope() != StyledText.NativeScale.Scope.STAFF
+                    || d.placement().align() != (mode == 3 ? Align.RIGHT : centered ? Align.CENTER : Align.LEFT)
+                    || Math.abs(d.placement().x() - expectedX) > 1e-9 || Math.abs(d.placement().y() - expectedY) > 1e-9)
+                throw new AssertionError("Native named note caption " + styles[i] + " " + d);
+            var scene = Layout.engrave(score, 90);
+            var label = Scene.leaves(scene.ink()).filter(Label.class::isInstance).map(Label.class::cast)
+                    .filter(l -> l.mark() == Score.Mark.STYLED_FINGERING).findFirst().orElseThrow();
+            var bounds = Fingering.guitarRange(label);
+            var anchor = scene.anchors().get(0);
+            var e = score.staves().get(0).get(0).events().get(0);
+            double left = anchor.headX() - e.inkHeadRadius() * e.headScale() + expectedX;
+            double actual = mode == 3 ? bounds.right() : centered ? (bounds.left() + bounds.right()) / 2 : bounds.left();
+            double vertical = i == 0 || i == 5 ? bounds.top() : label.y();
+            if (Math.abs(actual - left) > 1e-6 || Math.abs(vertical - anchor.y() - expectedY) > 1e-6)
+                throw new AssertionError("Native named note-relative caption " + styles[i] + " " + label);
+        }
+        var score = TestScores.nativeScore("""
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                <user1FontSpatiumDependent>1</user1FontSpatiumDependent>
+                </Style><Staff><Measure><voice><Chord><durationType>whole</durationType><Note><pitch>72</pitch>
+                <Fingering><sizeIsSpatiumDependent>0</sizeIsSpatiumDependent><style>user_1</style><text>A</text></Fingering>
+                <Fingering><style>user_1</style><sizeIsSpatiumDependent>0</sizeIsSpatiumDependent><text>B</text></Fingering>
+                <Fingering><style>LH Guitar Fingering</style><text>3</text></Fingering>
+                <Fingering><style>User 1</style><text>X</text></Fingering>
+                </Note></Chord></voice></Measure></Staff></Score></museScore>
+                """);
+        var marks = score.staves().get(0).get(0).directions();
+        if (marks.get(0).content().nativeScale().scope() != StyledText.NativeScale.Scope.STAFF
+                || marks.get(1).content().nativeScale().scope() != StyledText.NativeScale.Scope.PHYSICAL
+                || marks.get(2).mark() != Score.Mark.LEFT_GUITAR_FINGERING
+                || marks.get(3).mark() != Score.Mark.STYLED_FINGERING)
+            throw new AssertionError("Native note style declaration order and legacy aliases");
     }
 
     private static void nativePhysicalSizing() throws Exception {

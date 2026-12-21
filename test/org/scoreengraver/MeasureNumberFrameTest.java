@@ -50,12 +50,151 @@ final class MeasureNumberFrameTest {
         }
         physical();
         measurePlacement();
+        bracketClearance();
+        nativeSkyline();
+        nativeBelowAlignment();
+        nativeOpeningHeader();
         var removed = captions(STYLE, "", "<MeasureNumber><frameType>0</frameType><text>2</text></MeasureNumber>");
         check(!removed.get(1).enclosure().visible(), "local frame can be explicitly hidden");
         var added = captions(STYLE.replace("<measureNumberFrameType>1", "<measureNumberFrameType>0"), "",
                 "<MeasureNumber><frameType>2</frameType><text>2</text></MeasureNumber>");
         check(added.get(1).enclosure().shape() == Enclosure.Shape.CIRCLE && added.get(1).enclosure().padding() == .3,
                 "local enabled frame retains hidden source padding");
+    }
+
+    private static void nativeOpeningHeader() throws Exception {
+        String style = STYLE + "<measureNumberAlign>left,top</measureNumberAlign><measureNumberPosAbove x='0' y='-2'/>";
+        String xml = "<museScore version='4.70'><Score><Style>" + style + "</Style><Part><Staff id='1'/></Part><Staff id='1'>"
+                + "<Measure>" + NOTE + "</Measure><Measure>" + NOTE + "</Measure><Measure>" + NOTE + "</Measure></Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.pages(score, score.paper()).get(0).scene();
+        var number = scene.ink().stream().filter(ink -> ink instanceof Caption c && c.role() == Credits.Role.MEASURE && c.text().equals("1"))
+                .map(Caption.class::cast).findFirst().orElseThrow();
+        var clef = scene.ink().stream().filter(ink -> ink instanceof Glyph g && g.clefWidth() > 0).map(Glyph.class::cast).findFirst().orElseThrow();
+        var mark = SmuflGlyphs.mark(clef, SmuflGlyphs.find(clef.code()));
+        var frame = number.measureFrame();
+        double left = number.measureFrameLeft(frame);
+        check(left < mark.right() && left + frame.width() > mark.left(), "opening frame control overlaps clef horizontally");
+        double bottom = number.y() + frame.height() - frame.ascent() + number.frameStroke() / 2;
+        check(bottom <= mark.top() - .5 + 1e-9, "native automatic number includes the opening clef in local clearance");
+    }
+
+    private static void nativeBelowAlignment() throws Exception {
+        for (boolean framed : List.of(false, true)) {
+            String style = (framed ? STYLE : STYLE.replace("<measureNumberFrameType>1", "<measureNumberFrameType>0"))
+                    + "<measureNumberPlacementMode>below-system</measureNumberPlacementMode><measureNumberPosBelow x='0' y='2'/>";
+            var base = measureAppearance(style + "<measureNumberAlign>left,baseline</measureNumberAlign>", 1, 1.75, false);
+            var center = measureAppearance(style + "<measureNumberAlign>left,center</measureNumberAlign>", 1, 1.75, false);
+            var top = measureAppearance(style + "<measureNumberAlign>left,top</measureNumberAlign>", 1, 1.75, false);
+            double expected = framed ? 8.267 : 7.427;
+            check(Math.abs(base.caption().y() - expected) < .12, "native below baseline accounts for printed text or frame height");
+            check(Math.abs(center.caption().y() - base.caption().y() - .714) < .06, "native center alignment resolves optical midpoint");
+            check(Math.abs(top.caption().y() - base.caption().y() - 1.427) < .08, "native top alignment advances full optical height");
+        }
+        var scene = nativeGroupScene(true, .5);
+        var number = scene.ink().stream().filter(ink -> ink instanceof Caption c && c.role() == Credits.Role.MEASURE && c.text().equals("1"))
+                .map(Caption.class::cast).findFirst().orElseThrow();
+        var bracket = scene.ink().stream().filter(ink -> ink instanceof Bracket b && b.join() == Score.Join.BRACKET)
+                .map(Bracket.class::cast).findFirst().orElseThrow();
+        var hook = SmuflGlyphs.find(0xe004);
+        var frame = number.measureFrame();
+        check(number.measureFrameLeft(frame) < bracket.x() - bracket.width() / 2 + hook.left() + hook.width(),
+                "native below bracket test overlaps horizontally");
+        check(number.y() - frame.ascent() - number.frameStroke() / 2 >= bracket.bottom() + .5 + hook.descent() + .5 - 1e-9,
+                "native below number frame clears bottom group hook");
+        for (boolean below : List.of(false, true)) {
+            double old = nativeGroupBaseline(below, .5);
+            double dense = nativeGroupBaseline(below, 2);
+            near(dense - old, below ? 1.5 : -1.5, "authored native clearance applies to both bracket hooks");
+        }
+    }
+
+    private static Scene nativeGroupScene(boolean below, double gap) throws Exception {
+        String style = STYLE + "<measureNumberPlacementMode>" + (below ? "below-system" : "above-system") + "</measureNumberPlacementMode>"
+                + "<measureNumberMinDistance>" + gap + "</measureNumberMinDistance><measureNumberPosAbove x='0' y='-2'/>"
+                + "<measureNumberPosBelow x='0' y='0'/>";
+        String notes = "<Measure>" + NOTE + "</Measure><Measure>" + NOTE + "</Measure>";
+        String xml = "<museScore version='4.70'><Score><Style>" + style + "</Style><Part><Staff id='1'><bracket type='0' span='2' col='0'/></Staff>"
+                + "<Staff id='2'/></Part><Staff id='1'>" + notes + "</Staff><Staff id='2'>" + notes + "</Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        return Layout.pages(score, score.paper()).get(0).scene();
+    }
+
+    private static double nativeGroupBaseline(boolean below, double gap) throws Exception {
+        var scene = nativeGroupScene(below, gap);
+        var number = scene.ink().stream().filter(ink -> ink instanceof Caption c && c.role() == Credits.Role.MEASURE && c.text().equals("1"))
+                .map(Caption.class::cast).findFirst().orElseThrow();
+        var bracket = scene.ink().stream().filter(ink -> ink instanceof Bracket b && b.join() == Score.Join.BRACKET)
+                .map(Bracket.class::cast).findFirst().orElseThrow();
+        return number.y() - (below ? bracket.bottom() : bracket.top());
+    }
+
+    private static void nativeSkyline() throws Exception {
+        for (int pitch : List.of(84, 96)) {
+            double zero = nativeNumberBaseline(pitch, 0, true);
+            double half = nativeNumberBaseline(pitch, .5, true);
+            double two = nativeNumberBaseline(pitch, 2, true);
+            near(half, zero - .5, "native measure number follows authored skyline clearance");
+            near(two, zero - 2, "native measure number reserves larger authored note clearance");
+            check(Math.abs(zero - (pitch == 84 ? -2.954 : -6.454)) < .45,
+                    "native high-note number is moved outside its actual local notation range");
+            near(nativeNumberBaseline(pitch, 2, false), -2, "native manual measure number bypasses automatic placement");
+            near(nativeNumberBaseline(pitch, 2, true, .5, false), half, "local native measure number clearance overrides score style");
+            near(nativeNumberBaseline(pitch, 2, true, -1.0, false), two, "native negative local clearance inherits score style");
+        }
+        double below = nativeNumberBaseline(36, .5, true, null, true);
+        check(below > 10, "native below-system number clears low ledger-note ink");
+        near(nativeNumberBaseline(36, 2, true, null, true), below + 1.5, "below-system number follows authored gap");
+    }
+
+    private static double nativeNumberBaseline(int pitch, double gap, boolean automatic) throws Exception {
+        return nativeNumberBaseline(pitch, gap, automatic, null, false);
+    }
+
+    private static double nativeNumberBaseline(int pitch, double gap, boolean automatic, Double localGap, boolean below) throws Exception {
+        String notes = ("<Chord><durationType>quarter</durationType><Note><pitch>" + pitch
+                + "</pitch><tpc>14</tpc></Note></Chord>").repeat(4);
+        String number = "<MeasureNumber><autoplace>" + (automatic ? 1 : 0) + "</autoplace>"
+                + (localGap == null ? "" : "<minDistance>" + localGap + "</minDistance>") + "<text>2</text></MeasureNumber>";
+        String style = STYLE + "<measureNumberAlignToBarline>0</measureNumberAlignToBarline><measureNumberHPlacement>center</measureNumberHPlacement>"
+                + "<measureNumberMinDistance>" + gap + "</measureNumberMinDistance><measureNumberPosAbove x='0' y='-2'/>"
+                + (below ? "<measureNumberPlacementMode>below-system</measureNumberPlacementMode><measureNumberPosBelow x='0' y='2'/>" : "");
+        String xml = "<museScore version='4.70'><Score><Style>" + style + "</Style><Part><Staff id='1'/></Part><Staff id='1'>"
+                + "<Measure><voice>" + notes + "</voice></Measure><Measure><measureNumberMode>1</measureNumberMode>" + number
+                + "<voice>" + notes + "</voice></Measure><Measure><voice>" + notes + "</voice></Measure></Staff></Score></museScore>";
+        var score = MuseScore.read(Xml.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))), null);
+        var scene = Layout.pages(score, score.paper()).get(0).scene();
+        var caption = scene.ink().stream().filter(ink -> ink instanceof Caption c && c.role() == Credits.Role.MEASURE && c.text().equals("2"))
+                .map(Caption.class::cast).findFirst().orElseThrow();
+        double top = scene.anchors().stream().filter(anchor -> anchor.bar() == 1).mapToDouble(Anchor::top).findFirst().orElseThrow();
+        return caption.y() - top;
+    }
+
+    private static void bracketClearance() throws Exception {
+        String group = "<part-list><part-group type='start' number='1'><group-symbol>bracket</group-symbol></part-group>"
+                + "<score-part id='P1'><part-name>One</part-name></score-part>"
+                + "<score-part id='P2'><part-name>Two</part-name></score-part><part-group type='stop' number='1'/></part-list>";
+        String note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>";
+        for (boolean authored : List.of(false, true)) {
+            String number = authored ? "<measure-numbering default-y='16'>system</measure-numbering>" : "";
+            String xml = "<score-partwise>" + group + "<part id='P1'><measure number='1'>" + note
+                    + "</measure><measure number='2'><print new-system='yes'>" + number + "</print>" + note + "</measure></part>"
+                    + "<part id='P2'><measure number='1'>" + note + "</measure><measure number='2'><print new-system='yes'/>"
+                    + note + "</measure></part></score-partwise>";
+            var score = MusicXml.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            var scene = Layout.engrave(score, 110);
+            var caption = scene.ink().stream().filter(ink -> ink instanceof Caption c && c.role() == Credits.Role.MEASURE && c.text().equals("2"))
+                    .map(Caption.class::cast).findFirst().orElseThrow();
+            var bracket = scene.ink().stream().filter(ink -> ink instanceof Bracket b && b.join() == Score.Join.BRACKET && b.top() > caption.y())
+                    .map(Bracket.class::cast).min(java.util.Comparator.comparingDouble(Bracket::top)).orElseThrow();
+            var hook = SmuflGlyphs.find(0xe003);
+            double hookLeft = bracket.x() - bracket.width() / 2 + hook.left();
+            check(caption.x() < hookLeft + hook.width() && caption.x() + caption.halfWidth()*2 > hookLeft,
+                    "bracket control has actual horizontal hook overlap");
+            if (authored) near(caption.y(), bracket.top() - 1.6, "explicit XML number y remains source-authored");
+            else check(caption.y() <= bracket.top() - .5 + hook.descent() - hook.height() - .35 + 1e-9,
+                    "automatic opening measure number has vertical bracket hook clearance");
+        }
     }
 
     private static void measurePlacement() throws Exception {
@@ -99,9 +238,13 @@ final class MeasureNumberFrameTest {
     }
 
     private static MeasureNumbers.Placed measureAppearance(String style, double factor, double space) throws Exception {
+        return measureAppearance(style, factor, space, true);
+    }
+
+    private static MeasureNumbers.Placed measureAppearance(String style, double factor, double space, boolean alternate) throws Exception {
         var root = Xml.parse(new ByteArrayInputStream(("<museScore version='4.70'><Score><Style>" + style
                 + "</Style></Score></museScore>").getBytes(StandardCharsets.UTF_8)));
-        var appearance = MeasureNumbers.Appearance.nativeStyle(Xml.children(Xml.children(root, "Score").get(0), "Style").get(0), true);
+        var appearance = MeasureNumbers.Appearance.nativeStyle(Xml.children(Xml.children(root, "Score").get(0), "Style").get(0), alternate);
         return appearance.place("2", 0, 0, 4 * factor, factor, new Paper(120, 160, 8, 8, 8, 8, space));
     }
 

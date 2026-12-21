@@ -60,7 +60,8 @@ final class LyricFonts {
             String version = styles.getOwnerDocument().getDocumentElement().getAttribute("version");
             boolean modern = version.startsWith("4.");
             boolean authoredNative = !version.isBlank();
-            TextStyle odd = PLAIN, even = PLAIN;
+            TextStyle legacyDefault = version.startsWith("2.") ? PLAIN.withSize(2.2).withFamilies(List.of("FreeSerif", "serif")) : PLAIN;
+            TextStyle odd = legacyDefault, even = legacyDefault;
             var oddScope = StyledText.NativeScale.Scope.STAFF;
             var evenScope = StyledText.NativeScale.Scope.STAFF;
             var above = authoredNative ? Lyric.Position.nativeStandard(true) : Lyric.Position.standard(true);
@@ -71,6 +72,20 @@ final class LyricFonts {
             var oddFrame = new Enclosure(Enclosure.Shape.NONE, .2, .1, 0, NoteColors.BLACK, 0);
             var evenFrame = oddFrame;
             for (Element style : children(styles, "Style")) {
+                if (version.startsWith("2.")) {
+                    for (Element legacy : children(style, "TextStyle")) {
+                        switch (text(legacy, "name")) {
+                            case "Lyrics Odd Lines" -> {
+                                odd = legacyFont(legacy, odd);
+                                oddScope = NativeTextSizing.localScope(legacy, oddScope, StyledText.NativeScale.Scope.STAFF);
+                            }
+                            case "Lyrics Even Lines" -> {
+                                even = legacyFont(legacy, even);
+                                evenScope = NativeTextSizing.localScope(legacy, evenScope, StyledText.NativeScale.Scope.STAFF);
+                            }
+                        }
+                    }
+                }
                 odd = apply(style, "lyricsOddFont", odd);
                 even = apply(style, "lyricsEvenFont", even);
                 if (has(style, "lyricsOddFontSpatiumDependent"))
@@ -163,6 +178,12 @@ final class LyricFonts {
 
         TextStyle base(Element node, int verse) {
             return apply(node, "", verse % 2 == 0 ? even : odd);
+        }
+
+        private static TextStyle legacyFont(Element item, TextStyle inherited) {
+            var font = NativeText.font(item, "", inherited, false);
+            return font.withFlags(number(item, "bold", font.bold() ? 1 : 0) != 0,
+                    number(item, "italic", font.italic() ? 1 : 0) != 0);
         }
 
         private static TextStyle apply(Element node, String prefix, TextStyle base) {

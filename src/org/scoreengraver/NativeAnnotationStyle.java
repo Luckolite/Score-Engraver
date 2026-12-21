@@ -15,13 +15,52 @@ record NativeAnnotationStyle(String prefix, int points, int flags, boolean fixed
         return new NativeAnnotationStyle(prefix, points, flags, fixed, frame.withNativeGeometry(), false);
     }
 
+    static String canonical(String name) {
+        return switch (name) {
+            case "Title" -> "title";
+            case "Subtitle" -> "subtitle";
+            case "Composer" -> "composer";
+            case "Lyricist" -> "poet";
+            case "Translator" -> "translator";
+            case "Copyright" -> "copyright";
+            case "Header" -> "header";
+            case "Footer" -> "footer";
+            case "Page Number" -> "page_number";
+            case "Instrument Name (Long)" -> "instrument_long";
+            case "Instrument Name (Short)" -> "instrument_short";
+            case "Instrument Name (Part)" -> "instrument_excerpt";
+            case "Staff" -> "staff";
+            case "System" -> "system";
+            case "Default" -> "default";
+            case "Fingering" -> "fingering";
+            case "String Number" -> "string_number";
+            case "LH Guitar Fingering" -> "guitar_fingering_lh";
+            case "RH Guitar Fingering" -> "guitar_fingering_rh";
+            case "Tempo" -> "tempo";
+            case "Rehearsal Mark" -> "rehearsal_mark";
+            case "Expression" -> "expression";
+            case "Dynamics" -> "dynamics";
+            case "Text Line" -> "textline";
+            case "Hairpin" -> "hairpin";
+            case "Ottava" -> "ottava";
+            case "Pedal" -> "pedal";
+            case "Volta" -> "volta";
+            case "Sticking" -> "sticking";
+            case "Glissando" -> "glissando";
+            case "Bend" -> "bend";
+            case "Instrument Change" -> "instrument_change";
+            case "Measure Number" -> "measure_number";
+            default -> name;
+        };
+    }
+
     static NativeAnnotationStyle named(Element item) {
-        String name = text(item, "style");
+        String name = canonical(text(item, "style"));
         if (name.isBlank()) return null;
         if (name.matches("user_(?:[1-9]|1[0-2])")) return standard("user" + name.substring(5));
         return switch (name) {
-            case "staff", "Staff", "string_tunings" -> standard("staffText");
-            case "system", "System" -> standard("systemText");
+            case "staff", "string_tunings" -> standard("staffText");
+            case "system" -> standard("systemText");
             case "title" -> style("title", 22, 0, true);
             case "subtitle" -> style("subTitle", 14, 0, true);
             case "composer" -> style("composer", 10, 0, true);
@@ -75,6 +114,62 @@ record NativeAnnotationStyle(String prefix, int points, int flags, boolean fixed
             default -> new NativeAnnotationStyle("default", 10, 0, false, Enclosure.NONE, true);
         };
     }
+
+    private enum OffsetSource { NONE, OFFSET, ABOVE, BOTH }
+
+    /** Native fingering subclasses use text style placement relative to the left of their note. */
+    record NotePosition(Scene.Align horizontal, String vertical, double y, OffsetSource source) {
+        static NotePosition forStyle(String prefix) {
+            Scene.Align horizontal = switch (prefix) {
+                case "title", "subTitle", "copyright", "header", "footer", "pageNumber", "lyricsOdd", "lyricsEven",
+                     "harpPedalDiagram", "metronome", "mmRestRange", "rehearsalMark", "sticking", "tuplet",
+                     "articulation", "tabFretNumber" -> Scene.Align.CENTER;
+                case "composer", "longInstrument", "shortInstrument", "repeatRight" -> Scene.Align.RIGHT;
+                default -> Scene.Align.LEFT;
+            };
+            String vertical = switch (prefix) {
+                case "default", "title", "subTitle", "translator", "header", "pageNumber", "partInstrument",
+                     "metronome", "ottava", "glissando", "frame" -> "top";
+                case "longInstrument", "shortInstrument", "harpPedalDiagram", "textLine", "systemTextLine", "noteLine",
+                     "letRing", "palmMute", "whammyBar", "tuplet" -> "center";
+                default -> prefix.startsWith("user") ? "top" : "baseline";
+            };
+            double y = switch (prefix) {
+                case "subTitle" -> 10;
+                case "lyricsOdd", "lyricsEven" -> 3;
+                case "expression" -> 2.5;
+                case "staffText" -> -1;
+                case "systemText", "tempo", "rehearsalMark", "measureNumber", "repeatLeft", "repeatRight", "repeatPlayCount" -> -2;
+                case "measureNumberAlternate" -> -4;
+                case "mmRestRange" -> -3;
+                default -> 0;
+            };
+            OffsetSource source = switch (prefix) {
+                case "staffText", "systemText", "rehearsalMark", "measureNumber", "measureNumberAlternate",
+                     "mmRestRange", "repeatPlayCount" -> OffsetSource.ABOVE;
+                case "tempo" -> OffsetSource.BOTH;
+                case "default", "title", "subTitle", "composer", "lyricist", "translator", "copyright",
+                     "header", "footer", "pageNumber", "longInstrument", "shortInstrument", "partInstrument",
+                     "harpPedalTextDiagram", "harpPedalDiagram", "expression", "metronome", "instrumentChange",
+                     "noteLine", "glissando", "sticking", "frame", "tuplet", "articulation", "tabFretNumber" -> OffsetSource.OFFSET;
+                default -> prefix.startsWith("user") ? OffsetSource.OFFSET : OffsetSource.NONE;
+            };
+            return new NotePosition(horizontal, vertical, y, source);
+        }
+
+        Element offset(Element styles, String prefix) {
+            if (styles == null) return null;
+            if (source == OffsetSource.ABOVE || source == OffsetSource.BOTH) {
+                var above = children(styles, prefix + "PosAbove");
+                if (!above.isEmpty()) return above.get(0);
+            }
+            if (source == OffsetSource.OFFSET || source == OffsetSource.BOTH)
+                return children(styles, prefix + "Offset").stream().findFirst().orElse(null);
+            return null;
+        }
+    }
+
+    NotePosition notePosition() { return NotePosition.forStyle(prefix); }
 
     int musicPoints() {
         return switch (prefix) {

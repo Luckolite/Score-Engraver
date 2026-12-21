@@ -320,7 +320,7 @@ final class MuseScore {
                 // Markers and jumps may be siblings of the voice layers.
                 for (Element item : children(measure, null))
                     if (item.getTagName().equals("Marker") || item.getTagName().equals("Jump"))
-                        Directions.nativeItem(item, Time.ZERO, directions);
+                        Directions.nativeItem(item, Time.ZERO, directions, directionStyle);
             }
             String length = measure.getAttribute("len");
             Time duration = length.isEmpty() ? track.openingMeter().duration() : fraction(length);

@@ -7,7 +7,7 @@ import static org.scoreengraver.Score.TextStyle;
 
 /** One aligned text block. An empty run list inherits the enclosing caption style. */
 public record StyledText(String value, List<Run> runs, MusicContext musicContext, NativeScale nativeScale) {
-    public enum MusicContext { DEFAULT, NATIVE_TEXT, NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO }
+    public enum MusicContext { DEFAULT, NATIVE_TEXT, NATIVE_PLAY_TECHNIQUE, NATIVE_TEMPO, NATIVE_NAVIGATION }
 
     /** Native text sizes follow the local staff, score staff space, or physical points. */
     public record NativeScale(Scope scope, double glyphFactor) {
@@ -80,8 +80,18 @@ public record StyledText(String value, List<Run> runs, MusicContext musicContext
         return new StyledText(value, runs, MusicContext.NATIVE_TEMPO, nativeScale);
     }
 
+    StyledText nativeNavigationMusic() {
+        if (!value.chars().anyMatch(code -> NativeTextSymbol.inline(code, false) != null)) return this;
+        return new StyledText(value, runs, MusicContext.NATIVE_NAVIGATION, nativeScale);
+    }
+
     boolean hasNativeMusic() { return musicContext != MusicContext.DEFAULT; }
     NativeTextSymbol.Inline inline(int code) {
+        if (musicContext == MusicContext.NATIVE_NAVIGATION) {
+            double size = runs.stream().filter(run -> run.text().indexOf(code) >= 0).findFirst()
+                    .map(run -> run.style().size()).orElse(2 * musicScale());
+            return NativeTextSymbol.navigationInline(code, musicScale(), size);
+        }
         return hasNativeMusic() ? NativeTextSymbol.inline(code, musicContext == MusicContext.NATIVE_PLAY_TECHNIQUE,
                 musicScale() * (musicContext == MusicContext.NATIVE_TEMPO ? 2 : 1)) : null;
     }

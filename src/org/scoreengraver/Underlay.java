@@ -61,6 +61,11 @@ final class Underlay {
         }
 
         void lyric(Column column, int staff, String voice, Lyric lyric, double factor, double headOffset, double headRadius) {
+            lyric(column, staff, new LyricLayout.Lane(voice, lyric), lyric, factor, headOffset, headRadius);
+        }
+
+        void lyric(Column column, int staff, LyricLayout.Lane lane, Lyric lyric, double factor,
+                   double headOffset, double headRadius) {
             if (lyric.text().isEmpty()) return;
             boolean extend = switch (lyric.extension()) {
                 case START, SINGLE, TIMED -> true;
@@ -72,7 +77,7 @@ final class Underlay {
             // Forced word connections reserve their minimum clearance before the next syllable.
             double minimum = extend ? lyric.melisma().minimumGap() : lyric.hyphen() ? lyric.dash().minimumGap() : 0;
             double extra = Math.max(0, minimum * factor - gap);
-            add(column, new Row(staff, new LyricLayout.Lane(voice, lyric), false),
+            add(column, new Row(staff, lane, false),
                     new Mark(Math.max(0, half - x), Math.max(0, half + x) + extra, extend, 0, gap, false));
         }
 

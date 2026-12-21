@@ -185,6 +185,25 @@ final class StaffGroups {
         // Labels sit outside every bracket; unlabeled systems can use the margin.
         double labelShift(boolean named) { return named ? width : Math.max(0, width - 2.15); }
 
+        double numberLimit(int staff, double systemLeft, double staffEdge, Expressions.Range label,
+                           java.util.BitSet visible, boolean below, double gap) {
+            double limit = below ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+            for (Placement p : placements) {
+                var group = p.group;
+                if (group.join() != Join.BRACKET) continue;
+                int first = visible.nextSetBit(group.first()), last = visible.previousSetBit(group.last());
+                if (first < 0 || last < first || first == last && group.first() != group.last()
+                        || staff != (below ? last : first)) continue;
+                var hook = SmuflGlyphs.find(below ? 0xe004 : 0xe003);
+                double left = systemLeft - p.offset - group.width() / 2 + hook.left();
+                if (label.left() < left + hook.width() && label.right() > left) {
+                    if (below) limit = Math.max(limit, staffEdge + .5 + hook.descent() + gap);
+                    else limit = Math.min(limit, staffEdge - .5 + hook.descent() - hook.height() - gap);
+                }
+            }
+            return limit;
+        }
+
         void draw(List<Scene.Ink> ink, double x, double[] tops, double[] bottoms, java.util.BitSet visible) {
             for (Placement p : placements) {
                 var group = p.group;

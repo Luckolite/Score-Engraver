@@ -12,6 +12,29 @@ final class UserTextStyleTest {
         check(1, "Expression", Mark.EXPRESSION, Scope.STAFF);
         check(1, "PlayTechAnnotation", Mark.PLAY_TECHNIQUE, Scope.STAFF);
         namedAliases();
+        legacyAliases();
+    }
+
+    private static void legacyAliases() throws Exception {
+        String[][] controls = {
+                {"Title", "title"}, {"Subtitle", "subTitle"}, {"Lyricist", "lyricist"},
+                {"Page Number", "pageNumber"}, {"Instrument Name (Long)", "longInstrument"},
+                {"LH Guitar Fingering", "lhGuitarFingering"}, {"RH Guitar Fingering", "rhGuitarFingering"},
+                {"String Number", "stringNumber"}, {"Text Line", "textLine"}, {"Measure Number", "measureNumber"},
+                {"User 1", "default"}, {"USER_1", "default"}, {"SubTitle", "default"}
+        };
+        for (var control : controls) {
+            var score = TestScores.nativeScore("""
+                    <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                    <%1$sFontSize>16</%1$sFontSize><%1$sColor r="255" g="0" b="0" a="255"/>
+                    </Style><Staff><Measure><voice><StaffText><style>%2$s</style><text>X</text></StaffText>
+                    <Chord><durationType>whole</durationType><Note><pitch>72</pitch></Note></Chord>
+                    </voice></Measure></Staff></Score></museScore>
+                    """.formatted(control[1], control[0]));
+            var d = score.staves().get(0).get(0).directions().get(0);
+            if (d.style().argb() != 0xffff0000 || Math.abs(d.style().size() - 3.2) > 1e-9)
+                throw new AssertionError("Native accepted legacy style alias " + control[0]);
+        }
     }
 
     private static void namedAliases() throws Exception {

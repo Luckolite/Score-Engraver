@@ -363,7 +363,8 @@ public final class PageText {
         var result = new ArrayList<NativePlacement>();
         double width = paper.width() - paper.left() - paper.right();
         double units = 25.4 / (72 * paper.spaceMm());
-        double offsetX = band.offset.x() / paper.spaceMm(), offsetY = band.offset.y() / paper.spaceMm();
+        double offsetScale = band.fixedFont ? 1 / paper.spaceMm() : 1;
+        double offsetX = band.offset.x() * offsetScale, offsetY = band.offset.y() * offsetScale;
         for (var entry : columns.entrySet()) {
             Align align = entry.getKey();
             double x = switch (align) {

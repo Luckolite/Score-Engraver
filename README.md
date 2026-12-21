@@ -222,7 +222,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | --- | --- |
 | Vector PDF | **184/184 parsed**<br>Page count and paper dimensions across 736 pages |
 | Native running text | **552 captioned pages, zero ink overlaps**<br>Actual header and footer outlines checked against notation; 22 additional framed pages also cleared |
-| Android renderer | **71/71 fixtures matched**<br>69 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 74 pages and 1,111 anchors on Android API 26 and 35; a separate 12-fixture framing check passed on both |
+| Android renderer | **71/71 fixtures matched**<br>69 examples plus MSCZ and MXL archives. Desktop and Android scenes matched. Canvas and PDF checks covered 74 pages and 1,111 anchors on Android API 26 and 35; a separate 19-fixture framing and placement check passed on both |
 
 #### Symbol counts and lyrics
 
@@ -233,7 +233,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | MuseScore page layout | **174/184 files matched**<br>Page count and checked symbol counts on every page |
 | Syncopated passages | **96/96 pages matched**<br>Per-page symbol counts against MuseScore across 15 files, including paired editions |
 | Lyric spacing | **3,729 syllables checked**<br>No overlap between neighboring syllables in the same verse across 96 pages in Chrome and the local PDF font |
-| Measure-number clearance | **4,453/4,475 labels clear**<br>22 intersections with opening bracket hooks in one MusicXML score |
+| Measure-number clearance | **4,475/4,475 labels clear**<br>Zero detected intersections, including opening bracket hooks |
 | Vocal score | **7/7 pages matched**<br>Per-page symbol counts against MuseScore |
 
 #### Note and staff positions
@@ -241,7 +241,7 @@ At default settings, all 497 written page turns were preserved and additional tu
 | Check | Result and scope |
 | --- | --- |
 | MuseScore noteheads | **140,716/140,716 matched**<br>Counts by staff row, height and size class in 164 comparable files |
-| MuseScore horizontal placement | **0.2305% mean absolute difference, 0.1389% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
+| MuseScore horizontal placement | **0.2260% mean absolute difference, 0.1352% median**<br>Measured as a fraction of staff width across 140,716 matched heads |
 | MuseScore staff placement | **0.347 staff spaces mean absolute difference, 0.092 median**<br>7,199 staff rows across 164 aligned scores |
 | MuseScore note order | **180/180 comparable files matched**<br>144,376 noteheads across line and page breaks. Four files were untraced |
 
@@ -258,7 +258,7 @@ scores. The strict comparison still reports the different pagination.
 The [geometry check](docs/verification.md#staff-and-notehead-geometry) aligned 164 scores.
 It excluded two tablature files and 18 scores with different staff row counts.
 A separate sequence check followed notes across system and page breaks in 180 scores.
-Matching counts and written heights can still hide differences in spacing, rhythm and appearance. One legacy score contains saved manual measure stretch. Fresh reference exports are identical after resetting those values. Resetting them with the engine’s `--reset-stretch` option reduces that score’s maximum horizontal difference from 4.56% to 3.55%.
+Matching counts and written heights can still hide differences in spacing, rhythm and appearance. One legacy score contains saved manual measure stretch. Fresh reference exports are identical after resetting those values. Resetting them with the engine’s `--reset-stretch` option reduces that score’s maximum horizontal difference from 4.56% to 3.35%.
 
 These results use a private collection. [Run the same checks on your own scores](docs/verification.md).
 

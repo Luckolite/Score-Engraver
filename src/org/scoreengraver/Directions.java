@@ -286,7 +286,7 @@ final class Directions {
         if (placement.isBlank()) placement = text(item, "direction");
         int start = result.size();
         switch (item.getTagName()) {
-            case "Marker", "Jump" -> Navigation.nativeItem(item, below(JUMP, placement), result);
+            case "Marker", "Jump" -> Navigation.nativeItem(item, below(JUMP, placement), result, defaults.style);
             case "Breath" -> result.add(MarkAppearance.symbolDirection(time, BREATH, text(item, "symbol"),
                     placement.equals("below") || placement.equals("down"), item, 1, true));
             case "Fingering" -> {
@@ -372,8 +372,8 @@ final class Directions {
                     placement = number(defaults.style, "stickingPlacement", 1) == 0 ? "above" : "below";
                 TextStyle base = nativeStaffTextStyle(item, defaults.style, mark, prefix, named);
                 StyledText words = NativeText.readAnnotation(item, base, modern);
-                if (mark != PLAY_TECHNIQUE && mark != STICKING) {
-                    if (Navigation.hasSign(words.value()) && !(modern && NativeTextSymbol.singleCode(words) >= 0)) mark = SIGN;
+                if (!modern && mark != PLAY_TECHNIQUE && mark != STICKING) {
+                    if (Navigation.hasSign(words.value())) mark = SIGN;
                     else if (Navigation.instruction(time, words.value())) mark = JUMP;
                 }
                 if (mark == WORDS || mark == STICKING || mark == SYSTEM_TEXT || mark == EXPRESSION || mark == PLAY_TECHNIQUE) {

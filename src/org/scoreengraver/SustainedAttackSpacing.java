@@ -34,21 +34,34 @@ final class SustainedAttackSpacing {
             if (dots > 0) {
                 double half = subdividedLongDot ? 2 * pulse.applyAsDouble(1) : pulse.applyAsDouble(base / 2);
                 span += half;
-                if (base <= 2) span = Math.max(span, beat + (base == 1 ? .824 + 1.93 * staffScale : 2.754));
+                if (base <= 2) span = Math.max(span, beat + (base == 1 ? .824 + 1.93 * staffScale : 2.59));
                 if (dots == 2) {
                     double dotted = beat + half;
                     span = dotted + pulse.applyAsDouble(base / 4);
-                    if (base <= 2) span = Math.max(span, dotted + (base == 1 ? 3.026 : 2.754));
+                    span = Math.max(span, dotted + (base == 1 ? 3.026 : base == 2 ? 2.754 : 2.59));
                 }
             }
             // The wide open heads require extra horizontal clearance at the bar rule.
             double head = base == 4 ? (staffScale > 1 ? .192 : .096) : base == 8 ? .426 : 0;
             double natural = leading + span * stretch + head * staffScale;
-            if (base == 1 && dots == 0) natural = Math.max(natural, physicalOpening + 2.05 * staffScale + .75);
-            if (base == 1 && dots == 1) natural = Math.max(natural, physicalOpening + 4.775 * staffScale + .83);
+            // Each ordinary head and printed dot group retains a physical floor
+            // when the author asks for unusually dense rhythmic springs.
+            natural = Math.max(natural, physicalOpening + minimumSpan(base, dots, staffScale));
             widest = Math.max(widest, natural);
         }
         return widest;
+    }
+
+    private static double minimumSpan(double base, int dots, double scale) {
+        if (dots == 0) {
+            if (base <= 2) return 2.05 * scale + .75;
+            return (base == 4 ? 2.992 : 3.652) * scale;
+        }
+        if (dots == 1) {
+            if (base == 1) return 4.775 * scale + .83;
+            return base == 2 ? 5.44 * scale : 7.072;
+        }
+        return base == 1 ? 8.126 : base == 2 ? 7.694 : 8.083;
     }
 
     private static double accidentalOpening(Event note, double scale, double opening) {

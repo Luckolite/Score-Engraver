@@ -71,5 +71,67 @@ final class NavigationTest {
             throw new AssertionError("Native markers, mixed sign and text, or written measure order");
         if (Math.abs(marks.get(1).y() - words.get(0).y()) < 2)
             throw new AssertionError("Coda collides with return instruction");
+        modern(file);
+        literal(file);
+    }
+
+    private static void modern(Path file) throws Exception {
+        Scene scene = render(file, """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                  <repeatLeftFontSize>10</repeatLeftFontSize><repeatLeftColor r="255" g="0" b="0" a="255"/>
+                  <repeatRightFontSize>16</repeatRightFontSize><repeatRightColor r="0" g="0" b="255" a="255"/>
+                  <repeatLeftMusicalSymbolSize>36</repeatLeftMusicalSymbolSize>
+                </Style><Staff><Measure>
+                  <Marker><label>segno</label><text><sym>segno</sym></text></Marker>
+                  <voice><Rest><durationType>whole</durationType></Rest></voice>
+                </Measure><Measure>
+                  <Marker><label>tocoda</label><text>To <sym>coda</sym></text></Marker>
+                  <voice><Rest><durationType>whole</durationType></Rest></voice>
+                </Measure><Measure>
+                  <Marker><style>repeat_right</style><label>fine</label><text>Fine</text></Marker>
+                  <voice><Rest><durationType>whole</durationType></Rest></voice>
+                </Measure><Measure>
+                  <Jump><jumpTo>segno</jumpTo><playUntil>coda</playUntil><text>D.S. al Coda</text></Jump>
+                  <voice><Rest><durationType>whole</durationType></Rest></voice>
+                </Measure></Staff></Score></museScore>
+                """);
+        var labels = scene.ink().stream().filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(l -> Navigation.nativeMark(l.mark())).toList();
+        if (labels.size() != 4 || labels.get(0).mark() != REPEAT_MARKER || labels.get(3).mark() != REPEAT_JUMP
+                || labels.get(0).style().argb() != 0xffff0000 || labels.get(2).style().argb() != 0xff0000ff
+                || labels.get(2).style().size() != labels.get(3).style().size())
+            throw new AssertionError("Native repeat styles or marker/JUMP role: " + labels);
+        var segno = labels.get(0).content().inline(0xe047);
+        var coda = labels.get(1).content().inline(0xe048);
+        if (segno == null || coda == null || Math.abs(segno.verticalScale() - .725) > .001
+                || Math.abs(coda.verticalScale() - .725) > .001 || Navigation.pathCount(labels.get(1).content()) != 2)
+            throw new AssertionError("Native navigation glyph optical size, mixed text, or path count");
+        double top = scene.anchors().get(0).top();
+        if (labels.stream().anyMatch(l -> l.y() >= top)) throw new AssertionError("Native navigation above staff");
+    }
+
+    private static void literal(Path file) throws Exception {
+        Scene scene = render(file, """
+                <museScore version="4.70"><programVersion>4.7.0</programVersion><Score><Style>
+                  <repeatLeftFontSize>16</repeatLeftFontSize>
+                </Style><Staff><Measure>
+                  <Marker><label>custom</label><text><sym>gClef</sym></text></Marker>
+                  <voice><Rest><durationType>whole</durationType></Rest></voice>
+                </Measure><Measure>
+                  <Marker><label>custom</label><text>Play <sym>accidentalSharp</sym> and <sym>dynamicForte</sym></text></Marker>
+                  <voice><Rest><durationType>whole</durationType></Rest></voice>
+                </Measure></Staff></Score></museScore>
+                """);
+        var labels = scene.ink().stream().filter(Label.class::isInstance).map(Label.class::cast)
+                .filter(l -> Navigation.nativeMark(l.mark())).toList();
+        if (labels.size() != 2 || Navigation.pathCount(labels.get(1).content()) != 4)
+            throw new AssertionError("Repeat instructions must preserve custom literal music glyphs and text");
+        var clef = labels.get(0).content().inline(0xe050);
+        var sharp = labels.get(1).content().inline(0xe262);
+        var forte = labels.get(1).content().inline(0xe522);
+        if (clef == null || sharp == null || forte == null || Math.abs(clef.scale() - .725) > .002
+                || Math.abs(sharp.verticalScale() - .694) > .002 || Math.abs(forte.scale() - 1.617) > .003
+                || Math.abs(sharp.baselineShift() + 1.404) > .025)
+            throw new AssertionError("Custom navigation symbol appearance or repeat-text baseline");
     }
 }

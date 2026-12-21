@@ -63,6 +63,26 @@ final class RunningFrameTest {
         near(scaled.width(), header.width() * .6, "frame scales with its scene");
         near(scaled.enclosure().stroke(), header.enclosure().stroke() * .6, "frame border scales with its scene");
         fontScope();
+        offsetScope();
+    }
+
+    private static void offsetScope() throws Exception {
+        for (boolean dependent : List.of(false, true)) {
+            for (double space : List.of(1.25, 2.5)) {
+                String style = "<spatium>" + space + "</spatium><headerFontSpatiumDependent>" + (dependent ? 1 : 0)
+                        + "</headerFontSpatiumDependent><footerFontSpatiumDependent>" + (dependent ? 1 : 0) + "</footerFontSpatiumDependent>";
+                var base = page(score("Header", style, 60));
+                var moved = page(score("Header", style + "<headerOffset x='3' y='2'/><footerOffset x='3' y='-2'/>", 60));
+                double factor = dependent ? 1 : 1 / space;
+                for (var role : List.of(Credits.Role.PAGE, Credits.Role.FOOTER)) {
+                    var before = captions(base, role).get(0);
+                    var after = captions(moved, role).get(0);
+                    near(after.x() - before.x(), 3 * factor, "native page text x offset follows its font coordinate scope");
+                    near(after.y() - before.y(), (role == Credits.Role.PAGE ? 2 : -2) * factor,
+                            "native page text y offset follows its font coordinate scope");
+                }
+            }
+        }
     }
 
     private static void fontScope() throws Exception {

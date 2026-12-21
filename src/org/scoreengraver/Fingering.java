@@ -24,8 +24,7 @@ final class Fingering {
     }
 
     static boolean stringStyle(Element item) {
-        String style = Xml.text(item, "style");
-        return style.equals("string_number") || style.equals("String Number");
+        return NativeAnnotationStyle.canonical(Xml.text(item, "style")).equals("string_number");
     }
 
     private static final TextStyle STRING = new TextStyle(false, false, 1.6,
@@ -86,17 +85,21 @@ final class Fingering {
 
     static void nativeItem(Element item, String raw, Time time, String placement, Element defaults, List<Direction> out) {
         boolean stringNumber = stringStyle(item);
-        String kind = Xml.text(item, "style");
+        String kind = NativeAnnotationStyle.canonical(Xml.text(item, "style"));
         boolean left = kind.equals("guitar_fingering_lh");
         boolean right = kind.equals("guitar_fingering_rh");
         boolean hammer = kind.equals("hammer_on_pull_off");
         boolean guitar = left || right || hammer;
+        if (!kind.isBlank() && !kind.equals("fingering") && !stringNumber && !guitar) {
+            nativeStyled(item, time, defaults, out);
+            return;
+        }
         Mark mark = left ? Mark.LEFT_GUITAR_FINGERING : right ? Mark.RIGHT_GUITAR_FINGERING
                 : hammer ? Mark.GUITAR_HAMMER_FINGERING : Mark.FINGERING;
         String prefix = stringNumber ? "stringNumber" : left ? "lhGuitarFingering" : right ? "rhGuitarFingering"
                 : hammer ? "hammerOnPullOffTapping" : "fingering";
         Scope scope = NativeTextSizing.scope(defaults, prefix, Scope.STAFF);
-        if (!stringNumber && !guitar) scope = NativeTextSizing.localScope(item, scope, Scope.STAFF);
+        scope = NativeTextSizing.localNoteScope(item, scope, Scope.STAFF);
         var base = stringNumber ? STRING : guitar ? new TextStyle(false, right, 1.6) : TextStyle.standard(Mark.FINGERING);
         if (stringNumber && !item.getOwnerDocument().getDocumentElement().getAttribute("version").isBlank())
             base = base.withEnclosure(base.enclosure().withPadding(.2).withNativeGeometry());
@@ -115,7 +118,14 @@ final class Fingering {
         }
         if (authored && defaults == null) inherited = base.withSize(1.6);
         var style = NativeText.font(item, "", inherited, false);
-        var content = stringNumber ? new StyledText(stringValue(raw)) : NativeText.read(item, "text", style, inherited);
+        var root = item.getOwnerDocument().getDocumentElement();
+        boolean modern = root.getAttribute("version").startsWith("4.") && !Xml.text(root, "programVersion").isEmpty();
+        var content = stringNumber ? new StyledText(stringValue(raw))
+                : modern ? NativeText.readAnnotation(item, style, true) : NativeText.read(item, "text", style, inherited);
+        if (modern && !stringNumber) {
+            content = NativeText.musicSize(content.nativeMusic(false), defaults, prefix, 8, 10);
+            authored |= content.hasNativeMusic();
+        }
         if (content.value().isBlank()) return;
         boolean lower = placement.equals("below") || placement.equals("down");
         var position = hammer ? LabelPlacement.nativeHammerFinger(item, defaults, prefix)
@@ -130,6 +140,26 @@ final class Fingering {
         if (content.runs().isEmpty() && !stringNumber)
             out.add(positioned(new Direction(time, Mark.FINGERING, content.value(), lower), position));
         else out.add(positioned(new Direction(time, mark, content, lower, style, -1, null), position));
+    }
+
+    private static void nativeStyled(Element item, Time time, Element defaults, List<Direction> out) {
+        var named = NativeAnnotationStyle.named(item);
+        var style = named.appearance();
+        if (defaults != null)
+            style = NativeText.font(defaults, named.prefix() + "Font", style, false)
+                    .withEnclosure(Enclosure.nativeFrame(defaults, named.prefix() + "Frame", style.enclosure()));
+        style = Enclosure.nativeItem(item, style);
+        var root = item.getOwnerDocument().getDocumentElement();
+        boolean modern = root.getAttribute("version").startsWith("4.") && !Xml.text(root, "programVersion").isEmpty();
+        var content = NativeText.readAnnotation(item, style, modern);
+        if (content.value().isBlank()) return;
+        var scope = named.scope(defaults, Scope.STAFF);
+        content = content.nativeScope(NativeTextSizing.localNoteScope(item, scope, Scope.STAFF));
+        if (modern) content = NativeText.musicSize(content.nativeMusic(false), defaults, named.prefix(), named.musicPoints(), 10);
+        if (content.runs().isEmpty())
+            content = content.withRuns(List.of(new StyledText.Run(content.value(), style)));
+        var direction = new Direction(time, Mark.STYLED_FINGERING, content, false, style, -1, null);
+        out.add(direction.positioned(LabelPlacement.nativeStyledFinger(item, defaults, named)));
     }
 
     private static Direction positioned(Direction d, LabelPlacement position) {
@@ -292,7 +322,7 @@ final class Fingering {
                 label.y() - geometry.rise(), label.y() + geometry.drop());
     }
 
-    record Side(Direction direction, double x, double baseline, double left) {
+    record Side(Direction direction, double x, double baseline, double left, double right) {
         Label label(double column, double top) {
             return new Label(direction.mark(), direction.content(), column + x, top + baseline, direction.style());
         }
@@ -300,7 +330,7 @@ final class Fingering {
 
     private record SideTarget(Direction direction, TextGeometry geometry, double noteLeft, double baseline) {}
 
-    static boolean sideAttached(Mark mark) { return mark == Mark.LEFT_GUITAR_FINGERING || mark == Mark.GUITAR_HAMMER_FINGERING; }
+    static boolean sideAttached(Mark mark) { return mark == Mark.LEFT_GUITAR_FINGERING || mark == Mark.GUITAR_HAMMER_FINGERING || mark == Mark.STYLED_FINGERING; }
 
     static boolean hasSide(Bar bar) {
         return bar.directions().stream().anyMatch(direction -> sideAttached(direction.mark()));
@@ -335,8 +365,10 @@ final class Fingering {
                     if (!sideAttached(source.mark()) || source.eventIndex() != head.index()) continue;
                     var direction = NativeTextSizing.atStaff(source, staffScale, spaceMm);
                     var geometry = guitarGeometry(direction.content(), direction.style());
-                    boolean hammer = source.mark() == Mark.GUITAR_HAMMER_FINGERING;
-                    double baseline = y + direction.placement().y() + (hammer ? 0 : (geometry.rise() - geometry.drop()) / 2);
+                    boolean centered = source.mark() == Mark.LEFT_GUITAR_FINGERING;
+                    double inset = centered ? (geometry.rise() - geometry.drop()) / 2
+                            : direction.placement().verticalInset(geometry.rise(), geometry.drop());
+                    double baseline = y + direction.placement().y() + inset;
                     targets.add(new SideTarget(direction, geometry, noteLeft, baseline));
                 }
             }
@@ -354,8 +386,17 @@ final class Fingering {
                 // and center on the left edge of the written head or fret.
                 double x = edge + target.direction().placement().x() - g.width() / 2 - g.inset();
                 double left = x + g.inset() - g.margin();
-                placed.add(new Side(target.direction(), x, target.baseline(), left));
+                placed.add(new Side(target.direction(), x, target.baseline(), left, left + g.width() + 2 * g.margin()));
                 obstacles.add(new Range(left, left + g.width() + 2 * g.margin(), top, bottom));
+                continue;
+            }
+            if (target.direction().mark() == Mark.STYLED_FINGERING) {
+                var position = target.direction().placement();
+                double x = position.left(edge, edge, Double.NaN, g.width(), Align.LEFT) - g.inset();
+                double left = x + g.inset() - g.margin();
+                double right = left + g.width() + 2 * g.margin();
+                placed.add(new Side(target.direction(), x, target.baseline(), left, right));
+                obstacles.add(new Range(left, right, top, bottom));
                 continue;
             }
             if (target.direction().placement().automatic())
@@ -364,7 +405,7 @@ final class Fingering {
             double right = edge + target.direction().placement().x() - g.margin();
             double x = right - g.width() - g.inset();
             double left = x + g.inset() - g.margin();
-            placed.add(new Side(target.direction(), x, target.baseline(), left));
+            placed.add(new Side(target.direction(), x, target.baseline(), left, left + g.width() + 2 * g.margin()));
             obstacles.add(new Range(left, right + g.margin(), top, bottom));
         }
         return placed;
@@ -382,7 +423,12 @@ final class Fingering {
 
     static void place(List<Ink> ink, MarkRows rows, Direction d, double center, double measureStart, double right) {
         double width, ascent, descent, padding = 0, radius = 0;
-        if (d.style().enclosure().visible() || !d.content().runs().isEmpty() || d.style().hasExplicitAppearance()) {
+        if (d.content().hasNativeMusic() && !d.style().enclosure().visible()) {
+            var geometry = guitarGeometry(d.content(), d.style());
+            width = geometry.width();
+            ascent = geometry.rise();
+            descent = geometry.drop();
+        } else if (d.style().enclosure().visible() || !d.content().runs().isEmpty() || d.style().hasExplicitAppearance()) {
             var frame = TextFrame.measure(d.content(), d.style());
             width = frame.width();
             radius = d.style().enclosure().stroke() / 2;

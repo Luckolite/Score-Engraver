@@ -65,8 +65,9 @@ no native reference comparison for this file.
 
 [`Navigation`](../src/org/scoreengraver/Navigation.java) draws segno and coda signs from
 MusicXML directions and barlines, MuseScore markers and embedded staff symbols. It aligns return
-instructions such as D.S. al Coda and D.C. al Fine to the end of the bar. Mixed text and symbols
-share a baseline and reserve space together. MusicXML sound attributes alone add no printed
+instructions such as D.S. al Coda and D.C. al Fine to the end of the bar. Modern native markers
+and jumps use their authored measure placement, named text style and literal music signs. Mixed
+text and symbols share a baseline and reserve space together. MusicXML sound attributes alone add no printed
 instructions. Playback anchors stay in written order.
 
 ## Instruments and durations
@@ -163,24 +164,28 @@ octave until the next key change.
 
 [`LyricLayout`](../src/org/scoreengraver/LyricLayout.java) carries syllables, word hyphens and
 sustained syllables across systems. A verse can override the note’s print-lyric setting,
-including on an invisible note. Underlay tracks each staff, voice, verse and side of the staff
-separately. Chord diagrams have their own rows.
+including on an invisible note. Underlay tracks staff, verse and side. Alternating native voices
+can share an unconnected verse row when their syllables occur at different onsets. Coincident or
+linked voice streams retain independent rows. Missing native verse ordinals reserve their row
+space. Chord diagrams have their own rows.
 
 **Syllable spacing.** During line breaking and justification, only labels in the same row need
 to clear one another. The [two-verse example](../examples/verses.musicxml) shows how the rows
 share note positions. A centered syllable can extend below the staff header or into unused space
 before a barline. A hyphen carried across a break can share that margin with its syllable.
 
-**Extenders.** Sustained syllables and chord diagrams retain their clearance. TextMetrics
-estimates Latin lyric advances by letter width. The same estimate positions hyphens, starts
-extension lines and reserves vertical clearance for the staff below.
+**Extenders.** Sustained syllables and chord diagrams retain their clearance. Native integer
+and fractional melisma durations end on the last applicable sung attack, with connection colors
+inherited from the originating syllable. TextMetrics estimates Latin lyric advances by letter
+width, positions hyphens and reserves vertical clearance for the staff below.
 
 [`StyledText`](../src/org/scoreengraver/StyledText.java) keeps changes of weight, italics and
 numeric point size within a syllable. MusicXML text and elision elements and MuseScore inline
 tags produce the same runs. SVG uses a single anchored text element with spans. PDF shapes the
 full syllable as one attributed string. The tallest run in each verse sets its clearance.
 MusicXML lyric-font defaults can select a verse by number or name. Native scores supply odd and
-even verse styles. Font family, size, weight, italics and text decorations follow the run
+even verse styles, including legacy named odd/even text styles. Font family, size, weight,
+italics and text decorations follow the run
 styles. MusicXML lyric and text colors and native per-item colors are retained in SVG and PDF,
 including alpha and inline color changes.
 
@@ -690,8 +695,10 @@ in the gaps between staves, leaving repeat signs and explicit closing rules on t
 [`PartNames`](../src/org/scoreengraver/PartNames.java) handles full instrument names and
 abbreviations. Numbering keeps printed measure labels independent of zero-based event indices.
 Native measure labels preserve local alternate styles, framed numbers and alignment to the
-barline or the measure content. Running page headers and footers can frame individual fields;
-multiline borders reserve vertical clearance for the music.
+barline or the measure content. Automatic label placement clears group hooks, opening signs and
+nearby notation, including labels below the staff. Running page headers and footers can frame
+individual fields; multiline borders reserve vertical clearance for the music. Authored running
+text offsets follow the field's physical or score-dependent font scope.
 
 ## Horizontal spacing and visibility
 
@@ -702,6 +709,10 @@ proportional spacing (2). The default is 1.5. Whole-measure rests and isolated s
 notes use their natural duration springs while preserving the written minimum measure width.
 [`SustainedAttackSpacing`](../src/org/scoreengraver/SustainedAttackSpacing.java) accounts for
 ordinary noteheads, augmentation dots, and standard native accidental and bar clearances.
+Native `spacingDensity` contracts or expands the natural rhythmic springs, including authored
+values above one. Physical notehead and dot minima remain in dense systems. A sustained
+polyphonic dot can share unused horizontal room with the following voice, using the printed
+head, stem and ledger bounds to retain clearance.
 
 **Tight systems.** On crowded lines with written breaks, the engraver reserves space for short notes before
 distributing the remaining width. At a plain single barline ending a justified system, the last

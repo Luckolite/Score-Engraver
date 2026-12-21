@@ -24,10 +24,17 @@ final class HorizontalLayout {
     private final StaffGroups.Columns brackets;
     private final double spacingExponent;
     private final HorizontalStyle style;
+    private final List<LyricLayout> lyricRows;
     private final BitSet chordBars = new BitSet();
     private final BitSet naturalWidthBars = new BitSet();
 
     HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets) {
+        this(score, pages, rests, arpeggios, brackets,
+                score.staves().stream().map(LyricLayout::new).collect(JavaCompat.immutableList()));
+    }
+
+    HorizontalLayout(Score score, PageAreas pages, RestGroups rests, Arpeggios arpeggios, StaffGroups.Columns brackets,
+                     List<LyricLayout> lyricRows) {
         this.score = score;
         this.pages = pages;
         this.rests = rests;
@@ -35,6 +42,7 @@ final class HorizontalLayout {
         this.brackets = brackets;
         spacingExponent = Math.log(score.spacingRatio()) / Math.log(2);
         style = score.horizontalStyle();
+        this.lyricRows = lyricRows;
     }
 
     List<Grid> measure() {
@@ -234,8 +242,12 @@ final class HorizontalLayout {
         boolean pitchEligible = true;
         int sideMarkBeforeSides, sideMarkAfterSides, stemSides;
         Time release;
-        boolean dotted, accidental;
+        boolean dotted, accidental, dotRelaxed;
+        private double ordinaryAfter;
+        private List<ConditionalAfter> conditionalAfter;
         private BitSet ledgers;
+
+        private record ConditionalAfter(Column next, double full) {}
 
         // Each staff has two independent rows, one for each side.
         private void ledger(int row) {
@@ -322,7 +334,25 @@ final class HorizontalLayout {
         }
 
         void reserveBefore(double width) { before = Math.max(before, width); }
-        void reserveAfter(double width) { after = Math.max(after, width); }
+        void reserveAfter(double width) {
+            after = Math.max(after, width);
+            ordinaryAfter = Math.max(ordinaryAfter, width);
+        }
+
+        void reserveAfter(double width, PolyphonicDotSpacing.Share share, double size, double extra) {
+            if (share == null) { reserveAfter(width); return; }
+            after = Math.max(after, width);
+            ordinaryAfter = Math.max(ordinaryAfter, share.trailing() * size + extra);
+            if (conditionalAfter == null) conditionalAfter = new ArrayList<>();
+            conditionalAfter.add(new ConditionalAfter(share.next(), width));
+        }
+
+        void settleAfter(Column next) {
+            double original = after;
+            after = ordinaryAfter;
+            for (var share : conditionalAfter) if (!share.next().equals(next)) after = Math.max(after, share.full());
+            dotRelaxed = after < original;
+        }
 
         private void reserveSideMark(boolean incoming, double reach, double samePitch, int sides) {
             if (incoming) {
@@ -459,7 +489,10 @@ final class HorizontalLayout {
                 double staffScale = timedSize ? score.systemLayout().staffSizeAtEvent(staff, bar, d.time(), scaleDuration) : openingScale;
                 double size = timedSize ? staffScale : openingWidth;
                 if (timed && !SystemDirections.routed(d) && !reservesTimedInk(staff, bar, d.time(), timedDuration)) continue;
-                if (d.mark() == Mark.JUMP) minimumWidth = Math.max(minimumWidth, (Navigation.width(d) + .6) * size);
+                if (Navigation.closing(d.mark())) {
+                    Direction label = Navigation.nativeMark(d.mark()) ? NativeTextSizing.atStaff(d, staffScale, pages.at(bar).spaceMm()) : d;
+                    minimumWidth = Math.max(minimumWidth, (Navigation.width(label) + .6) * size);
+                }
                 if (d.mark() == Mark.BREATH) {
                     if (pauses == null) pauses = new TreeMap<>();
                     // The widest simultaneous mark reserves space once across the ensemble.
@@ -496,6 +529,8 @@ final class HorizontalLayout {
                     : List.<TimedStaffDisplay.Run>of();
             var bridgeFlags = isolatedBridges.getOrDefault(staff, Set.of());
             var chords = Chord.plan(measure, staffFlags, null, displayRuns, bridgeFlags);
+            var dotShares = timed || timedSize ? Map.<Integer, PolyphonicDotSpacing.Share>of()
+                    : PolyphonicDotSpacing.shares(measure, chords, openingWidth);
             var hookBearings = BeamHookReserve.bearings(measure, chords);
             int[] groupMembers = Chord.groupMembers(chords, displayRuns);
             boolean sideFingerings = Fingering.hasSide(measure);
@@ -551,7 +586,7 @@ final class HorizontalLayout {
                     Event note = measure.events().get(head.index());
                     for (Lyric lyric : note.style().lyrics()) {
                         var local = lyric.atNativeStaff(staffScale, pages.at(bar).spaceMm());
-                        underlay.lyric(column, staff, note.voice(), local,
+                        underlay.lyric(column, staff, lyricRows.get(staff).lane(note.voice(), local), local,
                                 local == lyric && lyric.position().wordGap() == null ? size : staffScale,
                                 head.offset(), note.inkHeadRadius() * note.headScale());
                     }
@@ -573,11 +608,15 @@ final class HorizontalLayout {
                 double extraBearing = (size - 1) * 1.1;
                 metrics.includePitch(chord);
                 metrics.reserveBefore(chord.before() * size + extraBearing);
-                metrics.reserveAfter(chord.after() * size + extraBearing);
+                metrics.reserveAfter(chord.after() * size + extraBearing, dotShares.get(i), size, extraBearing);
                 if (sideFingerings) {
                     var fingering = sidePlans.computeIfAbsent(column, key -> Fingering.sidePlan(measure, chords, key,
                             staffScale, pages.at(bar).spaceMm()));
-                    for (var mark : fingering) metrics.reserveBefore(Math.max(0, -mark.left()) * size);
+                    for (var mark : fingering) {
+                        metrics.reserveBefore(Math.max(0, -mark.left()) * size);
+                        if (mark.direction().mark() == Mark.STYLED_FINGERING)
+                            metrics.reserveAfter(Math.max(0, mark.right()) * size);
+                    }
                 }
                 var hook = hookBearings.get(chord);
                 if (hook != null) {
@@ -622,6 +661,7 @@ final class HorizontalLayout {
         for (var entry : columns.entrySet()) {
             Column current = entry.getKey();
             ColumnMetrics metrics = entry.getValue();
+            if (metrics.conditionalAfter != null) metrics.settleAfter(columns.higherKey(current));
             if (last == null) metrics.reserveBefore(Math.max(0, metrics.sideMarkBefore - Chord.STANDARD_RADIUS));
             if (current.equals(finalColumn)) metrics.reserveAfter(Math.max(0, metrics.sideMarkAfter - Chord.STANDARD_RADIUS));
             if (last != null) {
@@ -634,7 +674,7 @@ final class HorizontalLayout {
                     // A short note needs room for its head even in a tight
                     // system. Longer values can give up more of their width.
                     boolean sharesStaff = previous.lastStaff >= metrics.firstStaff && metrics.lastStaff >= previous.firstStaff;
-                    double minimum = minimumGap(gap, span, previous.dotted && span < .25 && sharesStaff ? 1.65 : 1.45);
+                    double minimum = minimumGap(gap, span, (previous.dotRelaxed || previous.dotted && span < .25) && sharesStaff ? 1.65 : 1.45);
                     // When another voice enters before any note in this column
                     // ends, give it the elapsed fraction of the shortest note's
                     // width. A dot can share the gap with that other voice.

@@ -19,6 +19,17 @@ final class NativeTextSizing {
         return Xml.number(item, "sizeIsSpatiumDependent", 1) == 0 ? Scope.PHYSICAL : dependent;
     }
 
+    /** Explicit native note-style assignments reset earlier local font dependence. */
+    static Scope localNoteScope(Element item, Scope inherited, Scope dependent) {
+        Scope selected = inherited;
+        for (Element child : Xml.children(item, null)) {
+            if (child.getTagName().equals("style")) selected = inherited;
+            else if (child.getTagName().equals("sizeIsSpatiumDependent"))
+                selected = child.getTextContent().strip().equals("0") ? Scope.PHYSICAL : dependent;
+        }
+        return selected;
+    }
+
     static Direction atStaff(Direction direction, double staffScale, double spaceMm) {
         // Spans keep their original typography until each system fragment is drawn.
         if (direction.extension() != null) return direction;
@@ -26,7 +37,8 @@ final class NativeTextSizing {
             return HarmonySizing.atStaff(direction, staffScale, spaceMm);
         var text = direction.content();
         var scope = text.nativeScale().scope();
-        if (scope == Scope.STAFF) return direction;
+        if (scope == Scope.STAFF) return Navigation.nativeMark(direction.mark())
+                ? direction.positioned(direction.placement().toStaffCoordinates(staffScale, false)) : direction;
         double factor = text.nativeScale().ratio(staffScale, spaceMm);
         var appearance = direction.style().withSize(direction.style().size() * factor)
                 .withEnclosure(direction.style().enclosure().scaleRadius(factor));
@@ -36,7 +48,9 @@ final class NativeTextSizing {
                     .withStroke(enclosure.stroke() / staffScale));
         }
         var local = direction.withTextAppearance(text.atNativeStaff(staffScale, spaceMm), appearance);
-        if ((direction.mark() == Mark.SYSTEM_TEXT || direction.mark() == Mark.TEMPO) && staffScale != 1)
+        if (Navigation.nativeMark(direction.mark()) && staffScale != 1)
+            local = local.positioned(direction.placement().toStaffCoordinates(staffScale, false));
+        else if ((direction.mark() == Mark.SYSTEM_TEXT || direction.mark() == Mark.TEMPO) && staffScale != 1)
             local = local.positioned(direction.placement().toStaffCoordinates(staffScale, true));
         return local;
     }
