@@ -109,6 +109,11 @@ final class MetronomeTest {
     }
 
     static void run(Path file) throws Exception {
+        if (!Metronome.displayRate("98.99999999999999").equals("99")
+                || !Metronome.displayRate("80.81632653061223").equals("80.82")
+                || !Metronome.displayRate("81.25").equals("81.25")
+                || !Metronome.displayRate("80–90").equals("80–90"))
+            throw new AssertionError("Metronome captions must suppress excess decimal precision");
         wrappedBeats();
         nestedBeats();
         groupedBeats(file);

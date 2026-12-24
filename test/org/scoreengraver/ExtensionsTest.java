@@ -171,6 +171,14 @@ final class ExtensionsTest {
         require(suspended.start() && !suspended.end() && suspended.changes().size() == 1);
         require(!resumed.start() && resumed.end() && resumed.kind() == PEDAL_HOOK);
         require(signed.start() && !signed.end() && signed.y() == resumed.y());
+        // Separate stop/start endpoints on the same beat must not overlap the
+        // preceding hook-only bracket and force the next pedal into a lower lane.
+        String adjacent = Files.readString(study).replace("<pedal type=\"change\" line=\"yes\"/>",
+                "<pedal type=\"stop\" line=\"yes\"/><pedal type=\"start\" line=\"yes\"/>");
+        Files.writeString(file, adjacent);
+        var touching = lines(Layout.engrave(ScoreFiles.read(file), 120));
+        require(touching.size() == 4);
+        require(touching.get(0).endX() <= touching.get(1).x());
         for (int code : new int[] {0xe650, 0xe651, 0xe659, 0xe65a})
             require(symbols(scene, code) == 1);
         require(symbols(scene, 0xe655) == 3);

@@ -114,7 +114,10 @@ final class ExtensionLines {
                             : d.value().isBlank() ? Symbol.of(e).width * e.appearance().scale()
                             : lineWidth(d, d.content(), d.style().size());
                     double offset = d.placement().minimumDistance() == null ? 0 : d.placement().x();
-                    double start = Math.max(left, Math.min(x - .55 + offset, right - prefix - .8));
+                    // A hook-only MusicXML pedal starts at its beat, so a release
+                    // at that same beat does not overlap it in the collision map.
+                    double lead = e.kind() == PEDAL_HOOK && !nativePedal ? 0 : .55;
+                    double start = Math.max(left, Math.min(x - lead + offset, right - prefix - .8));
                     Span opened = new Span(source, start, e.action() == Extension.Action.START);
                     open.put(key, opened);
                     if (e.kind() == PEDAL_SIGNS && nativePedal)

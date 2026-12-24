@@ -40,10 +40,17 @@ final class Metronome {
 
     static String equation(MetricModulation rhythm) {
         String left = beatText(rhythm.left());
-        String right = rhythm.rate().isEmpty() ? beatText(rhythm.right()) : rhythm.rate();
+        String right = rhythm.rate().isEmpty() ? beatText(rhythm.right()) : displayRate(rhythm.rate());
         if (left.isEmpty() || right.isEmpty()) return "";
         String value = left + " = " + right;
         return rhythm.parentheses() ? "(" + value + ")" : value;
+    }
+
+    /** Keep the written caption readable without changing the imported tempo. */
+    static String displayRate(String rate) {
+        if (!rate.matches("[0-9]+\\.[0-9]{3,}")) return rate;
+        var rounded = new java.math.BigDecimal(rate).setScale(2, java.math.RoundingMode.HALF_UP);
+        return rounded.signum() == 0 ? rate : rounded.stripTrailingZeros().toPlainString();
     }
 
     private static String beatText(MetricModulation.Group group) {

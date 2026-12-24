@@ -37,7 +37,7 @@ final class MetricLayout {
         if (opening && m.arrows()) arrow();
         if (opening && m.parentheses()) text("(");
         if (equals) text("=");
-        if (equals && !m.rate().isEmpty()) text(m.rate());
+        if (equals && !m.rate().isEmpty()) text(Metronome.displayRate(m.rate()));
         else group(notes);
         if (closing && m.parentheses()) text(")");
         if (closing && m.arrows()) arrow();
