@@ -152,7 +152,14 @@ final class AndroidDrawing extends Drawing {
         glyph.reset();
         brush.setColor(color);
         brush.getTextPath(value, 0, value.length(), x, 0, glyph);
+        float weight = (float) (Notehead.outlineWeight(value.charAt(0)) * EM / 4);
+        if (weight > 0) {
+            brush.setStyle(Paint.Style.FILL_AND_STROKE);
+            brush.setStrokeJoin(Paint.Join.ROUND);
+            brush.setStrokeWidth(weight);
+        }
         canvas.drawPath(glyph, brush);
+        if (weight > 0) brush.setStyle(Paint.Style.FILL);
     }
 
     private void span(SpannableString value, int start, int end, FontRun font) {

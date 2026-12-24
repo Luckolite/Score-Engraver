@@ -159,11 +159,17 @@ final class PdfDrawing extends Drawing {
         var glyph = music.createGlyphVector(CONTEXT, Character.toString(code));
         Shape shape = glyph.getOutline();
         var box = shape.getBounds();
+        double weight = Notehead.outlineWeight(code) * EM / 4;
+        if (weight > 0) {
+            int pad = (int) Math.ceil(weight / 2);
+            box.grow(pad, pad);
+        }
         String bounds = box.x + " " + box.y + " " + (box.x + box.width) + " " + (box.y + box.height);
         StringBuilder content = out;
         out = new StringBuilder();
+        if (weight > 0) out.append(number(weight)).append(" w 1 j [] 0 d\n");
         outline(shape);
-        String path = out.append("f\n").toString();
+        String path = out.append(weight > 0 ? "B\n" : "f\n").toString();
         out = content;
         return new Symbol("G" + code, bounds, path, glyph.getGlyphMetrics(0).getAdvanceX());
     }

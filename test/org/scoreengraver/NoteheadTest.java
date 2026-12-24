@@ -17,6 +17,7 @@ final class NoteheadTest {
     }
 
     static void run() throws Exception {
+        outlineWeight();
         namedHeads();
         wideLabels();
         shapeSchemes();
@@ -131,6 +132,25 @@ final class NoteheadTest {
                 && g.verticalScale() < 1).count() != 2)
             throw new AssertionError("Aligned thirds with wide labels need the normal optical clearance");
 
+    }
+
+    private static void outlineWeight() {
+        double filled = Notehead.outlineWeight(0xe0a4);
+        double open = Notehead.outlineWeight(0xe0a3);
+        if (!(0 < open && open < filled && filled < .05))
+            throw new AssertionError("Open heads need a lighter outline than filled heads");
+        var ink = new java.util.ArrayList<Scene.Ink>();
+        var column = new java.util.ArrayList<Integer>();
+        for (int y : List.of(3, 4))
+            ink.add(Notehead.stack(ink, column, new Glyph(0xe0a4, 2, y, 1.08)));
+        for (var item : ink)
+            if (((Glyph) item).verticalScale() * (1 + filled) >= 1)
+                throw new AssertionError("Stacked thirds need clearance including the outline");
+        ink.add(new Glyph(0xe0a3, 5, 3, 1));
+        ink.add(new Glyph(0xe262, 7, 3, 1));
+        String svg = Svg.render(new Scene(10, 8, ink, List.of()), new byte[0]);
+        if (svg.split("stroke='currentColor'", -1).length != 4)
+            throw new AssertionError("Only the three heads should have outlines");
     }
 
     private static void namedHeads() throws Exception {

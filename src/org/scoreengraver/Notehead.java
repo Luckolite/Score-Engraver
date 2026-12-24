@@ -169,6 +169,15 @@ public enum Notehead {
         };
     }
 
+    // Stroke width in staff spaces. Keep open counters clear at cue sizes.
+    static double outlineWeight(int code) {
+        return switch (code) {
+            case 0xe0a4 -> .036;
+            case 0xe0a0, 0xe0a2, 0xe0a3 -> .024;
+            default -> 0;
+        };
+    }
+
     // Retain the optical width and stem axis, but leave a sliver of white
     // between aligned thirds. Seconds already meet on a shared stem.
     static Glyph stack(List<Ink> ink, List<Integer> column, Glyph head) {
@@ -190,7 +199,7 @@ public enum Notehead {
     }
 
     private static Glyph stacked(Glyph g) {
-        double height = backing(g.code()) == 0 ? .98 : .84;
+        double height = backing(g.code()) == 0 ? .98 / (1 + outlineWeight(g.code())) : .84;
         return g.verticalScale() <= height ? g : new Glyph(g.code(), g.x(), g.y(), g.scale(), false, height, g.argb(), g.headLabel());
     }
 

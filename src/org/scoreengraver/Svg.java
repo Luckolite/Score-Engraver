@@ -174,6 +174,9 @@ public final class Svg extends Drawing {
             }
             double radius = value.length() == 1 ? Notehead.radius(value.charAt(0)) : 0;
             musicScale(type, y);
+            double weight = value.length() == 1 ? Notehead.outlineWeight(value.charAt(0)) : 0;
+            if (weight > 0) out.append("stroke='currentColor' stroke-linejoin='round' stroke-width='")
+                    .append(weight * type.size() / 4).append("' ");
             if (radius > 0) out.append("data-head-radius='").append(radius).append("' ");
             out.append("font-size='").append(type.size()).append("'>");
             value.codePoints().forEach(code -> out.append("&#").append(code).append(';'));
