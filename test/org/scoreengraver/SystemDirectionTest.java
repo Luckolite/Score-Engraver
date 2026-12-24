@@ -13,6 +13,7 @@ final class SystemDirectionTest {
         systemRelations();
         repeatedSystemMarks();
         systemWedges();
+        documentDisjointWedges();
         systemSpans();
         systemEndings();
         nativeSystemObjects();
@@ -24,6 +25,21 @@ final class SystemDirectionTest {
     private static final String HIDE = "<attributes><staff-details print-object='no' print-spacing='no'/></attributes>";
     private static final String SHOW = HIDE.replace("'no'", "'yes'");
     private static final String BROKEN = "<measure><print new-system='yes'/>";
+
+    private static void documentDisjointWedges() throws Exception {
+        String direction = "<direction placement='below'><direction-type><wedge type='%s' number='1'/>"
+                + "</direction-type><offset>%d</offset></direction>";
+        var score = TestScores.parse("<measure>" + ATTRIBUTES
+                + direction.formatted("crescendo", 0) + direction.formatted("stop", 3)
+                + direction.formatted("diminuendo", 1) + direction.formatted("stop", 2) + NOTE + "</measure>");
+        var pins = Scene.leaves(Layout.engrave(score, 90).ink()).filter(Scene.Hairpin.class::isInstance)
+                .map(Scene.Hairpin.class::cast).toList();
+        TestScores.check(pins.size() == 2, "overlapping hairpins serialized as separate pairs must both survive");
+        var growing = pins.stream().filter(pin -> pin.leftGap() < pin.rightGap()).findFirst().orElseThrow();
+        var shrinking = pins.stream().filter(pin -> pin.leftGap() > pin.rightGap()).findFirst().orElseThrow();
+        TestScores.check(growing.x() < shrinking.x() && growing.endX() > shrinking.endX(),
+                "nested music-time hairpins retain their own start and stop coordinates");
+    }
 
     private static String upperStaff() {
         return "<measure>" + ATTRIBUTES + NOTE + "</measure>" + BROKEN + HIDE + REST + "</measure>"

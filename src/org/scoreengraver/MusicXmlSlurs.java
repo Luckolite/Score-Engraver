@@ -11,6 +11,11 @@ import static org.scoreengraver.Score.*;
 final class MusicXmlSlurs {
     private record Appearance(String voice, int direction, StrokePattern stroke, CurveAppearance ink) {}
     private final Map<Integer, ArrayDeque<Appearance>> active = new HashMap<>();
+    private final Map<Element, String> identities;
+
+    MusicXmlSlurs(Element part) {
+        identities = MusicXmlSpanNumbers.disambiguate(part, "slur", java.util.Set.of("start"));
+    }
 
     static int direction(Element mark) {
         return switch (mark.getAttribute("placement")) {
@@ -39,8 +44,7 @@ final class MusicXmlSlurs {
 
     void read(Element mark, String voice, int part, double divisions, List<Endpoint> result) {
         String type = mark.getAttribute("type");
-        String raw = mark.getAttribute("number");
-        int number = raw.isBlank() ? 1 : Integer.parseInt(raw);
+        int number = Integer.parseInt(MusicXmlSpanNumbers.number(mark, identities));
         int direction = direction(mark);
         StrokePattern stroke = StrokePattern.musicXml(mark);
         CurveAppearance ink = CurveAppearance.musicXml(mark, CurveAppearance.DEFAULT);

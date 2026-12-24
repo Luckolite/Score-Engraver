@@ -23,6 +23,7 @@ final class CurveLayoutTest {
         graceSlurDirection();
         mixedStemSlurs();
         voiceSlurSides();
+        documentDisjointCrossVoiceSlurs();
         phraseHeight();
         longStemSidePhrase();
         tallHeadClearance();
@@ -515,6 +516,33 @@ final class CurveLayoutTest {
                     .filter(c -> c.kind() == CurveKind.SLUR).findFirst().orElseThrow();
             check((slur.leftLift() < 0) == (overlap || stem.equals("down")),
                     "automatic slurs follow overlapping voice side, otherwise the phrase stems");
+        }
+    }
+
+    private static void documentDisjointCrossVoiceSlurs() throws Exception {
+        // The MusicXML number is reused after the first pair in document order.
+        // Its two musical intervals overlap because voice segments use backup.
+        String note = "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>"
+                + "<voice>%d</voice><type>quarter</type><notations><slur type='%s' number='1'/></notations></note>";
+        for (String secondPair : List.of(
+                "<backup><duration>3</duration></backup>" + note.formatted(2, "start") + note.formatted(1, "stop"),
+                "<backup><duration>2</duration></backup>" + note.formatted(1, "stop")
+                        + "<backup><duration>2</duration></backup>" + note.formatted(2, "start"))) {
+            String body = note.formatted(1, "start") + "<forward><duration>2</duration></forward>"
+                    + note.formatted(2, "stop") + secondPair;
+            var score = parse("<measure>" + body + "</measure>");
+            var events = score.staves().get(0).get(0).events().stream()
+                    .filter(event -> !event.style().endpoints().isEmpty()).toList();
+            check(events.size() == 4, "four slur endpoints survive import");
+            var first = events.get(0).style().endpoints().get(0);
+            var firstStop = events.get(1).style().endpoints().get(0);
+            var second = events.get(2).style().endpoints().get(0);
+            var secondStop = events.get(3).style().endpoints().get(0);
+            check(first.number() == firstStop.number() && second.number() == secondStop.number()
+                    && first.number() != second.number(), "document-disjoint cross-voice slurs keep their own endpoints");
+            check(Scene.leaves(Layout.engrave(score, 90).ink())
+                    .filter(ink -> ink instanceof Scene.Curve curve && curve.kind() == CurveKind.SLUR).count() == 2,
+                    "both cross-voice arcs render, including a stop serialized before its start");
         }
     }
 

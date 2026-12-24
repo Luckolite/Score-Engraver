@@ -2,6 +2,7 @@ package org.scoreengraver;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.w3c.dom.Element;
 import static org.scoreengraver.Score.*;
 import static org.scoreengraver.Score.Mark.*;
@@ -12,11 +13,11 @@ final class Directions {
     private Directions() {}
 
     static void musicXml(Element direction, Time cursor, Divisions divisions, List<Direction> result) {
-        musicXml(direction, cursor, divisions, result, RasterSources.NONE);
+        musicXml(direction, cursor, divisions, result, RasterSources.NONE, Map.of());
     }
 
     static void musicXml(Element direction, Time cursor, Divisions divisions, List<Direction> result,
-                         RasterSources.Resolver images) {
+                         RasterSources.Resolver images, Map<Element, String> wedges) {
         boolean visible = !"no".equals(direction.getAttribute("print-object"));
         Time time = divisions.at(direction, cursor);
         String placement = direction.getAttribute("placement");
@@ -76,7 +77,7 @@ final class Directions {
                             case "continue" -> WEDGE_CONTINUE;
                             default -> null;
                         };
-                        if (mark != null) wedge(result, time, mark, item.getAttribute("number"), placement,
+                        if (mark != null) wedge(result, time, mark, MusicXmlSpanNumbers.number(item, wedges), placement,
                                 WedgeStyle.musicXml(item, mark), LabelPlacement.musicXml(item));
                     }
                 }

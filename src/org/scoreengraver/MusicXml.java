@@ -47,7 +47,8 @@ public final class MusicXml {
             group.add(new Staff());
             var placement = new PartPlacement();
             var octaves = new OctavePlacement();
-            var slurs = new MusicXmlSlurs();
+            var slurs = new MusicXmlSlurs(part);
+            var wedges = MusicXmlSpanNumbers.disambiguate(part, "wedge", Set.of("crescendo", "diminuendo"));
             var partTuplets = new Tuplets.Part();
             Divisions divisions = Divisions.DEFAULT;
             var measures = children(part, "measure");
@@ -115,7 +116,7 @@ public final class MusicXml {
                             var directions = group.get(number(e, "staff", 1) - 1).directions;
                             int firstDirection = directions.size();
                             if (e.getTagName().equals("harmony")) Harmony.musicXml(e, cursor, divisions, directions);
-                            else Directions.musicXml(e, cursor, divisions, directions, images);
+                            else Directions.musicXml(e, cursor, divisions, directions, images, wedges);
                             SystemDirections.read(e, directions, firstDirection);
                         }
                         case "note" -> {
