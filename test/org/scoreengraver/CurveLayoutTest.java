@@ -40,6 +40,17 @@ final class CurveLayoutTest {
         long ties = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance)
                 .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).count();
         check(ties == 1, "a tie follows an adjacent voice change, not a later unrelated stop");
+        String backup = "<backup><duration>1</duration></backup>";
+        scene = Layout.engrave(parse("<measure>" + note.formatted("1", "start") + backup
+                + note.formatted("2", "start") + note.formatted("3", "stop") + "</measure>"), 90);
+        ties = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).count();
+        check(ties == 0, "ambiguous same-pitch voices do not create speculative ties");
+        scene = Layout.engrave(parse("<measure>" + note.formatted("1", "start")
+                + note.formatted("2", "stop") + "</measure>"), 90);
+        ties = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).count();
+        check(ties == 1, "a final-measure cross-voice tie is not treated as an open release");
     }
     private static void controlOnlySlurAttachment() throws Exception {
         String mixed = """

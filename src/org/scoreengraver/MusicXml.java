@@ -392,7 +392,13 @@ public final class MusicXml {
         for (Node n = note.getNextSibling(); n != null; n = n.getNextSibling()) {
             if (!(n instanceof Element e)) continue;
             if (e.getTagName().equals("backup")) return false;
-            if (e.getTagName().equals("note") && !has(e, "chord") && text(e, "voice").equals(voice)) return false;
+            if (e.getTagName().equals("note")) {
+                if (!has(e, "chord") && text(e, "voice").equals(voice)) return false;
+                if (sameWrittenPitch(note, e))
+                    for (Element notation : printedNotations(e))
+                        for (Element tied : children(notation, "tied"))
+                            if (tied.getAttribute("type").equals("stop")) return false;
+            }
             if (e.getTagName().equals("barline") && (has(e, "repeat") || has(e, "ending"))) return false;
             if (e.getTagName().equals("direction") && has(e, "sound")) return false;
         }
@@ -401,6 +407,15 @@ public final class MusicXml {
         return true;
     }
 
+    private static boolean sameWrittenPitch(Element first, Element second) {
+        var a = children(first, "pitch");
+        var b = children(second, "pitch");
+        if (a.isEmpty() || b.isEmpty()) return false;
+        Element from = a.get(0), to = b.get(0);
+        return text(from, "step").equals(text(to, "step"))
+                && number(from, "octave", 4) == number(to, "octave", 4)
+                && decimal(from, "alter", 0) == decimal(to, "alter", 0);
+    }
     private static Event note(Element e, Time onset, Time duration, int graceIndex, String voice,
                               boolean explicitBeams, int part, MusicXmlSlurs slurs, double divisions, boolean finalBar,
                               LyricFonts.MusicXml lyricFonts, NoteSize.Appearance appearance, Set<String> drumKit) {

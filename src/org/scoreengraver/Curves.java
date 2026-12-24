@@ -11,7 +11,7 @@ import static org.scoreengraver.Scene.*;
 
 /** Pair logical endpoints once, then fit each system fragment before positioning text. */
 final class Curves {
-    private record Key(String voice, CurveKind kind, int number, Integer pitch, double alteration) {}
+    private record Key(String voice, CurveKind kind, int number, Integer pitch, double alteration, int scope) {}
     private record Point(int bar, int event) {}
     private record Start(Point point, int direction, Endpoint mark) {}
     private record Span(Point from, Point to, Endpoint mark, Endpoint stop, int direction) {}
@@ -80,6 +80,7 @@ final class Curves {
 
     private Start takeXmlTie(ArrayDeque<Start> starts, Score score, int bar, Event stop) {
         Start alternative = null;
+        boolean ambiguous = false;
         for (var iterator = starts.iterator(); iterator.hasNext();) {
             Start candidate = iterator.next();
             Point point = candidate.point;
@@ -90,8 +91,19 @@ final class Curves {
                 return candidate;
             }
             if (alternative == null) alternative = candidate;
+            else ambiguous = true;
         }
-        if (alternative != null) starts.remove(alternative);
+        if (ambiguous || alternative == null) return null;
+        for (Event other : bars.get(bar).events()) {
+            if (other == stop || !other.onset().equals(stop.onset())
+                    || !java.util.Objects.equals(other.step(), stop.step())
+                    || other.alteration() != stop.alteration()) continue;
+            for (Endpoint endpoint : other.style().endpoints())
+                if (!endpoint.start() && endpoint.kind() == CurveKind.TIE
+                        && endpoint.number() == alternative.mark.number()
+                        && endpoint.slurScope() == alternative.mark.slurScope()) return null;
+        }
+        starts.remove(alternative);
         return alternative;
     }
 
@@ -122,7 +134,8 @@ final class Curves {
                     boolean xmlTie = end.kind() == CurveKind.TIE && end.slurScope() > 0;
                     String voice = (xmlTie || end.kind() == CurveKind.SLUR || end.kind().connectsHeads()
                             || end.kind() == CurveKind.TIE && end.slurScope() == NativeSpanners.CROSS_TRACK_TIE_SCOPE) ? "" : event.voice();
-                    Key key = new Key(voice, end.kind(), end.number(), pitch, xmlTie ? event.alteration() : 0);
+                    Key key = new Key(voice, end.kind(), end.number(), pitch, xmlTie ? event.alteration() : 0,
+                            xmlTie ? end.slurScope() : 0);
                     var starts = open.computeIfAbsent(key, k -> new ArrayDeque<>());
                     Point point = new Point(bar, i);
                     if (end.start()) {
