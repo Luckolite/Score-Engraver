@@ -18,6 +18,7 @@ final class CurveLayoutTest {
         partialChordTieSides();
         balancedStemDirections();
         tieStemSwitches();
+        tiesFollowAdjacentAttacksAcrossVoiceChanges();
         slurClearance();
         overlappingSlurs();
         graceSlurDirection();
@@ -29,6 +30,17 @@ final class CurveLayoutTest {
         tallHeadClearance();
     }
 
+    private static void tiesFollowAdjacentAttacksAcrossVoiceChanges() throws Exception {
+        String note = "<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration>"
+                + "<voice>%s</voice><type>quarter</type><notations><tied type='%s'/></notations></note>";
+        String rest = "<note><rest/><duration>1</duration><type>quarter</type></note>";
+        var scene = Layout.engrave(parse("<measure>" + note.formatted("1", "start")
+                + note.formatted("2", "stop") + note.formatted("1", "start") + rest
+                + note.formatted("1", "stop") + "</measure>"), 90);
+        long ties = Scene.leaves(scene.ink()).filter(Scene.Curve.class::isInstance)
+                .map(Scene.Curve.class::cast).filter(c -> c.kind() == CurveKind.TIE).count();
+        check(ties == 1, "a tie follows an adjacent voice change, not a later unrelated stop");
+    }
     private static void controlOnlySlurAttachment() throws Exception {
         String mixed = """
                 <measure><note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration>

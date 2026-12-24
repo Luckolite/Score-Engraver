@@ -11,7 +11,7 @@ import static org.scoreengraver.Scene.*;
 
 /** Pair logical endpoints once, then fit each system fragment before positioning text. */
 final class Curves {
-    private record Key(String voice, CurveKind kind, int number, Integer pitch) {}
+    private record Key(String voice, CurveKind kind, int number, Integer pitch, double alteration) {}
     private record Point(int bar, int event) {}
     private record Start(Point point, int direction, Endpoint mark) {}
     private record Span(Point from, Point to, Endpoint mark, Endpoint stop, int direction) {}
@@ -72,10 +72,33 @@ final class Curves {
         return open.pop();
     }
 
-    Curves(List<Bar> bars, List<List<Bar>> ensemble, java.util.Set<Endpoint> routed, SystemLayout layout) {
-        this.layout = layout;
+    static boolean xmlTieAdjacent(Score score, int fromBar, Event from, int toBar, Event to) {
+        if (fromBar == toBar) return from.onset().plus(from.duration()).equals(to.onset());
+        return toBar == fromBar + 1 && to.onset().equals(Time.ZERO)
+                && from.onset().plus(from.duration()).equals(score.measureDuration(fromBar));
+    }
+
+    private Start takeXmlTie(ArrayDeque<Start> starts, Score score, int bar, Event stop) {
+        Start alternative = null;
+        for (var iterator = starts.iterator(); iterator.hasNext();) {
+            Start candidate = iterator.next();
+            Point point = candidate.point;
+            Event from = bars.get(point.bar).events().get(point.event);
+            if (!xmlTieAdjacent(score, point.bar, from, bar, stop)) continue;
+            if (from.voice().equals(stop.voice())) {
+                iterator.remove();
+                return candidate;
+            }
+            if (alternative == null) alternative = candidate;
+        }
+        if (alternative != null) starts.remove(alternative);
+        return alternative;
+    }
+
+    Curves(List<Bar> bars, Score score, java.util.Set<Endpoint> routed) {
+        this.layout = score.systemLayout();
         this.bars = bars;
-        this.ensemble = ensemble;
+        this.ensemble = score.staves();
         Map<Key, ArrayDeque<Start>> open = new HashMap<>();
         List<Span> spans = new ArrayList<>();
         Map<Pair, Span> techniques = new HashMap<>();
@@ -96,9 +119,10 @@ final class Curves {
                         continue;
                     }
                     Integer pitch = end.kind() == CurveKind.TIE ? event.step() : null;
-                    String voice = (end.kind() == CurveKind.SLUR || end.kind().connectsHeads()
+                    boolean xmlTie = end.kind() == CurveKind.TIE && end.slurScope() > 0;
+                    String voice = (xmlTie || end.kind() == CurveKind.SLUR || end.kind().connectsHeads()
                             || end.kind() == CurveKind.TIE && end.slurScope() == NativeSpanners.CROSS_TRACK_TIE_SCOPE) ? "" : event.voice();
-                    Key key = new Key(voice, end.kind(), end.number(), pitch);
+                    Key key = new Key(voice, end.kind(), end.number(), pitch, xmlTie ? event.alteration() : 0);
                     var starts = open.computeIfAbsent(key, k -> new ArrayDeque<>());
                     Point point = new Point(bar, i);
                     if (end.start()) {
@@ -111,7 +135,8 @@ final class Curves {
                             direction = TieFit.chordSide(event, events);
                         starts.push(new Start(point, direction, end));
                     } else if (!starts.isEmpty()) {
-                        Start start = takeStart(starts, event);
+                        Start start = xmlTie ? takeXmlTie(starts, score, bar, event) : takeStart(starts, event);
+                        if (start == null) continue;
                         if (!start.mark.appearance().visible() && end.kind() != CurveKind.BEND) continue;
                         int direction = start.direction;
                         if ((end.kind() == CurveKind.TIE || end.kind() == CurveKind.SLUR)

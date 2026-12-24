@@ -118,7 +118,7 @@ final class TimedStaffGeometryTest {
             List<Anchor> anchors = new ArrayList<>();
             var bars = score.staves().get(0);
             var bar = bars.get(0);
-            var curves = new Curves(bars, score.staves(), Set.of(), score.systemLayout());
+            var curves = new Curves(bars, score, Set.of());
             new Notation(ink, anchors, 0, 0, 10, null, new TupletLayout(), curves, 1, null,
                     SystemLayout.StaffLines.DEFAULT, StaffRules.DEFAULT, null)
                     .draw(bar, Chord.plan(bar), 30, 40, event -> 20 + event.onset().quarters() * 10,

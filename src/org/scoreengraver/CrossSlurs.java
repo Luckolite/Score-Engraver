@@ -65,10 +65,9 @@ final class CrossSlurs {
                 tips.sort(Comparator.comparing((Tip t) -> new HorizontalLayout.Column(t.event))
                         .thenComparing(t -> t.mark.start()));
                 for (Tip tip : tips) {
-                    boolean xmlTie = tip.mark.kind() == CurveKind.TIE && tip.mark.slurScope() > 0;
                     boolean pitchTie = tip.mark.kind() == CurveKind.TIE && tip.mark.slurScope() != NativeSpanners.CROSS_TRACK_TIE_SCOPE;
                     var key = new Key(tip.mark.slurScope(), tip.mark.number(), tip.mark.kind(),
-                            xmlTie ? tip.event.voice() : "", pitchTie ? tip.event.step() : null,
+                            "", pitchTie ? tip.event.step() : null,
                             pitchTie ? tip.event.alteration() : 0);
                     if (tip.mark.start()) open.computeIfAbsent(key, k -> new ArrayList<>()).add(tip);
                     else if (open.containsKey(key)) {
@@ -79,19 +78,22 @@ final class CrossSlurs {
                 }
             }
         }
-        local = staves.stream().map(bars -> new Curves(bars, staves, routed, score.systemLayout())).collect(JavaCompat.immutableList());
+        local = staves.stream().map(bars -> new Curves(bars, score, routed)).collect(JavaCompat.immutableList());
     }
 
     private void pair(List<Tip> starts, Tip to) {
         int best = -1, rank = -1;
         for (int i = starts.size() - 1; i >= 0; i--) {
             Tip t = starts.get(i);
+            if (to.mark.kind() == CurveKind.TIE && to.mark.slurScope() > 0
+                    && !Curves.xmlTieAdjacent(score, t.bar, t.event, to.bar, to.event)) continue;
             int value = (t.staff == to.staff ? 2 : 0) + (t.event.voice().equals(to.event.voice()) ? 1 : 0);
             if (value > rank) {
                 best = i;
                 rank = value;
             }
         }
+        if (best < 0) return;
         Tip from = starts.remove(best);
         if (from.staff == to.staff) return;
         routed.add(from.mark);
