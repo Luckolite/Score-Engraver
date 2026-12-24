@@ -421,7 +421,10 @@ public record Scene(double width, double height, List<Ink> ink, List<Anchor> anc
         }
     }
     /** Signed pedal change height and horizontal reach in staff spaces. */
-    public record PedalChange(double offset, double height, double reach) {
+    public record PedalChange(double offset, double height, double reach, boolean split) {
+        public PedalChange(double offset, double height, double reach) {
+            this(offset, height, reach, false);
+        }
         static PedalChange standard(double offset, boolean below) {
             return new PedalChange(offset, below ? -1.15 : 1.15, .48);
         }

@@ -173,12 +173,20 @@ final class ExtensionsTest {
         require(signed.start() && !signed.end() && signed.y() == resumed.y());
         // Separate stop/start endpoints on the same beat must not overlap the
         // preceding hook-only bracket and force the next pedal into a lower lane.
-        String adjacent = Files.readString(study).replace("<pedal type=\"change\" line=\"yes\"/>",
-                "<pedal type=\"stop\" line=\"yes\"/><pedal type=\"start\" line=\"yes\"/>");
+        String adjacent = Files.readString(study)
+                .replace("<pedal type=\"sostenuto\" line=\"yes\" sign=\"yes\"/>",
+                        "<pedal type=\"start\" line=\"yes\" sign=\"no\"/>")
+                .replace("<pedal type=\"change\" line=\"yes\"/>",
+                        "<pedal type=\"stop\" line=\"yes\"/><pedal type=\"start\" line=\"yes\"/>");
         Files.writeString(file, adjacent);
         var touching = lines(Layout.engrave(ScoreFiles.read(file), 120));
-        require(touching.size() == 4);
-        require(touching.get(0).endX() <= touching.get(1).x());
+        require(touching.size() == 3);
+        require(touching.get(0).notches().size() == 1 && touching.get(0).notches().get(0).split());
+        require(!suspended.notches().get(0).split());
+        Files.writeString(file, adjacent.replace("<pedal type=\"start\" line=\"yes\" sign=\"no\"/>",
+                "<pedal type=\"sostenuto\" line=\"yes\" sign=\"yes\"/>"));
+        var distinct = lines(Layout.engrave(ScoreFiles.read(file), 120));
+        require(distinct.size() == 4 && distinct.get(0).endX() <= distinct.get(1).x());
         for (int code : new int[] {0xe650, 0xe651, 0xe659, 0xe65a})
             require(symbols(scene, code) == 1);
         require(symbols(scene, 0xe655) == 3);
@@ -203,6 +211,14 @@ final class ExtensionsTest {
         require(!lines(pages.get(0).scene()).get(0).end());
         var afterBreak = lines(pages.get(1).scene());
         require(afterBreak.size() == 1 && !afterBreak.get(0).start() && afterBreak.get(0).end());
+        String repedal = Files.readString(file)
+                .replace("type=\"discontinue\"", "type=\"stop\"")
+                .replace("type=\"resume\"", "type=\"start\"");
+        Files.writeString(file, repedal);
+        pages = Layout.pages(ScoreFiles.read(file), 120, 100);
+        afterBreak = lines(pages.get(1).scene());
+        require(afterBreak.size() == 1 && afterBreak.get(0).start() && afterBreak.get(0).end());
+        require(afterBreak.get(0).notches().isEmpty());
     }
 
     private static void brackets(Path file) throws Exception {

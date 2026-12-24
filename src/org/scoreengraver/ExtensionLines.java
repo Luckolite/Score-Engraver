@@ -130,6 +130,24 @@ final class ExtensionLines {
                 case END, DISCONTINUE -> {
                     Span span = open.remove(key);
                     if (span == null) continue;
+                    // A stop and fresh press at one beat are a real repedal.
+                    // Draw the two hooks on one rail, leaving a release gap.
+                    if (e.action() == Extension.Action.END && e.sign() != Extension.PedalSign.LIFT
+                            && span.opening.extension().kind() == PEDAL_HOOK && !nativePedal(span.opening)) {
+                        int next = matchingSplitHook(items, i, span, joined, key);
+                        if (next >= 0) {
+                            if (joined == null) joined = new java.util.HashSet<>();
+                            joined.add(next);
+                            Direction opening = items.get(next).direction();
+                            if (!span.first && d.time().equals(Time.ZERO) && item.measureStart() <= left + .01)
+                                open.put(key, new Span(opening, x, true));
+                            else {
+                                span.changes.add(new PedalChange(x, span.opening.below() ? -1.15 : 1.15, .36, true));
+                                open.put(key, span);
+                            }
+                            continue;
+                        }
+                    }
                     // Adjacent slanted hooks form a pedal change. Keep each
                     // native link independent until both sides are known.
                     if (pedals && span.line.end().inset() > 0 && !span.line.end().arrow()) {
@@ -172,6 +190,20 @@ final class ExtensionLines {
             Direction d = items.get(i).direction();
             if (SystemDirections.Route.of(d).equals(route)
                     && NativePedal.joins(span.opening, span.line, span.nativePosition(), d)) return i;
+        }
+        return -1;
+    }
+
+    private static int matchingSplitHook(List<Located> items, int index, Span span,
+                                          java.util.Set<Integer> joined, Key key) {
+        double x = items.get(index).x();
+        for (int i = index + 1; i < items.size() && items.get(i).x() == x; i++) {
+            if (joined != null && joined.contains(i)) continue;
+            Direction d = items.get(i).direction();
+            Extension e = d.extension();
+            if (e != null && e.kind() == PEDAL_HOOK && e.action() == Extension.Action.START
+                    && Key.of(d).equals(key) && d.below() == span.opening.below() && !nativePedal(d)
+                    && e.line().equals(span.line)) return i;
         }
         return -1;
     }
@@ -314,7 +346,7 @@ final class ExtensionLines {
         if (lineEnd > start) {
             if (kind.family() == PEDAL) y = d.below() ? bottom : bottom - depth;
             var notches = span.changes.stream().filter(c -> c.offset() > start && c.offset() < lineEnd)
-                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach())).collect(JavaCompat.immutableList());
+                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach(), c.split())).collect(JavaCompat.immutableList());
             ink.add(new ExtensionLine(kind, start, lineEnd, y, d.below(), span.first, closed && !lift, line, notches));
         }
     }
@@ -376,7 +408,7 @@ final class ExtensionLines {
         if (finish > start) {
             double lineEnd = finish;
             var notches = span.changes.stream().filter(c -> c.offset() > start && c.offset() < lineEnd)
-                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach())).collect(JavaCompat.immutableList());
+                    .map(c -> new PedalChange(c.offset() - start, c.height(), c.reach(), c.split())).collect(JavaCompat.immutableList());
             ink.add(new ExtensionLine(extension.kind(), start, finish, baseline, d.below(), span.first, closing != null, line, notches));
         }
         suffix.draw(ink, suffixX, baseline);

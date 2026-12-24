@@ -332,8 +332,14 @@ abstract class Drawing {
                     double half = Math.min(notch.reach(), Math.min(center - previous, to - center));
                     if (half <= 0) continue;
                     line(center - half, y);
-                    line(center, y + notch.height());
-                    line(center + half, y);
+                    if (notch.split()) {
+                        line(center - half, y + notch.height());
+                        move(center + half, y + notch.height());
+                        line(center + half, y);
+                    } else {
+                        line(center, y + notch.height());
+                        line(center + half, y);
+                    }
                     previous = center + half;
                 }
                 line(to, y);
